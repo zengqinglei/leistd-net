@@ -134,7 +134,7 @@ function Test-StableInsertion([string[]]$Lines, [int]$Index, [string[]]$TargetLi
 function Select-NpmDependency([string[]]$BaseLines, [string[]]$TargetLines) {
     $baseDependencies = (($BaseLines -join "`n") | ConvertFrom-Json -AsHashtable).dependencies
     $targetDependencies = (($TargetLines -join "`n") | ConvertFrom-Json -AsHashtable).dependencies
-    foreach ($candidate in 'is-number@7.0.0', 'base64-js@1.5.1', 'yocto-queue@1.1.1') {
+    foreach ($candidate in 'is-number@7.0.0', 'base64-js@1.5.1', 'queue-microtask@1.2.3', 'yocto-queue@1.1.1') {
         $name = $candidate.Substring(0, $candidate.LastIndexOf('@'))
         if ($baseDependencies.Contains($name) -or $targetDependencies.Contains($name)) { continue }
         $sorted = @(@($baseDependencies.Keys) + $name | Sort-Object -CaseSensitive)
