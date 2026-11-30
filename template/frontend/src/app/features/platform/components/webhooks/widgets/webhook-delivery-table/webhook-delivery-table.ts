@@ -21,7 +21,6 @@ import {
   lucideRotateCw,
   lucideSearchX,
 } from '@ng-icons/lucide';
-import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
@@ -31,12 +30,12 @@ import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef, PaginationState } from '@tanstack/angular-table';
 
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
   TableLoadingBody,
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
-import { StatusDot } from '../../../../../../shared/directives/status-dot';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { TruncatedTooltip } from '../../../../../../shared/directives/truncated-tooltip';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
@@ -75,11 +74,10 @@ import { DELIVERY_STATUS_KEYS, DELIVERY_STATUS_VARIANTS } from '../../webhook-di
     AppDate,
     AppNumber,
     NgIcon,
-    HlmBadge,
     HlmButton,
     ...HlmDropdownMenuImports,
     HlmSpinner,
-    StatusDot,
+    StatusBadge,
     TablePaginator,
     ...HlmTableImports,
     ...HlmTooltipImports,
@@ -190,6 +188,17 @@ export class WebhookDeliveryTable {
   protected readonly statusKeys = DELIVERY_STATUS_KEYS;
   protected readonly statusVariants = DELIVERY_STATUS_VARIANTS;
 
+  protected failureReason(
+    delivery: WebhookDeliveryOutputDto,
+    t: (key: string, params: Record<string, unknown>) => string,
+  ): string | null {
+    if (delivery.status !== 'failed') return null;
+    if (delivery.lastError) return delivery.lastError;
+    return delivery.lastStatusCode == null
+      ? null
+      : t('webhooks.deliveries.httpFailure', { statusCode: delivery.lastStatusCode });
+  }
+
   protected readonly table = injectAppTable(() => ({
     data: this.deliveries(),
     columns: this.columns,
@@ -263,6 +272,7 @@ const ENGLISH: Record<string, string> = {
   'webhooks.deliveries.emptyFilteredTitle': 'No matching deliveries',
   'webhooks.deliveries.emptyHint': 'Deliveries appear here once events are published',
   'webhooks.deliveries.emptyTitle': 'No deliveries yet',
+  'webhooks.deliveries.httpFailure': 'The endpoint returned HTTP {{statusCode}}',
   'webhooks.deliveries.noResponse': 'No response',
   'webhooks.deliveryStatus.failed': 'Failed',
   'webhooks.deliveryStatus.pending': 'Retrying',

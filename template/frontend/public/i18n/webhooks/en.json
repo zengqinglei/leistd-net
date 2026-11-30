@@ -118,6 +118,7 @@
     "colNextAttempt": "Next retry",
     "colOccurredAt": "Occurred at",
     "noResponse": "No response",
+    "httpFailure": "The endpoint returned HTTP {{statusCode}}",
     "emptyTitle": "No deliveries yet",
     "emptyHint": "Deliveries appear here once events are published",
     "emptyFilteredTitle": "No matching deliveries",

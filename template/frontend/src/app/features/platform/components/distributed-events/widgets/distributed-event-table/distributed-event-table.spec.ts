@@ -1,5 +1,6 @@
 import { signal, Type } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { page } from 'vitest/browser';
 
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
@@ -208,6 +209,10 @@ describe('distributed event selection and status badges', () => {
     expect(checkbox(host, '2')!.disabled).toBe(false);
     expect(checkbox(host, '3')!.disabled).toBe(true);
     expect(checkbox(host, '4')!.disabled).toBe(true);
+    const reasonBadgeIds = [
+      ...host.querySelectorAll('tr:has([data-testid="status-badge-reason"])'),
+    ].map((row) => row.getAttribute('data-record-id'));
+    expect(reasonBadgeIds).toEqual(['1', '2']);
   });
 
   it('renders no selection column without manage permission', async () => {
@@ -237,6 +242,39 @@ describe('distributed event selection and status badges', () => {
     expect(badge('1').textContent?.trim()).toBe('Pending send');
     //#endif
   });
+
+  it.each([
+    { table: DistributedOutboxTable, failed: 'deadLettered', succeeded: 'sent' },
+    { table: DistributedInboxTable, failed: 'failed', succeeded: 'processed' },
+  ])(
+    'shows row errors only for failed $failed records at 390px',
+    async ({ table, failed, succeeded }) => {
+      await page.viewport(390, 844);
+      onTestFinished(() => page.viewport(1280, 800));
+      const host = await render(table, [
+        { ...ROW, id: 'failed', status: failed, error: 'broker-unreachable' },
+        { ...ROW, id: 'retrying', status: 'pending', error: 'broker-unreachable' },
+        { ...ROW, id: 'pending', status: 'pending', attempts: 0, error: 'broker-unreachable' },
+        { ...ROW, id: 'succeeded', status: succeeded, error: 'broker-unreachable' },
+      ]);
+      const open = vi.fn();
+      fixture.componentInstance.open.subscribe(open);
+      const buttons = host.querySelectorAll<HTMLButtonElement>(
+        '[data-testid="status-badge-reason"]',
+      );
+      expect(buttons).toHaveLength(1);
+      const button = buttons[0];
+      expect(button.closest('tr')?.getAttribute('data-record-id')).toBe('failed');
+      expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toBe(
+        'broker-unreachable',
+      );
+      const badge = button.querySelector<HTMLElement>('[hlmBadge]')!;
+      expect(getComputedStyle(badge).whiteSpace).toBe('nowrap');
+      expect(badge.scrollWidth).toBeLessThanOrEqual(badge.clientWidth);
+      button.click();
+      expect(open).not.toHaveBeenCalled();
+    },
+  );
 
   it('collects row actions into a menu below sm that opens details and runs the allowed recovery', async () => {
     const host = await render(DistributedOutboxTable, [

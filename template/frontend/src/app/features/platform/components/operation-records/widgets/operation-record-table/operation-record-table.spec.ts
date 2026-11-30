@@ -60,15 +60,24 @@ describe('OperationRecordTable rows', () => {
     const [table] = await fixture.getDeferBlocks();
     await table.render(DeferBlockState.Complete);
 
-    (fixture.nativeElement as HTMLElement)
-      .querySelector<HTMLButtonElement>('button[aria-expanded]')!
-      .click();
+    const host = fixture.nativeElement as HTMLElement;
+    const expander = host.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+    const trigger = host.querySelector<HTMLButtonElement>(
+      '[data-testid="operation-record-failed"] button',
+    )!;
+    const badge = trigger.querySelector<HTMLElement>('[hlmBadge]')!;
+    expect(getComputedStyle(badge).whiteSpace).toBe('nowrap');
+    expect(badge.scrollWidth).toBeLessThanOrEqual(badge.clientWidth);
+    expect(
+      document.getElementById(trigger.getAttribute('aria-describedby')!)?.textContent?.trim(),
+    ).toBe('Order:Unknown');
+    trigger.click();
+    expect(expander.getAttribute('aria-expanded')).toBe('false');
+    expander.click();
     fixture.detectChanges();
     await fixture.whenStable();
 
-    return (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
-      'app-operation-record-detail',
-    )!;
+    return host.querySelector<HTMLElement>('app-operation-record-detail')!;
   }
 
   it('lists the collapsed operator column first, then the trace fields, on a phone', async () => {

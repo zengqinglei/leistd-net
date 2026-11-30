@@ -35,9 +35,9 @@
 
 ### 2.3 有限语义色板
 
-状态/分类仅用 `hlmBadge` 的有限变体：`default`、`secondary`、`destructive`、`success`、`warning`、`outline`。分类只用中性的 `secondary`，不用告警色；`success` 用于启用、已验证、成功。状态加 `appStatusDot`，圆点跟随文字色；角色、客户端类型、“内置”等分类不加。
+徽章变体限 `default`、`secondary`、`destructive`、`success`、`warning`、`outline`。`success` 表示启用、已验证、成功；状态用 `appStatusDot`，圆点随字色。分类只用 `secondary` 且无圆点。
 
-有记录原因的失败、拒绝、受限等状态用 `app-status-badge` 传 `reason`，不另设原因列；详情页完整原因放正文顶部 `hlmAlert`，页头徽章不带。
+状态列完整单行。失败、拒绝、受限有原因时传 `app-status-badge` 的 `reason`，悬停、聚焦或触屏点按查看。进行中无提示，不另设原因列。完整原因放详情正文顶部 `hlmAlert`，页头徽章不带。
 
 ### 2.4 组件设计
 

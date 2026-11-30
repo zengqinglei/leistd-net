@@ -94,13 +94,11 @@
                             </div>
                           }
                           @case ('status') {
-                            <span
-                              hlmBadge
-                              appStatusDot
-                              class="whitespace-nowrap"
+                            <app-status-badge
+                              [label]="t(stateKeys[state(subscription)])"
                               [variant]="stateVariants[state(subscription)]"
-                              >{{ t(stateKeys[state(subscription)]) }}</span
-                            >
+                              [reason]="disabledReason(subscription, t)"
+                            />
                           }
                           @case ('actions') {
                             <div class="flex items-center justify-end gap-0.5">
@@ -287,20 +285,12 @@
                               >
                             </dd>
                           }
-                          @if (subscription.disabledReason; as reason) {
+                          @if (disabledReason(subscription, t); as reason) {
                             <dt class="text-muted-foreground">
                               {{ t('webhooks.subscriptions.disabledReason') }}
                             </dt>
                             <dd class="min-w-0" data-testid="webhook-disabled-reason">
-                              {{
-                                t(disabledReasonKeys[reason], {
-                                  time:
-                                    (reason === 'consecutiveFailures'
-                                      ? subscription.firstFailureAt
-                                      : subscription.disabledAt
-                                    ) | appDate: 'full' : displayTimeZone() : displayLocale(),
-                                })
-                              }}
+                              {{ reason }}
                             </dd>
                           }
                           <dt class="text-muted-foreground">

@@ -1,9 +1,13 @@
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, DeferBlockState, TestBed } from '@angular/core/testing';
+//#if (IncludeLocalization)
+import { TranslocoService } from '@jsverse/transloco';
+//#endif
 import { page } from 'vitest/browser';
 
 //#if (IncludeLocalization)
+import enWebhooks from '../../../../../../../../public/i18n/webhooks/en.json';
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
 //#endif
 import { WebhookDeliveryOutputDto } from '../../../../dtos/webhook.dto';
@@ -45,16 +49,17 @@ describe('WebhookDeliveryTable row actions', () => {
     ...(menu()?.querySelectorAll<HTMLButtonElement>('[hlmDropdownMenuItem]') ?? []),
   ];
 
-  async function render(width: number, canManage = true): Promise<void> {
+  async function render(
+    width: number,
+    canManage = true,
+    rows = [delivery('failed-1', 'failed'), delivery('pending-1', 'pending')],
+  ): Promise<void> {
     await page.viewport(width, 844);
     onTestFinished(() => page.viewport(1280, 800));
     fixture = TestBed.createComponent(WebhookDeliveryTable);
     table = fixture.componentInstance;
-    fixture.componentRef.setInput('deliveries', [
-      delivery('failed-1', 'failed'),
-      delivery('pending-1', 'pending'),
-    ]);
-    fixture.componentRef.setInput('totalCount', 2);
+    fixture.componentRef.setInput('deliveries', rows);
+    fixture.componentRef.setInput('totalCount', rows.length);
     fixture.componentRef.setInput('canManage', canManage);
     fixture.detectChanges();
     // 表格包在 @defer 里，测试环境不会自己渲染它
@@ -141,5 +146,39 @@ describe('WebhookDeliveryTable row actions', () => {
 
     await openMenu('failed-1');
     expect(menuItems()).toHaveLength(1);
+  });
+
+  it('keeps the status code column and explains a failed response without an error summary', async () => {
+    //#if (IncludeLocalization)
+    TestBed.inject(TranslocoService).setTranslation({ webhooks: enWebhooks }, 'en');
+    //#endif
+    await render(1440);
+    const button = row('failed-1').querySelector('[data-testid="status-badge-reason"]')!;
+    const reason = document.getElementById(button.getAttribute('aria-describedby')!);
+    expect(reason?.textContent?.trim()).toBe('The endpoint returned HTTP 503');
+    expect(row('failed-1').querySelector('td .font-mono.tabular-nums')?.textContent?.trim()).toBe(
+      '503',
+    );
+  });
+
+  it('uses the failed delivery error and leaves the row details closed at 390px', async () => {
+    await render(390, true, [
+      { ...delivery('failed-1', 'failed'), lastError: 'Connection refused' },
+      { ...delivery('pending-1', 'pending'), lastError: 'Connection refused' },
+    ]);
+    const open = vi.fn();
+    table.open.subscribe(open);
+    const button = row('failed-1').querySelector<HTMLButtonElement>(
+      '[data-testid="status-badge-reason"]',
+    )!;
+    expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toBe(
+      'Connection refused',
+    );
+    expect(row('pending-1').querySelector('[data-testid="status-badge-reason"]')).toBeNull();
+    const badge = button.querySelector<HTMLElement>('[hlmBadge]')!;
+    expect(getComputedStyle(badge).whiteSpace).toBe('nowrap');
+    expect(badge.scrollWidth).toBeLessThanOrEqual(badge.clientWidth);
+    button.click();
+    expect(open).not.toHaveBeenCalled();
   });
 });
