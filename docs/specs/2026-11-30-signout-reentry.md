@@ -23,7 +23,7 @@ Resource 浏览器会话（`ResourceBrowserSession`）的 `POST /api/v1/auth/log
 
 1. Given 同一浏览器两个标签页已登录，When A 发起退出，B 在 A 清掉本地会话后、end-session 完成前因 401 自动登录，Then B 被要求在 Identity 重新认证（不静默放行），退出完成后 `/me` 返回 401。
 2. Given 已显式退出，When end-session 未完成（Identity 不可达、中途关闭标签页或放弃确认页），Then 本地会话已失效；之后本浏览器发起的下一次登录强制交互。
-3. Given 退出后重新交互登录成功（会话签发成功），Then 标记清除；Given 登录在 token 校验之后失败（如 nonce 不符），Then 标记保留，此后会话过期引起的自动登录恢复 SSO 静默放行。
+3. Given 退出后重新交互登录成功（会话签发成功），Then 标记清除，此后会话过期引起的自动登录恢复 SSO 静默放行；Given 登录在 token 校验之后失败（如 nonce 不符），Then 标记保留。
 4. Given 未曾显式退出（如会话自然过期），Then 登录挑战不带 `prompt=login`，行为与现状一致。
 5. Identity 自身（`LocalIdentity` 管理端）的退出在同一请求内结束服务端会话并删 Cookie，而这个会话就是 SSO 会话，不存在间隙，不改。
 
