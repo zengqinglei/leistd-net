@@ -96,7 +96,7 @@
 
   <!-- 业务第三方包 -->
   <ItemGroup>
-    <PackageVersion Include="System.Linq.Dynamic.Core" Version="1.7.4" />
+    <PackageVersion Include="System.Linq.Dynamic.Core" Version="1.8.0" />
     <PackageVersion Include="AspNet.Security.OAuth.GitHub" Version="10.1.0" />
     <PackageVersion Include="Microsoft.AspNetCore.DataProtection.StackExchangeRedis" Version="10.0.15" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
@@ -145,9 +145,9 @@
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <PackageVersion Include="JunitXml.TestLogger" Version="8.1.0" />
     <PackageVersion Include="Refit" Version="17.0.0" />
-    <PackageVersion Include="OpenIddict.Abstractions" Version="7.9.0" />
-    <PackageVersion Include="OpenIddict.AspNetCore" Version="7.9.0" />
-    <PackageVersion Include="OpenIddict.EntityFrameworkCore" Version="7.9.0" />
+    <PackageVersion Include="OpenIddict.Abstractions" Version="7.10.0" />
+    <PackageVersion Include="OpenIddict.AspNetCore" Version="7.10.0" />
+    <PackageVersion Include="OpenIddict.EntityFrameworkCore" Version="7.10.0" />
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
