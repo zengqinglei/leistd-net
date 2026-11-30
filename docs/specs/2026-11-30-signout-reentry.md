@@ -47,4 +47,9 @@ Resource 浏览器会话（`ResourceBrowserSession`）的 `POST /api/v1/auth/log
 
 ## 4. 验证记录
 
-（实施后填写。）
+- 修复前（`7022f80b`，`resource` 形态）：新增的 3 条集成测试中，「显式退出打标记」和「登录后清除标记」失败，原因是响应里没有标记 Cookie；「未显式退出不强制登录」通过（现状基线）。
+- 修复后（runner `leistd-claude-signout-reentry-green-099f373d72d0`）：
+  - `resource` 形态集成测试 246 条全部通过；
+  - `resource-capabilities-03`（不含前端）生成结果里没有标记相关代码，`-warnaserror` 编译通过；
+  - 跨服务 OIDC 脚本 S2–S12、S14、S7 全部通过。S14 的步骤：标签页 A 退出后，标签页 B 带标记发起挑战，挑战中有 `prompt=login`，Identity 转到 `/auth/login` 要求重新认证，不签发授权码；A 完成 end-session 后，Identity `/me` 返回 401，B 和 A 原 Cookie 的资源 `/me` 也都返回 401。
+- 未执行：S14 没有在修复前单独跑过。修复前挑战不带 `prompt=login`，SSO 会直接 302 回依赖方回调，所以 S14 中 `signout-gap-prompt-login` 和 `signout-gap-reauthenticate` 两条断言在修复前不会通过。

@@ -1297,6 +1297,34 @@ public static class E2EOutageTiming
     finally { Start-Api "idp"; Wait-Http "idp"; $script:admin = Login }
 }
 
+# S14 退出间隙不被 SSO 静默放行：同一浏览器的两个标签页。A 退出、清掉本地会话，end-session 还没走完时，
+# B 因 401 自动登录：挑战带 prompt=login，Identity 转去重新认证，不签发授权码；A 完成 end-session 后，/me 返回 401
+function Test-S14 {
+    $script:sharedSession = (Get-TenantToken $sharedTenant).Session
+    $cookie = New-ResourceBrowserCookie
+    Assert-Http "signout-gap-session" 200 ($urls.orders + "/api/v1/auth/me") -Headers @{ Cookie = $cookie } | Out-Null
+    $logout = Assert-Http "signout-gap-logout" 200 ($urls.orders + "/api/v1/auth/logout") -Method POST -Body @{} -Headers @{ Cookie = $cookie }
+    $marker = ($logout.Cookies | Where-Object { $_.StartsWith("E2E.Orders.SignedOut=") } | ForEach-Object { $_.Split(';')[0] }) -join "; "
+    Assert-Value "signout-gap-marker" $true (-not [string]::IsNullOrEmpty($marker))
+    $form = Read-FormPost $logout ($urls.idp + "/connect/logout")
+
+    # 标签页 B：浏览器里本地会话已清，只剩标记；Identity 的 SSO 会话仍在
+    $challenge = Assert-Http "signout-gap-challenge" 302 ($urls.orders + "/api/v1/auth/login?returnUrl=/workspace") -Headers @{ Cookie = $marker }
+    Assert-Value "signout-gap-prompt-login" "login" (Read-Query $challenge.Location).prompt
+    $authorize = Assert-CachedHttp "signout-gap-authorize" 302 $challenge.Location -Session $sharedSession
+    Assert-Value "signout-gap-reauthenticate" "/auth/login" ([Uri]::new([Uri]$urls.idp, $authorize.Location)).AbsolutePath
+
+    # 标签页 A 完成 end-session：Identity 结束 SSO，回到依赖方的退出回调
+    $endSession = Assert-CachedHttp "signout-gap-end-session" 302 ($urls.idp + "/connect/logout") -Method POST `
+        -Body (ConvertTo-Form $form) -Session $sharedSession
+    $signedOut = [Uri]::new([Uri]$urls.idp, $endSession.Location)
+    Assert-Value "signout-gap-callback" ($urls.orders + "/api/v1/auth/signout") $signedOut.GetLeftPart([UriPartial]::Path)
+    Assert-Http "signout-gap-callback-done" 302 $signedOut.AbsoluteUri -Headers @{ Cookie = $marker } | Out-Null
+    Assert-Http "signout-gap-identity-ended" 401 ($urls.idp + "/api/v1/auth/me") -Session $sharedSession | Out-Null
+    Assert-Http "signout-gap-me-other-tab" 401 ($urls.orders + "/api/v1/auth/me") -Headers @{ Cookie = $marker } | Out-Null
+    Assert-Http "signout-gap-me-old-cookie" 401 ($urls.orders + "/api/v1/auth/me") -Headers @{ Cookie = $cookie } | Out-Null
+}
+
 function Invoke-Scenario([string]$Name, [scriptblock]$Action) {
     Write-Host "Running $Name"
     try {
@@ -1336,6 +1364,7 @@ try {
     Invoke-Scenario "S10" { Test-S10 }
     Invoke-Scenario "S11" { Test-S11 }
     Invoke-Scenario "S12" { Test-S12 }
+    Invoke-Scenario "S14" { Test-S14 }
     if ($IncludeExpiryWait) { Invoke-Scenario "S13" { Test-S13 } }
     else { Write-Skipped "S13" "故障恢复与截止的真实到期仅在 -IncludeExpiryWait 快速档验证。" }
     if ($IncludeExpiryWait) {
