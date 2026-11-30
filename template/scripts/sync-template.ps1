@@ -401,6 +401,8 @@ function Invoke-TemplateSync {
         $unmerged = Get-UnmergedPaths
         if ($picked -ne 0 -and -not $unmerged) { throw "git cherry-pick 失败：`n$((@($output) + $script:GitError) -join "`n")" }
         $lockPending = Update-LockFiles $baseCommit $targetCommit
+        # 锁文件冲突已按合并后的清单重新生成并暂存，重新取未合并路径
+        $unmerged = Get-UnmergedPaths
     } catch {
         throw "$($_.Exception.Message)`n工作区已部分改动，来源标记未更新。$AbandonHint"
     }

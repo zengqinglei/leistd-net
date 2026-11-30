@@ -134,7 +134,7 @@ function Test-StableInsertion([string[]]$Lines, [int]$Index, [string[]]$TargetLi
 function Select-NpmDependency([string[]]$BaseLines, [string[]]$TargetLines) {
     $baseDependencies = (($BaseLines -join "`n") | ConvertFrom-Json -AsHashtable).dependencies
     $targetDependencies = (($TargetLines -join "`n") | ConvertFrom-Json -AsHashtable).dependencies
-    foreach ($candidate in 'is-number@7.0.0', 'base64-js@1.5.1', 'yocto-queue@1.1.1') {
+    foreach ($candidate in 'is-number@7.0.0', 'base64-js@1.5.1', 'queue-microtask@1.2.3', 'yocto-queue@1.1.1') {
         $name = $candidate.Substring(0, $candidate.LastIndexOf('@'))
         if ($baseDependencies.Contains($name) -or $targetDependencies.Contains($name)) { continue }
         $sorted = @(@($baseDependencies.Keys) + $name | Sort-Object -CaseSensitive)
@@ -343,6 +343,13 @@ $feedEntry    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" /
         $clean = Join-Path $root 'clean'
         Copy-Project $origin $clean
         $result = Invoke-Sync $clean @('-To', $candidateVersion, '-PackageSource', ($sources -join ','))
+        # 已发布的 1.0.0 至 2.0.0 同步脚本重新生成并暂存锁文件后，仍按合并前的未合并路径退出 2；没有真实未合并路径时 -Complete 即完成。
+        # 本地验收的 0.x 版本用当前脚本，不在此列，仍须一次退出 0
+        if ($result.Code -eq 2 -and [version]$PreviousVersion -ge [version]'1.0.0' -and [version]$PreviousVersion -lt [version]'2.0.1' -and
+            -not @(Invoke-Checked 'git' @('diff', '--name-only', '--diff-filter=U') $clean)) {
+            Write-Host "  $PreviousVersion 的同步脚本把已重新生成的锁文件报为未合并，按 -Complete 结束" -ForegroundColor Yellow
+            $result = Invoke-Sync $clean @('-Complete')
+        }
         if ($result.Code -ne 0) { throw "$scenario 无冲突同步应退出 0，实际 $($result.Code)" }
         Assert-Marker $clean $candidateVersion
         if (Test-Path -LiteralPath (Join-Path $clean '.leistd/template.pending.json')) { throw "$scenario 无冲突同步不应留下待完成的目标标记" }
