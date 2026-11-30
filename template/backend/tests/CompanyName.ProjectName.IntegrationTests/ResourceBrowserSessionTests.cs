@@ -49,6 +49,8 @@ namespace CompanyName.ProjectName.IntegrationTests;
 /// <summary>真实官方 OIDC/Cookie 处理器，只替换签发方的 HTTP 后端。</summary>
 public sealed class ResourceBrowserSessionTests
 {
+    private const string SignedOutCookieName = "__Host-Http-CompanyName.ProjectName.SignedOut";
+
 #if (TenantWorkspace)
     [Theory]
     [InlineData(120)]
@@ -614,6 +616,73 @@ public sealed class ResourceBrowserSessionTests
         using var callback = await browser.GetAsync("/api/v1/auth/signout?state=" + Uri.EscapeDataString(form["state"]));
         Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
         Assert.Equal("https://localhost/", callback.Headers.Location?.AbsoluteUri);
+    }
+
+    /// <summary>
+    /// 退出先结束本地会话，再去 Identity 结束 SSO：两步之间（以及 end-session 没走完时）SSO 仍在。
+    /// 同一浏览器的另一个标签页此时因 401 自动登录，挑战必须要求重新认证，不能被 SSO 静默放行。
+    /// </summary>
+    [Fact]
+    public async Task Explicit_sign_out_marks_the_browser_so_the_next_challenge_requires_login()
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = Host(factory, issuer);
+        var cookie = await LoginAsync(host, issuer);
+        using var browser = Client(host, cookie);
+        var started = DateTimeOffset.UtcNow;
+
+        using var logout = await browser.PostAsync("/api/v1/auth/logout", null);
+
+        var header = Assert.Single(logout.Headers.GetValues("Set-Cookie"),
+            value => value.StartsWith(SignedOutCookieName + "=", StringComparison.Ordinal));
+        var marker = Microsoft.Net.Http.Headers.SetCookieHeaderValue.Parse(header);
+        Assert.True(marker.HttpOnly);
+        Assert.True(marker.Secure);
+        Assert.Equal("/", marker.Path.Value);
+        Assert.Equal(Microsoft.Net.Http.Headers.SameSiteMode.Lax, marker.SameSite);
+        // 浏览器重开后 Identity 的「保持登录」会话可能仍在，标记须撑过它的最长档
+        Assert.True(marker.Expires >= started.AddDays(365).AddMinutes(-1));
+
+        using var otherTab = Client(host, header.Split(';')[0]);
+        using var challenge = await otherTab.GetAsync("/api/v1/auth/login?returnUrl=/workspace");
+        Assert.Equal("login", AuthorizationRequest(challenge)["prompt"]);
+    }
+
+    /// <summary>会话自然过期等没有显式退出的自动登录，照常由 SSO 静默放行。</summary>
+    [Fact]
+    public async Task A_challenge_without_an_explicit_sign_out_does_not_force_login()
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = Host(factory, issuer);
+        using var browser = Client(host);
+
+        using var challenge = await browser.GetAsync("/api/v1/auth/login?returnUrl=/workspace");
+
+        Assert.False(AuthorizationRequest(challenge).ContainsKey("prompt"));
+    }
+
+    [Fact]
+    public async Task Signing_in_after_an_explicit_sign_out_clears_the_marker()
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = Host(factory, issuer);
+        var marker = SignedOutCookieName + "=1";
+        using var browser = Client(host, marker);
+        using var challenge = await browser.GetAsync("/api/v1/auth/login?returnUrl=/workspace");
+        var query = AuthorizationRequest(challenge);
+        issuer.Nonce = query["nonce"];
+        using var request = new HttpRequestMessage(HttpMethod.Get, SignInCallback(query["state"]));
+        request.Headers.Add("Cookie", marker + "; " + ExternalCookies(challenge));
+
+        using var callback = await Client(host).SendAsync(request);
+
+        Assert.Equal("/workspace", callback.Headers.Location?.OriginalString);
+        var cleared = Microsoft.Net.Http.Headers.SetCookieHeaderValue.Parse(Assert.Single(callback.Headers.GetValues("Set-Cookie"),
+            value => value.StartsWith(SignedOutCookieName + "=", StringComparison.Ordinal)));
+        Assert.True(cleared.Expires < DateTimeOffset.UtcNow);
     }
 
     /// <summary>
