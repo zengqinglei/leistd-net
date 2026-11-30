@@ -343,6 +343,12 @@ $feedEntry    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" /
         $clean = Join-Path $root 'clean'
         Copy-Project $origin $clean
         $result = Invoke-Sync $clean @('-To', $candidateVersion, '-PackageSource', ($sources -join ','))
+        # 2.0.1 之前的同步脚本重新生成并暂存锁文件后，仍按合并前的未合并路径退出 2；没有真实未合并路径时 -Complete 即完成
+        if ($result.Code -eq 2 -and [version]$PreviousVersion -lt [version]'2.0.1' -and
+            -not @(Invoke-Checked 'git' @('diff', '--name-only', '--diff-filter=U') $clean)) {
+            Write-Host "  $PreviousVersion 的同步脚本把已重新生成的锁文件报为未合并，按 -Complete 结束" -ForegroundColor Yellow
+            $result = Invoke-Sync $clean @('-Complete')
+        }
         if ($result.Code -ne 0) { throw "$scenario 无冲突同步应退出 0，实际 $($result.Code)" }
         Assert-Marker $clean $candidateVersion
         if (Test-Path -LiteralPath (Join-Path $clean '.leistd/template.pending.json')) { throw "$scenario 无冲突同步不应留下待完成的目标标记" }
