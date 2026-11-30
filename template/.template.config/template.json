@@ -879,6 +879,7 @@
           "condition": "!ResourceBrowserSession",
           "exclude": [
             "backend/src/CompanyName.ProjectName.Api/Auth/Sessions/ResourceSessionRefresher.cs",
+            "backend/src/CompanyName.ProjectName.Api/Auth/Sessions/ResourceSignOutMarker.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/ResourceBrowserSessionTests.cs",
             "frontend/src/app/core/components/sign-in-failed/**",
             "frontend/public/i18n/signInFailed/**"

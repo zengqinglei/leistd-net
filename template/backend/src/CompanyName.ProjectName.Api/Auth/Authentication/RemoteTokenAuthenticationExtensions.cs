@@ -141,6 +141,13 @@ internal static class RemoteTokenAuthenticationExtensions
             // 防护靠一次性授权码、机密客户端、PKCE 与官方的 state/correlation/nonce 校验
             options.ResponseMode = OpenIdConnectResponseMode.Query;
             options.SignedOutCallbackPath = "/api/v1/auth/signout";
+            options.Events.OnRedirectToIdentityProvider = context =>
+            {
+                // 显式退出之后，SSO 可能尚未结束：同一浏览器发起的下一次登录（包括其他标签页因 401 自动发起的）须重新认证
+                if (ResourceSignOutMarker.IsSet(context.HttpContext))
+                    context.ProtocolMessage.Prompt = OpenIdConnectPrompt.Login;
+                return Task.CompletedTask;
+            };
             options.Events.OnRemoteFailure = context =>
             {
                 // ASP.NET Core OIDC 以同一种异常报告这些失败，未提供可区分的错误码。
@@ -166,6 +173,7 @@ internal static class RemoteTokenAuthenticationExtensions
                 context.Principal = await ResourceSessionRefresher.ValidateAccessTokenAsync(context.HttpContext,
                     context.TokenEndpointResponse!.AccessToken, context.HttpContext.RequestAborted);
                 context.Properties!.IsPersistent = false;
+                ResourceSignOutMarker.Clear(context.HttpContext);
             };
             // 登录挑战用官方默认的 302（参数本可公开）；只有退出以自动提交的表单 POST 发往 Identity，
             // id_token_hint 不进地址栏、历史记录与 Referer
