@@ -57,10 +57,15 @@ describe('WebhookSubscriptionTable', () => {
     await parkPointer();
     fixture = TestBed.createComponent(WebhookSubscriptionTable);
     host().style.display = 'block';
-    host().style.width = '360px';
+    host().style.width = '390px';
     fixture.componentRef.setInput('subscriptions', [
       subscription('long', LONG_NAME),
-      subscription('short', 'Ops'),
+      {
+        ...subscription('short', 'Ops'),
+        isEnabled: false,
+        disabledReason: 'consecutiveFailures',
+        firstFailureAt: '2026-11-06T01:00:00.000Z',
+      },
     ]);
     fixture.componentRef.setInput('totalCount', 2);
     fixture.detectChanges();
@@ -92,5 +97,29 @@ describe('WebhookSubscriptionTable', () => {
       .find((element) => element.nativeElement === name)!
       .injector.get(TruncatedTooltip);
     expect(directive.truncated()).toBe(false);
+  });
+
+  it('uses the expanded reason on the disabled badge without expanding the row', async () => {
+    const row = nameOf('Ops').closest('tr')!;
+    const button = row.querySelector<HTMLButtonElement>('[data-testid="status-badge-reason"]')!;
+    const expander = row.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+    const badge = button.querySelector<HTMLElement>('[hlmBadge]')!;
+    expect(getComputedStyle(badge).whiteSpace).toBe('nowrap');
+    expect(badge.scrollWidth).toBeLessThanOrEqual(badge.clientWidth);
+    expect(
+      nameOf(LONG_NAME).closest('tr')?.querySelector('[data-testid="status-badge-reason"]'),
+    ).toBeNull();
+
+    button.click();
+    expect(expander.getAttribute('aria-expanded')).toBe('false');
+    expander.click();
+    await fixture.whenStable();
+    const reason = document
+      .getElementById(button.getAttribute('aria-describedby')!)
+      ?.textContent?.trim();
+    expect(reason).toBeTruthy();
+    expect(
+      host().querySelector('[data-testid="webhook-disabled-reason"]')?.textContent?.trim(),
+    ).toBe(reason);
   });
 });

@@ -89,13 +89,11 @@
                             >
                           }
                           @case ('status') {
-                            <span
-                              hlmBadge
-                              appStatusDot
-                              class="whitespace-nowrap"
+                            <app-status-badge
+                              [label]="t(statusKeys[delivery.status])"
                               [variant]="statusVariants[delivery.status]"
-                              >{{ t(statusKeys[delivery.status]) }}</span
-                            >
+                              [reason]="failureReason(delivery, t)"
+                            />
                           }
                           @case ('attempts') {
                             <span class="tabular-nums">{{

@@ -118,6 +118,7 @@
     "colNextAttempt": "下次重试",
     "colOccurredAt": "发生时间",
     "noResponse": "无响应",
+    "httpFailure": "端点返回 HTTP {{statusCode}}",
     "emptyTitle": "暂无投递",
     "emptyHint": "发布事件后，投递会出现在这里",
     "emptyFilteredTitle": "没有匹配的投递",

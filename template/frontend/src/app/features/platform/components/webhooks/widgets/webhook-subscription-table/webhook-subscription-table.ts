@@ -37,6 +37,7 @@ import { ColumnDef, PaginationState } from '@tanstack/angular-table';
 
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
 import { RelativeTimeLabel } from '../../../../../../shared/components/relative-time-label/relative-time-label';
+import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
   TableLoadingBody,
@@ -46,7 +47,7 @@ import { ColumnValue } from '../../../../../../shared/directives/column-value';
 import { StatusDot } from '../../../../../../shared/directives/status-dot';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { TruncatedTooltip } from '../../../../../../shared/directives/truncated-tooltip';
-import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
+import { AppDate, formatAppDate } from '../../../../../../shared/pipes/app-date-pipe';
 import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
@@ -96,6 +97,7 @@ import {
     HlmButton,
     HlmSpinner,
     StatusDot,
+    StatusBadge,
     RelativeTimeLabel,
     TablePaginator,
     ...HlmDropdownMenuImports,
@@ -219,9 +221,21 @@ export class WebhookSubscriptionTable {
   protected readonly stateVariants = SUBSCRIPTION_STATE_VARIANTS;
   protected readonly deliveryStatusKeys = DELIVERY_STATUS_KEYS;
   protected readonly deliveryStatusVariants = DELIVERY_STATUS_VARIANTS;
-  protected readonly disabledReasonKeys = DISABLED_REASON_KEYS;
   protected readonly state = subscriptionState;
   protected readonly allEvents = subscribesAllEvents;
+
+  protected disabledReason(
+    subscription: WebhookSubscriptionOutputDto,
+    t: (key: string, params: Record<string, unknown>) => string,
+  ): string | null {
+    const reason = subscription.disabledReason;
+    if (subscription.isEnabled || !reason) return null;
+    const time =
+      reason === 'consecutiveFailures' ? subscription.firstFailureAt : subscription.disabledAt;
+    return t(DISABLED_REASON_KEYS[reason], {
+      time: formatAppDate(time, 'full', this.displayTimeZone(), this.displayLocale()),
+    });
+  }
 
   protected detailColumns() {
     return hiddenDetailColumns(this.table);

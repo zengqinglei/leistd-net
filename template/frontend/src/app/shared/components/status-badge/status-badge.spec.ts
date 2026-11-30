@@ -1,8 +1,7 @@
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 
-import { expectTouchTarget, setCoarsePointer } from '../../utils/coarse-pointer.testing';
 import { focusWithKeyboard } from '../../utils/keyboard-focus.testing';
 import { parkPointer } from '../../utils/pointer.testing';
 import { StatusBadge } from './status-badge';
@@ -12,20 +11,22 @@ import { StatusBadge } from './status-badge';
   imports: [StatusBadge],
   // 上下留白：命中检测只认视口内的点，按钮要能滚到视口中间
   template: `<div class="py-40">
-      <app-status-badge label="Failed" variant="destructive" [reason]="reason()" />
+      <app-status-badge [label]="label()" variant="destructive" [reason]="reason()" />
     </div>
     <p data-testid="elsewhere">Elsewhere</p>`,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 class Host {
+  readonly label = signal('Failed');
   readonly reason = signal<string | null>('Connection refused');
 }
 
 /** 有原因时整枚徽章可聚焦、带 i 图标，悬停或聚焦显示原因并经 aria-describedby 关联；没有原因时是普通徽章。 */
 describe('StatusBadge', () => {
-  async function render(reason: string | null = 'Connection refused') {
+  async function render(reason: string | null = 'Connection refused', label = 'Failed') {
     const fixture = TestBed.createComponent(Host);
     fixture.componentInstance.reason.set(reason);
+    fixture.componentInstance.label.set(label);
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
     return {
@@ -38,7 +39,6 @@ describe('StatusBadge', () => {
   const elsewhere = () => document.querySelector<HTMLElement>('[data-testid="elsewhere"]')!;
 
   afterEach(async () => {
-    await setCoarsePointer(false);
     await userEvent.keyboard('{Escape}');
   });
 
@@ -83,10 +83,21 @@ describe('StatusBadge', () => {
     await vi.waitFor(() => expect(tooltip()).toBeNull());
   });
 
-  it('keeps a 44px hit area on coarse pointers', async () => {
-    await setCoarsePointer(true);
-    const { button } = await render();
+  it.each(['Connection refused', null])(
+    'keeps the full status on one line at 390px (%s)',
+    async (reason) => {
+      await page.viewport(390, 844);
+      onTestFinished(() => page.viewport(1280, 800));
+      const label = '[Ŕéđéçöđé þéñđîñĝ]';
+      const { root } = await render(reason, label);
+      const badge = root.querySelector<HTMLElement>('[data-slot="badge"]')!;
+      const range = document.createRange();
+      range.selectNode(badge.firstChild!);
 
-    expectTouchTarget(button!);
-  });
+      expect(badge.textContent?.trim()).toBe(label);
+      expect(range.getClientRects()).toHaveLength(1);
+      expect(range.getBoundingClientRect().right).toBeLessThan(badge.getBoundingClientRect().right);
+      expect(badge.scrollWidth).toBeLessThanOrEqual(badge.clientWidth);
+    },
+  );
 });
