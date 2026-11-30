@@ -21,7 +21,7 @@
 
 沿用 `frontend/libs/ui` 的 Spartan 组件。新增或核对 API 依次读项目 `spartan` Skill、本地源码与锁定版本、[匹配版本文档](https://spartan.ng/)。现有组件无法满足时才自建，不在 `shared` 重建组件库。手写前查 `spartan` Skill 的组件替换清单，添加组件见[Spartan 维护](./frontend-spartan.md)。
 
-比触发器宽的浮层（日历、日期区间、宽弹层）在使用处写 `align="start"` 或 `"end"`（触发器贴右用 `end`），不用默认 `center`（贴边时浮层被压窄、内容伸出视口）。
+比触发器宽的浮层（日历、日期区间、宽弹层）写 `align="start"`，触发器贴右用 `"end"`，不用默认 `center`（贴边时被压窄、伸出视口）。
 
 ### 2.2 样式方案
 
@@ -35,12 +35,13 @@
 
 ### 2.3 有限语义色板
 
-状态/分类仅用 `hlmBadge` 的有限变体：`default`、`secondary`、`destructive`、`success`、`warning`、`outline`。分类只用中性的 `secondary`，不用告警色；`success` 用于启用、已验证、成功。状态（含锁定、邮箱未验证、被拒、当前设备）加 `appStatusDot`，圆点跟随文字色；角色、客户端类型、“内置”等分类不加。
+状态/分类仅用 `hlmBadge` 的有限变体：`default`、`secondary`、`destructive`、`success`、`warning`、`outline`。分类只用中性的 `secondary`，不用告警色；`success` 用于启用、已验证、成功。状态加 `appStatusDot`，圆点跟随文字色；角色、客户端类型、“内置”等分类不加。
+
+有记录原因的失败、拒绝、受限等状态用 `app-status-badge` 传 `reason`，不另设原因列；详情页完整原因放正文顶部 `hlmAlert`，页头徽章不带。
 
 ### 2.4 组件设计
 
-- **单一职责**：组件不混合业务流程、请求与展示
-- **数据流**: 遵循"单向数据流"原则（`[input]` 向下, `(output)` 向上）
+- 组件单一职责，不混合流程、请求与展示；数据单向流动：`[input]` 向下，`(output)` 向上。
 
 ### 2.5 图标 / 文案跨页一致
 

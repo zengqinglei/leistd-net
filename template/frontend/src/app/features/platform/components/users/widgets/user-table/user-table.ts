@@ -60,6 +60,9 @@ import {
   type ReadonlyListItem,
   ReadonlyListPopover,
 } from '../../../../../../shared/components/readonly-list-popover/readonly-list-popover';
+//#if (LocalIdentity)
+import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
+//#endif
 import {
   TableLoading,
   TableLoadingBody,
@@ -105,6 +108,9 @@ type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
     ColumnValue,
     ReadonlyListPopover,
     StatusDot,
+    //#if (LocalIdentity)
+    StatusBadge,
+    //#endif
     TableFit,
     TableLoading,
     TableLoadingBody,

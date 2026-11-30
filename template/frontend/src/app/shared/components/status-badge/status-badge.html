@@ -1,0 +1,25 @@
+@if (reason(); as description) {
+  <!-- 透明按钮包住徽章：粗指针下补足 44px 触屏目标，徽章本身保持原有高度 -->
+  <button
+    type="button"
+    class="inline-flex max-w-full min-w-0 cursor-help items-center justify-center rounded-4xl outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+    data-testid="status-badge-reason"
+    [hlmTooltip]="tooltip"
+    [attr.aria-describedby]="reasonId"
+  >
+    <span hlmBadge appStatusDot class="min-w-0" [variant]="variant()">
+      <span class="min-w-0 truncate">{{ label() }}</span>
+      <ng-icon name="lucideInfo" data-icon="inline-end" aria-hidden="true" />
+    </span>
+  </button>
+  <span class="sr-only" [id]="reasonId">{{ description }}</span>
+  <ng-template #tooltip>
+    <span class="block max-w-64 text-start wrap-anywhere whitespace-pre-line">{{
+      description
+    }}</span>
+  </ng-template>
+} @else {
+  <span hlmBadge appStatusDot class="min-w-0" [variant]="variant()">
+    <span class="min-w-0 truncate">{{ label() }}</span>
+  </span>
+}

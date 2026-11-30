@@ -101,9 +101,11 @@
                         </div>
                       }
                       @case ('status') {
-                        <span hlmBadge appStatusDot [variant]="badge(row.original)">{{
-                          t(statusLabel(row.original))
-                        }}</span>
+                        <app-status-badge
+                          [label]="t(statusLabel(row.original))"
+                          [variant]="badge(row.original)"
+                          [reason]="statusReason(row.original)"
+                        />
                       }
                       @case ('orderingKey') {
                         <span
