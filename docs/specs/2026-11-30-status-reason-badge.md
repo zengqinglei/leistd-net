@@ -1,6 +1,6 @@
 # 状态原因徽章：触屏可查看、补齐 Webhook 表格、状态列不折行
 
-状态：进行中 · 风险档：中 · 关联：#337（新增 `app-status-badge`）；用户 2026-11-30 提出
+状态：已完成 · 风险档：中 · 关联：[PR #338](https://github.com/zengqinglei/leistd-net/pull/338)
 
 ## 1. 需求
 
@@ -46,4 +46,7 @@
 
 ## 4. 结果
 
-（合并时填写）
+- 共享状态徽章已支持桌面悬停或聚焦与触屏点按，状态标签完整显示在同一行。触屏浮层锚定到徽章，再次点按或点外部关闭，点按徽章不打开行详情。
+- Webhook 两张表已显示失败或停用原因，投递表保留最近状态码列。分布式事件按状态语义呈现原因，并保留 #337 的列布局。
+- 通过定向场景生成、两种本地化形态的前端 lint 与 Chromium 检查、桌面和移动 Mock 验证及读取成本闸门。全仓验证见 [PR #338 的检查](https://github.com/zengqinglei/leistd-net/pull/338/checks)。
+- 长期规则收在 `template/docs/standards/frontend-ui.md` §2.3。
