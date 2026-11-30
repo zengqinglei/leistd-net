@@ -18,6 +18,7 @@ import { HlmTableImports } from '@spartan-ng/helm/table';
 import { ColumnDef, PaginationState } from '@tanstack/angular-table';
 
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
   TableLoadingBody,
@@ -42,7 +43,10 @@ import { resolveTableUpdater } from '../../../../../../shared/utils/table-query-
 import { tableViewportSignal } from '../../../../../../shared/utils/table-viewport';
 import { OperationRecordOutputDto } from '../../../../dtos/operation-record.dto';
 import { OperationRecordDetail } from '../operation-record-detail/operation-record-detail';
-import { operationRecordActor } from '../operation-record-detail/operation-record-texts';
+import {
+  operationFailureReason,
+  operationRecordActor,
+} from '../operation-record-detail/operation-record-texts';
 import { injectOperationActionSentence } from './operation-action-sentence';
 
 @Component({
@@ -53,6 +57,7 @@ import { injectOperationActionSentence } from './operation-action-sentence';
     ColumnValue,
     TableLoading,
     TableLoadingBody,
+    StatusBadge,
     StatusDot,
     AppDate,
     AppNumber,
@@ -167,6 +172,10 @@ export class OperationRecordTable {
 
   readonly currentPage = computed(() => this.pagination().pageIndex + 1);
   readonly totalPages = computed(() => Math.max(1, this.table.getPageCount()));
+
+  failureReason(record: OperationRecordOutputDto): string | null {
+    return operationFailureReason(record);
+  }
 
   isSucceeded(record: OperationRecordOutputDto): boolean {
     return record.outcome === 'succeeded';

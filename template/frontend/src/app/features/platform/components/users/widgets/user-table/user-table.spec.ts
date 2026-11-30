@@ -146,8 +146,10 @@ describe('UserTable', () => {
     const badges = host.querySelectorAll('[data-testid="user-locked"]');
     expect(badges.length).toBe(1);
     expect(badges[0].closest('tr')?.textContent).toContain('alice');
-    // 锁定期限在 Tooltip 里，徽章要能被键盘聚焦才看得到
-    expect(badges[0].getAttribute('tabindex')).toBe('0');
+    // 锁定期限是原因：徽章是可聚焦按钮，经 aria-describedby 读到同一段文字
+    const button = badges[0].querySelector('button')!;
+    const reason = host.querySelector(`#${button.getAttribute('aria-describedby')}`);
+    expect(reason?.textContent?.trim()).not.toBe('');
   });
 
   //#endif

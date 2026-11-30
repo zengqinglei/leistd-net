@@ -186,10 +186,13 @@
                     t('operationRecords.outcome.succeeded')
                   }}</span>
                 } @else {
-                  <!-- 被拒绝的操作用 destructive 变体突出；与其他列表的状态徽章一样只用文字与配色。 -->
-                  <span hlmBadge appStatusDot variant="destructive">{{
-                    t('operationRecords.outcome.failed')
-                  }}</span>
+                  <!-- 被拒绝的操作用 destructive 变体突出，失败原因挂在徽章上；完整内容见详情 -->
+                  <app-status-badge
+                    data-testid="operation-record-failed"
+                    variant="destructive"
+                    [label]="t('operationRecords.outcome.failed')"
+                    [reason]="failureReason(record)"
+                  />
                 }
               </div>
             }

@@ -17,12 +17,12 @@ import { interval } from 'rxjs';
 
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
 import { RelativeTimeLabel } from '../../../../../../shared/components/relative-time-label/relative-time-label';
+import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
   TableLoadingBody,
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
-import { StatusDot } from '../../../../../../shared/directives/status-dot';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { TruncatedTooltip } from '../../../../../../shared/directives/truncated-tooltip';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
@@ -68,7 +68,7 @@ export const EVENT_TABLE_IMPORTS = [
   ...HlmTableImports,
   ...HlmTooltipImports,
   RelativeTimeLabel,
-  StatusDot,
+  StatusBadge,
   TablePaginator,
   TableFit,
   TruncatedTooltip,
@@ -195,6 +195,12 @@ export abstract class DistributedEventTable {
   }
   protected statusLabel(row: EventRow): string {
     return stateLabelKey(this.view(), displayState(this.view(), row.status, row.attempts));
+  }
+  /** 失败、死信、重试中及拒收待处理等非正常状态，原因取行上的错误码或拒收原因；正常状态不带。 */
+  protected statusReason(row: EventRow): string | null {
+    if (this.badge(row) !== 'destructive' && this.badge(row) !== 'warning') return null;
+    if (!row.error || row.error === '—') return null;
+    return this.isRejection() ? this.reasonLabel(row.error) : row.error;
   }
   protected selectReason(): string {
     return this.t(`distributedEvents.selectDisabled.${this.view()}`);
