@@ -684,6 +684,31 @@ public sealed class ResourceBrowserSessionTests
     }
 
     /// <summary>
+    /// OIDC 处理器在 OnTokenValidated 之后才校验 nonce 等协议参数：在那之后失败的登录，不能连带清掉标记，
+    /// 否则下一次登录又会被 SSO 静默放行。只有会话真正签发成功才清除。
+    /// </summary>
+    [Fact]
+    public async Task A_sign_in_failing_after_token_validation_keeps_the_marker()
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = Host(factory, issuer);
+        var marker = SignedOutCookieName + "=1";
+        using var browser = Client(host, marker);
+        using var challenge = await browser.GetAsync("/api/v1/auth/login?returnUrl=/workspace");
+        var query = AuthorizationRequest(challenge);
+        issuer.Nonce = "not-the-issued-nonce";
+        using var request = new HttpRequestMessage(HttpMethod.Get, SignInCallback(query["state"]));
+        request.Headers.Add("Cookie", marker + "; " + ExternalCookies(challenge));
+
+        using var callback = await Client(host).SendAsync(request);
+
+        Assert.Equal("/auth/sign-in-failed?reason=error", callback.Headers.Location?.OriginalString);
+        Assert.False(callback.Headers.TryGetValues("Set-Cookie", out var issued) &&
+            issued.Any(value => value.StartsWith(SignedOutCookieName + "=", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
     /// 退出表单由本服务接管输出，官方管线在封装前保存调用方 state 的那一步也要照做：
     /// 生成项目包装退出事件写入的 state 须随受保护 state 带回，不能被覆盖。
     /// </summary>

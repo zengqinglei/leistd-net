@@ -119,6 +119,13 @@ internal static class RemoteTokenAuthenticationExtensions
             options.Events.OnValidatePrincipal = context => context.HttpContext.RequestServices.GetRequiredService<ResourceSessionRefresher>().ValidateAsync(context);
             options.Events.OnRedirectToLogin = context => { context.Response.StatusCode = 401; return Task.CompletedTask; };
             options.Events.OnRedirectToAccessDenied = context => { context.Response.StatusCode = 403; return Task.CompletedTask; };
+            // 会话由 OIDC 登录签发，存入票据并写出 Cookie 之后才算登录成功。OIDC 处理器在 OnTokenValidated 之后还要校验
+            // nonce 等参数，在那里清除的话，后面失败时也会连带删掉标记
+            options.Events.OnSignedIn = context =>
+            {
+                ResourceSignOutMarker.Clear(context.HttpContext);
+                return Task.CompletedTask;
+            };
         })
         .AddOpenIdConnect(AuthenticationSchemeNames.OpenIdConnect, options =>
         {
@@ -173,7 +180,6 @@ internal static class RemoteTokenAuthenticationExtensions
                 context.Principal = await ResourceSessionRefresher.ValidateAccessTokenAsync(context.HttpContext,
                     context.TokenEndpointResponse!.AccessToken, context.HttpContext.RequestAborted);
                 context.Properties!.IsPersistent = false;
-                ResourceSignOutMarker.Clear(context.HttpContext);
             };
             // 登录挑战用官方默认的 302（参数本可公开）；只有退出以自动提交的表单 POST 发往 Identity，
             // id_token_hint 不进地址栏、历史记录与 Referer

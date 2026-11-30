@@ -23,7 +23,7 @@ Resource 浏览器会话（`ResourceBrowserSession`）的 `POST /api/v1/auth/log
 
 1. Given 同一浏览器两个标签页已登录，When A 发起退出，B 在 A 清掉本地会话后、end-session 完成前因 401 自动登录，Then B 被要求在 Identity 重新认证（不静默放行），退出完成后 `/me` 返回 401。
 2. Given 已显式退出，When end-session 未完成（Identity 不可达、中途关闭标签页或放弃确认页），Then 本地会话已失效；之后本浏览器发起的下一次登录强制交互。
-3. Given 退出后重新交互登录成功，Then 标记清除，此后会话过期引起的自动登录恢复 SSO 静默放行。
+3. Given 退出后重新交互登录成功（会话签发成功），Then 标记清除，此后会话过期引起的自动登录恢复 SSO 静默放行；Given 登录在 token 校验之后失败（如 nonce 不符），Then 标记保留。
 4. Given 未曾显式退出（如会话自然过期），Then 登录挑战不带 `prompt=login`，行为与现状一致。
 5. Identity 自身（`LocalIdentity` 管理端）的退出在同一请求内结束服务端会话并删 Cookie，而这个会话就是 SSO 会话，不存在间隙，不改。
 
@@ -31,7 +31,7 @@ Resource 浏览器会话（`ResourceBrowserSession`）的 `POST /api/v1/auth/log
 
 - **退出**（`ResourceAuthController.LogoutAsync`）：保持先 `SignOutAsync(SessionCookie)`，同时写入「已显式退出」标记 Cookie，再照常走 OIDC end-session。
 - **登录挑战**（`OnRedirectToIdentityProvider`）：请求带标记时设 `prompt=login`。Identity 的 `ConnectController` 已按 `prompt=login` 要求本次请求的重新认证证明，不需要改。
-- **清除**：`OnTokenValidated` 成功后删除标记。
+- **清除**：会话 Cookie 签发成功后（`OnSignedIn`）删除标记。OIDC 处理器在 `OnTokenValidated` 之后还会校验 nonce 等参数，在那里删除的话，后续校验失败时标记也会被连带删掉（PR #335 修正）。
 - **标记 Cookie**：HttpOnly、Path `/`、SameSite=Lax；非开发环境按现有会话 Cookie 的命名方式加 `__Host-` 前缀；不含个人信息，值只用来表示存在。须持久化，并且有效期要覆盖 Identity「保持登录」的最长档（`KeepSignedInDays` 上限 365 天），否则浏览器关闭后标记先于 SSO 消失。具体有效期由实施时核对后决定。
 - **不做**：前端跨标签页通知；把清本地挪到退出回调；后通道登出。后通道登出解决的是多个依赖方之间的单点登出，与本间隙无关；需要时另立项。
 
