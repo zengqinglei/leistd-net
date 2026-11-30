@@ -7,6 +7,9 @@
     "IncludeNotifications": {
       "longName": "include-notifications"
     },
+    "IncludeWebhooks": {
+      "longName": "include-webhooks"
+    },
     "IncludeExternalLogin": {
       "longName": "include-external-login"
     },
@@ -30,6 +33,12 @@
     },
     "Ci": {
       "longName": "ci"
+    },
+    "IncludeDistributedEvents": {
+      "longName": "include-distributed-events"
+    },
+    "TenantStaffAccess": {
+      "longName": "tenant-staff-access"
     }
   }
 }

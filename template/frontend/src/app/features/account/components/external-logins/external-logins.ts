@@ -7,6 +7,7 @@ import { lucideLink } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmItemImports } from '@spartan-ng/helm/item';
+import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { finalize } from 'rxjs/operators';
 
@@ -17,7 +18,8 @@ import {
 import { injectReauthentication } from '../../../../core/components/reauthenticate-dialog/reauthentication';
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
-import { SettingContextService } from '../../../../core/settings/setting-context-service';
+import { FullPageNavigationService } from '../../../../core/routing/full-page-navigation-service';
+import { AccountPreferencesService } from '../../../../core/services/account-preferences-service';
 import { formatAppDate } from '../../../../shared/pipes/app-date-pipe';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
@@ -39,6 +41,7 @@ const PROVIDER_LABELS: Record<string, string> = { github: 'GitHub', google: 'Goo
     NgIcon,
     HlmButton,
     HlmSpinner,
+    HlmSkeleton,
     ReauthenticateDialog,
     ...HlmItemImports,
     //#if (IncludeLocalization)
@@ -53,8 +56,9 @@ const PROVIDER_LABELS: Record<string, string> = { github: 'GitHub', google: 'Goo
 })
 export class ExternalLogins {
   private readonly accountService = inject(AccountService);
+  private readonly fullPage = inject(FullPageNavigationService);
   private readonly confirmService = inject(ConfirmService);
-  private readonly settingContext = inject(SettingContextService);
+  private readonly accountPreferences = inject(AccountPreferencesService);
   //#if (IncludeLocalization)
   private readonly transloco = inject(TranslocoService);
   //#else
@@ -89,8 +93,8 @@ export class ExternalLogins {
         ? formatAppDate(
             p.link.creationTime,
             'date',
-            this.settingContext.timeZone(),
-            this.settingContext.displayLocale(),
+            this.accountPreferences.timeZone(),
+            this.accountPreferences.displayLocale(),
           )
         : '',
       // 没有密码时最后一个绑定就是唯一的登录方式
@@ -107,14 +111,17 @@ export class ExternalLogins {
     this.loadFailed.set(false);
     this.accountService.getExternalLogins().subscribe({
       next: (data) => this.data.set(data),
-      error: () => this.loadFailed.set(true),
+      error: (error) => {
+        if (this.data() === null) this.loadFailed.set(true);
+        else this.showError(error);
+      },
     });
   }
 
   protected link(provider: string): void {
     this.busy.set(provider);
     try {
-      window.location.href = this.accountService.getExternalLinkUrl(provider);
+      this.fullPage.assign(this.accountService.getExternalLinkUrl(provider));
     } catch (error) {
       this.busy.set(null);
       this.showError(error);
@@ -159,7 +166,11 @@ export class ExternalLogins {
   private unlinkConfirmed(provider: string, id: string, proof?: ReauthenticationProof): void {
     this.busy.set(provider);
     this.accountService
-      .unlinkExternalLogin(id, { password: proof?.password, twoFactorCode: proof?.twoFactorCode })
+      .unlinkExternalLogin(id, {
+        password: proof?.password,
+        twoFactorCode: proof?.twoFactorCode,
+        passkey: proof?.passkey,
+      })
       .pipe(
         finalize(() => {
           if (!this.reauth.visible()) this.busy.set(null);

@@ -3,14 +3,20 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
+import { provideErrorStateMatcher } from '@spartan-ng/brain/forms';
 import { of, throwError } from 'rxjs';
 
-import { Register } from './register';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing';
 //#endif
 import { SecurityConfigService } from '../../../../core/services/security-config-service';
+import {
+  renderSubmission,
+  rejectedField,
+} from '../../../../core/validation/form-submission.testing';
+import { SubmitErrorStateMatcher } from '../../../../core/validation/submit-error-state-matcher';
 import { AccountService } from '../../services/account-service';
+import { Register } from './register';
 
 import type { MockedObject } from 'vitest';
 
@@ -70,6 +76,7 @@ describe('Register', () => {
     await TestBed.configureTestingModule({
       imports: [Register],
       providers: [
+        provideErrorStateMatcher(SubmitErrorStateMatcher),
         provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
@@ -121,6 +128,23 @@ describe('Register', () => {
     queryParams = {};
     captchaResponse = () =>
       of({ captchaToken: 'token-1', captchaImageBase64: 'data:image/png;base64,' });
+  });
+
+  it('keeps registration errors hidden on blur and reveals them on submission', async () => {
+    await setUp();
+    const host = fixture.nativeElement as HTMLElement;
+    const input = host.querySelector<HTMLInputElement>('input')!;
+    input.focus();
+    input.blur();
+    await fixture.whenStable();
+    const errors = () =>
+      Array.from(host.querySelectorAll<HTMLElement>('hlm-field-error')).filter(
+        (error) => !error.hidden,
+      );
+    expect(errors()).toHaveLength(0);
+    await renderSubmission(fixture, () => component.onSubmit());
+    expect(errors().length).toBeGreaterThan(0);
+    expect(accountService.register).not.toHaveBeenCalled();
   });
 
   it('does not submit the registration request when the form is invalid', async () => {
@@ -342,4 +366,52 @@ describe('Register', () => {
     );
     //#endif
   });
+
+  it('review R1 focuses local and server registration fields after trimming', async () => {
+    await setUp();
+    await renderSubmission(fixture, () => component.onSubmit());
+    expect(document.activeElement?.id).toBe('email');
+    component.registerForm.email().value.set('  alice@example.com  ');
+    component.registerForm.username().value.set('  alice  ');
+    component.registerForm.password().value.set(' Password123! strong ');
+    component.registerForm.captchaCode().value.set('abcd');
+    accountService.register.mockReturnValue(throwError(() => rejectedField('Email')));
+    await renderSubmission(fixture, () => component.onSubmit());
+    expect(accountService.register.mock.calls[0][0]).toMatchObject({
+      email: 'alice@example.com',
+      username: 'alice',
+      password: ' Password123! strong ',
+    });
+    expect(document.activeElement?.id).toBe('email');
+  });
+  //#if (Email)
+  it.each(['missing', 'expired'])(
+    'review R1 shows and focuses a %s registration challenge',
+    async (state) => {
+      await setUp(true);
+      component.registerForm.email().value.set('alice@example.com');
+      component.registerForm.username().value.set('alice');
+      component.registerForm.password().value.set('Password123! strong');
+      component.registerForm.captchaCode().value.set('abcd');
+      component.registerForm.emailVerificationCode().value.set('123456');
+      if (state === 'expired')
+        component['emailVerificationChallenge'].set({
+          challengeId: 'expired',
+          email: 'alice@example.com',
+          expiresAt: Date.now() - 1,
+        });
+      await renderSubmission(fixture, () => component.onSubmit());
+      expect(accountService.register).not.toHaveBeenCalled();
+      expect(document.activeElement?.id).toBe('emailVerificationCode');
+      expect(component.registerForm.emailVerificationCode().errors()[0].message).toBeTruthy();
+      expect(
+        (
+          document
+            .getElementById('emailVerificationCode')!
+            .closest('[data-slot="field"]') as HTMLElement
+        ).textContent,
+      ).toContain(component.registerForm.emailVerificationCode().errors()[0].message);
+    },
+  );
+  //#endif
 });

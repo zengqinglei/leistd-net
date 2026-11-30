@@ -4,17 +4,17 @@
 
 - API 表达资源和业务动作，不暴露内部实现细节；请求、响应、错误格式保持一致。
 - 所有破坏性操作必须具备认证、授权、审计和幂等策略；认证与权限规则见 [认证与授权](auth.md)。
-- 删除不存在的资源（本地或外部）视为成功：按 [§2.2](#22-空响应) 的空响应返回（业务接口 200，框架组件端点 204）、不写操作记录，见[通用约定 §3.6](./coding-common.md#36-删除幂等且保留真实失败)。
+- 删除不存在的本地或外部资源按 [§2.2](#22-空响应) 返回成功，不写操作记录。 [通用约定 §3.6](./coding-common.md#36-删除幂等且保留真实失败)
 
 ## 2. 响应格式
 
-**成功直接返回业务对象（裸对象，不包裹），失败统一返回 RFC 9457 `ProblemDetails`**（§2.4）。该风格由 Leistd 框架的全局异常处理（`Leistd.ExceptionHandling.AspNetCore`）落地，不在 Controller 里包 `Ok(...)` 或自定义 `{success,data}` 信封。
+**成功直接返回业务对象**，Controller 不包 `Ok(...)` 或 `{success,data}`。失败由 `Leistd.ExceptionHandling.AspNetCore` 统一返回 RFC 9457 `ProblemDetails`（§2.4）。
 
 > JSON 序列化：属性 camelCase、忽略 null 值、枚举序列化为 camelCase 字符串且不收数字；查询串里的分类取值同样写 camelCase（见[通用约定 §3.8](./coding-common.md#38-枚举只在边界转换)）。
 
 ### 2.1 成功响应
 
-直接返回业务对象，HTTP 200：Controller 返回 `Task<TOutputDto>`，无 I/O 时可同步返回 DTO。
+HTTP 200：Controller 返回 `Task<TOutputDto>`，无 I/O 时可同步返回 DTO。
 
 ### 2.2 空响应
 
@@ -28,10 +28,11 @@
 ### 2.3 分页响应
 
 分页查询返回 `PagedResult<T>`，HTTP 200，固定字段 `totalCount` + `items`。
+列表项只含有上界的字段和摘要，无上界字段按 id 获取单资源详情。 [Google AIP-157](https://google.aip.dev/157#view-enumeration)
 
 ### 2.4 错误响应
 
-失败统一返回 RFC 9457 `ProblemDetails`（`application/problem+json`），由框架全局异常处理（`BusinessExceptionHandler`）产出。业务错误带稳定错误码 `code` 与公开文案 `detail`；输入校验、未预期异常、上游故障等协议层失败的契约就是 HTTP 状态码（RFC 9457 §4），只带本地化 `title` 与 `traceId`（校验另带 `errors`），不带 `code` 与 `detail`。
+媒体类型 `application/problem+json`（框架 `BusinessExceptionHandler` 产出）。业务错误带稳定错误码 `code` 与公开文案 `detail`；输入校验、未预期异常、上游故障等协议层失败的契约就是 HTTP 状态码（RFC 9457 §4），只带本地化 `title` 与 `traceId`（校验另带 `errors`），不带 `code` 与 `detail`。
 
 | 字段 | 类型 | 说明（`status`、`instance` 照 RFC 9457） |
 | --- | --- | --- |
@@ -132,15 +133,15 @@
 
 ## 5. 分页规范
 
-分页查询使用 `offset/limit` 偏移分页（与 `PageRequest` 一致），不使用 `page/pageSize`。下表为基础默认值；业务 DTO 可以派生并覆写属性默认值或校验特性，接口须说明自己的边界。
+分页沿用 `PageRequest` 的 `offset/limit`，不使用 `page/pageSize`。派生 DTO 可覆写默认值或校验特性，接口须说明边界。
 
-业务列表遵循本节；组件列表以对应组件契约为准，租户、操作记录、通知的分页当前采用固定排序（创建时间倒序、同刻按 Id 倒序），不提供 `sorting`。
+组件列表以组件契约为准。租户、操作记录和通知按创建时间倒序，同刻按 Id 倒序，无 `sorting`。
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- | --- |
 | offset | number | 否 | 0 | 起始偏移量，从 0 开始；**小于 0 返回 400** |
 | limit | number | 否 | 10 | 每页数量；**取值范围 1 ~ 1000，越界返回 400** |
-| keyword | string | 否 | 空 | 搜索关键字 |
+| keyword | string | 否 | 空 | 搜索关键字，不区分大小写的包含匹配 |
 | sorting | string | 否 | 空 | Dynamic LINQ 排序表达式，如 `name asc`、`creationTime desc, id asc`；空白使用接口默认排序 |
 
 后端用 `System.Linq.Dynamic.Core` 的 `OrderBy(string)` 解析，不自写解析器或通用字段白名单，不放宽库的默认限制；属性名忽略大小写，支持嵌套路径（如 `lastLogin.Time`）与多字段，方向省略时升序。前端把显示字段转换为查询属性路径。限制敏感属性等业务排序规则由所属模块 `Validators/` 的验证器在查询执行前判定并返回业务错误（显式注册，遍历整个排序选择器，含嵌套成员、条件和方法参数；如用户验证器拒绝按凭据字段排序，返回 400），前端配置不能替代。
@@ -153,8 +154,6 @@
 
 ## 6. HTTP 方法与路由规范
 
-对外接口统一以 `/api/v1/` 开头。
-
 | 操作 | 方法 | 路由 | 后端方法名建议 |
 | --- | --- | --- | --- |
 | 分页查询 | GET | `/api/v1/{resource}` | `GetPagedListAsync` |
@@ -164,6 +163,8 @@
 | 局部更新 | PATCH | `/api/v1/{resource}/{id}` | `PatchAsync` |
 | 删除 | DELETE | `/api/v1/{resource}/{id}` | `DeleteAsync` |
 | 非 CRUD 动作 | POST | `/api/v1/{resource}/{id}/{action}` | 与动作同名 |
+
+`PATCH` 请求体按 JSON 合并补丁（RFC 7396）：缺省字段不变，`null` 即清除；全部校验通过后一次写入，未知字段拒绝。
 
 ### 6.1 批量操作与统计
 

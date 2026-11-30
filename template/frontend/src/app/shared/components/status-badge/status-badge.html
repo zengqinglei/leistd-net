@@ -1,0 +1,49 @@
+@if (reason(); as description) {
+  <ng-template #badge>
+    <span hlmBadge appStatusDot class="whitespace-nowrap" [variant]="variant()">
+      {{ label() }}
+      <ng-icon name="lucideInfo" data-icon="inline-end" aria-hidden="true" />
+    </span>
+  </ng-template>
+
+  @if (coarsePointer()) {
+    <hlm-popover align="start" [sideOffset]="4" [autoFocus]="false">
+      <button
+        type="button"
+        hlmPopoverTrigger
+        class="focus-visible:ring-ring/50 inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-4xl outline-none focus-visible:ring-[3px]"
+        data-testid="status-badge-reason"
+        [attr.aria-describedby]="reasonId"
+        (click)="$event.stopPropagation()"
+      >
+        <ng-container [ngTemplateOutlet]="badge" />
+      </button>
+      <hlm-popover-content
+        *hlmPopoverPortal
+        class="w-fit max-w-64 px-3 py-2 text-start wrap-anywhere whitespace-pre-line"
+        [appPopoverAria]="label()"
+      >
+        {{ description }}
+      </hlm-popover-content>
+    </hlm-popover>
+  } @else {
+    <button
+      type="button"
+      class="focus-visible:ring-ring/50 inline-flex cursor-help items-center rounded-4xl outline-none focus-visible:ring-[3px]"
+      data-testid="status-badge-reason"
+      [hlmTooltip]="tooltip"
+      [attr.aria-describedby]="reasonId"
+      (click)="$event.stopPropagation()"
+    >
+      <ng-container [ngTemplateOutlet]="badge" />
+    </button>
+    <ng-template #tooltip>
+      <span class="block max-w-64 text-start wrap-anywhere whitespace-pre-line">{{
+        description
+      }}</span>
+    </ng-template>
+  }
+  <span class="sr-only" [id]="reasonId">{{ description }}</span>
+} @else {
+  <span hlmBadge appStatusDot class="whitespace-nowrap" [variant]="variant()">{{ label() }}</span>
+}

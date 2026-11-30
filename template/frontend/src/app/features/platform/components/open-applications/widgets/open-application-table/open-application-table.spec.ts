@@ -10,7 +10,6 @@ import { SortingState } from '@tanstack/angular-table';
 import { BehaviorSubject } from 'rxjs';
 import { page, userEvent } from 'vitest/browser';
 
-import { OpenApplicationTable } from './open-application-table';
 //#if (IncludeLocalization)
 import globalEn from '../../../../../../../../public/i18n/en.json';
 import openAppEn from '../../../../../../../../public/i18n/openApp/en.json';
@@ -25,6 +24,7 @@ import {
 } from '../../../../../../shared/utils/coarse-pointer.testing';
 import { expectAriaSortOnSortedHeaderOnly } from '../../../../../../shared/utils/table-sorting.testing';
 import { OpenApplicationOutputDto } from '../../../../dtos/open-application.dto';
+import { OpenApplicationTable } from './open-application-table';
 
 /** 开放应用表格在最窄一档的身份信息：主列截断名称与 Client ID，展开详情补全文。 */
 describe('OpenApplicationTable', () => {
@@ -374,10 +374,9 @@ describe('OpenApplicationTable', () => {
     expect(security).toHaveLength(2);
     expect(security.every((badge) => getComputedStyle(badge).display !== 'none')).toBe(true);
   });
-  it('shows the active row write on its closed action menu without locking other rows', async () => {
+  it('keeps row action menus enabled with stable icons', async () => {
     fixture.componentRef.setInput('applications', [application('1'), application('2')]);
     fixture.componentRef.setInput('canDelete', true);
-    fixture.componentRef.setInput('deletingId', '1');
     fixture.detectChanges();
     for (const block of await fixture.getDeferBlocks())
       await block.render(DeferBlockState.Complete);
@@ -388,10 +387,9 @@ describe('OpenApplicationTable', () => {
       ),
     );
     expect(buttons.length).toBe(2);
-    expect(buttons[0].disabled).toBe(true);
-    expect(buttons[0].querySelector('hlm-spinner')).not.toBeNull();
+    expect(buttons[0].disabled).toBe(false);
+    expect(buttons[0].querySelector('hlm-spinner')).toBeNull();
     expect(buttons[1].disabled).toBe(false);
-    fixture.componentRef.setInput('deletingId', null);
     fixture.detectChanges();
     expect(buttons[0].disabled).toBe(false);
   });

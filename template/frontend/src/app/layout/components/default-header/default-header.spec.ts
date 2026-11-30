@@ -3,6 +3,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   createEnvironmentInjector,
+  DestroyRef,
   //#if (IncludeLocalization)
   effect,
   //#endif
@@ -16,8 +17,8 @@ import { RouterTestingHarness } from '@angular/router/testing';
 //#if (IncludeLocalization)
 import { translateSignal, TranslocoService } from '@jsverse/transloco';
 //#endif
+import { page, userEvent } from 'vitest/browser';
 
-import { DefaultHeader } from './default-header';
 //#if (IncludeLocalization)
 import { LanguageSwitcher } from '../../../core/components/language-switcher/language-switcher';
 //#endif
@@ -38,6 +39,7 @@ import { DefaultSidebar } from '../default-sidebar/default-sidebar';
 import { Notifications } from '../notifications/notifications';
 //#endif
 import { UserMenu } from '../user-menu/user-menu';
+import { DefaultHeader } from './default-header';
 
 /**
  * 页面标题只在带页头的布局里设置；离开布局（去登录页、落地页）时页头负责清掉，
@@ -67,11 +69,13 @@ describe('DefaultHeader page title', () => {
     scope.runInContext(() => new DefaultHeader());
 
     layout.title.set('Users');
+    layout.trail.set([{ label: 'Tenants', link: '/platform/tenants' }]);
     expect(layout.title()).toBe('Users');
 
     scope.destroy();
 
     expect(layout.title()).toBe('');
+    expect(layout.trail()).toEqual([]);
   });
 });
 
@@ -101,6 +105,21 @@ class UsersPage {
 class RolesPage {
   constructor() {
     inject(LayoutService).title.set('Roles');
+  }
+}
+
+/** 嵌套页：与真实页面同一写法设置上级，离开时清空。 */
+@Component({
+  selector: 'app-test-user-detail-page',
+  template: '<h2>Content</h2>',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class UserDetailPage {
+  constructor() {
+    const layout = inject(LayoutService);
+    layout.trail.set([{ label: 'Users', link: '/workspace/users' }]);
+    layout.title.set('User detail');
+    inject(DestroyRef).onDestroy(() => layout.trail.set([]));
   }
 }
 
@@ -155,6 +174,7 @@ describe('Layout page heading', () => {
             component: WorkspaceLayout,
             children: [
               { path: 'users', component: UsersPage },
+              { path: 'users/detail', component: UserDetailPage },
               { path: 'untitled', component: UntitledPage },
             ],
           },
@@ -223,6 +243,30 @@ describe('Layout page heading', () => {
     await visit(harness, '/workspace/untitled');
     expect(headings(harness)).toEqual(['h2 Content']);
   });
+
+  it('shows the breadcrumb above the topbar content only for nested pages', async () => {
+    const harness = await setUp();
+    const host = harness.fixture.nativeElement as HTMLElement;
+    // 顶栏页头里没有面包屑，正文上方的面包屑只在设了上级时出现
+    await visit(harness, '/workspace/users');
+    expect(host.querySelector('app-page-breadcrumb')).toBeNull();
+
+    await visit(harness, '/workspace/users/detail');
+    const crumb = host.querySelector('app-page-breadcrumb')!;
+    expect(crumb.closest('header')).toBeNull();
+    expect(crumb.querySelector('[data-testid="breadcrumb-parent"] a')!.getAttribute('href')).toBe(
+      '/workspace/users',
+    );
+    expect(crumb.querySelector('[data-slot="breadcrumb-page"]')!.textContent!.trim()).toBe(
+      'User detail',
+    );
+    // 与正文同在纵向 flex 列里：面包屑只占一行，正文拿走其余高度（宿主带 flex-1 时会和正文平分）
+    expect(crumb.getBoundingClientRect().height).toBeLessThan(64);
+
+    // 嵌套页离开时清空上级，回到一级页面不留旧上级
+    await visit(harness, '/workspace/users');
+    expect(host.querySelector('app-page-breadcrumb')).toBeNull();
+  });
   //#if (IncludeLocalization)
 
   it('follows the active language', async () => {
@@ -237,6 +281,9 @@ describe('Layout page heading', () => {
   //#endif
 
   it('leaves sheet and dialog names to their own titles', async () => {
+    // 导航抽屉的触发器只在窄屏显示
+    await page.viewport(390, 844);
+    onTestFinished(() => page.viewport(1280, 800));
     const harness = await setUp();
     await visit(harness, '/workspace/users');
     const host = harness.fixture.nativeElement as HTMLElement;
@@ -246,7 +293,9 @@ describe('Layout page heading', () => {
       body.ownerDocument.getElementById(overlay.getAttribute('aria-labelledby')!)?.textContent;
 
     // 窄屏导航抽屉
-    host.querySelector<HTMLButtonElement>('[data-testid="workspace-nav-trigger"]')!.click();
+    await userEvent.click(
+      host.querySelector<HTMLButtonElement>('[data-testid="workspace-nav-trigger"]')!,
+    );
     await vi.waitFor(() => expect(body.querySelector('[role="dialog"]')).not.toBeNull());
     const sheet = body.querySelector('[role="dialog"]')!;
     expect(nameOf(sheet)?.trim()).toBe(sheet.querySelector('h2')!.textContent!.trim());

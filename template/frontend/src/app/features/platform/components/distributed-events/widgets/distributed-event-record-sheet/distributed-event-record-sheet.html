@@ -1,0 +1,331 @@
+<!--#if (IncludeLocalization)-->
+<ng-container *transloco="let t">
+<!--#else-->
+<ng-container>
+<!--#endif-->
+  <hlm-sheet side="right" [state]="recordId() ? 'open' : 'closed'" (closed)="closeDetail()">
+    <hlm-sheet-content
+      *hlmSheetPortal
+      class="data-[side=right]:w-full data-[side=right]:sm:max-w-2xl"
+      [closeLabel]="t('distributedEvents.close')"
+      data-testid="event-detail"
+    >
+      <div hlmSheetHeader class="border-b pe-12">
+        <div class="flex min-w-0 items-start justify-between gap-3">
+          <div class="flex min-w-0 flex-col gap-2">
+            <div class="flex min-w-0 flex-wrap items-center gap-2">
+              <h2 hlmSheetTitle class="min-w-0 wrap-anywhere font-mono text-base">
+                {{
+                  detail()?.record?.eventName ||
+                    catalogDetail()?.eventName ||
+                    t('distributedEvents.details')
+                }}
+              </h2>
+              @if (detail(); as current) {
+                <span
+                  hlmBadge
+                  appStatusDot
+                  [variant]="badge(current.record)"
+                  data-testid="event-detail-status"
+                  >{{ t(stateLabel(current.record)) }}</span
+                >
+              }
+              @if (catalogDetail(); as catalog) {
+                @if (catalog.outgoing) {
+                  <span hlmBadge variant="outline">{{ t('distributedEvents.outgoing') }}</span>
+                }
+                @if (catalog.incoming) {
+                  <span hlmBadge variant="secondary">{{ t('distributedEvents.incoming') }}</span>
+                }
+              }
+            </div>
+            @if (detail(); as current) {
+              <div
+                class="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs"
+                data-testid="event-detail-meta"
+              >
+                <span class="whitespace-nowrap">{{ t('distributedEvents.view.' + view()) }}</span>
+                <span aria-hidden="true">·</span>
+                <span class="whitespace-nowrap tabular-nums">{{
+                  t('distributedEvents.recordId', { id: current.record.id })
+                }}</span>
+                @if (current.record.eventId) {
+                  <span aria-hidden="true">·</span>
+                  <span class="flex min-w-0 items-center gap-1">
+                    <code class="min-w-0 font-mono break-all">{{ current.record.eventId }}</code>
+                    <button
+                      hlmBtn
+                      variant="ghost"
+                      size="icon-xs"
+                      class="shrink-0"
+                      [attr.aria-label]="t('distributedEvents.copyId')"
+                      [hlmTooltip]="t('distributedEvents.copyId')"
+                      (click)="clipboard.copy(current.record.eventId!)"
+                    >
+                      <ng-icon [name]="clipboard.copied() ? 'lucideCheck' : 'lucideCopy'" />
+                    </button>
+                  </span>
+                }
+              </div>
+            }
+          </div>
+          @if (detail(); as current) {
+            @if (canManage() && (recoverable(current.record) || discardable(current.record))) {
+              <div class="flex shrink-0 items-center gap-2">
+                @if (recoverable(current.record)) {
+                  <button
+                    hlmBtn
+                    size="sm"
+                    [disabled]="busy()"
+                    (click)="recover.emit({ record: current.record, discard: false })"
+                  >
+                    <ng-icon name="lucideRotateCw" data-icon="inline-start" />
+                    {{ t('distributedEvents.action.' + action()) }}
+                  </button>
+                }
+                <!-- 破坏性的丢弃收进菜单，放在分隔线之后 -->
+                @if (discardable(current.record)) {
+                  <button
+                    hlmBtn
+                    variant="outline"
+                    size="icon-sm"
+                    align="end"
+                    data-testid="event-detail-more"
+                    [attr.aria-label]="t('distributedEvents.moreActions')"
+                    [hlmTooltip]="t('distributedEvents.moreActions')"
+                    [hlmDropdownMenuTrigger]="recordMenu"
+                  >
+                    <ng-icon name="lucideEllipsis" />
+                  </button>
+                  <ng-template #recordMenu>
+                    <hlm-dropdown-menu>
+                      <hlm-dropdown-menu-group>
+                        <button hlmDropdownMenuItem (click)="copyRecordId(current.record.id)">
+                          <ng-icon name="lucideCopy" />
+                          {{ t('distributedEvents.copyRecordId') }}
+                        </button>
+                      </hlm-dropdown-menu-group>
+                      <hlm-dropdown-menu-separator />
+                      <button
+                        hlmDropdownMenuItem
+                        variant="destructive"
+                        [disabled]="busy()"
+                        (click)="recover.emit({ record: current.record, discard: true })"
+                      >
+                        <ng-icon name="lucideTrash2" />
+                        {{ t('distributedEvents.action.discard') }}
+                      </button>
+                    </hlm-dropdown-menu>
+                  </ng-template>
+                }
+              </div>
+            }
+          }
+        </div>
+        <p hlmSheetDescription class="sr-only">{{ t('distributedEvents.detailHelp') }}</p>
+      </div>
+      <div
+        class="relative flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4"
+        data-testid="event-detail-body"
+        [attr.aria-busy]="detailLoading() && detail() ? true : null"
+      >
+        <!-- 详情首次加载用表单形骨架占住正文；失败在同一位置给原因和重试。
+        重取同一条记录时保留已显示的内容并标忙，失败时在内容上方提示 -->
+        @if (detailLoading() && !detail()) {
+          <app-dialog-loading />
+        } @else if (detailError(); as error) {
+          <div role="alert" class="flex flex-col items-start gap-3 text-sm">
+            <p>{{ error }}</p>
+            <button
+              hlmBtn
+              variant="outline"
+              size="sm"
+              type="button"
+              data-testid="event-detail-retry"
+              (click)="retryDetail()"
+            >
+              {{ t('common.retry') }}
+            </button>
+          </div>
+        }
+        @if (catalogDetail(); as item) {
+          <section class="flex flex-col gap-3">
+            <h3 class="border-b pb-3 text-sm font-semibold">
+              {{ t('distributedEvents.overview') }}
+            </h3>
+            <dl class="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+              @for (field of catalogFields(); track field[0]) {
+                <dt class="text-muted-foreground">
+                  {{ t('distributedEvents.field.' + field[0]) }}
+                </dt>
+                <dd class="min-w-0 wrap-anywhere">
+                  {{
+                    isDate(field[0]) && field[1]
+                      ? ($any(field[1]) | appDate: 'full' : displayTimeZone() : displayLocale())
+                      : fieldValue(field[1])
+                  }}
+                </dd>
+              }
+            </dl>
+          </section>
+          <section class="flex flex-col gap-3">
+            <h3 class="border-b pb-3 text-sm font-semibold">
+              {{ t('distributedEvents.relatedRecords') }}
+            </h3>
+            <ul class="flex flex-col divide-y rounded-md border" data-testid="event-catalog-links">
+              @for (link of catalogLinks(); track link.labelKey) {
+                <li class="flex items-center justify-between gap-3 px-3 py-1.5 text-sm">
+                  <span class="flex min-w-0 items-center gap-2">
+                    <span class="truncate">{{ t(link.labelKey) }}</span>
+                    <span class="text-muted-foreground tabular-nums">{{ link.count }}</span>
+                  </span>
+                  @if (link.count > 0) {
+                    <button
+                      hlmBtn
+                      variant="link"
+                      size="sm"
+                      class="shrink-0"
+                      [attr.aria-label]="
+                        t(link.labelKey) + ' · ' + t('distributedEvents.viewRecords')
+                      "
+                      (click)="jump(link.view, link.status, item.eventName)"
+                    >
+                      {{ t('distributedEvents.viewRecords') }}
+                    </button>
+                  }
+                </li>
+              }
+            </ul>
+          </section>
+        }
+        @if (detail(); as detail) {
+          @if (attention(); as notice) {
+            <div hlmAlert [variant]="notice.variant" data-testid="event-detail-alert">
+              <ng-icon name="lucideCircleAlert" />
+              <h4 hlmAlertTitle>
+                {{ stateText(notice.state) }} · <span class="font-mono">{{ notice.code }}</span>
+              </h4>
+              <div hlmAlertDescription>
+                @if (notice.diagnostic) {
+                  <p class="wrap-anywhere">{{ notice.diagnostic }}</p>
+                }
+                <p>{{ t(notice.nextKey) }}</p>
+              </div>
+            </div>
+          }
+          <section class="flex flex-col gap-3">
+            <h3 class="border-b pb-3 text-sm font-semibold">
+              {{ t('distributedEvents.overview') }}
+            </h3>
+            <dl class="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+              @for (field of detailFields(); track field[0]) {
+                <dt class="text-muted-foreground">
+                  {{ t('distributedEvents.field.' + field[0]) }}
+                </dt>
+                <dd class="min-w-0 wrap-anywhere">
+                  @if (field[0] === 'status') {
+                    <span hlmBadge appStatusDot [variant]="badge(detail.record)">{{
+                      t(stateLabel(detail.record))
+                    }}</span>
+                  } @else if (field[0] === 'reason') {
+                    <span>{{ reasonLabel($any(field[1])) }}</span><code
+                      class="text-muted-foreground block font-mono text-xs"
+                      >{{ field[1] }}</code
+                    >
+                  } @else {
+                    <span [class.font-mono]="!isDate(field[0])">{{
+                      isDate(field[0]) && field[1]
+                        ? ($any(field[1]) | appDate: 'full' : displayTimeZone() : displayLocale())
+                        : fieldValue(field[1])
+                    }}</span>
+                  }
+                </dd>
+              }
+            </dl>
+          </section>
+          <section class="flex flex-col gap-3">
+            <h3 class="border-b pb-3 text-sm font-semibold">
+              {{ t('distributedEvents.headers') }}
+            </h3>
+            <dl class="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-2 font-mono text-xs">
+              @for (header of detailHeaders(); track header[0]) {
+                <dt class="wrap-anywhere text-muted-foreground">{{ header[0] }}</dt>
+                <dd class="min-w-0 wrap-anywhere">{{ header[1] }}</dd>
+              } @empty {
+                <dd>—</dd>
+              }
+            </dl>
+          </section>
+          @if (detailCoordinates().length) {
+            <section class="flex flex-col gap-3">
+              <h3 class="border-b pb-3 text-sm font-semibold">
+                {{ t('distributedEvents.coordinates') }}
+              </h3>
+              <dl class="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-2 font-mono text-xs">
+                @for (item of detailCoordinates(); track item[0]) {
+                  <dt class="text-muted-foreground wrap-anywhere">{{ item[0] }}</dt>
+                  <dd class="min-w-0 wrap-anywhere">{{ item[1] }}</dd>
+                }
+              </dl>
+            </section>
+          }
+          @if (canManage() && payloadEnabled()) {
+            <section class="flex flex-col gap-3" data-testid="event-payload">
+              <div class="flex min-h-8 items-center justify-between gap-3 border-b pb-3">
+                <h3 class="text-sm font-semibold">
+                  {{
+                    t(
+                      view() === 'rejections'
+                        ? 'distributedEvents.rawBody'
+                        : 'distributedEvents.payload'
+                    )
+                  }}
+                </h3>
+                @if (payload() === null) {
+                  <button
+                    hlmBtn
+                    variant="outline"
+                    size="sm"
+                    [disabled]="payloadLoading()"
+                    (click)="loadPayload()"
+                  >
+                    @if (payloadLoading()) {
+                      <hlm-spinner data-icon="inline-start" />
+                    }
+                    {{ t('distributedEvents.showPayload') }}
+                  </button>
+                } @else {
+                  <button
+                    hlmBtn
+                    variant="ghost"
+                    size="sm"
+                    data-testid="event-copy-payload"
+                    (click)="payloadClipboard.copy(payload()!)"
+                  >
+                    <ng-icon
+                      [name]="payloadClipboard.copied() ? 'lucideCheck' : 'lucideCopy'"
+                      data-icon="inline-start"
+                    />
+                    {{
+                      payloadClipboard.copied()
+                        ? t('distributedEvents.copied')
+                        : t('distributedEvents.copyPayload')
+                    }}
+                  </button>
+                }
+              </div>
+              @if (payload() !== null) {
+                <pre
+                  class="bg-muted w-full overflow-x-auto rounded-md p-3 font-mono text-xs whitespace-pre-wrap break-all"
+                  >{{ payload() }}</pre>
+              }
+              @if (payloadError(); as error) {
+                <p role="alert" class="text-sm">{{ error }}</p>
+              }
+            </section>
+          }
+        }
+      </div>
+    </hlm-sheet-content>
+  </hlm-sheet>
+</ng-container>

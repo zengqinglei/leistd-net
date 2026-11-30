@@ -194,6 +194,8 @@ $gates = @(
     # 错误码闸门随模板分发且不随本地化裁剪；本仓直接跑模板里那一份（脚本根即 template/）
     @{ Name = "错误码规则自检";            Cmd = $pythonCmd; Args = @("template/scripts/check-error-codes.py", "--self-test") }
     @{ Name = "错误码形态、归属与引用";    Cmd = $pythonCmd; Args = @("template/scripts/check-error-codes.py") }
+    @{ Name = "设置分组图标规则自检";      Cmd = $pythonCmd; Args = @("template/scripts/check-setting-group-icons.py", "--self-test") }
+    @{ Name = "设置分组都有导航图标";      Cmd = $pythonCmd; Args = @("template/scripts/check-setting-group-icons.py") }
     # 生成产物上的部署资产核对随 CI 的全部形态生成作业执行；这里只验判据本身
     @{ Name = "部署资产判据自检";          Cmd = $pythonCmd; Args = @("scripts/test-template-generation.py", "--self-test") }
     # 后端路由、前端调用与 Mock 键三方求差；源码上按条件分支取并集
@@ -231,7 +233,7 @@ $gates = @(
     # 源码模式只查路径与链接；命令对照的是条件裁剪后的配置，由矩阵在生成产物上以 --root 执行
     @{ Name = "文档引用规则自检";          Cmd = $pythonCmd; Args = @("scripts/check-doc-references.py", "--self-test") }
     @{ Name = "文档引用存在性";            Cmd = $pythonCmd; Args = @("scripts/check-doc-references.py") }
-    # --check 先跑脚本自带的反例自检（删掉伴随或按任务必读文件必须报出），再比对五类任务的上限
+    # --check 先跑脚本自带的夹具自检，再按生成后的内容（全部参数组合取最重）比对常驻部分与五类任务的上限
     @{ Name = "模板规范读取成本不超上限";  Cmd = $pythonCmd; Args = @("scripts/measure-template-read-cost.py", "--check") }
 )
 

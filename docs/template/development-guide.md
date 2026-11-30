@@ -43,6 +43,8 @@
 | `IncludeEmail` | true | 本地口令身份 |
 | `IncludeOperationRecords` | true | 全部角色，控制内置历史产品；关闭后保留安全行为日志 |
 | `IncludeNotifications` | false | 全部角色，独立于业务实时能力 |
+| `IncludeWebhooks` | false | 全部角色，出站 Webhook；本地身份另带示例事件，不与其他参数交叉 |
+| `IncludeDistributedEvents` | false | 全部角色，持久分布式事件与后台管理；默认 RabbitMQ |
 | `IncludeExternalLogin` | false | 本地口令身份 |
 | `IncludeLocalization` | false | 全部角色，前端载荷还要求有效前端存在 |
 
@@ -114,15 +116,17 @@ export const next = 1;
 
 档位与覆盖口径：`full` 档在合入后与每次放行前执行全部登记场景，登记场景覆盖全部可达条件行和有效能力两两取值，高阶交互由关键场景与真实端到端补齐；`core` 档是 PR 的代表场景，PR 只承担[增量保证](./quality-assurance.md#pr-增量保证)，执行规则见[模板矩阵](./quality-assurance.md#模板矩阵)。修改条件块或 `template.json` 前，按[本地验证配方](../framework/quality-assurance.md#本地验证配方)用选择器算出场景做 `-GenerateOnly`。
 
-登记 `Verify` 的场景（有/无前端、开/关本地化、三种 `Ci`）在完整阶段直接运行生成项目的 `verify.ps1` 完成构建与测试，矩阵补运行时冒烟、spec 发现范围与产物断言；其余场景与按前后端拆分的阶段由矩阵逐步执行。`verify -Fast` 是生成项目的本地快速检查（静态脚本、构建、单元测试与 lint），矩阵只用默认模式。每个场景都核对 `verify -List` 的两种模式：默认模式与矩阵阶段一致，`-Fast` 恰好是其中静态检查、还原、构建与风格检查、单元测试项目和前端 lint 组成的子序列，两处步骤不会漂移。`verify` 在构建之后含 `backend-format`（`dotnet format style --verify-no-changes --no-restore --diagnostics IDE0001 IDE0002`，补上构建期不执行的两条风格规则，`-Fast` 同样执行），但不含生产依赖审计：生成项目的 CI 在锁文件变化、定时和手动时单独运行（`npm audit --omit=dev --audit-level=high --package-lock-only`，有限重试），矩阵不审计依赖，由"前端依赖审计"作业（`scripts/audit-frontend-dependencies.ps1`）按计划字段 `DependencyAudit` 执行，规则见 [CI 与发布闸门](../framework/ci-release-gates.md)；测试诊断闸门在每个场景的生成检查中执行，不论是否走 `verify`。
+登记 `Verify` 的场景（有/无前端、开/关本地化、三种 `Ci`）在完整阶段直接运行生成项目的 `verify.ps1` 完成构建与测试，矩阵补运行时冒烟、spec 发现范围与产物断言；其余场景与按前后端拆分的阶段由矩阵逐步执行。矩阵用默认模式，并核对 `verify -List` 中完整模式与矩阵阶段一致、`-Fast` 保留静态检查、后端构建与单测、前端 lint 和适用的 E2E 用例发现。两种模式的真实步骤随前端和本地身份条件裁剪。`verify` 在构建之后含 `backend-format`（`dotnet format style --verify-no-changes --no-restore --diagnostics IDE0001 IDE0002`，补上构建期不执行的两条风格规则，`-Fast` 同样执行），但不含生产依赖审计：生成项目的 CI 在锁文件变化、定时和手动时单独运行（`node scripts/audit-dependencies.mjs`，网络错误有限重试），矩阵不审计依赖，由"前端依赖审计"作业（`scripts/audit-frontend-dependencies.ps1`）按计划字段 `DependencyAudit` 执行，规则见 [CI 与发布闸门](../framework/ci-release-gates.md)；测试诊断闸门在每个场景的生成检查中执行，不论是否走 `verify`。
 
-能力参数原始输入共 768 组，有效形态共 320 组。`test-template-generation.py` 分四片运行（`--shard 0|1|2|control`）：三片按序号取模以默认 `Ci` 实际生成全部有效形态，对照片以有无前端两类形态核对 `Ci` 三种取值只改变 CI 文件集合及描述它们的文档，并在每种 `verify.ps1` 产物上核对步骤清单与失败即停；检查资产、JSON、项目结构、迁移与依赖不变量，并以实际生成结果验证角色无效参数的代表性内容等价。随机 UserSecretsId 是唯一排除的非确定性字段。轻量生成不能替代矩阵编译、数据库运行或浏览器验证。
+能力参数原始输入与有效形态规模由共用形态模型计算，运行 `python3 scripts/check-template-scenario-coverage.py --generation-space` 查看。`test-template-generation.py` 按模型配置分片运行（当前 `--shard 0|1|2|3|4|control`）：形态片按序号取模以默认 `Ci` 实际生成全部有效形态，对照片以有无前端两类形态核对其余 `Ci` 取值只改变 CI 文件集合及描述它们的文档，并在每种 `verify.ps1` 产物上核对步骤清单与失败即停；检查资产、JSON、项目结构、迁移与依赖不变量，并以实际生成结果验证角色无效参数的代表性内容等价。随机 UserSecretsId 是唯一排除的非确定性字段。轻量生成不能替代矩阵编译、数据库运行或浏览器验证。
+
+生成项目的 MR/PR 把基准提交传给 `verify -ChangedBase`，路径选择在脚本内执行。选中 E2E 时同时保留前后端构建、前端依赖与 Chromium；纯文档只跑静态检查。对照片以 `-List` 核对改动范围和 E2E 前置，并验证删除、跨目录改名和失败退出码。每轮 JUnit 在 `test-reports/`，两种 CI 在测试失败时也收集本轮报告。
 
 生成检查还验证 TypeScript 相对模块与组件模板/样式资产闭包，防止文件已裁掉但调用方仍引用。词条源码可用模板条件指令包住可选键；源码检查只识别这些指令并校验完整词条集合，不接受普通 JSON 注释或非法内容。全部有效形态的实际词条产物必须是严格 JSON，en/zh 键和占位符逐形态一致；条件结构与符号由独立源码闸门验证。
 
 Standalone 场景专门检验条件独立性：`identity` 与 `resource` 里 `LocalIdentity` 和 `OpenIddictServer` 恰好同真同假，只有 Standalone 形态把两者分开（`core` 档由 `standalone-external-login` 承担）。新增能力时不得只验证 `identity` 和 `resource`。
 
-场景断言分两类，缺一不可：`Present`/`Absent` 与 `RequiredTokens` 证明"留下的是对的那一份"，`ForbiddenTokens` 证明"不该留的没留下"。只查缺失会漏掉"两份都在"的情形。
+场景断言分两类，缺一不可：`Present`/`Absent` 与 `RequiredTokens` 证明"留下的是对的那一份"，`ForbiddenTokens` 证明"不该留的没留下"。只查缺失会漏掉"两份都在"的情形。`ForbiddenTokens` 只扫 `backend/src`、`frontend/src`、`frontend/_mock` 的 `.cs`/`.ts`；词条 JSON 等其他文件的残留用 `ForbiddenFileTokens` 按路径点名（文件必须存在，否则检查无从证明）。
 
 `ForbiddenTokens` **不得为了让场景通过而放宽**——它抓到的每一次都是真残留。若某个词在注释里合法出现，改注释措辞，不改断言。
 
@@ -143,7 +147,9 @@ Identity 形态用 `MapTenantConnections` 映射端点，Resource 形态用 `Lei
 ## 4. Skill 与规范
 
 - Skill、生成项目规范与入口文件的分工以 [三层交付与 AI 协作](../architecture/collaboration-scenarios.md#2-skill-边界) 为准。
-- `template/docs/README.md` 是生成项目唯一文档索引，含按任务读取表；改动 `template/docs/` 时同步该表，核心规范以约 10,000 字符为精简提示值，超出先删重复与冗长示例，再按独立任务主题拆分。`scripts/check-all.ps1` 运行 `python3 scripts/measure-template-read-cost.py --check`：它按读取表统计五类典型任务去重后的读取字符数（含项目 Skill 的 `SKILL.md` 与所需 reference、Spartan 必读 rules），超过登记的上限即失败。拆出专题文件时同步读取表、脚本里的任务模型，以及 `scripts/generated-project-checks.ps1` 的规范文件登记（前端专题另加进 `template.json` 的 `!SpaFrontend` 排除项）；不靠少登记必读文件达标，有意放宽时连同理由修改上限。
+- `template/docs/README.md` 是生成项目唯一文档索引，含按任务读取表，一行一条路由；改动 `template/docs/` 时同步该表，核心规范以约 10,000 字符为精简提示值，超出先删重复与冗长示例，再按独立任务主题拆分。关键规则放在文件前部。
+- `scripts/check-all.ps1` 运行 `python3 scripts/measure-template-read-cost.py --check`（夹具自检用 `--self-test`）：按生成后的内容计量，对全部参数组合裁剪条件块（两个分支不相加），每类典型任务在同一组合内按该形态的读取集合（读取表随形态切换的必读文件只计当前形态那一份）求去重字符数，再取最重组合（含项目 Skill 所需 reference、Spartan 必读 rules）；项目 Skill 的 `SKILL.md` 与 `template/docs/README.md` 作为常驻部分单独一行读数与上限，不重复计入任务。上限是登记目标值加 10% 余量，超出即失败：先压缩去重；确需更多内容时在对应规格里写理由后上调脚本里的登记目标值。拆出专题文件时同步读取表、脚本里的任务模型，以及 `scripts/generated-project-checks.ps1` 的规范文件登记（前端专题另加进 `template.json` 的 `!SpaFrontend` 排除项）；不靠少登记必读文件达标。
+- 压缩或改写规范与 Skill 时，以 [Skill 验收](../architecture/collaboration-scenarios.md#6-skill-验收) 的真实请求回归，确认关键规则仍被读到并遵循；字数不是唯一判据。
 - `template/docs/standards/` 只保存工程事实，不重复 Skill 流程；不携带固定需求、规范或报告模板，不预建按需目录。它是生成项目的规范基线，随模板版本整体更新；项目自己的规则写入生成项目的 docs/project/（按需创建，不预建），冲突时以项目规则为准，优先级写在 `template/docs/README.md`。
 - 修改任何 Skill 时使用官方 `skill-creator` 并运行 `scripts/validate-skills.ps1`。
 - 前端 UI 走 Spartan UI：选型依据见 [`docs/architecture/frontend-ui-library.md`](../architecture/frontend-ui-library.md)，组件用法见生成项目 [前端界面规范](../../template/docs/standards/frontend-ui.md)；确认组件 API 按「`spartan` skill → 本地 `libs/ui` 源码与锁定版本 → 匹配版本的官方文档」，不臆造 Helm/Brain API。`@spartan-ng/mcp` 是仓库维护者的可选工具（根 `.mcp.json`），模板不内置。
@@ -218,6 +224,8 @@ pwsh scripts/test-template-matrix.ps1 -SkipPack -Scenarios <失败场景> -Front
 ## 10. 验证
 
 按改动选择本地验证见[本地验证配方](../framework/quality-assurance.md#本地验证配方)；测试分层、矩阵、端到端分工与 lint 缓存口径见[模板质量验证](./quality-assurance.md)。删除检查或测试按[删除与替换的验收](../framework/quality-assurance.md#删除与替换的验收)。
+
+某一端的验证步骤新增对另一端文件的读取时，同步更新 `verify.ps1` 的改动路径选择和对应的 `-List` 场景断言。
 
 `test-template-postgresql-e2e.ps1` 在真实 PostgreSQL 上验证本地 Framework 包→Identity/Resource 生成→DbMigrator→API→Shared/Dedicated 隔离的整条链路，要求本机 Docker 与 PowerShell（psql 用容器自带的）。矩阵与该脚本默认各自打包当前 Framework 源码。
 

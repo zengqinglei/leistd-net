@@ -61,7 +61,7 @@ dotnet user-secrets list --project src/CompanyName.ProjectName.Api
 
 `appsettings.Development.json` 的 `Authentication:Issuer` 默认指向本机 Identity 的前端开发服务器 `http://localhost:4200/`，联调别处的 Identity 时用 user-secrets 覆盖；本服务 API 的受众与依赖方须先在 Identity 登记，见 [服务间调用](../docs/standards/service-invocation.md#identity-与资源服务对接)。访问令牌权限以本服务授权事实为准。
 <!--#if (ResourceBrowserSession)-->
-浏览器依赖方登记后配置 ClientId/ClientSecret，缺失会按键名启动失败；本机端口与回调地址见 [前端说明](../frontend/README.md#联调本机-identity-服务)：
+浏览器依赖方登记首页地址并勾选「显示在系统切换中」后，系统切换目录才会包含本服务。显式登记 `/api/v1/auth/signin` 与 `/api/v1/auth/signout` 回调，并配置 ClientId/ClientSecret，缺失会按键名启动失败；本机端口与回调地址见 [前端说明](../frontend/README.md#联调本机-identity-服务)：
 
 ```bash
 dotnet user-secrets set "Authentication:Issuer" "<Identity 服务的地址>/" --project src/CompanyName.ProjectName.Api
@@ -69,15 +69,22 @@ dotnet user-secrets set "Authentication:ClientId" "<已登记的机密客户端>
 dotnet user-secrets set "Authentication:ClientSecret" "<机密客户端密钥>" --project src/CompanyName.ProjectName.Api
 ```
 <!--#endif-->
+
+在 Identity 用「服务端机密客户端」模板登记 Resource 的机器客户端，授予 Identity 服务级 scope（`OAuth:Resource` 的值），即可调用 Identity 的机器接口。开发配置的 `Leistd:ServiceAuth:Authority` 与 `Leistd:ServiceClients:Identity:BaseAddress` 指向 `http://localhost:4200/`，联调其他 Identity 时一并覆盖。
 <!--#if (IncludeMultiTenancy)-->
 
-租户路由与迁移作业以机器身份回源同一个 Identity（开发配置的 `Leistd:ServiceAuth:Authority` 与 `Leistd:ServiceClients:Identity:BaseAddress` 同样指向 `http://localhost:4200/`，联调别处时一并覆盖）。在 Identity 登记一个 client credentials 机器客户端，授予 `tenant-routing.read`（运行时回源）与 `tenant-migration.read`（`DbMigrator` 枚举独立库租户），把凭据写进 user-secrets，Api 与 `DbMigrator` 共用。本机可用一个客户端同时持有两个 scope，部署环境按 `../deploy/docker-compose.yml` 分开。迁移前先启动本机 Identity：
+本机的 Api 与 DbMigrator 共用 user-secrets。先启动 Identity，再运行 DbMigrator，迁移作业会用同一个 scope 枚举独立库租户并按正式路由补齐租户 Admin。部署时可为 Api 与 DbMigrator 分别登记机器客户端。
+<!--#endif-->
+
+代表用户修改账户偏好时，同一个客户端还要启用 Token Exchange，并授予 Identity 的 `aud` 与 `scp`。机器调用的 `Scope` 与 `TokenExchange:Scope` 填同一个值。
 
 ```bash
 dotnet user-secrets set "Leistd:ServiceAuth:ClientId" "<机器客户端>" --project src/CompanyName.ProjectName.Api
 dotnet user-secrets set "Leistd:ServiceAuth:ClientSecret" "<机器客户端密钥>" --project src/CompanyName.ProjectName.Api
+dotnet user-secrets set "Leistd:ServiceClients:Identity:Scope" "<Identity 的 OAuth:Resource>" --project src/CompanyName.ProjectName.Api
+dotnet user-secrets set "Leistd:ServiceClients:Identity:TokenExchange:Audience" "<Identity 的 OAuth:Resource>" --project src/CompanyName.ProjectName.Api
+dotnet user-secrets set "Leistd:ServiceClients:Identity:TokenExchange:Scope" "<Identity 的 OAuth:Resource>" --project src/CompanyName.ProjectName.Api
 ```
-<!--#endif-->
 <!--#endif-->
 <!--#if (Email)-->
 
@@ -118,7 +125,14 @@ dotnet run --project src/CompanyName.ProjectName.Api
 ```
 
 默认目标始终执行业务迁移；OIDC 存储由 Identity 的独立 DbContext 管理。任一目标迁移失败时进程以非零码退出。
+
+迁移全部成功后，`DbMigrator` 给每个 Admin 角色补上所在侧别当前可用、却还没有的权限，没有待执行迁移时也照样检查，所以升级带来的新权限随发布自动到位。
 <!--#if (IncludeMultiTenancy)-->
+宿主 Admin 补宿主侧，各租户的 Admin 补租户侧，共享库与独立库都覆盖。租户软删除不清理业务库，已删除租户残留的 Admin 角色计入跳过、不算失败；停用的租户照常补齐，重新启用时权限已经完整。
+<!--#endif-->
+预演列出各 Admin 将补授的权限；有待执行的迁移时，补齐在施加之后才算得准，预演不列。**Admin 只增不减**：从 Admin 撤掉的权限下次迁移会补回，要细分权限用自定义角色。已有授予不动；任一迁移目标失败时不补齐，进程以非零码退出。
+<!--#if (IncludeMultiTenancy)-->
+
 `DbMigrator` 先迁移服务默认目标，再从 Identity 获取 DedicatedDatabase 覆盖并按物理连接去重。每个服务使用自己的固定 schema 和迁移历史表：SharedDatabase 中各服务共用数据库实例并以 `TenantId` 隔离；DedicatedDatabase 由租户配置覆盖连接，各服务仍共用该租户连接并写入自己的 schema。Identity 还会先迁移固定宿主库的 Control DbContext（租户、连接配置、OpenIddict），再迁移可按租户路由的业务 DbContext。
 
 **首次安装**时控制库尚未迁移，租户注册表还不存在，预演只列出此刻能确定的目标（控制面、OIDC 存储、默认业务库），这时本就不可能有独立库租户，计划是准确的；`--apply` 先建好控制表，再枚举独立库租户目标并一并施加。控制库**已迁移**之后仍读不到租户注册表（表被误删、schema 配错、迁移与模型不一致）属于损坏而不是首装：预演与 `--apply` 都以非零退出码结束，不会当作"没有独立目标"。
@@ -132,7 +146,7 @@ ConnectionStrings__MigrationTarget='<migration connection string>' \
   dotnet run --project src/CompanyName.ProjectName.DbMigrator -- --apply
 ```
 
-`MigrationTarget` 模式只迁移该服务的业务 schema，不迁移 Identity Control schema，也不枚举已登记租户。它用于打破“先登记租户才能枚举目标、但租户初始化前又必须先有表”的首次建库循环；日常发布仍使用不带该配置的全目标模式。
+`MigrationTarget` 模式只迁移该服务的业务 schema，不迁移 Identity Control schema，也不枚举已登记租户、不补齐 Admin 权限。它用于打破“先登记租户才能枚举目标、但租户初始化前又必须先有表”的首次建库循环；日常发布仍使用不带该配置的全目标模式。
 <!--#endif-->
 
 修改 EF Core 模型后生成并审查迁移文件：
@@ -184,7 +198,13 @@ OpenIddict 的 issuer、证书和 HTTPS 要求通过 `OAuth` 配置，部署要�
 
 ## 资源管理员首次授予
 
-在完成迁移后，以部署授权执行正式引导命令，把远端用户加入 Admin 角色；`sub` 必须为远端自然人的非空 GUID，允许在其首次访问之前执行：
+宿主超管、宿主内置 Admin 成员
+<!--#if (IncludeMultiTenancy)-->
+以及租户内置 Admin 成员
+<!--#endif-->
+首次进入 Resource 时，服务向 Identity 查询其管理员资格，并在建立成员的同一事务中授予同一作用域的 Admin。成功记录的操作者是当前用户，授权依据为 `IdentityAdministrator`。已有成员的角色由 Resource 管理，Identity 后续角色变动不会同步。
+
+要指定一位未获 Identity 内置管理员资格的用户作为首位管理员，可用部署命令。其 `sub` 为远端用户的非空 GUID，可在该用户首次访问前执行。
 
 ```bash
 dotnet run --project src/CompanyName.ProjectName.DbMigrator -- --grant-admin <sub>
@@ -194,9 +214,9 @@ dotnet run --project src/CompanyName.ProjectName.DbMigrator -- --grant-admin <su
 <!--#endif-->
 ```
 
-默认 dry-run 不改变任何数据或操作记录，只说明将要做的事；`--apply` 在持有初始化锁的同一事务内完成：首次初始化角色（Admin 角色首次播种当前作用域全部权限，之后按普通角色管理），本地还没有该用户时建立只含主体标识的最小用户行（首次访问时按令牌补齐资料），再把该用户加入 Admin 角色。已有用户不改资料与启停，已删除的用户不恢复。
+默认 dry-run 不改变任何数据或操作记录，只说明将要做的事；`--apply` 在持有初始化锁的同一事务内完成：首次初始化角色（Admin 角色首次播种当前作用域全部权限，之后每次迁移补齐新增的权限），本地还没有该用户时建立只含主体标识的最小用户行（首次访问时按令牌补齐资料），再把该用户加入 Admin 角色。已有用户不改资料与启停，已删除的用户不恢复。
 
-权限经角色取得：之后调整 Admin 角色的权限、或把此人移出 Admin，都按普通角色管理生效。此人已在 Admin 中时重复执行无操作；曾被移出、被停用或被删除时普通引导一律不改，要恢复走角色管理与用户管理。记录来源是部署身份，授权依据为 `DeploymentBootstrap`。
+权限经角色取得：把此人移出 Admin 按普通角色管理生效；Admin 角色只增不减，撤掉的权限下次迁移会补回，要收窄此人的权限就换成自定义角色。此人已在 Admin 中时重复执行无操作；曾被移出的成员需经角色管理重新授予，已删除的成员使用恢复命令。命令给停用的成员加角色后，成员仍处于停用状态。记录来源是部署身份，授权依据为 `DeploymentBootstrap`。
 <!--#if (IncludeMultiTenancy)-->
 租户必须已经登记，目标连接经正式路由解析。回源机器身份需要租户路由读取权限。
 <!--#else-->
@@ -225,7 +245,11 @@ dotnet run --project src/CompanyName.ProjectName.DbMigrator -- --grant-admin <su
 
 ## 租户管理员恢复
 
-宿主有内置超级管理员兜底，租户没有：租户的管理员能力全部来自本租户的 Admin 角色。管理员不能停用或删除自己，但移出角色、收窄 Admin 的权限属于正当的自我降级，界面不拦；租户把自己锁死后（最后一位管理员被停用、删除、移出 Admin，或 Admin 角色的权限被撤空，宿主的模拟登录进的也是这个账号），由部署方执行：
+宿主有内置超级管理员兜底，租户没有：租户的管理员能力全部来自本租户的 Admin 角色。管理员不能停用或删除自己，但移出角色、收窄 Admin 的权限属于正当的自我降级，界面不拦；租户把自己锁死后（最后一位管理员被停用、删除、移出 Admin，或 Admin 角色的权限被撤空），由部署方执行下方命令恢复。
+
+<!--#if (Impersonation)-->
+宿主模拟登录选择该租户持有内置 Admin 角色、已启用的用户，按创建时间升序、同刻按 Id 升序取首个，改名不影响选择。没有可用成员时拒绝模拟；Admin 权限被撤空时，模拟也不能恢复权限，仍须执行部署级恢复。
+<!--#endif-->
 
 ```bash
 dotnet run --project src/CompanyName.ProjectName.DbMigrator -- --restore-tenant-admin <tenant-id>          # 预演
@@ -249,19 +273,19 @@ dotnet run --project src/CompanyName.ProjectName.DbMigrator -- --restore-tenant-
 
 改写两步验证凭据的入口都假设会话可能被盗用，按下面的规则把关（其他敏感变更同一套规则，入口清单见 `../docs/standards/auth.md`“敏感变更的近期认证”）：
 
-- **确认是本人**：绑定验证器、换绑、管理员重置他人的两步验证之前，会话的认证时间（`auth_time`）在 15 分钟内即放行；否则出示操作者自己的一种凭证——当前口令或身份验证器上的验证码，二选一（`Auth:ReauthenticationRequired`；两种都给是字段错误）。出示了凭证就只按它判定，不回落到会话时间：错误与登录共用失败计数和锁定；账号没有这种方式（没有口令却给口令、没开两步验证却给验证码）返回 `Auth:ReauthenticationMethodUnavailable`，不计数。既没有口令也没开两步验证的账号拿不出凭证，只能重新登录（`Auth:SignInAgainRequired`），新的认证时间满足同一条判据。"组织要求设置"的受限会话只是受限，不算刚认证；模拟登录的会话也不算。
+- **确认是本人**：绑定验证器、换绑、管理员重置他人的两步验证之前，会话的认证时间（`auth_time`）在 15 分钟内即放行；否则出示操作者自己的一种凭证——当前口令、身份验证器上的验证码或通行密钥，三选一（`Auth:ReauthenticationRequired`；给了多种是字段错误）。出示了凭证就只按它判定，不回落到会话时间：口令和验证码错误共用登录失败计数和锁定，通行密钥失败只留记录与日志；账号没有这种方式（没有口令却给口令、没开两步验证却给验证码、没有可用的通行密钥却给断言）返回 `Auth:ReauthenticationMethodUnavailable`，不计数。既没有口令、也没有身份验证器和通行密钥的账号拿不出凭证，只能重新登录（`Auth:SignInAgainRequired`），新的认证时间满足同一条判据。"组织要求设置"的受限会话只是受限，不算刚认证；模拟登录的会话也不算。
 - **验证码只用一次**：确认身份的验证码与登录第二步同一个判定，同一个 30 秒步只认一次——刚在登录时用过的码要等下一个。通过即用掉并独立提交，随后的操作失败（如邮箱已被占用）也不退回。确认只对这一次操作有效，不改写会话的认证时间，没有宽限期。
-- **停用与重发**：停用两步验证每次都要验证码，有口令的账号另要口令，没有口令的账号只要验证码；重发恢复码只认验证码，不认恢复码。
+- **停用与重发**：停用两步验证每次都要验证码，有口令的账号另要口令，没有口令的账号只要验证码；重发恢复码认验证码或通行密钥，不认恢复码。恢复码是账号级的，规则见 `../docs/standards/auth.md`“通行密钥”与“恢复码是账号级的”。
 - **一次设置一个 Id**：开始设置返回 `setupId`，确认时原样带回。别处重新开始过、或之后凭据变过（改口令、重置等换发了安全版本）的设置都作废（`Auth:TwoFactorSetupExpired`），界面清掉二维码与密钥、请本人重新开始。
 - **换绑**：已启用时再开始设置就是换绑，要出示现有验证器上的码，或者验证器丢了时用一个恢复码（当场用掉）。现有验证器上的码同时算作确认身份，只校验一次，不必再带口令；恢复码不算确认身份，会话开久了仍要口令。确认新验证器后发一组新恢复码，旧验证器与旧恢复码随即作废，其他设备退出。恢复码只能换得一次重新绑定，不能直接换出新的恢复码；整个过程不经过"未启用"，组织强制两步验证时同样可用。
-- **组织要求两步验证**：要求按每个请求判定，不写进会话：打开后，没启用两步验证的人（包括打开它的管理员）下一个请求即受限，只能完成设置；关闭或本人完成设置后，下一个请求即解除，同一个 Cookie、同一个会话，认证时间不变。要求开着时不能停用两步验证（`Auth:TwoFactorRequiredByPolicy`）。规则与界面接续见 `../docs/standards/auth.md`“敏感变更的近期认证”末尾。
-- **管理员重置**：不能重置自己（`User:SelfTwoFactorResetForbidden`）——本人走个人设置的换绑或停用；重置他人前管理员要刚认证过，或出示自己的口令或验证码（校验与用掉的步都落在管理员自己的账号上）。重置清掉全部第二步方式（身份验证器、恢复码、邮箱验证码）与首选，部署级重置同样如此。
+- **组织要求两步验证**：要求按每个请求判定，不写进会话：打开后，没启用两步验证的人（包括打开它的管理员）下一个请求即受限，只能完成设置；关闭或本人完成设置后，下一个请求即解除，同一个 Cookie、同一个会话，认证时间不变。要求开着时不能去掉最后一个独立因子：没有通行密钥时不能停用身份验证器，没有身份验证器时不能删掉最后一把通行密钥（`Auth:TwoFactorRequiredByPolicy`）。规则与界面接续见 `../docs/standards/auth.md`“敏感变更的近期认证”末尾。
+- **管理员重置**：不能重置自己（`User:SelfTwoFactorResetForbidden`）——本人走个人设置的换绑或停用；重置他人前管理员要刚认证过，或出示自己的口令或验证码（校验与用掉的步都落在管理员自己的账号上）。重置清掉全部第二步方式（身份验证器、通行密钥、恢复码、邮箱验证码）与首选，部署级重置同样如此。只重置第二步，不动口令：当前口令（含邮件找回设下的）仍有效，重置后可单步登录；怀疑口令或邮箱不在本人手里时，同时重置口令。
 - **并发**：启用、换绑、停用、重发、登录第二步、管理员重置，连同改口令、设置与重置口令、改邮箱与确认、外部绑定与解绑、口令登录与外部登录登记会话，都先取同一把用户级凭据锁（`UserCredentialLock`），在锁内读、写并提交，互相不会覆盖，撤销之后也不会冒出凭旧状态登记的会话（见 `../docs/standards/auth.md`“凭据并发”）。确认身份在操作者自己的锁内独立提交：本人入口在同一把锁里先确认、再另开事务重读并改写；管理员入口与外部绑定的预检先在自己的锁里确认并释放，再取目标（或外部票据）的锁，不嵌套、两位管理员互相操作时也不交叉持锁。
 <!--#if (ExternalLogin)-->
 - **没有口令的账号丢了验证器**：会话开久了时，恢复码不能用来确认身份，对话框提供"重新登录"：重新走外部登录、第二步用掉一个恢复码得到新会话，回到换绑再用掉另一个恢复码完成换绑，一共两个。只剩最后一个恢复码时，登录后已无可出示的第二因素，换绑被拒，由管理员在用户管理里重置两步验证；内置超级管理员或在线没人能重置时用下面的部署级重置。不提供免验证的停用入口。
 <!--#endif-->
 
-验证器丢了、恢复码也用尽、在线又没人能替他重置时（典型是内置超级管理员——只能由本人操作），由部署方执行：
+验证器与通行密钥都丢了、恢复码也用尽、在线又没人能替他重置时（典型是内置超级管理员——只能由本人操作），由部署方执行：
 
 ```bash
 dotnet run --project src/CompanyName.ProjectName.DbMigrator -- --reset-two-factor <user-id>          # 预演
@@ -271,7 +295,7 @@ dotnet run --project src/CompanyName.ProjectName.DbMigrator -- --reset-two-facto
 <!--#if (IncludeMultiTenancy)-->
 租户里的用户加 `--tenant <tenant-id>`，命令按正式路由进入该租户的实际落点（与 API 共用 Data Protection 密钥环）。
 <!--#endif-->
-施加时在该用户的凭据锁内、一个事务里停用两步验证、清掉密钥与恢复码、结束全部会话，并留下动作码为 `user.two-factor-reset`、授权依据为 `DeploymentBootstrap` 的成功记录；本人随后用口令登录并重新设置。边界：
+施加时在该用户的凭据锁内、一个事务里停用两步验证、清掉密钥、通行密钥与恢复码、结束全部会话，并留下动作码为 `user.two-factor-reset`、授权依据为 `DeploymentBootstrap` 的成功记录；本人随后用口令登录并重新设置。边界：
 
 - 结束的会话经提交后的事件作废校验缓存：与 API 共享 Redis 时立即生效，不共享时运行中的 API 最多滞后一分钟。
 - 已签发给应用的访问令牌不在这里撤销，按有效期自然过期；安全提醒也只在 API 里发送。这条命令用于本人找回，不用于账号失窃——失窃时先在线停用账号。

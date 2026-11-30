@@ -6,8 +6,12 @@
 
 @import '@spartan-ng/brain/hlm-tailwind-preset.css';
 
-/* 正文字体 Geist；业务项目可替换为品牌字体或系统字体栈。 */
-@import '@fontsource/geist';
+/* 正文字体 Geist、等宽字体 Geist Mono；业务项目可替换为品牌字体或系统字体栈。 */
+@import '@fontsource/geist/400.css';
+@import '@fontsource/geist/500.css';
+@import '@fontsource/geist/600.css';
+@import '@fontsource/geist-mono/400.css';
+@import '@fontsource/geist-mono/500.css';
 
 /*
  * 不要给 html/body 加 scrollbar-gutter: stable：常规滚动条（Windows 默认）下它让 CDK 浮层容器比
@@ -149,12 +153,43 @@ body {
   color-scheme: dark;
 }
 
-/* 字体与语义色接入 Tailwind：body 用 font-sans；success、warning、info 与 hero-* 暴露为语义工具类。 */
+/*
+ * 字体与语义色接入 Tailwind：body 用 font-sans；success、warning、info 与 hero-* 暴露为语义工具类。
+ * --font-mono 必须在这里定义：Spartan 预设写的是 var(--font-mono) 自引用，不定义时 font-mono 落回正文字体。
+ */
 @theme {
   --font-sans: 'Geist', system-ui, sans-serif;
+  --font-mono:
+    'Geist Mono', ui-monospace, 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'Liberation Mono',
+    'Courier New', monospace;
 }
 
 @theme inline {
+  --animate-indeterminate: indeterminate 4s ease-in-out infinite;
+
+  @keyframes indeterminate {
+    0% {
+      transform: translateX(-100%) scaleX(0.5);
+    }
+
+    100% {
+      transform: translateX(100%) scaleX(0.5);
+    }
+  }
+
+  /* 导航等待条：官方 indeterminate 从视口外起步、4s 一程，短于 1s 的等待看不到滑块；这里从左缘半露起步、1.5s 一程 */
+  --animate-navigation-progress: navigation-progress 1.5s cubic-bezier(0.65, 0.05, 0.36, 1) infinite;
+
+  @keyframes navigation-progress {
+    0% {
+      transform: translateX(-50%) scaleX(0.5);
+    }
+
+    100% {
+      transform: translateX(75%) scaleX(0.5);
+    }
+  }
+
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
   --color-success: var(--success);
@@ -226,7 +261,8 @@ body {
 
 /*
  * 对话框与抽屉的关闭按钮绝对定位在右上角，页头让出它的宽度，长标题与说明换行而不钻到按钮下面。
- * 让位宽度覆盖按钮所在区域（触屏下按钮为 44px），数值沿用 Nova 时期截图核对过的留白。
+ * Dialog 页头位于 content 的 24px 内边距内：32 + 16 - 24 = 24px，触屏 44 + 16 - 24 = 36px。
+ * Sheet content 无内边距，header 自带 p-4；末端 padding 须覆盖整段：32 + 16 = 48px，触屏 44 + 16 = 60px。
  */
 [data-slot='dialog-header'] {
   padding-inline-end: calc(var(--spacing) * 6);
@@ -238,11 +274,11 @@ body {
 
 @media (pointer: coarse) {
   [data-slot='dialog-header'] {
-    padding-inline-end: calc(var(--spacing) * 10);
+    padding-inline-end: calc(var(--spacing) * 9);
   }
 
   [data-slot='sheet-header'] {
-    padding-inline-end: calc(var(--spacing) * 16);
+    padding-inline-end: calc(var(--spacing) * 15);
   }
 }
 
@@ -252,16 +288,19 @@ body {
  * 组合框的值区没有任何收缩约束，长文字会把箭头挤出边框。隐藏状态（无值且无占位）不覆盖。
  */
 :is([data-slot='select-value'], [data-slot='combobox-value']):not([data-hidden]) {
-  display: block;
-  min-width: 0;
   overflow: hidden;
+  display: block;
+
+  min-width: 0;
+
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 /*
  * 触屏点按目标不小于 44px（frontend-ui.md「可访问性」）。按钮、输入框等在 helm 里按尺寸档位加了 pointer-coarse；
- * 菜单项、选项、导航链接、侧栏菜单按钮、分段控件项与验证码格的最小目标尺寸不随档位变化，在这里统一补足，内容多行时照常撑高。
+ * 菜单项、选项、导航链接、侧栏菜单按钮、分段控件项、标签页项与验证码格的最小目标尺寸不随档位变化，在这里统一补足，内容多行时照常撑高。
+ * 标签列表上游定高 h-9，项加高后放开为随内容撑高，下划线仍贴列表底边。
  * 折叠为图标的侧栏加宽到能放下 44px 的按钮（按钮本身的尺寸见 helm sidebar-menu-button）。
  */
 @media (pointer: coarse) {
@@ -273,15 +312,24 @@ body {
     [data-slot='select-item'],
     [data-slot='combobox-item'],
     [data-slot='command-item'],
-    [data-slot='navigation-menu-link'],
     [data-slot='sidebar-menu-button']
   ) {
     min-height: calc(var(--spacing) * 11);
   }
 
-  :is([data-slot='toggle-group-item'], [data-slot='input-otp-slot']) {
+  /* 横排的项还要补宽：标签短（如两个汉字）时内容宽度不到 44px；菜单项、选项与侧栏按钮占满整行，只需补高 */
+  :is(
+    [data-slot='navigation-menu-link'],
+    [data-slot='toggle-group-item'],
+    [data-slot='tabs-trigger'],
+    [data-slot='input-otp-slot']
+  ) {
     min-width: calc(var(--spacing) * 11);
     min-height: calc(var(--spacing) * 11);
+  }
+
+  [data-slot='tabs-list'] {
+    height: auto;
   }
 
   [data-slot='sidebar'] {
@@ -335,6 +383,22 @@ body {
   [data-slot='table-head']:has([role='checkbox']) {
     height: calc(var(--spacing) * 11);
   }
+
+  /* 排序按钮抵消了 10px padding 与 1px 边框；相邻选择列的 44px 命中区不能被它的盒子覆盖。
+   * 表头与正文都从 11px 起排，既保留文字对齐，也让按钮的起始边恰好落在本列内。 */
+  [data-slot='table-head']:has([role='checkbox']) + [data-slot='table-head']:has([hlmBtn]),
+  [data-slot='table-cell']:has([role='checkbox']) + [data-slot='table-cell'] {
+    padding-inline-start: calc(var(--spacing) * 2.5 + 1px);
+  }
+
+  /* 骨架同样容纳 44px 行内按钮，加两侧 8px 单元格内边距与 1px 行边框。 */
+  app-table-loading [data-slot='table-row'][aria-hidden='true'] {
+    height: max(
+      var(--table-row-height),
+      var(--table-compact-row-height),
+      calc(var(--spacing) * 15 + 1px)
+    );
+  }
 }
 
 /*
@@ -370,4 +434,47 @@ body {
 [data-slot='dialog-title'],
 [data-slot='sheet-title'] {
   @apply text-base;
+}
+
+/* 可操作徽章由内部文字自行截断；外壳不裁掉子按钮外扩的焦点环。 */
+[data-slot='badge']:has(> button) {
+  overflow: visible;
+}
+
+/* 弹窗正文独立滚动，避免短视口裁掉操作区；CDK 的 block 策略负责锁住背景。 */
+[data-slot='dialog-content'] {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 2rem);
+}
+
+[data-slot='dialog-content'] > form {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--dialog-padding);
+
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 正文向内边距区延伸，再补回同量留白：控件仍与标题对齐，外扩焦点环不会贴着滚动裁剪边界。
+ * 横纵两轴都用等量负外边距抵消留白，视觉 gap 仍取 Helm 同源变量；表单不在正文外再裁一次。
+ */
+[data-slot='dialog-content'] [data-dialog-body] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex: 1 1 auto;
+
+  min-width: 0;
+  min-height: 0;
+  margin-block: calc(-1 * max(var(--spacing), 3px));
+  margin-inline: calc(-1 * var(--dialog-padding));
+  padding-block: max(var(--spacing), 3px);
+  padding-inline: var(--dialog-padding);
+}
+
+[data-slot='dialog-content'] > :is(hlm-dialog-header, hlm-dialog-footer, app-dialog-close) {
+  flex-shrink: 0;
 }

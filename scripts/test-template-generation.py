@@ -4,17 +4,17 @@
 部署资产在每个形态的生成产物上核对（判据自检：`--self-test`）：
 - compose 引用的 `${VAR}` 与 `deploy/.env.example` 登记的变量双向一致；
 - compose 里的 `Section__Key` 能对上 appsettings 的键或 Options 类型的属性链；
-- Serilog 的 Override 类别是本项目命名空间、所引用包或 Microsoft/System 的前缀；
+- `Logging:LogLevel` 的类别键（`Default` 除外）是本项目命名空间、所引用包或 Microsoft/System 的前缀；
 - 生成项目根目录与 `docs/standards/project-structure.md` §1 的清单一致。
 
 CI 交付参数 `Ci` 不是能力：全部形态按默认值生成，有无前端两类形态另生成其余取值，核对差异只落在
 CI 薄壳与描述它的文档；每种 `scripts/verify.ps1` 产物核对步骤清单与失败即停（命令换成记录调用的替身）。
 
-证明拆成互不引用产物的四片（`--shard`）：
-- `0`/`1`/`2`：320 个有效形态按序号取模分片，逐个生成并校验，记录每个形态的摘要与 verify.ps1 键；
-- `control`：768 组原始输入映射、角色等价比较、Ci 变体与全部 verify.ps1 变体的步骤与失败传播，
+证明按模型配置拆成互不引用产物的分片（`--shard`）：
+- 数字编号的形态片：全部有效形态按序号取模分片，逐个生成并校验，记录每个形态的摘要与 verify.ps1 键；
+- `control`：默认 Ci 的全部原始输入映射、角色等价比较、Ci 变体与全部 verify.ps1 变体的步骤与失败传播，
   所需的代表形态由本片自行重新生成。
-汇总（check-quality-proof.ps1 -Kind generation）核对四片同一候选与源码摘要、形态无缺号无重复、
+汇总（check-quality-proof.ps1 -Kind generation）核对所有分片同一候选与源码摘要、形态无缺号无重复、
 对照片各项证明齐全，并交叉核对代表形态摘要与每个形态的 verify.ps1 键都被对照片覆盖。
 """
 from __future__ import annotations
@@ -29,6 +29,7 @@ import os
 from pathlib import Path
 import posixpath
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -117,13 +118,55 @@ PROPERTY_DECL = re.compile(r'\bpublic\s+(?:(?:required|virtual|override|new|stat
 SECTION_CONST = re.compile(r'\bconst\s+string\s+(\w+)\s*=\s*(\$?)"([^"]+)"')
 NAMESPACE_DECL = re.compile(r'^\s*namespace\s+([\w.]+)', re.M)
 # 由宿主自身解析、不经 Options 绑定的根节
-FREE_CONFIGURATION_ROOTS = {'connectionstrings', 'serilog'}
+FREE_CONFIGURATION_ROOTS = {'connectionstrings', 'logging'}
 LOGGING_CATEGORY_ROOTS = ('Microsoft', 'System')
+# Logging:LogLevel 下不是类别的特殊键
+LOGGING_SPECIAL_KEYS = {'default'}
 
 
 def compose_lines(text):
     """compose 的有效行：去掉整行注释与行尾注释。"""
     return [re.sub(r'\s+#.*$', '', line) for line in text.split('\n') if not line.lstrip().startswith('#')]
+
+
+def check_compose_structure(text):
+    """解析实际 YAML，拒绝重复键、错误依赖层级与未定义的服务依赖。"""
+    import yaml
+
+    class UniqueLoader(yaml.SafeLoader):
+        def construct_mapping(self, node, deep=False):
+            mapping = {}
+            for key_node, value_node in node.value:
+                key = self.construct_object(key_node, deep=deep)
+                if key in mapping:
+                    raise ValueError(f'duplicate key: {key}')
+                mapping[key] = self.construct_object(value_node, deep=deep)
+            return mapping
+
+    try:
+        document = yaml.load(text, Loader=UniqueLoader)
+    except (yaml.YAMLError, ValueError) as error:
+        return [f'invalid compose YAML: {error}']
+    if not isinstance(document, dict) or not isinstance(document.get('services'), dict):
+        return ['compose services must be a mapping']
+    services = document['services']
+    problems = []
+    for name, service in services.items():
+        if not isinstance(service, dict):
+            problems.append(f'service {name} must be a mapping')
+            continue
+        dependencies = service.get('depends_on', {})
+        if not isinstance(dependencies, (dict, list)):
+            problems.append(f'service {name} depends_on must be a mapping or list')
+            continue
+        for dependency in dependencies:
+            if dependency not in services:
+                problems.append(f'service {name} depends_on references missing service {dependency}')
+            if isinstance(dependencies, dict):
+                options = dependencies[dependency]
+                if not isinstance(options, dict) or set(options) - {'condition', 'restart', 'required'}:
+                    problems.append(f'service {name} dependency {dependency} has invalid options')
+    return problems
 
 
 def check_compose_variables(compose, env_example):
@@ -245,13 +288,14 @@ def check_logging_categories(keys, namespaces, packages):
     errors = []
     roots = set(namespaces) | set(packages)
     for key in keys:
-        if not key.lower().startswith('serilog__minimumlevel__override__'):
+        if not key.lower().startswith('logging__loglevel__'):
             continue
-        category = key.split('__', 3)[3]
-        legal = (category.split('.')[0] in LOGGING_CATEGORY_ROOTS
+        category = key.split('__', 2)[2]
+        legal = (category.lower() in LOGGING_SPECIAL_KEYS
+                 or category.split('.')[0] in LOGGING_CATEGORY_ROOTS
                  or any(root == category or root.startswith(category + '.') or category.startswith(root + '.') for root in roots))
         if not legal:
-            errors.append(f'{key}: Serilog override category {category} matches no project namespace or referenced package')
+            errors.append(f'{key}: log level category {category} matches no project namespace or referenced package')
     return errors
 
 
@@ -299,8 +343,10 @@ def check_deployment(output):
     keys = [m[1] for line in compose_lines(compose) for m in [COMPOSE_LIST_ENV.match(line) or COMPOSE_MAP_ENV.match(line)] if m]
     namespaces = {m for text in project_sources for m in NAMESPACE_DECL.findall(text)}
     packages = re.findall(r'<PackageVersion\s+Include="([^"]+)"', (output / 'backend/Directory.Packages.props').read_text(encoding='utf-8'))
-    return (check_compose_variables(compose, (output / 'deploy/.env.example').read_text(encoding='utf-8'))
-            + [problem for key in keys if '__' in key and not key.lower().startswith('serilog__')
+    return (check_compose_structure(compose)
+            + check_compose_structure((output / 'deploy/docker-compose.dev.yml').read_text(encoding='utf-8'))
+            + check_compose_variables(compose, (output / 'deploy/.env.example').read_text(encoding='utf-8'))
+            + [problem for key in keys if '__' in key and not key.lower().startswith('logging__')
                for problem in [check_configuration_key(key, catalog, settings_keys)] if problem]
             + check_logging_categories(keys, namespaces, packages)
             + check_root_entries([p.name for p in output.iterdir()],
@@ -341,13 +387,38 @@ verify:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       variables:
         CACHE_POLICY: pull
+    - if: $CI_PIPELINE_SOURCE == "web"
+      variables:
+        CACHE_POLICY: pull
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       variables:
         CACHE_POLICY: pull-push
   before_script:
+    - sed -i 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources
     - apt-get update
   script:
-    - pwsh -NoProfile -File scripts/verify.ps1
+    - |
+      if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ "$CI_MERGE_REQUEST_EVENT_TYPE" = "detached" ] && [ -n "$CI_MERGE_REQUEST_DIFF_BASE_SHA" ]; then
+        pwsh -NoProfile -File scripts/verify.ps1 -ChangedBase "$CI_MERGE_REQUEST_DIFF_BASE_SHA"
+      else
+        pwsh -NoProfile -File scripts/verify.ps1
+      fi
+  artifacts:
+    when: always
+    reports:
+      junit: test-reports/*.xml
+backend-audit:
+  stage: verify
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes:
+        - backend/Directory.Packages.props
+        - backend/Directory.Build.props
+        - backend/**/*.csproj
+  script:
+    - pwsh -NoProfile -File scripts/audit-backend-dependencies.ps1
 publish-images:
   stage: publish
   rules:
@@ -372,7 +443,9 @@ publish-images:
                         ('合并请求也发布', valid.replace('$CI_PIPELINE_SOURCE == "push" && ', '')),
                         ('缺 DOCKER_HOST', valid.replace('    DOCKER_HOST: "tcp://docker:2375"\n', '')),
                         ('合并请求缓存可写', valid.replace('CACHE_POLICY: pull\n', 'CACHE_POLICY: pull-push\n')),
-                        ('缓存在项目目录外', valid.replace('"$CI_PROJECT_DIR/.nuget/packages"', '"/root/.nuget/packages"'))]:
+                        ('缓存在项目目录外', valid.replace('"$CI_PROJECT_DIR/.nuget/packages"', '"/root/.nuget/packages"')),
+                        ('后端审计不跟框架版本文件', valid.replace('        - backend/Directory.Build.props\n', '')),
+                        ('缺后端审计', valid[:valid.index('backend-audit:')] + valid[valid.index('publish-images:'):])]:
         try:
             check_gitlab_ci(text, False)
             failures.append(f'GitLab 薄壳判据未拒绝：{label}')
@@ -444,14 +517,22 @@ public sealed class EndpointOptions { public string? Path { get; init; } }
     compose = 'services:\n  api:\n    image: ${IMAGE:-api}\n    environment:\n      - A__B=${SMTP_HOST:?required}\n      # - C__D=${COMMENTED}\n'
     variable_cases = [
         ('variables match', check_compose_variables(compose, 'SMTP_HOST=\n# IMAGE=api\n'), []),
+        ('nested fallback variables match', check_compose_variables(
+            'services:\n  api:\n    environment:\n      - A__B=${ADDRESS:-${ISSUER:?required}}\n',
+            'ADDRESS=\nISSUER=\n'), []),
+        ('nested fallback missing variable', check_compose_variables(
+            'services:\n  api:\n    environment:\n      - A__B=${ADDRESS:-${ISSUER:?required}}\n',
+            'ADDRESS=\n'), ['compose variable missing from .env.example: ISSUER']),
         ('missing variable', check_compose_variables(compose, '# IMAGE=api\n'), ['compose variable missing from .env.example: SMTP_HOST']),
         ('extra variable', check_compose_variables(compose, 'SMTP_HOST=\n# IMAGE=api\nUNUSED=\n'), ['.env.example variable not used by compose: UNUSED']),
     ]
     logging_cases = [
-        ('framework category', ['Serilog__MinimumLevel__Override__Microsoft.AspNetCore'], []),
-        ('project namespace prefix', ['Serilog__MinimumLevel__Override__Generation.Probe'], []),
-        ('package category', ['Serilog__MinimumLevel__Override__Leistd.OperationRecords'], []),
-        ('invalid category', ['Serilog__MinimumLevel__Override__MyProject'], ['MyProject']),
+        ('default level', ['Logging__LogLevel__Default'], []),
+        ('framework category', ['Logging__LogLevel__Microsoft.AspNetCore.HttpLogging'], []),
+        ('project namespace prefix', ['Logging__LogLevel__Generation.Probe'], []),
+        ('package category', ['Logging__LogLevel__Leistd.OperationRecords'], []),
+        ('invalid category', ['Logging__LogLevel__MyProject'], ['MyProject']),
+        ('special key is not a category prefix', ['Logging__LogLevel__DefaultProject'], ['DefaultProject']),
     ]
     structure = '# 项目目录\n\n## 1. 项目根\n\n```text\n{project-root}/\n├── .agents/skills/  # x\n├── backend/\n└── README.md\n```\n'
     root_cases = [
@@ -466,36 +547,54 @@ public sealed class EndpointOptions { public string? Path { get; init; } }
         actual = check_logging_categories(keys, {'Generation.Probe.Api'}, ['Leistd.OperationRecords.Core']) if keys else next(a for n2, a, _ in root_cases if n2 == name)
         if len(actual) != len(expected) or not all(word in problem for word, problem in zip(expected, actual)):
             failures.append(f'{name}: expected {expected}, got {actual}')
+    valid_compose = 'services:\n  db:\n    image: postgres\n  api:\n    depends_on:\n      db:\n        condition: service_healthy\n'
+    structural_cases = [
+        ('valid compose', valid_compose, None),
+        ('duplicate service', valid_compose + '  db:\n    image: postgres\n', 'duplicate key'),
+        ('missing dependency', valid_compose.replace('      db:', '      rabbitmq:'), 'missing service'),
+        ('service nested in dependency', valid_compose.replace('condition: service_healthy', 'image: rabbitmq'), 'invalid options'),
+    ]
+    for name, text, expected in structural_cases:
+        actual = check_compose_structure(text)
+        if (expected is None and actual) or (expected is not None and not any(expected in issue for issue in actual)):
+            failures.append(f'{name}: expected {expected}, got {actual}')
     if failures:
         print('FAIL: deployment asset self-test')
         for failure in failures:
             print(f'  - {failure}')
         return 1
-    total = len(cases) + len(variable_cases) + len(logging_cases) + len(root_cases)
+    total = len(cases) + len(variable_cases) + len(logging_cases) + len(root_cases) + len(structural_cases)
     print(f'PASS: deployment asset self-test ({total} cases)')
     return 0
 
 
 # 已核对的 verify.ps1 变体：键为脚本内容与步骤清单，值写入生成证明（步骤与失败传播）
 VERIFY_CHECKED = {}
-SHAPE_SHARDS = 3
+SHAPE_SHARDS = model.SHAPE_SHARDS
 VERIFY_LOCK = threading.Lock()
-SHIM_COMMANDS = ('dotnet', 'npm', 'python3', 'py')
+SHIM_COMMANDS = ('dotnet', 'npm', 'node', 'python3', 'py')
 
 
 def expected_verify_steps(values):
     steps = ['check-error-codes']
     steps += ['check-i18n'] if values['IncludeLocalization'] else []
     steps += ['check-operation-action-i18n'] if values['SpaFrontend'] and values['IncludeOperationRecords'] else []
-    steps += ['check-test-diagnostics', 'backend-restore', 'backend-build', 'backend-format', 'backend-test:Generation.Probe.UnitTests', 'backend-test:Generation.Probe.IntegrationTests']
-    steps += ['frontend-install', 'frontend-lint', 'frontend-test', 'frontend-build'] if values['SpaFrontend'] else []
+    steps += ['check-test-diagnostics']
+    steps += ['check-setting-group-icons'] if values['SpaFrontend'] else []
+    steps += ['backend-restore', 'backend-build', 'backend-format', 'backend-test:Generation.Probe.UnitTests', 'backend-test:Generation.Probe.IntegrationTests']
+    if values['SpaFrontend']:
+        steps.append('frontend-install')
+        if values['LocalIdentity']:
+            steps.append('check-e2e-admission')
+        steps += ['frontend-browser-install', 'frontend-lint', 'frontend-test', 'frontend-build']
     steps += ['frontend-e2e'] if values['LocalIdentity'] else []
     return steps
 
 
 def expected_fast_steps(values):
     """-Fast：静态检查、还原与构建、单元测试、前端 lint；不含集成测试、安装、前端单测、构建与端到端。"""
-    excluded = {'backend-test:Generation.Probe.IntegrationTests', 'frontend-install', 'frontend-test', 'frontend-build', 'frontend-e2e'}
+    excluded = {'backend-test:Generation.Probe.IntegrationTests', 'frontend-install', 'frontend-browser-install',
+                'frontend-test', 'frontend-build', 'frontend-e2e'}
     return [step for step in expected_verify_steps(values) if step not in excluded]
 
 
@@ -506,7 +605,7 @@ def check_gitlab_ci(text, spa_frontend):
     except ImportError as error:
         raise SystemExit('需要 PyYAML 解析生成的 .gitlab-ci.yml（python -m pip install PyYAML==6.0.3）') from error
     document = yaml.safe_load(text)
-    audit_expected = ['frontend-audit'] if spa_frontend else []
+    audit_expected = (['frontend-audit'] if spa_frontend else []) + ['backend-audit']
     assert isinstance(document, dict) and list(document) == ['stages', 'verify'] + audit_expected + ['publish-images'], f'GitLab CI top-level keys: {document and list(document)}'
     assert document['stages'] == ['verify', 'publish'], f'GitLab CI stages: {document["stages"]}'
     # 镜像发布：靠阶段屏障等 verify 阶段全部作业（含审计），不用 needs 绕过；只在默认分支的 push 上运行
@@ -525,7 +624,15 @@ def check_gitlab_ci(text, spa_frontend):
     variables = job['variables']
     assert variables.get('DOCKER_HOST') == 'tcp://docker:2375' and variables.get('DOCKER_TLS_CERTDIR') == '', 'Testcontainers DinD variables'
     assert isinstance(job.get('before_script'), list) and job['before_script'], 'GitLab CI before_script'
-    assert job['script'] == ['pwsh -NoProfile -File scripts/verify.ps1'], f'GitLab CI script: {job["script"]}'
+    # apt 源先切到 HTTPS 再更新索引：部分 Runner 的 IPv6 出口到 Ubuntu 源的 80 端口不通
+    assert job['before_script'][:2] == ["sed -i 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources", 'apt-get update'], \
+        f'GitLab CI apt sources must switch to HTTPS before apt-get update: {job["before_script"][:2]}'
+    script = '\n'.join(job['script'])
+    assert 'CI_MERGE_REQUEST_EVENT_TYPE" = "detached"' in script, 'GitLab only selects steps in detached MR pipelines'
+    assert 'verify.ps1 -ChangedBase "$CI_MERGE_REQUEST_DIFF_BASE_SHA"' in script, 'GitLab detached MR must supply its diff base'
+    assert 'else\n  pwsh -NoProfile -File scripts/verify.ps1\nfi' in script, 'GitLab other events run the default scope'
+    assert 'playwright' not in '\n'.join(job['before_script']).lower(), 'GitLab leaves browser installation to verify'
+    assert job['artifacts']['when'] == 'always' and job['artifacts']['reports']['junit'] == 'test-reports/*.xml', 'GitLab JUnit artifacts'
     # 缓存：NuGet 必有，npm 随前端；key 取依赖文件，只缓存下载内容；合并请求只读、默认分支读写
     caches = {entry['key']['prefix']: entry for entry in job['cache']}
     assert list(caches) == (['nuget', 'npm'] if spa_frontend else ['nuget']), f'GitLab CI caches: {list(caches)}'
@@ -537,13 +644,19 @@ def check_gitlab_ci(text, spa_frontend):
     assert all(entry['policy'] == '$CACHE_POLICY' for entry in caches.values()), 'GitLab CI cache policy'
     policies = {rule['if']: rule.get('variables', {}).get('CACHE_POLICY') for rule in job['rules']}
     assert policies == {'$CI_PIPELINE_SOURCE == "schedule"': None, '$CI_PIPELINE_SOURCE == "merge_request_event"': 'pull',
-                        '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH': 'pull-push'}, f'GitLab CI cache policy by pipeline: {policies}'
+                        '$CI_PIPELINE_SOURCE == "web"': 'pull', '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH': 'pull-push'}, f'GitLab CI cache policy by pipeline: {policies}'
     if spa_frontend:
         audit = document['frontend-audit']
-        assert audit['stage'] == 'verify' and 'npm audit --omit=dev --audit-level=high --package-lock-only' in '\n'.join(audit['script']), 'GitLab CI audit job'
+        assert audit['stage'] == 'verify' and audit['script'] == ['cd frontend', 'node scripts/audit-dependencies.mjs'], 'GitLab CI audit job'
         changes = [rule for rule in audit['rules'] if 'changes' in rule]
         assert len(changes) == 1 and changes[0]['changes'] == ['frontend/package-lock.json'], 'GitLab CI audit must follow the lock file'
         assert any('"schedule"' in rule['if'] and '"web"' in rule['if'] for rule in audit['rules']), 'GitLab CI audit schedule and manual runs'
+    # 后端依赖审计所有形态都有：构建里 NuGet 公告只告警，由它按 high/critical 把关
+    backend_audit = document['backend-audit']
+    assert backend_audit['stage'] == 'verify' and 'scripts/audit-backend-dependencies.ps1' in '\n'.join(backend_audit['script']), 'GitLab CI backend audit job'
+    changes = [rule for rule in backend_audit['rules'] if 'changes' in rule]
+    assert len(changes) == 1 and changes[0]['changes'] == ['backend/Directory.Packages.props', 'backend/Directory.Build.props', 'backend/**/*.csproj'], f'GitLab CI backend audit must follow package files: {changes}'
+    assert any('"schedule"' in rule['if'] and '"web"' in rule['if'] for rule in backend_audit['rules']), 'GitLab CI backend audit schedule and manual runs'
 
 
 def check_github_publish(text):
@@ -566,9 +679,71 @@ def verify_key(output, values):
     return {'Script': hashlib.sha256(script.read_bytes()).hexdigest(), 'Steps': expected_verify_steps(values)}
 
 
+def check_verify_scopes(output, pwsh, expected, expected_fast, local_identity):
+    """验证路径选择与 Git 删除、跨目录改名都保留对应的验证责任。"""
+    script = output / 'scripts/verify.ps1'
+    static = [step for step in expected if step.startswith('check-') and step != 'check-e2e-admission']
+    backend = [step for step in expected if step.startswith('backend-')]
+    frontend = [step for step in expected if step.startswith('frontend-') and step != 'frontend-e2e']
+    e2e = {'check-e2e-admission', 'frontend-e2e'}
+    backend_prerequisites = {'backend-restore', 'backend-build'}
+    frontend_prerequisites = {'frontend-install', 'frontend-browser-install', 'frontend-build'}
+    backend_full = set(static + backend)
+    frontend_full = set(static + frontend)
+    if local_identity:
+        backend_full |= e2e | frontend_prerequisites
+        frontend_full |= e2e | backend_prerequisites
+
+    def assert_listing(args, full, fast, env=None):
+        run = subprocess.run([pwsh, '-NoProfile', *args], cwd=output, env=env, capture_output=True, text=True, encoding='utf-8')
+        assert run.returncode == 0, f'verify listing for {args}: {run.stdout}{run.stderr}'
+        rows = [line.split('\t')[:2] for line in run.stdout.splitlines() if '\t' in line]
+        assert rows == [['full', step] for step in expected if step in full] + [
+            ['fast', step] for step in expected_fast if step in fast], f'verify scope for {args}: {rows}'
+
+    def with_paths(path):
+        return ['-File', str(script), '-List', '-ChangedPaths', path]
+
+    gate = {'check-e2e-admission'} if local_identity else set()
+    backend_fast = set(static + backend) | gate
+    frontend_fast = set(static + frontend) | gate
+    assert_listing(with_paths('backend/src/Feature.cs'), backend_full, backend_fast)
+    assert_listing(with_paths('frontend/src/feature.ts'), frontend_full, frontend_fast)
+    assert_listing(with_paths('docs/project/testing.md'), static, static)
+    assert_listing(with_paths('scripts/verify.ps1'), expected, expected_fast)
+
+    if local_identity:
+        with tempfile.TemporaryDirectory(dir=output.parent) as directory:
+            repo = Path(directory)
+
+            def git(*args):
+                return subprocess.check_output(
+                    ['git', '-C', directory, '-c', 'user.name=Generation Probe', '-c', 'user.email=probe@example.test',
+                     '-c', 'commit.gpgsign=false', *args], text=True).strip()
+
+            git('init', '-q')
+            for name in ('backend/delete.cs', 'frontend/move.ts'):
+                path = repo / name
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(name, encoding='utf-8')
+            git('add', '.')
+            git('commit', '-qm', 'base')
+            base = git('rev-parse', 'HEAD')
+            git('rm', '-q', 'backend/delete.cs')
+            git('commit', '-qm', 'delete backend')
+            deleted = git('rev-parse', 'HEAD')
+            env = dict(os.environ, GIT_DIR=str(repo / '.git'), GIT_WORK_TREE=directory)
+            list_diff = ['-File', str(script), '-List', '-ChangedBase']
+            assert_listing([*list_diff, base], backend_full, backend_fast, env)
+            (repo / 'backend').mkdir(exist_ok=True)
+            git('mv', 'frontend/move.ts', 'backend/move.ts')
+            git('commit', '-qm', 'move from frontend to backend')
+            assert_listing([*list_diff, deleted], expected, expected_fast, env)
+
+
 def check_verify_script(output, values):
     """scripts/verify.ps1：两种模式的步骤清单符合启用的能力；注入失败时以该步退出码退出，后续步骤不执行；
-    -Fast 恰好执行它列出的步骤，有前端而缺 node_modules 时不执行任何步骤即失败。
+    测试步骤退出 0 后必须交付本轮执行证据；-Fast 有前端而缺 node_modules 时立即失败。
 
     命令换成记录调用的替身（PATH 最前），判据只看实际被调用的命令序列与退出码。
     同一脚本内容与相同相关取值只核对一次。
@@ -594,37 +769,105 @@ def check_verify_script(output, values):
         install = next(row for row in rows if row[0] == 'frontend-install')
         assert install[2].strip() == 'npm ci --no-audit', f'frontend-install must pass --no-audit (no implicit audit request): {install}'
     assert all(row in rows for row in fast_rows), 'verify -Fast rows must be the same steps as the full mode'
+    check_verify_scopes(output, pwsh, expected, expected_fast, values['LocalIdentity'])
+
+    def run_with_shims(environment, fast=False):
+        # Install the shims after PowerShell starts. Its launcher may resolve dotnet via PATH.
+        command = '$env:PATH = $env:SHIM_PATH; & $env:SHIM_VERIFY'
+        if fast:
+            command += ' -Fast'
+        return subprocess.run([pwsh, '-NoProfile', '-Command', command + '; exit $LASTEXITCODE'],
+                              capture_output=True, text=True, encoding='utf-8', errors='replace', env=environment)
+
     with tempfile.TemporaryDirectory(dir=output.parent) as shim_root:
         shims = Path(shim_root)
+        report_dir = output / 'test-reports'
+        report_names = {'frontend-test': 'unit-frontend.xml', 'frontend-e2e': 'e2e.xml'}
+        reports = {}
+        for step, _, command in rows:
+            if step.startswith('backend-test:'):
+                project = step.partition(':')[2]
+                layer = 'unit' if project.endswith('.UnitTests') else 'integration'
+                reports[command] = f'{layer}-{project}.xml'
+            elif step in report_names:
+                reports[command] = report_names[step]
+        driver = shims / 'record-command.py'
+        driver.write_text(
+            """import json
+import os
+from pathlib import Path
+import sys
+
+line = ' '.join(sys.argv[1:])
+with Path(os.environ['SHIM_LOG']).open('a', encoding='utf-8') as log:
+    print(line, file=log)
+if line == os.environ['SHIM_FAIL']:
+    sys.exit(7)
+name = json.loads(os.environ['SHIM_REPORTS']).get(line)
+if name:
+    mode = os.environ['SHIM_REPORT_MODE'] if name == os.environ['SHIM_REPORT_TARGET'] else 'executed'
+    if mode != 'missing':
+        cases = {'zero': '', 'skipped': '<testcase name="skipped"><skipped /></testcase>',
+                 'executed': '<testcase name="executed" time="0.001" />'}
+        report = Path(os.environ['SHIM_REPORT_DIR']) / name
+        report.write_text('<testsuites><testsuite>' + cases[mode] + '</testsuite></testsuites>', encoding='utf-8')
+""",
+            encoding='utf-8',
+        )
         for name in SHIM_COMMANDS:
             if os.name == 'nt':
-                (shims / f'{name}.cmd').write_text('@echo off\r\necho %~n0 %*>>"%SHIM_LOG%"\r\nif "%~n0 %*"=="%SHIM_FAIL%" exit /b 7\r\nexit /b 0\r\n', encoding='utf-8')
+                (shims / f'{name}.cmd').write_text(f'@echo off\r\n"{sys.executable}" "{driver}" {name} %*\r\n',
+                                                   encoding='utf-8')
             else:
                 shim = shims / name
-                shim.write_text('#!/bin/sh\nline="$(basename "$0") $*"\nprintf \'%s\\n\' "$line" >> "$SHIM_LOG"\n[ "$line" = "$SHIM_FAIL" ] && exit 7\nexit 0\n', encoding='utf-8')
+                shim.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(driver))} {name} "$@"\n',
+                                encoding='utf-8')
                 shim.chmod(0o755)
         commands = [row[2] for row in rows]
         failing = len(commands) // 2
         log = shims / 'calls.log'
-        environment = dict(os.environ, PATH=str(shims) + os.pathsep + os.environ.get('PATH', ''), SHIM_LOG=str(log), SHIM_FAIL=commands[failing])
-        run = subprocess.run([pwsh, '-NoProfile', '-File', str(script)], capture_output=True, text=True, encoding='utf-8', errors='replace', env=environment)
+        environment = dict(os.environ, SHIM_PATH=str(shims) + os.pathsep + os.environ.get('PATH', ''),
+                           SHIM_VERIFY=str(script), SHIM_LOG=str(log), SHIM_FAIL=commands[failing], SHIM_REPORT_DIR=str(report_dir),
+                           SHIM_REPORTS=json.dumps(reports), SHIM_REPORT_MODE='executed', SHIM_REPORT_TARGET='')
+        report_dir.mkdir(exist_ok=True)
+        stale_report = report_dir / 'unit-stale.xml'
+        stale_report.write_text('<testsuites />', encoding='utf-8')
+        run = run_with_shims(environment)
         calls = log.read_text(encoding='utf-8').splitlines() if log.exists() else []
+        assert not stale_report.exists(), 'verify must remove reports from previous runs'
+        assert 'Verification timings:' in run.stdout and 'Total wall time' in run.stdout, 'verify must report timings after a failed step'
         # -Fast：全部步骤成功时恰好调用列出的命令；有前端时先证明缺依赖会在任何步骤之前失败
         fast_environment = dict(environment, SHIM_FAIL='')
         node_modules = output / 'frontend/node_modules'
         if values['SpaFrontend']:
             assert not node_modules.exists(), 'generated output must not contain frontend/node_modules'
             missing_log = log.with_name('missing.log')
-            missing = subprocess.run([pwsh, '-NoProfile', '-File', str(script), '-Fast'], capture_output=True, text=True, encoding='utf-8', errors='replace',
-                                     env=dict(fast_environment, SHIM_LOG=str(missing_log)))
+            missing = run_with_shims(dict(fast_environment, SHIM_LOG=str(missing_log)), fast=True)
             assert missing.returncode == 1 and 'npm ci' in missing.stdout and not missing_log.exists(), \
                 f'verify -Fast without node_modules must fail before any step: {missing.returncode} {missing.stdout}{missing.stderr}'
             node_modules.mkdir()
         try:
             fast_log = log.with_name('fast.log')
-            fast = subprocess.run([pwsh, '-NoProfile', '-File', str(script), '-Fast'], capture_output=True, text=True, encoding='utf-8', errors='replace',
-                                  env=dict(fast_environment, SHIM_LOG=str(fast_log)))
+            fast = run_with_shims(dict(fast_environment, SHIM_LOG=str(fast_log)), fast=True)
             fast_calls = fast_log.read_text(encoding='utf-8').splitlines() if fast_log.exists() else []
+            full_log = log.with_name('full.log')
+            full = run_with_shims(dict(fast_environment, SHIM_LOG=str(full_log)))
+            assert full.returncode == 0, f'verify with executed cases failed: {full.stdout}{full.stderr}'
+            assert full_log.read_text(encoding='utf-8').splitlines() == commands
+            assert {path.name for path in report_dir.glob('*.xml')} == set(reports.values())
+
+            # The first test command exits 0 in each counterexample. Other steps must not run.
+            test_command = next(iter(reports))
+            step = rows[commands.index(test_command)][0]
+            for mode in ('zero', 'skipped', 'missing'):
+                counterexample_log = log.with_name(f'{mode}.log')
+                counterexample = run_with_shims(
+                    dict(fast_environment, SHIM_LOG=str(counterexample_log), SHIM_REPORT_MODE=mode,
+                         SHIM_REPORT_TARGET=reports[test_command]), fast=True,
+                )
+                assert counterexample.returncode == 1 and step in counterexample.stdout, \
+                    f'verify must reject {mode} at {step}: {counterexample.stdout}{counterexample.stderr}'
+                assert counterexample_log.read_text(encoding='utf-8').splitlines() == commands[:commands.index(test_command) + 1]
         finally:
             if values['SpaFrontend']:
                 node_modules.rmdir()
@@ -632,6 +875,7 @@ def check_verify_script(output, values):
     assert calls == commands[:failing + 1], f'verify must stop at the failing step: ran {calls}, expected {commands[:failing + 1]}'
     assert fast.returncode == 0, f'verify -Fast with all steps passing must succeed: {fast.stdout}{fast.stderr}'
     assert fast_calls == [row[2] for row in fast_rows], f'verify -Fast must run exactly its listed steps: ran {fast_calls}'
+    shutil.rmtree(report_dir)
     with VERIFY_LOCK:
         VERIFY_CHECKED[key] = {'Key': verify_key(output, values), 'Steps': expected, 'FailingStep': rows[failing][0],
                                'ExitCode': run.returncode, 'Calls': len(calls)}
@@ -674,7 +918,31 @@ def validate(output, values, config, verify=True, sdk=None):
     frontend = output / 'frontend'
     assert frontend.exists() == values['SpaFrontend'], 'Frontend applicability'
     settings = json.loads(re.sub(r'^\s*//.*$', '', (api / 'appsettings.json').read_text(encoding='utf-8'), flags=re.M))
-    assert ('Identity' in settings.get('Leistd', {}).get('ServiceClients', {})) == (values['RemoteTokenAuth'] and values['IncludeMultiTenancy']), 'Tenant routing client configuration applicability'
+    assert (api / 'Controllers/InternalAdministratorController.cs').is_file() == values['OpenIddictServer'], 'Administrator lookup endpoint applicability'
+    assert (infra / 'Users/IIdentityAdministratorsApi.cs').is_file() == values['RemoteTokenAuth'], 'Administrator lookup client applicability'
+    identity_client = settings.get('Leistd', {}).get('ServiceClients', {}).get('Identity')
+    assert (identity_client is not None) == values['RemoteTokenAuth'], 'Identity client configuration applicability'
+    compose = (output / 'deploy/docker-compose.yml').read_text(encoding='utf-8')
+    compose_identity_scope = '${IDENTITY_API_RESOURCE:?IDENTITY_API_RESOURCE is required for a Resource service}'
+    for service, applicable in (
+        ('backend', values['RemoteTokenAuth']),
+        ('db-migrator', values['RemoteTokenAuth'] and values['IncludeMultiTenancy']),
+    ):
+        section = re.search(rf'(?ms)^  {service}:\s*\n(.*?)(?=^  \S|^\S|\Z)', compose)
+        assert section, f'Missing Compose service {service}'
+        scopes = re.findall(r'Leistd__ServiceClients__Identity__Scope=(.+)', section.group(1))
+        expected_scopes = [compose_identity_scope] if applicable else []
+        assert scopes == expected_scopes, f'{service} must use the Identity API resource as its machine scope'
+    if identity_client is not None:
+        assert identity_client['Scope'] == '', 'Identity machine scope must be supplied by the environment'
+        assert identity_client['TokenExchange']['Scope'] == '', 'Identity exchange scope must be supplied by the environment'
+        for project in (api, output / 'backend/src/Generation.Probe.DbMigrator'):
+            development = json.loads(re.sub(r'^\s*//.*$', '', (project / 'appsettings.Development.json').read_text(encoding='utf-8'), flags=re.M))
+            development_client = development.get('Leistd', {}).get('ServiceClients', {}).get('Identity')
+            applicable = project == api or values['IncludeMultiTenancy']
+            assert (development_client is not None) == applicable, f'{project.name} development Identity client applicability'
+            if applicable:
+                assert development_client['Scope'] == '', f'{project.name} development machine scope must be configured'
     readme = (output / 'README.md').read_text(encoding='utf-8')
     testing = (output / 'docs/standards/testing.md').read_text(encoding='utf-8')
     deployment = (output / 'docs/deploy/README.md').read_text(encoding='utf-8')
@@ -707,7 +975,7 @@ def validate(output, values, config, verify=True, sdk=None):
             wrapper = (output / ci_file).read_text(encoding='utf-8')
             assert '\t' not in wrapper, f'CI wrapper YAML must not contain tabs: {ci_file}'
             assert 'scripts/verify.ps1' in wrapper, f'CI wrapper must call verify: {ci_file}'
-            assert ('playwright' in wrapper) == values['SpaFrontend'], f'CI wrapper browser setup applicability: {ci_file}'
+            assert 'playwright install' not in wrapper, f'CI wrapper leaves browser installation to verify: {ci_file}'
             assert ('frontend/playwright-report/' in wrapper) == values['LocalIdentity'], f'CI wrapper E2E report upload applicability: {ci_file}'
     if values['Ci'] == 'gitlab':
         check_gitlab_ci((output / ci_files['gitlab']).read_text(encoding='utf-8'), values['SpaFrontend'])
@@ -715,26 +983,31 @@ def validate(output, values, config, verify=True, sdk=None):
         github_ci = (output / ci_files['github']).read_text(encoding='utf-8')
         assert "hashFiles('backend/Directory.Packages.props', 'backend/**/*.csproj')" in github_ci and 'path: ~/.nuget/packages' in github_ci, 'GitHub CI NuGet cache'
         assert ('cache: npm' in github_ci) == values['SpaFrontend'], 'GitHub CI npm cache applicability'
+        assert "github.event_name == 'pull_request' && github.event.pull_request.base.sha" in github_ci, 'GitHub PR must supply its base'
+        assert './scripts/verify.ps1 -ChangedBase' in github_ci, 'GitHub must pass its PR base to verify'
+        assert 'if: ${{ always() }}' in github_ci and 'path: test-reports/*.xml' in github_ci, 'GitHub JUnit artifacts'
         check_github_publish(github_ci)
     # 前端生产依赖审计不在 verify 里：GitHub 为 verify 作业内的一步（锁文件变化、定时、手动才执行），GitLab 为独立作业
     if values['Ci'] == 'github':
         assert 'merge_group:' in github_ci, 'GitHub CI must report the required check for merge queue'
-        assert ('npm audit --omit=dev --audit-level=high --package-lock-only' in github_ci) == values['SpaFrontend'], 'GitHub audit step applicability'
-        assert ('schedule:' in github_ci) == values['SpaFrontend'], 'GitHub audit schedule applicability'
+        assert ('node scripts/audit-dependencies.mjs' in github_ci) == values['SpaFrontend'], 'GitHub audit step applicability'
+        # 后端依赖审计所有形态都有，定时触发随之常在
+        assert 'schedule:' in github_ci and 'scripts/audit-backend-dependencies.ps1' in github_ci, 'GitHub backend audit and schedule'
+        assert "-- backend/Directory.Packages.props backend/Directory.Build.props 'backend/**/*.csproj'" in github_ci, 'GitHub backend audit must follow package files'
         if values['SpaFrontend']:
             assert 'frontend/package-lock.json' in github_ci and 'workflow_dispatch' in github_ci and '未改依赖，跳过审计' in github_ci, 'GitHub audit conditions'
     assert not (output / '.github/workflows/audit.yml').exists(), 'GitHub audit must not be a separate workflow'
     verify_text = (output / 'scripts/verify.ps1').read_text(encoding='utf-8')
-    assert 'npm audit' not in verify_text, 'verify.ps1 must not run the dependency audit'
+    assert 'npm audit' not in verify_text and 'audit-dependencies.mjs' not in verify_text, 'verify.ps1 must not run the dependency audit'
     assert not any(p.startswith('.github/') and p != ci_files['github'] for p in digests), 'Unexpected files under .github'
     # 浏览器端到端随本地身份形态下发（有登录界面与可预置账号）；测试规范的命令说明同进退
     assert ('frontend/playwright.config.ts' in digests) == values['LocalIdentity'], 'E2E project applicability'
+    assert ('frontend/scripts/check-e2e-admission.mjs' in digests) == values['LocalIdentity'], 'E2E admission applicability'
     assert ('npm run e2e' in testing) == values['LocalIdentity'], 'E2E command instructions applicability'
     if verify:
         check_verify_script(output, values)
     assert ('单实例配 `KeysPath`' in configuration) == values['SpaFrontend'], 'Browser session deployment prerequisite applicability'
     assert ('/api/v1/auth/signin' in invocation) == (values['OpenIddictServer'] or values['ResourceBrowserSession']), 'Browser relying-party instructions applicability'
-    assert ('tenant-routing.read' in invocation) == values['IncludeMultiTenancy'], 'Tenant machine scope instructions applicability'
     examples = re.findall(r'```json\s*\n(.*?)\n```', invocation, re.S)
     assert examples, 'Missing service invocation configuration example'
     for example in examples:
@@ -743,7 +1016,10 @@ def validate(output, values, config, verify=True, sdk=None):
         assert (authentication is not None) == values['RemoteTokenAuth'], 'Resource authentication example applicability'
         if authentication is not None:
             assert ('ClientId' in authentication) == values['ResourceBrowserSession'], 'Browser client credentials example applicability'
-        assert ('Identity' in documented['Leistd']['ServiceClients']) == (values['RemoteTokenAuth'] and values['IncludeMultiTenancy']), 'Tenant routing client example applicability'
+        documented_identity = documented['Leistd']['ServiceClients'].get('Identity')
+        assert (documented_identity is not None) == values['RemoteTokenAuth'], 'Identity client example applicability'
+        if documented_identity is not None:
+            assert documented_identity['Scope'] == documented_identity['TokenExchange']['Scope'] == 'identity-api', 'Identity machine and exchange scope example'
     backend_readme = (output / 'backend/README.md').read_text(encoding='utf-8')
     infrastructure_project = (infra / 'Generation.Probe.Infrastructure.csproj').read_text(encoding='utf-8')
     migrator_protection = values['LocalIdentity'] and values['IncludeMultiTenancy']
@@ -760,11 +1036,18 @@ def validate(output, values, config, verify=True, sdk=None):
     assert not deployment_problems, 'Deployment assets: ' + '; '.join(deployment_problems)
     error_codes = subprocess.run([sys.executable, str(output / 'scripts/check-error-codes.py')], capture_output=True, text=True, encoding='utf-8', errors='replace')
     assert error_codes.returncode == 0, f'Error code checker: {error_codes.stdout}{error_codes.stderr}'
+    icon_check = output / 'scripts/check-setting-group-icons.py'
+    assert icon_check.exists() == values['SpaFrontend'], 'Setting group icon checker applicability'
+    if values['SpaFrontend']:
+        icons = subprocess.run([sys.executable, str(icon_check)], capture_output=True, text=True, encoding='utf-8', errors='replace')
+        assert icons.returncode == 0, f'Setting group icon checker: {icons.stdout}{icons.stderr}'
     assert not (api / 'Localization').exists() or values['IncludeLocalization'], 'Localization marker type without localization'
     migrations = '\n'.join(p.read_text(encoding='utf-8') for p in (infra / 'Persistence/Migrations').rglob('*.cs'))
     assert ('name: "OperationRecords"' in migrations) == values['IncludeOperationRecords'], 'Operation record tables'
     assert 'CreationTime' in migrations and 'TenantId' in migrations, 'Baseline entity audit/scope columns'
     if values['SpaFrontend']:
+        assert (frontend / 'scripts/audit-dependencies.mjs').is_file(), 'Frontend audit script'
+        assert (frontend / 'scripts/audit-dependencies.test.mjs').is_file(), 'Frontend audit tests'
         package = json.loads((frontend / 'package.json').read_text(encoding='utf-8'))
         lock = json.loads((frontend / 'package-lock.json').read_text(encoding='utf-8'))
         assert ('@microsoft/signalr' in package['dependencies']) == (values['IncludeNotifications'] or values['IncludeRealTime']), 'SignalR dependency'
@@ -776,8 +1059,8 @@ def validate(output, values, config, verify=True, sdk=None):
         assert ('POST /api/v1/settings/email/test' in (frontend / '_mock/api/setting.ts').read_text(encoding='utf-8')) == values['Email'], 'Email mock endpoint'
         if values['OpenIddictServer']:
             scopes = (frontend / '_mock/data/open-applications.ts').read_text(encoding='utf-8')
-            for scope in ('tenant-routing.read', 'tenant-migration.read'):
-                assert (scope in scopes) == values['IncludeMultiTenancy'], f'Mock machine scope: {scope}'
+            registered = re.findall(r"name: '([^']+)'", scopes.split('export const OPEN_APPLICATION_SCOPES', 1)[1])
+            assert registered == ['openid', 'profile', 'email', 'roles', 'offline_access', 'generation-probe-api'], 'Mock OIDC and service scopes'
         tenants = frontend / 'src/app/features/platform/components/tenants'
         if tenants.exists():
             assert ('onImpersonate' in (tenants / 'tenants.ts').read_text(encoding='utf-8')) == values['Impersonation'], 'Impersonation page action'
@@ -852,13 +1135,22 @@ def main():
     parser.add_argument('--workers', type=int, default=4)
     parser.add_argument('--output', type=Path)
     parser.add_argument('--shard', choices=[*map(str, range(SHAPE_SHARDS)), 'control'],
-                        help='0..2：按序号取模的形态片；control：输入映射、角色等价、Ci 变体与 verify 检查')
+                        help=f'0..{SHAPE_SHARDS - 1}：按序号取模的形态片；control：输入映射、角色等价、Ci 变体与 verify 检查')
     parser.add_argument('--self-test', action='store_true', help='只运行部署资产判据的夹具自检')
+    parser.add_argument('--compose-file', action='append', type=Path, default=[], help='只校验指定生成 compose 的结构，可重复传入')
     args = parser.parse_args()
+    if args.compose_file:
+        problems = [f'{path.name}: {problem}' for path in args.compose_file
+                    for problem in check_compose_structure(path.read_text(encoding='utf-8'))]
+        if problems:
+            print('FAIL: ' + '\n'.join(problems))
+            raise SystemExit(1)
+        print(f'PASS: compose structure ({len(args.compose_file)} files)')
+        return
     if args.self_test:
         raise SystemExit(self_test())
     if args.shard is None:
-        parser.error('--shard is required (0, 1, 2 or control)')
+        parser.error('--shard is required (' + ', '.join(model.generation_shard_names()) + ')')
     assert 1 <= args.workers <= 8
     gitlab_failures = self_test_gitlab_ci()
     assert not gitlab_failures, f'GitLab 薄壳判据自检失败：{gitlab_failures}'
@@ -870,11 +1162,8 @@ def main():
     config = json.loads(model.CONFIG_PATH.read_text(encoding='utf-8'))
     # Ci 只选择 CI 薄壳，不是产品能力：能力形态按默认 Ci 生成，三种取值另行比对
     default_ci = config['symbols']['Ci']['defaultValue']
-    combinations = [values for values in model.all_combinations(config) if values['Ci'] == default_ci]
-    groups = {}
-    for values in combinations:
-        groups.setdefault(model.effective_shape(values), []).append(values)
-    assert len(combinations) == 768 and len(groups) == 320, 'Public parameter model changed; update its verification contract.'
+    combinations, groups = model.generation_space(config)
+    assert combinations and groups, 'Template generation space is empty.'
     root = args.output or Path(tempfile.mkdtemp(prefix='generation-', dir=ROOT / '.tmp'))
     root = root.resolve()
     assert root.is_relative_to((ROOT / '.tmp').resolve())
@@ -937,7 +1226,7 @@ def main():
                     role_variants.append((len(representatives) + len(role_variants), variant, index, role))
         # Ci 取值只改变 CI 薄壳与描述它的文档；有无前端两类形态各比一次
         ci_items = []
-        for frontend in (True, False):
+        for frontend in dict.fromkeys(values['SpaFrontend'] for values in representatives):
             index = next(i for i, v in enumerate(representatives) if v['SpaFrontend'] == frontend)
             for choice in [c['choice'] for c in config['symbols']['Ci']['choices'] if c['choice'] != default_ci]:
                 ci_items.append((len(representatives) + len(role_variants) + len(ci_items), dict(representatives[index], Ci=choice), index, choice))

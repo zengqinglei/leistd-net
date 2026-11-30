@@ -12,12 +12,12 @@ import { of, Subject } from 'rxjs';
 import { of } from 'rxjs';
 //#endif
 
-import { OperationRecordTable } from './operation-record-table';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
 //#endif
-import { SettingContextService } from '../../../../../../core/settings/setting-context-service';
+import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
 import { OperationRecordOutputDto } from '../../../../dtos/operation-record.dto';
+import { OperationRecordTable } from './operation-record-table';
 
 /**
  * 行展开：先按列定义顺序列出被折叠的数据列（与表头同一份标签），后接共用记录详情给出的追查字段；
@@ -41,7 +41,7 @@ describe('OperationRecordTable rows', () => {
       ],
     }).compileComponents();
     // 先建好设置上下文：它依赖的语言服务在首次渲染途中才创建会让结构指令重入
-    TestBed.inject(SettingContextService);
+    TestBed.inject(AccountPreferencesService);
     const fixture: ComponentFixture<OperationRecordTable> =
       TestBed.createComponent(OperationRecordTable);
     fixture.componentRef.setInput('records', [
@@ -60,15 +60,24 @@ describe('OperationRecordTable rows', () => {
     const [table] = await fixture.getDeferBlocks();
     await table.render(DeferBlockState.Complete);
 
-    (fixture.nativeElement as HTMLElement)
-      .querySelector<HTMLButtonElement>('button[aria-expanded]')!
-      .click();
+    const host = fixture.nativeElement as HTMLElement;
+    const expander = host.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+    const trigger = host.querySelector<HTMLButtonElement>(
+      '[data-testid="operation-record-failed"] button',
+    )!;
+    const badge = trigger.querySelector<HTMLElement>('[hlmBadge]')!;
+    expect(getComputedStyle(badge).whiteSpace).toBe('nowrap');
+    expect(badge.scrollWidth).toBeLessThanOrEqual(badge.clientWidth);
+    expect(
+      document.getElementById(trigger.getAttribute('aria-describedby')!)?.textContent?.trim(),
+    ).toBe('Order:Unknown');
+    trigger.click();
+    expect(expander.getAttribute('aria-expanded')).toBe('false');
+    expander.click();
     fixture.detectChanges();
     await fixture.whenStable();
 
-    return (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
-      'app-operation-record-detail',
-    )!;
+    return host.querySelector<HTMLElement>('app-operation-record-detail')!;
   }
 
   it('lists the collapsed operator column first, then the trace fields, on a phone', async () => {
@@ -119,7 +128,7 @@ describe('OperationRecordTable action sentences', () => {
         },
       ],
     });
-    TestBed.inject(SettingContextService);
+    TestBed.inject(AccountPreferencesService);
     const fixture = TestBed.createComponent(OperationRecordTable);
     const record = (id: string, action: string): OperationRecordOutputDto => ({
       id,

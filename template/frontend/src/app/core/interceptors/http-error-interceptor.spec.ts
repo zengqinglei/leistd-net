@@ -19,8 +19,6 @@ import { Observable, of, throwError } from 'rxjs';
 import { Observable, throwError } from 'rxjs';
 //#endif
 
-import { SILENT_AUTH } from './http-context-tokens';
-import { httpErrorInterceptor } from './http-error-interceptor';
 import { applicationErrorMessage, ApplicationHttpError } from '../errors/application-http-error';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../i18n/transloco.testing';
@@ -31,6 +29,8 @@ import { SessionContextService } from '../services/session-context-service';
 import { TenantContextService } from '../services/tenant-context-service';
 import { TENANT_INVALID_HEADER } from '../tenancy/tenant-protocol';
 //#endif
+import { SILENT_AUTH } from './http-context-tokens';
+import { httpErrorInterceptor } from './http-error-interceptor';
 
 //#if (LocalIdentity)
 import type { Mock, MockedObject } from 'vitest';
@@ -292,6 +292,17 @@ describe('httpErrorInterceptor', () => {
     //#endif
   }
 
+  // 资源服务转交写入时，调用身份服务的认证或交换失败按依赖故障返回（502/503/504），
+  // 连接中断也一样：这些不说明本服务的会话失效，不能清掉会话把人登出
+  for (const status of [0, 502, 503, 504]) {
+    it(`keeps the session when a write fails with dependency status ${status}`, () => {
+      const caught = runInterceptor(httpError(status), { method: 'POST' });
+
+      expect(sessionContext.clear).not.toHaveBeenCalled();
+      expect((caught as ApplicationHttpError).category).toBe('uncertain');
+    });
+  }
+
   // 断言统一清理入口而非 AuthService.clearAuthData()，否则退回"只清认证数据"也能通过。
   // OIDC 形态没有静默续期，isAuthenticated() 只看内存主体，两种形态都必须在这里清理并重新认证。
   it('clears the whole session and re-initiates authentication on a non-silent 401', () => {
@@ -337,6 +348,18 @@ describe('httpErrorInterceptor', () => {
     expect(router.url).toBe('/');
     expectSingleReauthentication('/platform/users?page=2');
   });
+  //#if (ResourceBrowserSession)
+
+  it('keeps the query and fragment in the deep link from a 401', () => {
+    const destination = '/platform/users?page=2#list';
+    openAt(destination);
+
+    runInterceptor(httpError(401));
+
+    expect(sessionContext.clear).toHaveBeenCalledOnce();
+    expectSingleReauthentication(destination);
+  });
+  //#endif
 
   // 认证路由上不能再发起认证：OIDC 形态下回调页再授权会立刻带新 code 跳回，形成死循环。
   it('leaves the 401 entirely to the running auth flow while on an auth route', () => {
@@ -378,12 +401,18 @@ describe('httpErrorInterceptor', () => {
     expect(caught).toBeInstanceOf(ApplicationHttpError);
   });
   //#if (IncludeMultiTenancy)
+  // 租户失效时连记住的那个一起清（本地身份形态）；资源服务形态只有内存态
+  //#if (LocalIdentity)
+  const tenantReset = 'forget';
+  //#else
+  const tenantReset = 'clear';
+  //#endif
 
   // 「租户没了」与「是否重新认证」正交：认证路由上的静默请求带这个头时，租户必须清，会话与认证不动。
   it('clears an invalid tenant even on an auth route, without touching the session', () => {
     openAt('/auth/login');
     const tenantContext = TestBed.inject(TenantContextService);
-    const clearTenantSpy = vi.spyOn(tenantContext, 'clear').mockReturnValue(undefined);
+    const clearTenantSpy = vi.spyOn(tenantContext, tenantReset).mockReturnValue(undefined);
     const context = new HttpContext().set(SILENT_AUTH, true);
 
     runInterceptor(httpError(401, null, { [TENANT_INVALID_HEADER]: '1' }), { context });
@@ -395,7 +424,7 @@ describe('httpErrorInterceptor', () => {
 
   it('clears the selected tenant on a 401 marked X-Tenant-Invalid', () => {
     const tenantContext = TestBed.inject(TenantContextService);
-    const clearTenantSpy = vi.spyOn(tenantContext, 'clear').mockReturnValue(undefined);
+    const clearTenantSpy = vi.spyOn(tenantContext, tenantReset).mockReturnValue(undefined);
 
     runInterceptor(httpError(401, null, { [TENANT_INVALID_HEADER]: '1' }));
 
@@ -405,7 +434,7 @@ describe('httpErrorInterceptor', () => {
 
   it('does not treat an ordinary 401 as an invalid tenant', () => {
     const tenantContext = TestBed.inject(TenantContextService);
-    const clearTenantSpy = vi.spyOn(tenantContext, 'clear').mockReturnValue(undefined);
+    const clearTenantSpy = vi.spyOn(tenantContext, tenantReset).mockReturnValue(undefined);
 
     runInterceptor(httpError(401));
 
@@ -416,7 +445,7 @@ describe('httpErrorInterceptor', () => {
 
   it('clears the tenant on a silent 401 marked X-Tenant-Invalid, without touching auth or routing', () => {
     const tenantContext = TestBed.inject(TenantContextService);
-    const clearTenantSpy = vi.spyOn(tenantContext, 'clear').mockReturnValue(undefined);
+    const clearTenantSpy = vi.spyOn(tenantContext, tenantReset).mockReturnValue(undefined);
     const context = new HttpContext().set(SILENT_AUTH, true);
 
     runInterceptor(httpError(401, null, { [TENANT_INVALID_HEADER]: '1' }), { context });

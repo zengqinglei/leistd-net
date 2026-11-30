@@ -90,7 +90,8 @@ if (order.Status == OrderStatus.Shipped)
 
 | 异常 | 默认响应 |
 | --- | --- |
-| `BusinessException` | 错误码映射命中时使用配置状态，否则 400；返回本地化文案或安全 `Message` |
+| `BusinessException` | 实现 `IHasHttpStatusCode` 且值在 400–599 时用它，否则错误码映射命中时使用配置状态，再否则 400；返回本地化文案或安全 `Message` |
+| `AuthenticationRequiredException`（`BusinessException`，码 `Authentication:Required`） | 401：调用方从未登录或凭据已不被接受，需要重新认证；由 `AddGlobalExceptionHandler` 登记默认映射，宿主可用 `MapCode` 覆盖。已登录但无权限不用它，用带错误码的 `BusinessException` 映射为 403。不映射 BCL 的 `UnauthorizedAccessException`（它表示操作系统拒绝访问）。响应不带 `WWW-Authenticate`：异常发生在认证之后的业务代码里，处理器不知道宿主用哪种认证方式；需要标准质询的 Bearer API 由宿主在 `ProblemDetailsOptions.CustomizeProblemDetails` 里处理：回调能读到异常与 `HttpContext`，对本异常且最终状态为 401 的端点写入适用的 `WWW-Authenticate`，错误体保持不变 |
 | `System.ComponentModel.DataAnnotations.ValidationException` | 400，类型 `validation-error` + `errors`；不带业务码 |
 | `BadHttpRequestException`（Minimal API 绑定失败、请求体过大等框架判定的请求错误） | 处理器放行，由异常中间件按异常自带的状态码（400、413 等）写出标准问题详情；原始消息只进日志 |
 | 请求被客户端取消 | 官方 `ExceptionHandlerMiddleware` 在调用处理器之前直接返回 499，不经本组件 |
@@ -105,8 +106,8 @@ if (order.Status == OrderStatus.Shipped)
 
 响应字段 `traceId` 是当前 `Activity.Id`（W3C 格式 `00-<TraceId>-<SpanId>-<flags>`，取第二段检索；没有 Activity 时为 `HttpContext.TraceIdentifier`），不被关联标识覆盖；
 异常日志记下同一个值。业务层面的关联标识见[关联标识](./tracing.md)，它在响应头 `X-Correlation-Id` 与日志作用域里。
-预期的 4xx 记 Warning，只有 `TraceId`、`StatusCode`、`Code`、异常类型与路径；不记 `detail`、默认文案与参数，也不附带异常对象。
-`detail` 面向提交请求的人，可能回显其输入。`traceId` 把日志与响应、请求链路对上；端点有操作记录时，按日志作用域与响应头里的关联标识（见[关联标识](./tracing.md)）对上审计内容。5xx 记 Error 并保留异常链与堆栈。
+预期的 4xx 记 Warning，只有 `TraceId`、`StatusCode`、`Code`、异常类型与 `Route`（匹配到的端点路由模板，未匹配时为空；不记原始路径，路径段可能是机密）；不记 `detail`、默认文案与参数，也不附带异常对象。
+`detail` 面向提交请求的人，可能回显其输入。`traceId` 把日志与响应、请求链路对上；端点有操作记录时，按日志作用域与响应头里的关联标识（见[关联标识](./tracing.md)）对上审计内容。5xx 记 Error，同样带 `Route`，并保留异常链与堆栈。
 
 ## 诊断与遥测
 
@@ -162,6 +163,7 @@ app.UseWhen(
 
 - `GlobalExceptionOptions.MapCode(code, status)`：精确映射业务错误码。
 - `GlobalExceptionOptions.MapException<TException>(...)`：宿主将自定义异常映射为 `ExceptionDescriptor`。
+- `IHasHttpStatusCode`（Core 包）：业务异常沿用已知状态。只用于转交上游已判定的业务拒绝（如服务客户端的 `RemoteBusinessException`）；本服务自己的业务失败仍按错误码映射，不在异常上写状态。
 - `LocalizationPlaceholders.Fill(text, data)`（Core 包）：按 `LocalizationData` 的约定填 `{Name}` 占位符（序数、区分大小写，没有对应参数的原样保留）。处理器用它生成 `detail`；在别处按错误码展示同一句话（如操作记录的失败原因）时调用它，两处才一致。
 - `GlobalExceptionOptions.MapDefaultCode` / `MapDefaultException<TException>`：组件在自己的 `AddXxx` 里登记默认映射；宿主显式映射优先，业务项目不调用这两个。
 - 需要完全自定义某类异常的处理时，按 ASP.NET Core 的方式再注册一个 `IExceptionHandler`（`AddExceptionHandler<T>()`，按注册顺序尝试，返回 `false` 交给下一个）。只需改状态码或描述时用 `MapException`：它的委托拿得到异常实例，可以按属性分支。

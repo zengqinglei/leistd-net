@@ -44,7 +44,11 @@
     <PackageReference Include="Leistd.Security.OpenIddict.Validation" />
 <!--#endif-->
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
-    <PackageReference Include="Serilog.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
@@ -109,10 +113,20 @@
 <!--#if (IncludeRealTime)-->
     <PackageReference Include="Leistd.RealTime.AspNetCore.SignalR" />
 <!--#endif-->
+<!--#if (IncludeWebhooks)-->
+    <!-- 订阅、投递日志与手动重发的后台管理端点 -->
+    <PackageReference Include="Leistd.Webhooks.AspNetCore" />
+<!--#endif-->
 <!--#if (IncludeNotifications || IncludeRealTime)-->
     <!-- 官方 Redis 背板：配了 Redis 时多副本与 Worker 的推送经它路由 -->
     <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" />
 <!--#endif-->
   </ItemGroup>
 
+<!--#if (IncludeDistributedEvents)-->
+  <ItemGroup>
+    <PackageReference Include="Leistd.EventBus.AspNetCore" />
+    <PackageReference Include="Leistd.EventBus.RabbitMQ" />
+  </ItemGroup>
+<!--#endif-->
 </Project>

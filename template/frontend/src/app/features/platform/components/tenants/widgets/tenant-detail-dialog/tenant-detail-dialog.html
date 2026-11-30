@@ -3,19 +3,27 @@
 <!--#else-->
 <ng-container>
 <!--#endif-->
-  <hlm-dialog [state]="open() ? 'open' : 'closed'" (stateChanged)="open.set($event === 'open')">
+  <hlm-dialog
+    disableClose
+    [closeOnOutsidePointerEvents]="false"
+    [state]="open() ? 'open' : 'closed'"
+    (stateChanged)="open.set($event === 'open')"
+  >
     <!-- 宽度用 min-w 定：弹窗挂在按内容撑开的浮层里，只写 max-w 撑不开（不设下限约 282px）。
-         写法与 open-application-edit-dialog 一致，42rem 小一档；同时约束高度，连接条数不受限。 -->
+       写法与 open-application-edit-dialog 一致，42rem 小一档；同时约束高度，连接条数不受限。 -->
     <hlm-dialog-content
+      appImeGuard
       *hlmDialogPortal
-      class="flex max-h-[calc(100dvh-2rem)] min-w-[min(42rem,calc(100vw_-_2rem))] flex-col overflow-hidden sm:max-w-2xl"
+      [showCloseButton]="false"
+      (keydown.escape)="closeGuard.requestClose($event)"
+      class="h-160 min-w-[min(42rem,calc(100vw_-_2rem))] sm:max-w-2xl"
     >
       <hlm-dialog-header>
         <h2 hlmDialogTitle>{{ t('tenants.detailTitle') }}</h2>
       </hlm-dialog-header>
 
       @if (tenant(); as current) {
-        <div class="flex flex-col gap-4 py-2">
+        <div data-dialog-body class="flex flex-col gap-4 py-2">
           <section class="flex flex-col gap-2">
             <h3 class="text-muted-foreground text-xs font-medium tracking-wide uppercase">
               {{ t('tenants.detailSectionIdentity') }}
@@ -71,15 +79,29 @@
                 </p>
               }
 
-              @if (connectionsLoading()) {
-                <div class="flex items-center gap-2 py-2">
-                  <hlm-spinner class="text-base" />
+              @if (connectionsError(); as error) {
+                <!-- 连接段单独降级：标识段照常呈现，不因一个副请求失败把整个详情打空；
+                重取失败时已列出的连接保留在下方 -->
+                <div class="flex flex-col items-start gap-2" role="alert">
+                  <p class="text-destructive text-sm">{{ error }}</p>
+                  <button
+                    hlmBtn
+                    size="sm"
+                    variant="outline"
+                    type="button"
+                    data-testid="tenant-connections-retry"
+                    (click)="reload()"
+                  >
+                    {{ t('common.retry') }}
+                  </button>
                 </div>
-              } @else if (connectionsError(); as error) {
-                <!-- 连接段单独降级：标识段照常呈现，不因一个副请求失败把整个详情打空 -->
-                <p class="text-destructive text-sm" role="alert">{{ error }}</p>
-              } @else if (connections(); as list) {
-                <div class="flex flex-col gap-2">
+              }
+              @if (connections(); as list) {
+                <div
+                  class="flex flex-col gap-2"
+                  data-testid="tenant-connections"
+                  [attr.aria-busy]="connectionsLoading() ? true : null"
+                >
                   @for (connection of list; track connection.name) {
                     <div
                       class="border-border flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm"
@@ -105,69 +127,80 @@
                           size="sm"
                           variant="ghost"
                           type="button"
-                          [disabled]="removingConnection() !== null"
                           (click)="removeConnection(connection)"
                         >
-                          @if (removingConnection() === connection.name) {
-                            <hlm-spinner class="text-base" data-icon="inline-start" />
-                          }
                           {{ t('common.delete') }}
                         </button>
                       </div>
                     </div>
                   } @empty {
                     <!-- 空列表须显式说明不分库，否则与漏登记无法区分。 -->
-                    <p class="text-muted-foreground text-sm">{{ t('tenants.connectionsEmpty') }}</p>
+                    <p class="text-muted-foreground text-sm">
+                      {{ t('tenants.connectionsEmpty') }}
+                    </p>
                   }
                 </div>
 
                 @if (editorMode() !== 'idle') {
-                  <div class="border-border flex flex-col gap-3 rounded-md border p-3">
+                  <form
+                    #connectionRoot
+                    novalidate
+                    (submit)="$event.preventDefault(); submitEditor()"
+                    class="border-border flex flex-col gap-3 rounded-md border p-3"
+                  >
                     @if (editorMode() === 'add') {
                       <hlm-field>
                         <label hlmFieldLabel for="tenant-connection-name">
                           {{ t('tenants.fieldConnectionName') }}
                         </label>
                         <input
+                          autocapitalize="off"
+                          appImeGuard
                           hlmInput
                           id="tenant-connection-name"
                           class="w-full font-mono"
                           autocomplete="off"
                           spellcheck="false"
                           [formField]="connectionForm.name"
-                          (keydown.enter)="$event.preventDefault(); submitEditor()"
+                          (keydown.enter)="submitEditor($event)"
                         />
                         @for (error of connectionForm.name().errors(); track error.kind) {
                           <hlm-field-error [validator]="error.kind">{{
-                            t('validation.' + error.kind, error)
+                            error.message ?? t('validation.' + error.kind, error)
                           }}</hlm-field-error>
                         }
                       </hlm-field>
                     }
 
                     <!-- 连接串只写：按密码框处理，不预填、不回显、不让浏览器记住 -->
-                    <hlm-field>
+                    <hlm-field #connectionField="hlmField">
                       <label hlmFieldLabel for="tenant-connection-string">
                         {{ t('tenants.fieldConnectionString') }}
                       </label>
                       <input
+                        autocapitalize="off"
+                        appImeGuard
                         hlmInput
                         id="tenant-connection-string"
                         type="password"
                         class="w-full"
-                        autocomplete="off"
+                        autocomplete="new-password"
                         spellcheck="false"
                         [formField]="connectionForm.connectionString"
-                        (keydown.enter)="$event.preventDefault(); submitEditor()"
+                        (keydown.enter)="submitEditor($event)"
                       />
                       @for (error of connectionForm.connectionString().errors(); track error.kind) {
                         <hlm-field-error [validator]="error.kind">{{
-                          t('validation.' + error.kind, error)
+                          error.message ?? t('validation.' + error.kind, error)
                         }}</hlm-field-error>
                       }
                     </hlm-field>
 
-                    <p class="text-muted-foreground text-xs">{{ t('tenants.detailSecretHint') }}</p>
+                    @if (!connectionField.spartanInvalid()) {
+                      <p class="text-muted-foreground text-xs">
+                        {{ t('tenants.detailSecretHint') }}
+                      </p>
+                    }
 
                     @if (actionError(); as error) {
                       <p class="text-destructive text-sm" role="alert">{{ error }}</p>
@@ -175,11 +208,12 @@
 
                     <div class="flex justify-end gap-2">
                       <button
+                        [disabled]="closeGuard.busy()"
                         hlmBtn
                         size="sm"
                         variant="outline"
                         type="button"
-                        (click)="closeEditor()"
+                        (click)="closeGuard.requestClose(undefined, cancelConnection)"
                       >
                         {{ t('common.cancel') }}
                       </button>
@@ -187,16 +221,44 @@
                         hlmBtn
                         size="sm"
                         type="button"
-                        [disabled]="connectionForm().invalid() || submitting()"
+                        [disabled]="submitting()"
                         (click)="submitEditor()"
                       >
+                        @if (submitting()) {
+                          <hlm-spinner data-icon="inline-start" />
+                        }
                         {{ t('common.save') }}
                       </button>
                     </div>
-                  </div>
+                  </form>
                 } @else if (actionError(); as error) {
                   <p class="text-destructive text-sm" role="alert">{{ error }}</p>
                 }
+              } @else if (connectionsLoading()) {
+                <!-- 首次加载：按连接行的结构占位（带边框，左侧名称与版本，右侧两个操作按钮） -->
+                <div
+                  class="flex flex-col gap-2"
+                  role="status"
+                  aria-live="polite"
+                  data-testid="tenant-connections-loading"
+                >
+                  <span class="sr-only">{{ t('app.startup.loading') }}</span>
+                  @for (row of [0, 1]; track row) {
+                    <div
+                      class="border-border flex items-center justify-between gap-3 rounded-md border px-3 py-2"
+                      aria-hidden="true"
+                    >
+                      <div class="flex min-w-0 flex-col gap-1.5">
+                        <div hlmSkeleton class="h-4 w-28 max-w-full"></div>
+                        <div hlmSkeleton class="h-3.5 w-16 max-w-full"></div>
+                      </div>
+                      <div class="flex shrink-0 items-center gap-2">
+                        <div hlmSkeleton class="h-8 w-36 rounded-md pointer-coarse:h-11"></div>
+                        <div hlmSkeleton class="h-8 w-16 rounded-md pointer-coarse:h-11"></div>
+                      </div>
+                    </div>
+                  }
+                </div>
               }
             </section>
           }
@@ -205,12 +267,31 @@
 
       <hlm-dialog-footer>
         @if (canManage()) {
-          <button hlmBtn variant="outline" type="button" (click)="onEdit()">
+          <button
+            [disabled]="closeGuard.busy()"
+            hlmBtn
+            variant="outline"
+            type="button"
+            (click)="closeGuard.requestClose(undefined, editFromDetail)"
+          >
             {{ t('common.edit') }}
           </button>
         }
-        <button hlmBtn type="button" (click)="open.set(false)">{{ t('common.close') }}</button>
+        <button
+          [disabled]="closeGuard.busy()"
+          hlmBtn
+          type="button"
+          (click)="closeGuard.requestClose()"
+        >
+          {{ t('common.close') }}
+        </button>
       </hlm-dialog-footer>
+      <app-dialog-close
+        #closeGuard="appDialogClose"
+        [dirty]="editorMode() !== 'idle' && connectionForm().dirty()"
+        [busy]="submitting() || removingConnection() !== null"
+        (dismissed)="open.set(false)"
+      />
     </hlm-dialog-content>
   </hlm-dialog>
 </ng-container>

@@ -106,6 +106,8 @@ jobs:
           cache-dependency-path: |
             template/frontend/package-lock.json
             template/.template.config/localization/frontend/package-lock.json
+      - name: 检查两套前端依赖清单的 npm 排序
+        run: node scripts/check-frontend-dependency-order.mjs
       # 这些闸门借生成项目的 node_modules（模板源码的 package.json 带条件行，不能直接安装）。
       # 每次现生成、现安装，不依赖任何残留；缺依赖或版本不一致时脚本直接失败，不跳过。
       - name: 生成项目并安装前端依赖
@@ -175,18 +177,23 @@ jobs:
           cache-dependency-path: |
             template/frontend/package-lock.json
             template/.template.config/localization/frontend/package-lock.json
-      # 前端单测跑在 Playwright 的 Chromium 里；版本取模板锁文件，与生成项目实际安装的一致
+      # 前端单测跑在 Playwright 的 Chromium 里；版本取模板锁文件，与生成项目实际安装的一致。
+      # 系统依赖的 .deb 按 runner 镜像与 Playwright 版本缓存：慢的是 apt 镜像下载，浏览器本体不缓存（见脚本说明）
+      - name: 读取 Playwright 版本
+        id: playwright
+        if: fromJSON(needs.quality-plan.outputs.validation_plan).Mode != 'backend'
+        shell: pwsh
+        run: pwsh scripts/install-test-chromium.ps1 -VersionOnly
+      - name: 恢复 Chromium 系统依赖安装包缓存
+        if: fromJSON(needs.quality-plan.outputs.validation_plan).Mode != 'backend'
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/playwright-apt
+          key: ${{ steps.playwright.outputs.cache-key }}
       - name: 安装单测用的 Chromium
         if: fromJSON(needs.quality-plan.outputs.validation_plan).Mode != 'backend'
         shell: pwsh
-        run: |
-          dotnet new install ./template --debug:custom-hive .tmp/browser-tools-hive --force
-          if ($LASTEXITCODE -ne 0) { throw '浏览器工具模板安装失败' }
-          dotnet new fullstack-app -n Ci.Tools -o .tmp/browser-tools --debug:custom-hive .tmp/browser-tools-hive
-          if ($LASTEXITCODE -ne 0) { throw '浏览器工具依赖生成失败' }
-          $version = (Get-Content .tmp/browser-tools/frontend/package-lock.json -Raw | ConvertFrom-Json -AsHashTable).packages['node_modules/playwright'].version
-          if (-not $version) { throw '模板锁文件里没有 playwright' }
-          npx --yes "playwright@$version" install --with-deps chromium
+        run: pwsh scripts/install-test-chromium.ps1 -AptCachePath ~/.cache/playwright-apt
       - name: 下载同一候选 Framework 包
         uses: actions/download-artifact@v8
         with:
@@ -356,18 +363,19 @@ jobs:
           path: .tmp/package-consumer/package-results.json
           if-no-files-found: error
 
-  # 证明拆成互不引用产物的四片：三片按序号取模生成 320 个形态，对照片承担 768 组输入映射、
-  # 角色等价、Ci 变体与 verify 检查；汇总核对四片同一候选与源码、形态无缺号无重复、对照片证明齐全。
+  # 五个形态片按序号取模生成全部有效形态，对照片承担默认 Ci 的全部输入映射、角色等价、Ci 变体与 verify 检查。
+  # 汇总核对所有分片同一候选与源码、形态无缺号无重复、对照片证明齐全；matrix 与模型的一致性由自检断言。
   template-generation:
     name: 模板有效形态生成 · ${{ matrix.shard }}
     needs: quality-plan
     if: fromJSON(needs.quality-plan.outputs.validation_plan).Jobs['template-generation'] && fromJSON(needs.quality-plan.outputs.validation_plan).QualityExecution != 'reuse'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 按 427 个形态约 20 分钟估算，1856 个形态分五片后每片 371–372 个，约 17–18 分钟；保留 30 分钟上限。
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: ['0', '1', '2', 'control']
+        shard: ['0', '1', '2', '3', '4', 'control']
     steps:
       - uses: actions/checkout@v7
         with:
@@ -439,6 +447,10 @@ jobs:
           if ($env:PLAN_SCOPE -cne 'core' -and $tier -cne 'full') { throw '非直接 PR 的计划必须是 full 档' }
           $plan = Read-QualityValidationPlan .tmp/quality-plan.json $tier
           if ($plan.CandidateSha -cne $env:CANDIDATE_SHA -or $plan.QualityValidated) { throw '汇总候选身份或计划状态不一致' }
+          if ($plan.PrDocumentation.Verified) {
+            python3 scripts/plan-quality-checks.py --verify-pr-documentation .tmp/quality-plan.json
+            if ($LASTEXITCODE -ne 0) { throw '文档增量来源、候选或责任不一致' }
+          }
           $reuse = $plan.QualityExecution -ceq 'reuse'
           foreach ($required in @('docs-sync', 'docs-sync-windows')) {
             $expected = $reuse ? 'skipped' : 'success'
@@ -523,7 +535,7 @@ jobs:
         if: fromJSON(needs.quality-plan.outputs.validation_plan).GeneratedDocumentation && fromJSON(needs.quality-plan.outputs.validation_plan).QualityExecution != 'reuse'
         shell: pwsh
         run: pwsh scripts/check-quality-proof.ps1 -ValidationPlanPath .tmp/quality-plan.json -Kind documentation -ResultsPath .tmp/generated-documentation-proof
-      # 四片证明各自落在以 artifact 命名的子目录，不合并（同名文件会互相覆盖）
+      # 各片证明落在以 artifact 命名的子目录，不合并（同名文件会互相覆盖）
       - uses: actions/download-artifact@v8
         if: fromJSON(needs.quality-plan.outputs.validation_plan).Jobs['template-generation'] && fromJSON(needs.quality-plan.outputs.validation_plan).QualityExecution != 'reuse'
         with:
@@ -567,8 +579,10 @@ jobs:
     if: fromJSON(needs.quality-plan.outputs.validation_plan).Jobs.test && fromJSON(needs.quality-plan.outputs.validation_plan).QualityExecution != 'reuse'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # 分布式锁的 Redis 契约用例需要真实服务：没有服务时它们会跳过而不是失败
-    # （提交前自检必须在没装 Redis 的机器上也全绿），因此这里显式提供并在下面 ping 一次
+    # 外部依赖契约本地可显式跳过；CI 提供真实服务并先检查可用性，避免把跳过误当成覆盖。
+    env:
+      LEISTD_TEST_RABBITMQ: amqp://127.0.0.1:5672
+      LEISTD_TEST_KAFKA: 127.0.0.1:9092
     services:
       redis:
         image: redis:8-alpine
@@ -579,6 +593,36 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
+      rabbitmq:
+        image: rabbitmq:4-management-alpine
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      kafka:
+        image: apache/kafka:4.1.2
+        ports:
+          - 9092:9092
+        env:
+          KAFKA_NODE_ID: 1
+          KAFKA_PROCESS_ROLES: broker,controller
+          KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+          KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://127.0.0.1:9092
+          KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+          KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+          KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+          KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+          KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+          KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+          KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+        options: >-
+          --health-cmd "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -606,6 +650,10 @@ jobs:
         run: |
           docker run --rm --network host redis:8-alpine \
             redis-cli -h 127.0.0.1 -p 6379 ping | grep -q PONG
+      - name: 确认事件传输服务可用
+        run: |
+          docker exec '${{ job.services.rabbitmq.id }}' rabbitmq-diagnostics -q ping
+          docker exec '${{ job.services.kafka.id }}' /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
       # 清单来自同候选计划：受影响项目及其反向依赖闭包里的测试项目，无法证明时为全集。
       # 只有通过的项目写回执；汇总按清单逐项核对，漏跑或失败都缺回执。
       - name: 按清单测试

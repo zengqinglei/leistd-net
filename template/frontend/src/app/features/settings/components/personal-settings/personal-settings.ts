@@ -28,7 +28,12 @@ import { LayoutService } from '../../../../core/services/layout-service';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
-import { SettingsPageState } from '../../settings-page-state';
+// prettier-ignore
+import { SettingsPageState,
+  //#if (TenantWorkspace)
+  SETTINGS_HOME_SCOPE,
+  //#endif
+} from '../../settings-page-state';
 import { SettingsPanelLink, SettingsShell } from '../../widgets/settings-shell/settings-shell';
 
 /**
@@ -40,6 +45,9 @@ import { SettingsPanelLink, SettingsShell } from '../../widgets/settings-shell/s
   // prettier-ignore
   providers: [
     SettingsPageState,
+    //#if (TenantWorkspace)
+    { provide: SETTINGS_HOME_SCOPE, useValue: true },
+    //#endif
     provideIcons({
       //#if (LocalIdentity)
       //#if (IncludeNotifications)
@@ -121,7 +129,7 @@ export class PersonalSettings {
       icon: 'lucideSlidersHorizontal',
       label: 'Preferences',
       description:
-        'Language, time zone and appearance. Language and time zone apply to you only; leave blank to follow your organization, or your system when neither the organization nor the deployment sets one',
+        'Language, time zone and appearance, the same on every device. Leave language and time zone blank to follow your organization, or your system when neither the organization nor the deployment sets one',
     },
   ]);
   //#endif

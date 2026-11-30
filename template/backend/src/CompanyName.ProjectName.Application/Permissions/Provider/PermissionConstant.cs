@@ -26,10 +26,10 @@ public static class PermissionConstant
 
         /// <summary>谁能进来：用户、角色与租户。</summary>
         public const string Identity = "Identity";
-#if (OpenIddictServer)
+#if (OpenIddictServer || IncludeWebhooks || IncludeDistributedEvents)
 
-        /// <summary>代表第三方接入的开放应用。</summary>
-        public const string Developer = "Developer";
+        /// <summary>集成：本系统与外部系统、服务之间的连接——第三方接入的凭据、向外推送的事件与服务间消息。</summary>
+        public const string Integrations = "Integrations";
 #endif
 
         /// <summary>审计：操作记录。</summary>
@@ -95,6 +95,33 @@ public static class PermissionConstant
     }
 
 #endif
+#if (IncludeDistributedEvents)
+    /// <summary>分布式事件运维权限。</summary>
+    public static class DistributedEvents
+    {
+        /// <summary>查看概要、目录与传输状态。</summary>
+        public const string Default = Prefix + ".DistributedEvents";
+
+        /// <summary>读取载荷、发送测试事件与恢复记录。</summary>
+        public const string Manage = Default + ".Manage";
+    }
+#endif
+#if (IncludeWebhooks)
+    /// <summary>出站 Webhook 权限。</summary>
+    /// <remarks>
+    /// 侧别为 <c>Both</c>：订阅与投递带 <c>TenantId</c> 且受全局查询过滤器分区，宿主管宿主的、租户管自己的。
+    /// 查看与管理分两级：管理能改投递地址、拿到签名密钥，影响面与只读查看日志不是一个量级。
+    /// </remarks>
+    public static class Webhooks
+    {
+        /// <summary>查看订阅、投递日志与统计。</summary>
+        public const string Default = Prefix + ".Webhooks";
+
+        /// <summary>新建、编辑、删除与启停订阅，轮换密钥，发送测试事件与手动重发。</summary>
+        public const string Manage = Default + ".Manage";
+    }
+
+#endif
 #if (LocalIdentity && IncludeMultiTenancy)
     /// <summary>租户管理权限（宿主侧专属）。</summary>
     /// <remarks>
@@ -103,6 +130,9 @@ public static class PermissionConstant
     /// </remarks>
     public static class Tenants
     {
+#if (TenantWorkspace)
+        public const string StaffAccess = Default + ".StaffAccess";
+#endif
         public const string Default = Prefix + ".Tenants";
         public const string Create = Default + ".Create";
         public const string Update = Default + ".Update";

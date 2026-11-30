@@ -64,6 +64,7 @@ def main():
         registered = set(scenarios)
         prove_dependency_audit_inputs(planner)
         prove_release_reuse(planner, repo, base, out, run)
+        prove_pr_documentation(planner, repo, base, out, run)
         core = {name for name, info in scenarios.items() if 'core' in info['Slices']}
         front = 'template/frontend/src/app/core/services/notification-service.ts'
         back = 'template/backend/src/CompanyName.ProjectName.Api/Controllers/AuthController.cs'
@@ -405,6 +406,183 @@ def prove_release_reuse(planner, repo, base, out, run):
     print(f'PASS same-tree reuse: {len(records)} source counterexamples, full fallback and real summary states', flush=True)
 
 
+def prove_pr_documentation(planner, repo, base, out, run):
+    """Real merge commits, unchanged/advanced bases, immutable attempts and two inherited increments."""
+    clone = lambda value: json.loads(json.dumps(value))
+    def git(*args):
+        return subprocess.check_output(['git', *args], cwd=repo, text=True, stderr=subprocess.PIPE).strip()
+    def commit(parent, path, content):
+        git('checkout', '--detach', '-q', parent)
+        target = repo / path; target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text((target.read_text() if target.exists() else '') + content)
+        git('add', path); git('commit', '-qm', 'fixture input')
+        return git('rev-parse', 'HEAD')
+    def merge(head, baseline=base):
+        candidate = git('commit-tree', head + '^{tree}', '-p', baseline, '-p', head, '-m', 'fixture merge')
+        git('checkout', '--detach', '-q', candidate)
+        return candidate
+    source_head = commit(base, 'template/frontend/src/app/core/services/notification-service.ts', '\n// fixture source\n')
+    source_merge = merge(source_head)
+    event_path = out / 'pr-documentation-event.json'
+    env = dict(GITHUB_EVENT_PATH=str(event_path), GITHUB_REPOSITORY='example/project')
+    def event(head, baseline=base, before='', action='synchronize'):
+        payload = dict(action=action, before=before, pull_request=dict(number=17,
+                       head=dict(sha=head, repo=dict(full_name='example/project')),
+                       base=dict(sha=baseline, repo=dict(full_name='example/project'))))
+        event_path.write_text(json.dumps(payload)); return payload
+    event(source_head, action='opened')
+    with mock.patch.dict(os.environ, env):
+        source = planner.create_plan('core', base, 'pull_request', '')
+    assert source['PullRequest']['CandidateSha'] == source_merge and source['PrDocumentation']['Verified'] is False
+    head = commit(source_head, 'docs/increment.md', 'Documentation increment\n')
+    candidate = merge(head)
+    payload = event(head, before=source_head)
+    previous_run = dict(id=41, run_attempt=2, head_sha=source_head, event='pull_request', path='.github/workflows/ci.yml',
+                        status='completed', conclusion='success', repository=dict(id=7, full_name='example/project'),
+                        head_repository=dict(id=7, full_name='example/project'),
+                        pull_requests=[dict(number=17, head=dict(sha=source_head))])
+    state = dict(runs=[previous_run], current=clone(previous_run), source=source,
+                 jobs=[dict(name=name, status='completed', conclusion='success')
+                       for name in ('计算候选验证责任', '模板全场景矩阵')],
+                 artifacts=[dict(id=73, name='quality-plan-41-2', expired=False,
+                                 workflow_run=dict(id=41, head_sha=source_head, repository_id=7, head_repository_id=7))])
+    def request(endpoint):
+        if endpoint.startswith('workflows/ci.yml/runs?'): return dict(total_count=len(state['runs']), workflow_runs=state['runs'])
+        if endpoint.endswith('/jobs?per_page=100'): return dict(total_count=len(state['jobs']), jobs=state['jobs'])
+        if endpoint.endswith('/artifacts?per_page=100'): return dict(total_count=len(state['artifacts']), artifacts=state['artifacts'])
+        if endpoint.startswith('runs/'): return state['current']
+        raise AssertionError(endpoint)
+    records = []
+    with mock.patch.dict(os.environ, env), mock.patch.object(planner, 'actions_get', side_effect=request), \
+            mock.patch.object(planner, 'actions_quality_plan', side_effect=lambda _: state['source']):
+        plan = planner.create_plan('core', base, 'pull_request', '')
+        assert plan['PrDocumentation']['Verified'] and plan['Mode'] == 'documentation' and not any(plan['Jobs'].values()), plan
+        assert plan['CandidateSha'] == candidate and plan['BaseSha'] == base and len(plan['PrDocumentation']['Sources']) == 1
+        original = clone(state)
+        # GitHub may omit run-to-PR relationships; the immutable candidate plan still binds the source PR.
+        state['runs'][0]['pull_requests'] = []; state['current']['pull_requests'] = []
+        assert planner.create_plan('core', base, 'pull_request', '')['PrDocumentation']['Verified']
+        state = clone(original)
+        def reject(label, mutate):
+            nonlocal state
+            state = clone(original); mutate(state)
+            fallback = planner.create_plan('core', base, 'pull_request', '')
+            assert not fallback['PrDocumentation']['Verified'] and fallback['Mode'] == source['Mode'], (label, fallback['Reason'])
+            records.append(label)
+        reject('previous-failure', lambda s: s['runs'][0].update(conclusion='failure'))
+        reject('previous-cancelled', lambda s: s['runs'][0].update(conclusion='cancelled'))
+        reject('previous-missing', lambda s: s.update(runs=[]))
+        reject('wrong-pr', lambda s: s['runs'][0]['pull_requests'][0].update(number=18))
+        reject('wrong-workflow', lambda s: s['runs'][0].update(path='.github/workflows/other.yml'))
+        reject('wrong-repository', lambda s: s['runs'][0]['head_repository'].update(full_name='other/project'))
+        reject('summary-failed', lambda s: s['jobs'][1].update(conclusion='failure'))
+        reject('summary-skipped', lambda s: s['jobs'][1].update(conclusion='skipped'))
+        reject('summary-missing', lambda s: s.update(jobs=s['jobs'][:1]))
+        reject('artifact-missing', lambda s: s.update(artifacts=[]))
+        reject('artifact-expired', lambda s: s['artifacts'][0].update(expired=True))
+        reject('artifact-old-attempt', lambda s: s['artifacts'][0].update(name='quality-plan-41-1'))
+        reject('artifact-wrong-owner', lambda s: s['artifacts'][0]['workflow_run'].update(repository_id=9))
+        reject('plan-wrong-head', lambda s: s['source']['PullRequest'].update(HeadSha=head))
+        reject('plan-wrong-base', lambda s: s['source']['PullRequest'].update(BaseSha=source_head))
+        reject('plan-wrong-candidate', lambda s: s['source'].update(CandidateSha=candidate))
+        reject('plan-wrong-pr', lambda s: s['source']['PullRequest'].update(Number=18))
+        reject('attempt-changed', lambda s: s['current'].update(run_attempt=3))
+        reject('latest-run-failed', lambda s: s['runs'].append(dict(previous_run, id=42, conclusion='failure')))
+        state = clone(original)
+        with mock.patch.object(planner, 'actions_get', side_effect=OSError('fixture unavailable')):
+            assert not planner.create_plan('core', base, 'pull_request', '')['PrDocumentation']['Verified']
+        records.append('query-failed')
+        # Advanced target base must fall back even though the branch delta remains documentation only.
+        advanced = commit(base, 'docs/target-update.md', 'Target update\n')
+        merge(head, advanced); event(head, baseline=advanced, before=source_head)
+        assert not planner.create_plan('core', advanced, 'pull_request', '')['PrDocumentation']['Verified']
+        records.append('target-base-advanced')
+        # An unrelated preceding head is a force-push; code mixed into docs also fails closed.
+        merge(head); event(head, before=advanced)
+        assert not planner.create_plan('core', base, 'pull_request', '')['PrDocumentation']['Verified']
+        records.append('force-push')
+        mixed = commit(head, 'template/frontend/src/app/core/services/notification-service.ts', '\n// mixed code\n')
+        merge(mixed); event(mixed, before=source_head)
+        assert not planner.create_plan('core', base, 'pull_request', '')['PrDocumentation']['Verified']
+        records.append('mixed-code')
+        unknown = commit(head, 'unknown.increment', 'unknown\n')
+        merge(unknown); event(unknown, before=source_head)
+        assert not planner.create_plan('core', base, 'pull_request', '')['PrDocumentation']['Verified']
+        records.append('unknown-input')
+        # Generated and package documentation keep their own actual responsibilities.
+        for path, job in [('template/docs/standards/testing.md', 'template-generation'),
+                          ('framework/docs/components/email.md', 'package-consumption')]:
+            document = commit(source_head, path, '\nDocumentation fixture\n')
+            merge(document); event(document, before=source_head)
+            document_plan = planner.create_plan('core', base, 'pull_request', '')
+            assert document_plan['PrDocumentation']['Verified'] and document_plan['Jobs'][job], document_plan['Reason']
+            if job == 'template-generation':
+                generated_plan = clone(document_plan)
+        # A successful inherited increment preserves its original source when the next docs commit lands.
+        second = commit(head, 'docs/increment.md', 'Second increment\n')
+        second_merge = merge(second); event(second, before=head)
+        state['source'] = clone(plan)
+        state['runs'] = [dict(previous_run, id=43, head_sha=head, pull_requests=[dict(number=17, head=dict(sha=head))])]
+        state['current'] = clone(state['runs'][0])
+        state['artifacts'] = [dict(id=74, name='quality-plan-43-2', expired=False,
+                                  workflow_run=dict(id=43, head_sha=head, repository_id=7, head_repository_id=7))]
+        second_plan = clone(planner.create_plan('core', base, 'pull_request', ''))
+        assert second_plan['PrDocumentation']['Verified'] and [s['RunId'] for s in second_plan['PrDocumentation']['Sources']] == [43, 41], second_plan['Reason']
+        state['source']['PrDocumentation']['Sources'][0]['Attempt'] = 0
+        assert not planner.create_plan('core', base, 'pull_request', '')['PrDocumentation']['Verified']
+        records.append('inherited-chain-corrupt')
+        # Other events and publication inputs retain the existing complete plan.
+        for action in ('opened', 'reopened'):
+            event(second, before=head, action=action)
+            ordinary = planner.create_plan('core', base, 'pull_request', '')
+            assert not ordinary['PrDocumentation']['Verified'] and ordinary['Mode'] != 'documentation'
+        event(second, before=head)
+    # Execute the actual aggregate for the new merge, then inject corrupt evidence and unexpected skips.
+    workflow = planner.coverage.yaml.safe_load((repo / '.github/workflows/ci.yml').read_text()) if hasattr(planner.coverage, 'yaml') else None
+    if workflow is None:
+        import yaml
+        workflow = yaml.safe_load((repo / '.github/workflows/ci.yml').read_text())
+    summary = next(s['run'] for s in workflow['jobs']['template-matrix']['steps'] if s.get('id') == 'quality')
+    script = out / 'pr-documentation-summary.ps1'; script.write_text(summary)
+    output = out / 'pr-documentation-summary-output.txt'
+    states = {name: dict(result='skipped', outputs={}) for name in workflow['jobs']['template-matrix']['needs']}
+    states['quality-plan'] = dict(result='success', outputs=dict(validation_plan=json.dumps(second_plan)))
+    states['docs-sync']['result'] = states['docs-sync-windows']['result'] = 'success'
+    def aggregate(label, value, success=True, candidate=second_merge):
+        with mock.patch.dict(os.environ, dict(env, NEEDS_JSON=json.dumps(value), CANDIDATE_SHA=candidate,
+                                             PLAN_SCOPE='core', GITHUB_OUTPUT=str(output))):
+            run(label, ['pwsh', '-NoProfile', '-File', str(script)], repo, success)
+    aggregate('pr-documentation-summary-pass', states)
+    for field, value in [('Attempt', 0), ('BaseSha', advanced), ('CandidateSha', second_merge)]:
+        invalid = clone(states); changed = clone(second_plan)
+        changed['PrDocumentation']['Sources'][0][field] = value
+        invalid['quality-plan']['outputs']['validation_plan'] = json.dumps(changed)
+        aggregate('pr-documentation-summary-reject-' + field, invalid, False)
+    invalid = clone(states); changed = clone(second_plan)
+    changed['PullRequest']['Number'] = 18
+    invalid['quality-plan']['outputs']['validation_plan'] = json.dumps(changed)
+    aggregate('pr-documentation-summary-wrong-pr', invalid, False)
+    for job in ('docs-sync', 'docs-sync-windows', 'test'):
+        invalid = clone(states); invalid[job]['result'] = 'skipped' if job.startswith('docs-sync') else 'success'
+        aggregate('pr-documentation-summary-job-' + job, invalid, False)
+    # Keep the mutated shape internally consistent, so only recomputing actual doc responsibilities catches it.
+    git('checkout', '--detach', '-q', generated_plan['CandidateSha'])
+    event(generated_plan['PullRequest']['HeadSha'], before=source_head)
+    generated_states = clone(states)
+    generated_states['quality-plan']['outputs']['validation_plan'] = json.dumps(generated_plan)
+    generated_states['template-generation']['result'] = 'success'
+    aggregate('pr-documentation-generated-summary-pass', generated_states, candidate=generated_plan['CandidateSha'])
+    altered = clone(generated_plan)
+    altered['Jobs']['template-generation'] = altered['GeneratedDocumentation'] = False
+    altered['DocsOnly'] = True
+    generated_states['quality-plan']['outputs']['validation_plan'] = json.dumps(altered)
+    generated_states['template-generation']['result'] = 'skipped'
+    aggregate('pr-documentation-generated-responsibility-tamper', generated_states, False, generated_plan['CandidateSha'])
+    (out / 'pr-documentation-fixtures.json').write_text(json.dumps(records, indent=2))
+    git('checkout', '--detach', '-q', base)
+    print(f'PASS PR documentation increments: same base, generated/package scope, two-edge chain, {len(records)} fallbacks and real aggregation', flush=True)
+
+
 def prove_dependency_audit_inputs(planner):
     """Every path class that reaches the audited dependency closure or the audit itself; generation-free."""
     audited = ['template/.template.config/localization/frontend/package-lock.json',
@@ -665,8 +843,17 @@ def prove_selector_counterexamples(repo, base, planner, scenarios, out, git):
         source = next(path for path in sources if path.startswith(project + '/') and path.endswith('.cs'))
         plan = commit('postgresql-' + project.rsplit('/', 1)[-1], lambda source=source: append(source, '\n// postgresql trigger\n'))
         assert plan['Tier'] == 'core' and plan['Jobs']['postgresql-e2e'] == expected, (project, plan['Jobs'])
+    # 9. Each end-to-end script triggers its own job; OIDC also covers the generated assets S12 reads. Another script does not.
+    for path, job, expected in [('scripts/test-template-oidc-e2e.ps1', 'oidc-e2e', True),
+                                ('scripts/test-template-postgresql-e2e.ps1', 'postgresql-e2e', True),
+                                ('scripts/test-template-postgresql-e2e.ps1', 'oidc-e2e', False),
+                                ('template/deploy/docker-compose.yml', 'oidc-e2e', True),
+                                ('template/backend/src/CompanyName.ProjectName.DbMigrator/Program.cs', 'oidc-e2e', True),
+                                ('scripts/test-template-matrix.ps1', 'oidc-e2e', False)]:
+        plan = commit('e2e-input-' + job + '-' + path.rsplit('/', 1)[-1], lambda path=path: append(path, '\n// e2e trigger\n' if path.endswith('.cs') else '\n# e2e trigger\n'))
+        assert plan['Jobs'][job] == expected, (path, job, plan['Jobs'], plan['Reason'])
     git('reset', '--hard', base); git('clean', '-fdq')
-    print('PASS selector counterexamples: nested leaf, elif arms, computed, trimmed side, delete/rename, template.json and unknown inputs (representative), EF Core PG trigger; shared declaration is full-only', flush=True)
+    print('PASS selector counterexamples: nested leaf, elif arms, computed, trimmed side, delete/rename, template.json and unknown inputs (representative), EF Core PG trigger, e2e self and S12 inputs; shared declaration is full-only', flush=True)
 
 
 def prove_local_products(repo, base, planner, scenarios, out, run, git):
@@ -1044,8 +1231,14 @@ def template_source_digests(repo):
 
 
 def generation_shards(plan, repo):
-    """A consistent four-shard generation proof: three modulo shape shards and the control shard."""
+    """A consistent generation proof using the model's modulo shards and the control shard."""
     sources = template_source_digests(repo)
+    spec = importlib.util.spec_from_file_location('shape_model', repo / 'scripts/check-template-scenario-coverage.py')
+    model = importlib.util.module_from_spec(spec); spec.loader.exec_module(model)
+    config = json.loads((repo / 'template/.template.config/template.json').read_text(encoding='utf-8'))
+    space = model.generation_space_summary(config)
+    count, raw, partitions = space['EffectiveShapes'], space['RawInputs'], space['ShapeShards']
+    ci_choices = [c['choice'] for c in config['symbols']['Ci']['choices'] if c['choice'] != config['symbols']['Ci']['defaultValue']]
     roles = ['Identity', 'Standalone', 'Resource']
     def shape(index):
         return [index // 32, index % 32]
@@ -1053,17 +1246,17 @@ def generation_shards(plan, repo):
         return hashlib.sha256(str(index).encode()).hexdigest()
     keys = [dict(Script=hashlib.sha256(f'verify-{k}'.encode()).hexdigest(), Steps=['static', f'build-{k}', 'test']) for k in range(2)]
     common = dict(Version=1, Result='pass', CandidateSha=plan['CandidateSha'], TemplateSourceDigests=sources,
-                  ShapeShards=3, EffectiveShapes=320)
+                  ShapeShards=partitions, EffectiveShapes=count)
     shards = {str(k): dict(common, Shard=str(k), Shapes=[dict(Index=i, Effective=shape(i), Files=10, Digest=digest(i),
-                                                             VerifyKey=keys[i % 2]) for i in range(320) if i % 3 == k])
-              for k in range(3)}
-    representatives = [0, 1, 106, 319]
-    shards['control'] = dict(common, Shard='control', RawInputs=768,
-        InputMapping=[dict(input=['--input', str(i)], effective=shape(i % 320)) for i in range(768)],
+                                                             VerifyKey=keys[i % 2]) for i in range(count) if i % partitions == k])
+              for k in range(partitions)}
+    representatives = [0, 1, count // 3, count - 1]
+    shards['control'] = dict(common, Shard='control', RawInputs=raw,
+        InputMapping=[dict(input=['--input', str(i)], effective=shape(i % count)) for i in range(raw)],
         Representatives=[dict(Index=i, Effective=shape(i), Digest=digest(i)) for i in representatives],
-        EquivalenceComparisons=[dict(variant=320 + n, representative=representatives[n % 4], role=roles[n % 3],
+        EquivalenceComparisons=[dict(variant=count + n, representative=representatives[n % 4], role=roles[n % 3],
                                      Digest=digest(representatives[n % 4])) for n in range(6)],
-        CiVariants=[dict(variant=326 + n, representative=representatives[n // 2], ci=['gitlab', 'none'][n % 2], changed=[]) for n in range(4)],
+        CiVariants=[dict(variant=count + 6 + n, representative=representatives[n // len(ci_choices)], ci=ci_choices[n % len(ci_choices)], changed=[]) for n in range(space['CiVariants'])],
         VerifySignatures=2,
         VerifyChecks=[dict(Key=key, Steps=key['Steps'], FailingStep=key['Steps'][1], ExitCode=7, Calls=2) for key in keys])
     return shards
@@ -1079,7 +1272,7 @@ def prove_release_proofs(repo, plan, out, run):
     def check(kind, proof, success, case):
         if proofs.exists(): shutil.rmtree(proofs)
         proofs.mkdir()
-        if kind == 'generation':
+        if kind in ('generation', 'documentation'):
             # Each shard's artifact lands in its own directory, as download-artifact does by pattern.
             for index, item in enumerate(proof or []):
                 (proofs / f'template-generation-proof-{index}').mkdir()
@@ -1116,13 +1309,13 @@ def prove_release_proofs(repo, plan, out, run):
         ('verify-key-differs-from-steps', lambda p: p['VerifyChecks'][0]['Key'].update(Steps=['other']))]
     for case, apply in control_cases:
         check('generation', shards(control=apply), False, 'control-' + case)
-    for name in ('0', '1', '2', 'control'):
+    for name in generation:
         check('generation', shards(**{name: None}), False, f'missing-shard-{name}')
         for case, apply in [('result-failure', lambda p: p.update(Result='failure')), ('result-cancelled', lambda p: p.update(Result='cancelled')),
                             ('foreign-candidate', lambda p: p.update(CandidateSha='a' * 40)), ('version', lambda p: p.update(Version=2)),
                             ('foreign-source', lambda p: p['TemplateSourceDigests'].update({'template/README.md': '0' * 64})),
                             ('missing-source', lambda p: p['TemplateSourceDigests'].pop('template/README.md')),
-                            ('unknown-shard', lambda p: p.update(Shard='3'))]:
+                            ('unknown-shard', lambda p: p.update(Shard=str(generation['0']['ShapeShards'])))]:
             check('generation', shards(**{name: apply}), False, f'shard-{name}-{case}')
     duplicate = shards(); duplicate.append(json.loads(json.dumps(generation['0'])))
     check('generation', duplicate, False, 'duplicate-shard')
@@ -1134,6 +1327,55 @@ def prove_release_proofs(repo, plan, out, run):
                         ('empty-shard', lambda p: p.update(Shapes=[]))]:
         check('generation', shards(**{'0': apply}), False, case)
     check('generation', None, False, 'missing')
+    # Documentation and generation must use the current model, including future space changes.
+    def documentation_shards(generation):
+        count = generation['0']['EffectiveShapes']
+        variants = len(generation['control']['CiVariants'])
+        return {name: dict(Version=1, Result='pass', CandidateSha=plan['CandidateSha'], Shard=name,
+                          EffectiveShapes=count, CiVariants=variants if name == 'control' else 0,
+                          ShapeIndexes=[] if name == 'control' else [s['Index'] for s in item['Shapes']],
+                          Projects=variants + len(item['Representatives']) + len(item['EquivalenceComparisons'])
+                          if name == 'control' else len(item['Shapes']),
+                          MarkdownFiles=10, Skills=1, FrontendMarkdownFiles=1, FormattedContents=1)
+                for name, item in generation.items()}
+
+    documentation = documentation_shards(generation)
+    check('documentation', list(documentation.values()), True, 'valid')
+    for name in documentation:
+        values = json.loads(json.dumps(documentation)); values.pop(name)
+        check('documentation', list(values.values()), False, 'missing-shard-' + name)
+    for case, shard, apply in [
+        ('old-space-size', '0', lambda p: p.update(EffectiveShapes=1280)),
+        ('missing-index', '1', lambda p: p['ShapeIndexes'].pop()),
+        ('duplicate-index', '1', lambda p: p['ShapeIndexes'].__setitem__(0, documentation['0']['ShapeIndexes'][0])),
+        ('out-of-range-index', '2', lambda p: p['ShapeIndexes'].__setitem__(0, generation['0']['EffectiveShapes'])),
+        ('control-index', 'control', lambda p: p.update(ShapeIndexes=[0])),
+        ('missing-ci-variants', 'control', lambda p: p.update(CiVariants=0)),
+        ('empty-projects', '0', lambda p: p.update(Projects=0)),
+        ('empty-markdown', 'control', lambda p: p.update(MarkdownFiles=0)),
+        ('duplicate-shard', '1', lambda p: p.update(Shard='0')),
+    ]:
+        values = json.loads(json.dumps(documentation)); apply(values[shard])
+        check('documentation', list(values.values()), False, case)
+    values = json.loads(json.dumps(documentation))
+    for item in values.values(): item['Projects'] = 1
+    check('documentation', list(values.values()), False, 'too-few-projects')
+    # An added role changes both raw inputs and effective shapes without changing checker constants.
+    config_path = repo / 'template/.template.config/template.json'
+    original = config_path.read_text(encoding='utf-8')
+    try:
+        config = json.loads(original)
+        config['symbols']['ServiceRole']['choices'].append(dict(choice='ProofModelProbe'))
+        config_path.write_text(json.dumps(config), encoding='utf-8')
+        expanded = generation_shards(plan, repo)
+        assert expanded['control']['RawInputs'] != generation['control']['RawInputs']
+        assert expanded['0']['EffectiveShapes'] != generation['0']['EffectiveShapes']
+        check('generation', list(expanded.values()), True, 'expanded-model')
+        check('documentation', list(documentation_shards(expanded).values()), True, 'expanded-model')
+        check('generation', list(generation.values()), False, 'stale-model')
+        check('documentation', list(documentation.values()), False, 'stale-model')
+    finally:
+        config_path.write_text(original, encoding='utf-8')
     for kind in ('postgresql', 'oidc'):
         check(kind, e2e, True, 'valid')
         for case, apply in [('zero-assertions', lambda p: p.update(Assertions=0)), ('missing-assertions', lambda p: p.pop('Assertions')),

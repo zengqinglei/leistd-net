@@ -16,6 +16,8 @@ using Microsoft.AspNetCore.Mvc;
 using CompanyName.ProjectName.Api.Auth.Sessions;
 #if (OpenIddictServer)
 using CompanyName.ProjectName.Api.Auth.OpenIddict;
+using CompanyName.ProjectName.Application.OpenApplications;
+using System.Globalization;
 #endif
 #if (OpenIddictServer)
 using OpenIddict.Abstractions;
@@ -37,37 +39,80 @@ public sealed class AuthController(
 #endif
     IUserSessionAppService sessionAppService,
     ITwoFactorAppService twoFactorAppService,
-    SessionCookieIssuer sessionCookieIssuer) : BaseController
+    IPasskeyAppService passkeyAppService,
+    SessionCookieIssuer sessionCookieIssuer,
+    PendingSignInCookie pendingSignIn,
+    RememberedDeviceCookie rememberedDeviceCookie) : BaseController
 {
-    /// <summary>账号密码登录。已启用两步验证时不下发会话，返回第二步凭据。</summary>
+    /// <summary>账号密码登录。还要第二步时不下发会话，只写待完成登录的临时 Cookie 并返回可用方式。</summary>
     [AllowAnonymous]
     [HttpPost("session-login")]
     [IgnoreAntiforgeryToken]
     public async Task<SessionLoginOutputDto> SessionLoginAsync([FromBody] LoginInputDto input, CancellationToken cancellationToken)
     {
-        var result = await authService.AuthenticateSessionAsync(input, cancellationToken);
+        var result = await authService.AuthenticateSessionAsync(input, cancellationToken, await rememberedDeviceCookie.ReadAsync(HttpContext));
         return await sessionCookieIssuer.CompleteLoginAsync(HttpContext, result, cancellationToken);
     }
 
-    /// <summary>登录第二步：提交其中一种方式的码（身份验证器、邮箱或恢复码）。</summary>
+    /// <summary>免口令登录：取断言选项与仪式凭据。</summary>
+    [AllowAnonymous]
+    [HttpPost("passkey-login/options")]
+    [IgnoreAntiforgeryToken]
+    public Task<PasskeyOptionsOutputDto> BeginPasskeySignInAsync(CancellationToken cancellationToken)
+        => authService.BeginPasskeySignInAsync(cancellationToken);
+
+    /// <summary>免口令登录：交回通行密钥断言，通过即签发会话（不再要求第二步）。</summary>
+    [AllowAnonymous]
+    [HttpPost("passkey-login")]
+    [IgnoreAntiforgeryToken]
+    public async Task PasskeySignInAsync([FromBody] PasskeySignInInputDto input, CancellationToken cancellationToken)
+    {
+        var principal = await authService.CompletePasskeySignInAsync(input, cancellationToken);
+        await sessionCookieIssuer.SignInNewSessionAsync(HttpContext, principal, cancellationToken);
+    }
+
+    /// <summary>登录第二步的上下文（可用方式、默认方式、打码邮箱），凭待完成登录的临时 Cookie 读取。</summary>
+    /// <remarks>第二步页刷新、或从授权端点接回时据此继续；没有有效的待完成登录时以 <c>Auth:TwoFactorChallengeExpired</c> 拒绝并删掉临时 Cookie。</remarks>
+    [AllowAnonymous]
+    [HttpGet("two-factor")]
+    public Task<TwoFactorLoginOutputDto> GetTwoFactorLoginAsync(CancellationToken cancellationToken)
+        => pendingSignIn.RunAsync(HttpContext, token => authService.GetTwoFactorLoginAsync(token, cancellationToken));
+
+    /// <summary>登录第二步：取用通行密钥验证的断言选项（本人用通行密钥这种方式时）。</summary>
+    [AllowAnonymous]
+    [HttpPost("two-factor/passkey-options")]
+    [IgnoreAntiforgeryToken]
+    public Task<PasskeyOptionsOutputDto> BeginTwoFactorPasskeyAsync(CancellationToken cancellationToken)
+        => pendingSignIn.RunAsync(HttpContext, token => authService.BeginTwoFactorPasskeyAsync(token, cancellationToken));
+
+    /// <summary>登录第二步：提交其中一种方式的凭证（通行密钥、身份验证器、邮箱或恢复码）。</summary>
+    /// <remarks>通过后先删临时 Cookie 再签发会话。</remarks>
     [AllowAnonymous]
     [HttpPost("two-factor")]
     [IgnoreAntiforgeryToken]
     public async Task TwoFactorLoginAsync([FromBody] TwoFactorLoginInputDto input, CancellationToken cancellationToken)
     {
-        var principal = await authService.CompleteTwoFactorLoginAsync(input, cancellationToken);
-        await sessionCookieIssuer.SignInNewSessionAsync(HttpContext, principal, cancellationToken);
+        var result = await pendingSignIn.RunAsync(
+            HttpContext, token => authService.CompleteTwoFactorLoginAsync(token, input, cancellationToken));
+        await sessionCookieIssuer.SignInNewSessionAsync(HttpContext, result.Principal, cancellationToken);
+        if (result.Device is not null)
+            await rememberedDeviceCookie.SignInAsync(HttpContext, result.Device, result.RememberDeviceDays);
     }
+
+    /// <summary>放弃待完成的登录（换账号、返回登录页）：作废挑战并删临时 Cookie。幂等。</summary>
+    [AllowAnonymous]
+    [HttpPost("two-factor/cancel")]
+    [IgnoreAntiforgeryToken]
+    public Task CancelTwoFactorLoginAsync(CancellationToken cancellationToken)
+        => pendingSignIn.EndAsync(HttpContext, cancellationToken);
 #if (Email)
 
     /// <summary>登录第二步：把验证码发到本人的邮箱（本人用邮箱验证码这种方式时）。</summary>
     [AllowAnonymous]
     [HttpPost("two-factor/email-code")]
     [IgnoreAntiforgeryToken]
-    public Task<TwoFactorEmailCodeOutputDto> SendTwoFactorEmailCodeAsync(
-        [FromBody] TwoFactorEmailCodeInputDto input,
-        CancellationToken cancellationToken)
-        => authService.SendTwoFactorEmailCodeAsync(input, cancellationToken);
+    public Task<TwoFactorEmailCodeOutputDto> SendTwoFactorEmailCodeAsync(CancellationToken cancellationToken)
+        => pendingSignIn.RunAsync(HttpContext, token => authService.SendTwoFactorEmailCodeAsync(token, cancellationToken));
 #endif
 
     /// <remarks>
@@ -80,12 +125,32 @@ public sealed class AuthController(
     [HttpPost("logout")]
     public async Task LogoutAsync(CancellationToken cancellationToken)
     {
-        // 先结束服务端会话再删 Cookie：只删 Cookie 的话，被复制走的那份 Cookie 仍然有效
+        // 先结束服务端会话再删 Cookie：只删 Cookie 的话，被复制走的那份 Cookie 仍然有效。待完成的登录一并结束
         await sessionAppService.EndCurrentSessionAsync(cancellationToken);
         await HttpContext.SignOutAsync(AuthenticationSchemeNames.SessionCookie);
+        await pendingSignIn.EndAsync(HttpContext, cancellationToken);
     }
 
 #if (OpenIddictServer)
+    /// <summary>读取授权请求失效后可返回的已登记应用首页。</summary>
+    [AllowAnonymous]
+    [HttpGet("interaction-application")]
+    public async Task<InteractionApplicationOutputDto?> GetInteractionApplicationAsync(
+        [FromQuery] string? clientId,
+        [FromServices] IOpenIddictApplicationManager applications,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(clientId) ||
+            await applications.FindByClientIdAsync(clientId, cancellationToken) is not { } application ||
+            OpenApplicationSettings.ReadHomeUrl(await applications.GetPropertiesAsync(application, cancellationToken)) is not { Length: > 0 } homeUrl)
+        {
+            return null;
+        }
+
+        var displayName = await applications.GetLocalizedDisplayNameAsync(application, CultureInfo.CurrentUICulture, cancellationToken) ?? clientId;
+        return new InteractionApplicationOutputDto(displayName, homeUrl);
+    }
+
     /// <summary>依赖方发起的退出需要确认时，确认页据此展示发起方并取得防伪令牌。</summary>
     /// <remarks>
     /// 只核对确认凭据与当前会话是否匹配，不结束会话；结束会话在 <c>/connect/logout</c> 的确认 POST 里完成。
@@ -290,11 +355,11 @@ public sealed class AuthController(
     public Task DisableTwoFactorAsync([FromBody] DisableTwoFactorInputDto input, CancellationToken cancellationToken)
         => twoFactorAppService.DisableAsync(input, cancellationToken);
 
-    /// <summary>重新生成恢复码（要验证码）。</summary>
+    /// <summary>重新生成恢复码（要身份验证器验证码或通行密钥）。</summary>
     [Authorize]
     [HttpPost("me/two-factor/recovery-codes")]
     public Task<TwoFactorRecoveryCodesOutputDto> RegenerateRecoveryCodesAsync(
-        [FromBody] TwoFactorCodeInputDto input,
+        [FromBody] RegenerateRecoveryCodesInputDto input,
         CancellationToken cancellationToken)
         => twoFactorAppService.RegenerateRecoveryCodesAsync(input, cancellationToken);
 #if (Email)
@@ -319,6 +384,44 @@ public sealed class AuthController(
     public Task DisableEmailTwoFactorAsync([FromBody] EmailTwoFactorChangeInputDto input, CancellationToken cancellationToken)
         => twoFactorAppService.DisableEmailAsync(input, cancellationToken);
 #endif
+
+    /// <summary>开始添加通行密钥：确认是本人后返回交给浏览器的创建选项。</summary>
+    /// <remarks>受限会话（组织要求两步验证而此前没有独立因子）也能添加，添加完即解除限制。</remarks>
+    [Authorize]
+    [AllowDuringTwoFactorSetup]
+    [HttpPost("me/two-factor/passkeys/options")]
+    public Task<PasskeyOptionsOutputDto> BeginPasskeyRegistrationAsync(
+        [FromBody] BeginPasskeyRegistrationInputDto input,
+        CancellationToken cancellationToken)
+        => passkeyAppService.BeginRegistrationAsync(input, cancellationToken);
+
+    /// <summary>完成添加通行密钥；它是第一个独立因子时一并返回新发的恢复码。</summary>
+    [Authorize]
+    [AllowDuringTwoFactorSetup]
+    [HttpPost("me/two-factor/passkeys")]
+    public Task<PasskeyRegistrationOutputDto> CompletePasskeyRegistrationAsync(
+        [FromBody] CompletePasskeyRegistrationInputDto input,
+        CancellationToken cancellationToken)
+        => passkeyAppService.CompleteRegistrationAsync(input, cancellationToken);
+
+    /// <summary>确认身份：取用通行密钥确认的断言选项；断言随要求确认的请求一起提交（<c>passkey</c> 字段）。</summary>
+    [Authorize]
+    [AllowDuringTwoFactorSetup]
+    [HttpPost("me/reauthentication/passkey-options")]
+    public Task<PasskeyOptionsOutputDto> BeginPasskeyReauthenticationAsync(CancellationToken cancellationToken)
+        => passkeyAppService.BeginReauthenticationAsync(cancellationToken);
+
+    /// <summary>给通行密钥改名。</summary>
+    [Authorize]
+    [HttpPut("me/two-factor/passkeys/{id:guid}/name")]
+    public Task<PasskeyOutputDto> RenamePasskeyAsync(Guid id, [FromBody] RenamePasskeyInputDto input, CancellationToken cancellationToken)
+        => passkeyAppService.RenameAsync(id, input, cancellationToken);
+
+    /// <summary>删除通行密钥（会话不够新时带上本人的一种凭证）。</summary>
+    [Authorize]
+    [HttpPost("me/two-factor/passkeys/{id:guid}/remove")]
+    public Task RemovePasskeyAsync(Guid id, [FromBody] RemovePasskeyInputDto input, CancellationToken cancellationToken)
+        => passkeyAppService.RemoveAsync(id, input, cancellationToken);
 
     /// <summary>指定登录第二步的首选方式。</summary>
     [Authorize]

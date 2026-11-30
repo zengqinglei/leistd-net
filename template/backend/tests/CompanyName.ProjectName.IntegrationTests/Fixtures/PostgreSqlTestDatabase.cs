@@ -11,7 +11,7 @@ namespace CompanyName.ProjectName.IntegrationTests.Fixtures;
 /// 迁移校验会以"有待执行迁移"失败，不会静默放行。</para>
 /// <para>克隆用 <c>CREATE DATABASE … TEMPLATE</c>，比每个宿主各跑一遍迁移快得多，各宿主的数据互不可见。
 /// 克隆要求模板库上没有连接，因此迁移用不进连接池的连接。</para>
-/// <para>容器关闭了 fsync：数据随容器丢弃，不需要落盘保证。容器由 Testcontainers 在测试进程退出后回收。</para>
+/// <para>数据目录用 tmpfs，关闭 fsync。容器由 Testcontainers 在测试进程退出后回收。</para>
 /// </remarks>
 internal static class PostgreSqlTestDatabase
 {
@@ -29,6 +29,22 @@ internal static class PostgreSqlTestDatabase
         return new NpgsqlConnectionStringBuilder(admin) { Database = name }.ConnectionString;
     }
 
+    /// <summary>建一个没有任何迁移的空库，供迁移本身的升级、降级用例使用；用完同样经 <see cref="DropDatabase"/> 删除。</summary>
+    public static string CreateEmptyDatabase()
+    {
+        var admin = Task.Run(() => AdminConnectionString.Value).GetAwaiter().GetResult();
+        var name = $"test_{Guid.NewGuid():N}";
+        Execute(admin, $"CREATE DATABASE \"{name}\"");
+        return new NpgsqlConnectionStringBuilder(admin) { Database = name }.ConnectionString;
+    }
+
+    /// <summary>与 DbMigrator 相同历史表与 schema 的业务库上下文，不经宿主容器。</summary>
+    public static MyProjectDbContext CreateBusinessContext(string connectionString)
+        => new(new DbContextOptionsBuilder<MyProjectDbContext>()
+            .UseNpgsql(connectionString, npgsql =>
+                npgsql.MigrationsHistoryTable(DatabaseSchema.BusinessMigrationsHistoryTable, DatabaseSchema.Name))
+            .Options, serviceProvider: null);
+
     /// <summary>删除 <see cref="CreateDatabase"/> 建出的库，释放容器里的连接与内存。</summary>
     public static void DropDatabase(string connectionString)
     {
@@ -39,9 +55,13 @@ internal static class PostgreSqlTestDatabase
 
     private static async Task<string> StartAsync()
     {
-        var container = new PostgreSqlBuilder("postgres:18-alpine")
-            .WithCommand("-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_connections=500")
-            .Build();
+        var ownership = RunnerContainerOwnership.Parse(
+            Environment.GetEnvironmentVariable("RPR_DOCKER_LABELS"),
+            Environment.GetEnvironmentVariable("RPR_DOCKER_NAME_PREFIX"));
+        var builder = new PostgreSqlBuilder("postgres:18-alpine")
+            .WithTmpfsMount("/var/lib/postgresql")
+            .WithCommand("-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_connections=500");
+        var container = (ownership?.Apply(builder) ?? builder).Build();
         await container.StartAsync();
 
         var admin = container.GetConnectionString();
@@ -73,11 +93,7 @@ internal static class PostgreSqlTestDatabase
             await openIddict.Database.MigrateAsync();
         }
 #endif
-        var businessOptions = new DbContextOptionsBuilder<MyProjectDbContext>()
-            .UseNpgsql(connectionString, npgsql =>
-                npgsql.MigrationsHistoryTable(DatabaseSchema.BusinessMigrationsHistoryTable, DatabaseSchema.Name))
-            .Options;
-        await using var business = new MyProjectDbContext(businessOptions, serviceProvider: null);
+        await using var business = CreateBusinessContext(connectionString);
         await business.Database.MigrateAsync();
     }
 

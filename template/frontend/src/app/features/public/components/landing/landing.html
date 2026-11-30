@@ -14,7 +14,7 @@
           <a hlmBtn variant="ghost" size="sm" href="#features">{{ t('landing.nav.features') }}</a>
           <a hlmBtn variant="ghost" size="sm" href="#stack">{{ t('landing.nav.stack') }}</a>
         </nav>
-        <div class="ms-auto flex items-center gap-2 md:gap-4">
+        <div class="ms-auto flex items-center gap-3">
           <!--#if (IncludeLocalization)-->
           <app-language-switcher />
           <!--#endif-->
@@ -22,16 +22,22 @@
           <!--#if (LocalIdentity)-->
           <!-- 租户关闭自助注册时不给注册入口，登录升为主按钮 -->
           @if (registrationOpen()) {
-            <a hlmBtn variant="ghost" class="hidden sm:inline-flex" routerLink="/auth/login">
+            <a
+              hlmBtn
+              variant="ghost"
+              size="sm"
+              class="hidden sm:inline-flex"
+              routerLink="/auth/login"
+            >
               {{ t('landing.hero.signIn') }}
             </a>
-            <a hlmBtn routerLink="/auth/register">{{ t('landing.hero.getStarted') }}</a>
+            <a hlmBtn size="sm" routerLink="/auth/register">{{ t('landing.hero.getStarted') }}</a>
           } @else {
-            <a hlmBtn routerLink="/auth/login">{{ t('landing.hero.signIn') }}</a>
+            <a hlmBtn size="sm" routerLink="/auth/login">{{ t('landing.hero.signIn') }}</a>
           }
           <!--#else-->
           <!-- 登录在签发令牌的身份服务上：进入工作台时由守卫发起 OIDC 登录 -->
-          <a hlmBtn routerLink="/workspace">{{ t('landing.hero.signIn') }}</a>
+          <a hlmBtn size="sm" routerLink="/workspace">{{ t('landing.hero.signIn') }}</a>
           <!--#endif-->
         </div>
       </div>
@@ -204,7 +210,7 @@
                   @case ('otp') {
                     <div
                       aria-hidden="true"
-                      class="mt-auto flex flex-col gap-2 self-end rounded-lg border p-3 pb-4"
+                      class="mt-auto flex flex-col gap-2 self-end rounded-md border p-3 pb-4"
                     >
                       <span class="text-xs font-medium">{{ t('landing.features.otpLabel') }}</span>
                       <div class="flex gap-1.5">
@@ -224,12 +230,12 @@
                       只用语义令牌
                     -->
                     <div aria-hidden="true" class="mt-auto grid grid-cols-2 gap-3">
-                      <div class="bg-background flex flex-col gap-1.5 rounded-lg border p-3">
+                      <div class="bg-background flex flex-col gap-1.5 rounded-md border p-3">
                         <span class="bg-muted h-1.5 w-3/4 rounded-full"></span>
                         <span class="bg-muted h-1.5 w-1/2 rounded-full"></span>
                         <span class="bg-primary mt-1 h-2.5 w-8 rounded-full"></span>
                       </div>
-                      <div class="bg-foreground flex flex-col gap-1.5 rounded-lg border p-3">
+                      <div class="bg-foreground flex flex-col gap-1.5 rounded-md border p-3">
                         <span class="bg-background/20 h-1.5 w-3/4 rounded-full"></span>
                         <span class="bg-background/20 h-1.5 w-1/2 rounded-full"></span>
                         <span class="bg-primary mt-1 h-2.5 w-8 rounded-full"></span>
@@ -239,7 +245,7 @@
                   @case ('token') {
                     <pre
                       aria-hidden="true"
-                      class="bg-muted text-muted-foreground mt-auto overflow-x-auto rounded-lg p-3 font-mono text-xs leading-relaxed"
+                      class="bg-muted text-muted-foreground mt-auto overflow-x-auto rounded-md p-3 font-mono text-xs leading-relaxed"
                     ><span class="text-foreground">POST</span> /connect/token
 client_id=billing-sync
 grant_type=client_credentials  <span class="text-success">200</span></pre>

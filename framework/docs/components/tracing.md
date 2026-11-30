@@ -9,6 +9,7 @@
 | ASP.NET Core Web 应用，需从请求头读取关联标识、写进日志并写回响应 | `UseCorrelationId()` 中间件 | `Leistd.Tracing.AspNetCore` |
 | 通过 `HttpClient` 调用下游服务，需把当前关联标识透传过去 | `AddCorrelationIdForwarding()` | `Leistd.Tracing.HttpClient` |
 | Hub 调用、后台作业、消息消费等无 HTTP 入口的场景 | `IAmbientContext.Begin(principal, correlationId)` | `Leistd.Core` + `Leistd.Tracing.Core` |
+| 周期任务（`IRecurringJob`）、进程内队列 | 任务里不必手工开作用域：注册了环境上下文与关联标识时，调度器与队列自动建立（周期任务取本次执行的 TraceId，队列沿用入队时的值）。需要 `AddAmbientContext()`（`Leistd.Security.Core`，Web 宿主的 `AddSecurity()` 已含）与 `AddCorrelationIdCore()`（Web 宿主为 `AddCorrelationId()`） | `Leistd.BackgroundJobs.InProcess` |
 | 业务代码只需读取/切换当前关联标识 | 注入 `ICorrelationIdProvider` | `Leistd.Tracing.Core` |
 
 ## 安装
@@ -42,7 +43,7 @@ services.AddCorrelationIdCore();
 
 ### HttpClient 出口转发
 
-宿主自己配置的第三方客户端按需挂上；调用本系统内部服务走 ServiceClient，注册了关联标识时自动转发。
+出站调用（内部服务与第三方）优先走 ServiceClient：注册了关联标识时自动转发，某个客户端不想转发时设它的 `ForwardCorrelationId` 为 `false`。不经 ServiceClient 的 `HttpClient` 按需挂上：
 
 ```csharp
 builder.Services.AddHttpClient<ThirdPartyClient>()
@@ -101,7 +102,7 @@ using (ambientContext.Begin(principal, correlationId: message.CorrelationId))
 
 | 属性 | 默认值 | 说明 |
 | --- | --- | --- |
-| `Enabled` | `true` | 是否经 HTTP 传播（入站读取、响应回写、出站转发），全局生效。用于面向公网、不采信外部请求头的边缘服务：关闭后调用方不能往本服务的日志与操作记录里写入自选标识，进程内关联照常取 TraceId。只是不想向某个第三方转发时，那个客户端不挂 `AddCorrelationIdForwarding()` 即可（宿主自己配置的 HttpClient；ServiceClient 管道在注册了关联标识时自动转发，面向本系统的内部服务） |
+| `Enabled` | `true` | 是否经 HTTP 传播（入站读取、响应回写、出站转发），全局生效。用于面向公网、不采信外部请求头的边缘服务：关闭后调用方不能往本服务的日志与操作记录里写入自选标识，进程内关联照常取 TraceId。只是不想向某个第三方转发时，ServiceClient 客户端设 `ForwardCorrelationId` 为 `false`，不经 ServiceClient 的 HttpClient 不挂 `AddCorrelationIdForwarding()` |
 | `HeaderName` | `X-Correlation-Id` | 读取、回写与转发的请求头名；空白时启动失败 |
 | `SetResponseHeader` | `true` | 是否把关联标识写入响应头（响应里已有同名头时不覆盖） |
 
@@ -118,7 +119,7 @@ using (ambientContext.Begin(principal, correlationId: message.CorrelationId))
 - `Get()` 在没有显式值也没有 Activity 时返回 `null`，读取后需判空。
 - `Change()` 返回的 `IDisposable` 必须释放，否则上下文不会恢复，会污染同一异步流的后续逻辑。
 - 显式指定的值超过 64 个字符时，操作记录落库会截断；请求头传入的值超长会被丢弃。
-- 日志键 `leistd.correlationId` 是跨服务约定键；要在日志里看到它，日志库（如 Serilog）需启用作用域富化。TraceId 由日志库按 `Activity` 另行记录。
+- 日志键 `leistd.correlationId` 是跨服务约定键，以日志作用域写入：日志提供程序打开 `IncludeScopes` 后按键值采集（JSON 控制台、OpenTelemetry 为结构化属性）；内置 Simple 控制台格式把它打印为 `leistd.correlationId:值`。TraceId 由日志提供程序按 `Activity` 另行记录。
 
 ## 相关
 

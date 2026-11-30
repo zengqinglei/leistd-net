@@ -11,25 +11,26 @@
 | 令牌签名与加密证书的轮换和泄露处置 | [令牌证书轮换](../operations/runbooks/token-certificate-rotation.md) |
 <!--#endif-->
 | 换 PostgreSQL、Redis 主版本 | [大版本升级](../operations/runbooks/postgres-redis-major-upgrade.md) |
-| 发布后把新权限授给已有角色 | [升级后新增的权限](../operations/runbooks/grant-new-permissions.md) |
+| 发布后新权限怎样到达已有角色 | [升级后新增的权限](../operations/runbooks/grant-new-permissions.md) |
 <!--#if (RemoteTokenAuth || (LocalIdentity && IncludeMultiTenancy))-->
 | 管理员把自己锁在门外 | [管理员恢复](../operations/runbooks/admin-recovery.md) |
 <!--#endif-->
 <!--#if (LocalIdentity)-->
-| 验证器与恢复码都丢失、在线无人能重置 | [两步验证的部署级重置](../operations/runbooks/two-factor-reset.md) |
+| 验证器、通行密钥与恢复码都丢失、在线无人能重置 | [两步验证的部署级重置](../operations/runbooks/two-factor-reset.md) |
 <!--#endif-->
 
 上表列出模板自带的运维手册；项目自己的运维操作同样写在 `docs/operations/runbooks/`，一个操作一份。
 
 ## 部署形态
 
-- **Docker Compose 单机**：机密写在 `deploy/.env` 或由流水线导出为环境变量，清单见 `deploy/.env.example`；必填项在 compose 里以 `${VAR:?}` 引用，漏填时带着变量名失败。
+- **Docker Compose 单机**：机密写在 `deploy/.env` 或由流水线导出为环境变量，清单见 `deploy/.env.example`；必填项在 compose 里以 `${VAR:?}` 引用，漏填时带着变量名失败。清单外配置的查找与覆盖方式见 [配置参考](configuration.md#配置键的查找与覆盖)。
 <!--#if (OpenIddictServer)-->
   令牌证书以 compose `secrets` 挂载到 `/run/secrets`，只有口令走环境变量。单机 compose 的文件型 secret 是按宿主机文件权限的绑定挂载，`mode`、`uid` 不生效：证书文件必须对容器用户（UID 1654）可读，例如 `chown 1654 certs/*.pfx && chmod 400 certs/*.pfx`，或 `chmod 640` 并把属组设为 1654。宿主机上 `600` 且属主 root 的证书会让 API 启动失败。
 <!--#endif-->
 - **容器用户**：API 与迁移镜像以镜像自带的非 root 用户（UID 1654）运行。挂进容器的文件要对它可读。
 <!--#if (SpaFrontend)-->
   Data Protection 密钥改用文件目录（`DataProtection:KeysPath`）而不是 Redis 时，挂载的目录要对它可写。
+- **前端静态资源**：API 托管的构建产物里，根目录的 `.js`、`.css` 按请求的 `Accept-Encoding` 返回 Brotli 或 Gzip（经 HTTPS 入口同样压缩），不论是否压缩都带 `Vary: Accept-Encoding`，缓存仍是一年不可变；`index.html`、`public/` 下的文件与 API 响应不压缩。
 <!--#endif-->
 - **Kubernetes**：非机密配置放 ConfigMap，机密放 Secret，以环境变量（`Section__Key`）注入，证书类文件以卷挂载。`DbMigrator` 作为发布前的一次性 Job（带 `--apply`），成功后再滚动发布 API；就绪与存活探针分别指向 `/api/health/ready` 与 `/api/health/live`。多副本必须配置 Redis：分布式缓存与分布式锁依赖它。
 <!--#if (SpaFrontend)-->
@@ -39,10 +40,26 @@
   实时推送随 Redis 一起启用 SignalR 官方背板（`backend/src/CompanyName.ProjectName.Api/Hosting/SignalRBackplaneExtensions.cs`），不需要另配开关：
   - **会话粘滞**：协商与后续请求必须落在同一个 API 副本。亲和要配在实际选副本的那一层：自建 Nginx 在 upstream 配 `ip_hash` 或 cookie 亲和；经 Ingress 时按所用控制器配置 cookie 亲和并覆盖 Hub 路径。Service 的 `sessionAffinity: ClientIP` 只在流量确实经过该 Service 且源地址稳定时有效，不能代替 Ingress 上的亲和。
   - **前缀**：背板通道前缀取锁前缀 `Leistd:Lock:Redis:KeyPrefix`（默认按项目名）。Redis 的发布订阅不按数据库编号隔离，共用一个 Redis 的不同环境要覆盖成不同的值，同一环境的所有副本与 Worker 用同一个值。
-  - **Redis 不可用**：期间的推送丢失、不补发，恢复后自动重连；连接串保留 `abortConnect=false`。推送只用于提示刷新，客户端重连、回到前台与下次请求会收敛到最新状态。
+  - **Redis 不可用**：期间的推送丢失、不补发，恢复后自动重连；连接串保留 `abortConnect=false`。推送只用于提示刷新，客户端重连与下次请求会收敛到最新状态。
   - 另起的 Worker 进程要推送时，按框架实时通信与通知文档的“非 Hub 进程发布”接线：同一 Redis、同一前缀，不映射 Hub。
 <!--#endif-->
 - **云平台（容器服务、应用服务）**：配置写应用设置，机密放托管密钥库并以托管身份读取（如 Key Vault 引用）。这类接入与平台绑定，确定平台后再加，不预置在模板里。
+
+<!--#if (IncludeMultiTenancy)-->
+## 私有化与默认租户
+
+多租户产品的私有化保持租户边界，部署为单一默认租户；只服务一家客户的产品可在生成时关闭多租户。
+<!--#if (LocalIdentity)-->
+配置 `MultiTenancy:DefaultTenant:Name` 与 `DisplayName`。API 的系统初始化在默认宿主管理员就绪后，仅在没有任何租户时建立默认租户；已有租户则跳过。先照常运行 DbMigrator，API 启动只初始化数据，不执行 DDL。
+<!--#if (TenantWorkspace)-->
+默认宿主管理员取得默认租户的 Admin 关联账号，登录后进入该工作区，不另建带口令的租户 admin。登录页不预选默认租户：宿主本人在宿主登录，普通租户用户照常选租户或按域名登录。
+<!--#else-->
+默认租户使用租户开通的管理员播种规则；宿主可从租户管理进入模拟登录。
+<!--#endif-->
+<!--#else-->
+默认租户在 Identity 配置与初始化，本服务照常回源，不重复创建。
+<!--#endif-->
+<!--#endif-->
 
 ## 本地验证
 

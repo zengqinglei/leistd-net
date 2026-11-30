@@ -7,6 +7,8 @@ using CompanyName.ProjectName.Application.Shared;
 using CompanyName.ProjectName.Application.Auth.AppServices;
 using CompanyName.ProjectName.Application.Auth.Sessions;
 using CompanyName.ProjectName.Api.Auth.OpenIddict;
+using CompanyName.ProjectName.Api.Auth.Sessions;
+using CompanyName.ProjectName.Api.Options;
 using CompanyName.ProjectName.Application.Auth.OAuth;
 using CompanyName.ProjectName.Application.OpenApplications;
 using CompanyName.ProjectName.Application.Auth.Options;
@@ -40,9 +42,11 @@ public sealed class ConnectController(
     IUserSessionValidator sessionValidator,
     ICurrentSessionState sessionState,
     IOptions<OAuthResourceOptions> oauthOptions,
+    IOptions<OAuthServerOptions> serverOptions,
     IOptions<ClaimTypeOptions> claimTypes,
     IOpenIddictApplicationManager applications,
     ConnectInteractionProtector interactions,
+    PendingSignInCookie pendingSignIn,
     IAntiforgery antiforgery,
     IClock clock) : Controller
 {
@@ -52,6 +56,9 @@ public sealed class ConnectController(
     [IgnoreAntiforgeryToken]
     public async Task<IActionResult> AuthorizeAsync(CancellationToken cancellationToken)
     {
+        if (HttpContext.GetOpenIddictServerResponse()?.Error is not null)
+            return RedirectToExpiredPage("/auth/login-expired");
+
         var request = HttpContext.GetOpenIddictServerRequest()
             ?? throw new InvalidOperationException(
                 "The OpenID Connect authorization request is unavailable. "
@@ -67,9 +74,11 @@ public sealed class ConnectController(
         var now = new DateTimeOffset(DateTime.SpecifyKind(clock.Now, DateTimeKind.Utc)).ToUnixTimeSeconds();
         // 请求缓存下 prompt/max_age 存在 request token 里，从 URL 删掉它们改变不了请求本身。
         // prompt=login 与 max_age=0 每次都要求认证，靠"本请求的重新认证已完成"的证明兑现（证明之后新建的会话）；
-        // 正数 max_age 始终按当前认证年龄判断，证明不能让一次早先的认证一直算数。
+        // 正数 max_age 始终按当前认证年龄判断，证明不能让一次早先的认证一直算数；
+        // 按 OIDC Core §3.1.2.1，经过时间大于 max_age 才算超期，恰好等于仍在允许范围内。max_age=0 单独判为恒超期，
+        // 不随之放宽成"同一秒仍新鲜"。
         var loginPrompted = request.HasPromptValue(PromptValues.Login);
-        var maxAgeExceeded = request.MaxAge is { } maxAge && (!fresh || now - authenticatedAt >= maxAge);
+        var maxAgeExceeded = request.MaxAge is { } maxAge && (!fresh || maxAge == 0 || now - authenticatedAt > maxAge);
         var proof = Request.Query[ConnectInteractionProtector.ReauthenticationParameter].ToString();
         var proven = (loginPrompted || request.MaxAge == 0) && result.Succeeded && !string.IsNullOrEmpty(proof) &&
             interactions.IsReauthenticated(proof, request.RequestUri, await sessionAppService.GetCurrentSessionStartTimeAsync(cancellationToken));
@@ -77,6 +86,23 @@ public sealed class ConnectController(
         var reauthenticate = loginPrompted && !proven || maxAgeExceeded && !(proven && request.MaxAge == 0);
         if (!session.IsValid || result.Principal == null || reauthenticate)
         {
+            // 待完成的登录（口令已过、尚待第二步）接回第二步页，回跳仍是同一个缓存请求，各依赖方各带自己的。
+            // 它不是正式身份：不构造依赖方主体、不签授权码，静默请求照样是 login_required。
+            // 要求重新认证时只认在本请求的重新认证证明之后才开始的待完成登录；更早的那个不能抵消重新认证，作废后回登录页。
+            // 带了临时 Cookie 却失效（过期、篡改、挑战已不在）时已在读取时删掉，按原逻辑回登录页，不会循环
+            if (await pendingSignIn.FindAsync(HttpContext, cancellationToken) is { } pending)
+            {
+                if (!demanded || interactions.IsReauthenticated(proof, request.RequestUri, pending.IssuedAt))
+                {
+                    if (request.HasPromptValue(PromptValues.None))
+                        return ProtocolError(Errors.LoginRequired);
+                    var pendingReturnUrl = AuthorizationReturnUrl(request, string.IsNullOrEmpty(proof) ? null : proof);
+                    return Redirect($"/auth/two-factor?returnUrl={Uri.EscapeDataString(pendingReturnUrl)}");
+                }
+
+                await pendingSignIn.EndAsync(HttpContext, cancellationToken);
+            }
+
             if (request.HasPromptValue(PromptValues.None))
                 return ProtocolError(Errors.LoginRequired);
             // 回到同一个缓存请求，需要时附上证明
@@ -86,6 +112,9 @@ public sealed class ConnectController(
             return Redirect($"/auth/login?returnUrl={Uri.EscapeDataString(returnUrl)}" +
                 (reauthenticate ? "&reauthenticate=true" : string.Empty));
         }
+
+        // 正式会话说了算：同一浏览器上残留的待完成登录（例如另一次没走完的第二步）就此结束，不再接回
+        await pendingSignIn.EndAsync(HttpContext, cancellationToken);
 
         // 受限会话（组织要求两步验证而本人尚未启用）不签发授权码：静默请求按协议要求交互，
         // 交互请求先去设置页，完成后整页回到同一个缓存请求继续授权（本请求已带的重新认证证明原样保留）
@@ -134,15 +163,21 @@ public sealed class ConnectController(
     [IgnoreAntiforgeryToken]
     public async Task<IActionResult> LogoutAsync(CancellationToken cancellationToken)
     {
+        if (HttpContext.GetOpenIddictServerResponse()?.Error is not null)
+            return RedirectToExpiredPage("/auth/logout-expired");
+
         var request = HttpContext.GetOpenIddictServerRequest()
             ?? throw new InvalidOperationException(
                 "The OpenID Connect end session request is unavailable. "
                 + "This means the OpenIddict server middleware is not wired for this endpoint.");
 
         var session = await HttpContext.AuthenticateAsync(AuthenticationSchemeNames.SessionCookie);
-        // 没有可结束的会话：按协议直接回到依赖方登记的退出回调
+        // 没有可结束的会话：退出就此完成，同一浏览器上的待完成登录一并结束，按协议直接回到依赖方登记的退出回调
         if (!session.Succeeded || session.Principal is null)
+        {
+            await pendingSignIn.EndAsync(HttpContext, cancellationToken);
             return SignOut(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+        }
 
         var sessionId = session.Principal.GetClaim(CustomClaimTypes.SessionId);
         var hint = (await HttpContext.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme)).Principal;
@@ -172,11 +207,13 @@ public sealed class ConnectController(
         }));
     }
 
+    // 退出真正完成时的收尾；还在等确认或确认被拒时不走这里，待完成登录也就不提前结束
     private async Task<IActionResult> EndSessionAsync(CancellationToken cancellationToken)
     {
-        // 先结束服务端会话再删 Cookie：只删 Cookie 的话，被复制走的那份 Cookie 仍然有效
+        // 先结束服务端会话再删 Cookie：只删 Cookie 的话，被复制走的那份 Cookie 仍然有效。待完成登录一并结束
         await sessionAppService.EndCurrentSessionAsync(cancellationToken);
         await HttpContext.SignOutAsync(AuthenticationSchemeNames.SessionCookie);
+        await pendingSignIn.EndAsync(HttpContext, cancellationToken);
         return SignOut(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 
@@ -209,11 +246,10 @@ public sealed class ConnectController(
                 ? request.GetScopes()
                 : result.Principal.GetScopes();
             // 用户与租户都取自授权码/刷新令牌的主体：本请求没有用户身份，解析链只能得出宿主
-            var principal = await principalFactory.CreateFromTokenAsync(result.Principal, scopes, cancellationToken);
+            var principal = await principalFactory.CreateFromTokenAsync(result.Principal, scopes, cancellationToken,
+                recordSessionActivity: request.IsRefreshTokenGrantType());
             if (principal == null)
-            {
-                return Forbid(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
-            }
+                return ProtocolError(Errors.InvalidGrant);
 
             return SignIn(principal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
         }
@@ -223,17 +259,45 @@ public sealed class ConnectController(
             var result = await HttpContext.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
             var subject = result.Principal;
             var app = await applications.FindByClientIdAsync(request.ClientId!, cancellationToken);
+            // 寿命上限由原生管道计算；保留源令牌的绝对到期时间，供 AddTokenExchangeExpirationLimit 在签发主体准备后精确截断。
+#if (TenantWorkspace)
+            if ((string?)request["workspace"] is { Length: > 0 } workspace)
+            {
+                if (app is null || !await applications.HasClientTypeAsync(app, ClientTypes.Confidential, cancellationToken))
+                    return ProtocolError(Errors.UnauthorizedClient);
+                if (subject is null || subject.GetExpirationDate() is not { } workspaceExpiry)
+                    return ProtocolError(Errors.InvalidGrant);
+                if (subject.HasClaim(claim => claim.Type is "act" or "home_sub") ||
+                    claimTypes.Value.ReadTenant(subject).TenantId is not null ||
+                    !request.GetAudiences().ToHashSet(StringComparer.Ordinal).SetEquals(subject.GetAudiences()) ||
+                    !request.GetScopes().ToHashSet(StringComparer.Ordinal).IsSubsetOf(subject.GetScopes()))
+                    return ProtocolError(Errors.InvalidTarget);
+                var tenant = await HttpContext.RequestServices.GetRequiredService<Leistd.MultiTenancy.Stores.ITenantStore>()
+                    .FindByNameAsync(HttpContext.RequestServices.GetRequiredService<Leistd.MultiTenancy.Stores.ITenantNormalizer>()
+                        .NormalizeName(workspace)!, cancellationToken);
+                var linked = tenant is null ? null : await principalFactory.CreateWorkspaceAsync(subject, tenant.Id,
+                    request.GetScopes(), cancellationToken);
+                if (linked is null) return ProtocolError(Errors.InvalidTarget);
+                linked.SetResources(subject.GetAudiences());
+                linked.SetDestinations(_ => [Destinations.AccessToken]);
+                linked.SetAccessTokenLifetime(TimeSpan.FromMinutes(5));
+                linked.SetExpirationDate(workspaceExpiry);
+                return SignIn(linked, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+            }
+#endif
             // 官方验证管线完成归属验证后，仍保留控制器的严格单跳约束。
-            if (subject is null || app is null ||
-                !await applications.HasClientTypeAsync(app, ClientTypes.Confidential, cancellationToken) ||
-                subject.HasClaim(claim => claim.Type == "act") ||
-                request.GetAudiences().Length != 1 ||
+            // 错误码按 RFC 6749 / 8693 分开：invalid_grant 只表示本人凭据不再被接受，调用方据此要求重新登录；
+            // 调用方与目标的配置问题答 unauthorized_client / invalid_target，否则配置错误会把用户反复带去登录。
+            if (app is null || !await applications.HasClientTypeAsync(app, ClientTypes.Confidential, cancellationToken))
+                return ProtocolError(Errors.UnauthorizedClient);
+            if (subject is null || subject.HasClaim(claim => claim.Type == "act") || subject.GetExpirationDate() is not { } expiry)
+                return ProtocolError(Errors.InvalidGrant);
+            if (request.GetAudiences().Length != 1 ||
                 request.GetScopes().Length != 1 ||
                 !OAuthScopes.ResourcesOf(oauthOptions.Value, request.GetScopes()).SequenceEqual(request.GetAudiences()) ||
                 !OAuthScopes.All(oauthOptions.Value).Any(scope => !scope.MachineOnly &&
-                    scope.Name == request.GetScopes()[0] && scope.Resources.Count == 1) ||
-                subject.GetExpirationDate() is not { } expiry)
-                return ProtocolError(Errors.InvalidGrant);
+                    scope.Name == request.GetScopes()[0] && scope.Resources.Count == 1))
+                return ProtocolError(Errors.InvalidTarget);
             var principal = await principalFactory.CreateFromTokenAsync(subject, request.GetScopes(), cancellationToken);
             if (principal is null) return ProtocolError(Errors.InvalidGrant);
             var identity = (ClaimsIdentity)principal.Identity!;
@@ -264,6 +328,7 @@ public sealed class ConnectController(
             var principal = new ClaimsPrincipal(identity);
             principal.SetScopes(request.GetScopes());
             principal.SetResources(OAuthScopes.ResourcesOf(oauthOptions.Value, principal.GetScopes()));
+            principal.SetAccessTokenLifetime(serverOptions.Value.ClientCredentialsAccessTokenLifetime);
 
             return SignIn(principal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
         }
@@ -282,6 +347,14 @@ public sealed class ConnectController(
             [Parameters.RequestUri] = CachedRequestUri(request),
             [ConnectInteractionProtector.ReauthenticationParameter] = reauthenticationProof
         }.Where(parameter => parameter.Value is not null));
+
+    private RedirectResult RedirectToExpiredPage(string path)
+    {
+        var clientId = HttpContext.GetOpenIddictServerRequest()?.ClientId;
+        return Redirect(string.IsNullOrEmpty(clientId)
+            ? path
+            : path + QueryString.Create(Parameters.ClientId, clientId));
+    }
 
     private static string CachedRequestUri(OpenIddictRequest request) => request.RequestUri ?? throw new InvalidOperationException(
         "The authorization request has no request_uri. This means authorization request caching is not enabled.");

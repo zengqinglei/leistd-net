@@ -1,26 +1,29 @@
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, DeferBlockState, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
 import { toast } from '@spartan-ng/brain/sonner';
 import { PaginationState } from '@tanstack/angular-table';
-import { of, Subject, throwError } from 'rxjs';
+import { lastValueFrom, of, Subject, throwError } from 'rxjs';
+import { userEvent } from 'vitest/browser';
 
-import { Tenants } from './tenants';
-import { TenantEditDialog } from './widgets/tenant-edit-dialog/tenant-edit-dialog';
-import { TenantTable } from './widgets/tenant-table/tenant-table';
+import { acceptConfirmAction } from '../../../../core/feedback/confirm-action.testing';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing';
 //#endif
+import { AccountPreferencesService } from '../../../../core/services/account-preferences-service';
 import { AuthorizationService } from '../../../../core/services/authorization-service';
 import { StartupService } from '../../../../core/services/startup-service';
-import { SettingContextService } from '../../../../core/settings/setting-context-service';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
+import { parkPointer } from '../../../../shared/utils/pointer.testing';
 import { CreateTenantInputDto, GetTenantsInputDto, TenantOutputDto } from '../../dtos/tenant.dto';
 import { TenantService } from '../../services/tenant-service';
+import { Tenants } from './tenants';
+import { TenantEditDialog } from './widgets/tenant-edit-dialog/tenant-edit-dialog';
+import { TenantTable } from './widgets/tenant-table/tenant-table';
 
 import type { MockedObject } from 'vitest';
 
@@ -88,7 +91,7 @@ describe('Tenants page query and write flow', () => {
     confirm = {
       open: vi.fn().mockName('ConfirmService.open'),
     };
-    confirm.open.mockResolvedValue(true);
+    confirm.open.mockImplementation(acceptConfirmAction);
 
     await TestBed.configureTestingModule({
       imports: [Tenants],
@@ -119,7 +122,7 @@ describe('Tenants page query and write flow', () => {
     });
 
     // 先建好设置上下文（连带语言服务），否则首帧渲染途中创建它会让结构指令重入。
-    TestBed.inject(SettingContextService);
+    TestBed.inject(AccountPreferencesService);
     fixture = TestBed.createComponent(Tenants);
     component = fixture.componentInstance;
     fixture.detectChanges();
@@ -176,6 +179,46 @@ describe('Tenants page query and write flow', () => {
     expect(lastQuery().offset).toBe(0);
   });
 
+  it('searches the same keyword again after the URL clears it on the same instance', async () => {
+    const instance = fixture.componentInstance;
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+    });
+    component.onSearchQueryChange('acme');
+    await vi.advanceTimersByTimeAsync(300);
+    await fixture.whenStable();
+    await router.navigate(['/platform/tenants'], { queryParams: {} });
+    await fixture.whenStable();
+    expect(lastQuery().keyword).toBeUndefined();
+    expect(fixture.componentInstance).toBe(instance);
+    component.onSearchQueryChange('acme');
+    await vi.advanceTimersByTimeAsync(300);
+    await fixture.whenStable();
+    expect(lastQuery().keyword).toBe('acme');
+    const requests = service.getTenants.mock.calls.length;
+    component.onSearchQueryChange('  acme  ');
+    await vi.advanceTimersByTimeAsync(300);
+    await fixture.whenStable();
+    expect(service.getTenants.mock.calls.length).toBe(requests);
+  });
+
+  it('preserves the current page when only search whitespace changes', async () => {
+    await router.navigate(['/platform/tenants'], {
+      queryParams: { page: 3, keyword: 'acme' },
+    });
+    await fixture.whenStable();
+    const requests = service.getTenants.mock.calls.length;
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+    });
+    component.onSearchQueryChange('  acme  ');
+    await vi.advanceTimersByTimeAsync(300);
+    await fixture.whenStable();
+    expect(router.url).toContain('page=3');
+    expect(lastQuery().offset).toBe(40);
+    expect(service.getTenants.mock.calls.length).toBe(requests);
+  });
+
   it('toggles activation via the API after confirmation and refreshes the list', async () => {
     const before = vi.mocked(service.getTenants).mock.calls.length;
 
@@ -193,7 +236,7 @@ describe('Tenants page query and write flow', () => {
     component.openCreate();
     fixture.detectChanges();
 
-    editDialog().save.emit(newTenantPayload);
+    await lastValueFrom(editDialog().saveAction()(newTenantPayload)).catch(() => undefined);
     await fixture.whenStable();
 
     // 创建与更新走同一个 (save) 出口，选错分支会把新建打成"更新一个不存在的租户"
@@ -209,7 +252,7 @@ describe('Tenants page query and write flow', () => {
     fixture.detectChanges();
 
     const payload = { name: 'acme', displayName: 'Acme Renamed' };
-    editDialog().save.emit(payload);
+    await lastValueFrom(editDialog().saveAction()(payload));
     await fixture.whenStable();
 
     expect(service.updateTenant).toHaveBeenCalledWith(tenant.id, payload);
@@ -223,7 +266,7 @@ describe('Tenants page query and write flow', () => {
     component.openCreate();
     fixture.detectChanges();
 
-    editDialog().save.emit(newTenantPayload);
+    await lastValueFrom(editDialog().saveAction()(newTenantPayload)).catch(() => undefined);
     await fixture.whenStable();
 
     // 关掉对话框等于连同用户填的表单一起丢掉，只能报错并留在原地
@@ -238,6 +281,16 @@ describe('Tenants page query and write flow', () => {
 
     expect(service.deleteTenant).toHaveBeenCalledWith(tenant.id);
     expect(vi.mocked(service.getTenants).mock.calls.length).toBeGreaterThan(before);
+  });
+
+  it('leaves failed deletion feedback to the confirmation and keeps the list', async () => {
+    service.deleteTenant.mockReturnValue(throwError(() => new Error('Conflict')));
+    const notify = vi.spyOn(toast, 'error').mockImplementation(() => '');
+    const before = service.getTenants.mock.calls.length;
+    await component.onDelete(tenant);
+    expect(service.deleteTenant).toHaveBeenCalledOnce();
+    expect(service.getTenants).toHaveBeenCalledTimes(before);
+    expect(notify).not.toHaveBeenCalled();
   });
 
   it('does not call the API when the delete confirmation is cancelled', async () => {
@@ -324,7 +377,9 @@ describe('Tenants page query and write flow', () => {
     try {
       expect(confirm).toHaveBeenCalledOnce();
       expect(component.activationId()).toBeTruthy();
-      expect(table().activationId()).toBe(component.activationId());
+      expect(
+        (fixture.nativeElement as HTMLElement).querySelector('tbody button hlm-spinner'),
+      ).toBeNull();
     } finally {
       answer(false);
       await Promise.all([pending, duplicate]);
@@ -343,7 +398,9 @@ describe('Tenants page query and write flow', () => {
     try {
       expect(confirm).toHaveBeenCalledOnce();
       expect(component.deletingId()).toBeTruthy();
-      expect(table().deletingId()).toBe(component.deletingId());
+      expect(
+        (fixture.nativeElement as HTMLElement).querySelector('tbody button hlm-spinner'),
+      ).toBeNull();
     } finally {
       answer(false);
       await Promise.all([pending, duplicate]);
@@ -371,4 +428,49 @@ describe('Tenants page query and write flow', () => {
     expect(component.impersonatingId()).toBeFalsy();
   });
   //#endif
+
+  // 行内图标按钮的提示只在键盘聚焦时弹出（helm 定制）：鼠标关闭对话框后焦点回到按钮，
+  // 提示若随之弹出会盖住上一行的同一个按钮
+  it('does not cover the previous row with a tooltip when focus returns after a mouse-closed dialog', async () => {
+    await parkPointer();
+    service.getTenants.mockReturnValue(
+      of({
+        items: [tenant, { ...tenant, id: '019ff8ed-221b-7673-9ba8-6b6dd5a638ac', name: 'globex' }],
+        totalCount: 2,
+      }) as never,
+    );
+    table().paginationChange.emit({ pageIndex: 0, pageSize: 20 } as PaginationState);
+    const [tableBlock] = await fixture.getDeferBlocks();
+    await tableBlock.render(DeferBlockState.Complete);
+    await fixture.whenStable();
+    onTestFinished(() => document.querySelector('.cdk-overlay-container')?.remove());
+
+    const [upper, lower] = [
+      ...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('tbody button'),
+    ].filter((button) => button.querySelector('ng-icon[name="lucidePencil"]'));
+    expect(lower, 'edit button of the second row').toBeDefined();
+
+    await userEvent.click(lower);
+    await expect.poll(() => component.editDialogOpen()).toBe(true);
+    const cancel = await vi.waitFor(() => {
+      const found = [
+        ...document.querySelectorAll<HTMLButtonElement>('hlm-dialog-footer button'),
+      ].find((button) => button.type === 'button');
+      expect(found).toBeDefined();
+      return found!;
+    });
+    await userEvent.click(cancel);
+
+    await expect.poll(() => document.activeElement).toBe(lower);
+    // 前提：浏览器把这次焦点恢复判为非键盘，否则覆盖不到撤销分支
+    expect(lower.matches(':focus-visible')).toBe(false);
+    // Brain 的打开走 timer(0)，再等两帧让浮层挂上
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+
+    const box = upper.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    expect(hit !== null && upper.contains(hit), 'previous row edit button is reachable').toBe(true);
+  });
 });

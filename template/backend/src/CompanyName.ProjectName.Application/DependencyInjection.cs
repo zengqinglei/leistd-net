@@ -1,15 +1,27 @@
+#if (OpenIddictServer || RemoteTokenAuth)
+using CompanyName.ProjectName.Application.Systems.AppServices;
+#endif
 using Leistd.Settings.Definitions;
+#if (LocalIdentity && IncludeMultiTenancy)
+using CompanyName.ProjectName.Application.Tenants.Options;
+#endif
+#if (Impersonation || TenantWorkspace)
+using CompanyName.ProjectName.Application.Tenants.AppServices;
+#endif
 using Leistd.Settings.Events;
 using Leistd.Settings.Validation;
 using Leistd.OperationRecords.Definitions;
 using CompanyName.ProjectName.Application.OperationRecords.EventHandlers;
+#if (!RemoteTokenAuth)
 using CompanyName.ProjectName.Application.Settings.Options;
+#endif
 using CompanyName.ProjectName.Application.Settings.Provider;
 using CompanyName.ProjectName.Application.Settings.Validators;
+#if (!RemoteTokenAuth)
 using Microsoft.Extensions.Options;
-#if (Email)
-using CompanyName.ProjectName.Application.Settings.AppServices;
 #endif
+using CompanyName.ProjectName.Application.Settings.AppServices;
+using CompanyName.ProjectName.Application.Settings.Preferences;
 #if (LocalIdentity)
 using CompanyName.ProjectName.Application.Auth.Policies;
 using CompanyName.ProjectName.Application.Users.Validators;
@@ -28,11 +40,13 @@ using CompanyName.ProjectName.Application.Auth.Events;
 using CompanyName.ProjectName.Application.Auth.Sessions;
 using CompanyName.ProjectName.Application.Auth.SignIn;
 using CompanyName.ProjectName.Application.Auth.TwoFactor;
+using CompanyName.ProjectName.Application.Auth.Passkeys;
 using CompanyName.ProjectName.Domain.Auth.Events;
 using Leistd.BackgroundJobs;
 using Leistd.BackgroundJobs.Recurring;
 #if (OpenIddictServer)
 using CompanyName.ProjectName.Application.OpenApplications.AppServices;
+using CompanyName.ProjectName.Application.OpenApplications.Validators;
 using CompanyName.ProjectName.Application.Auth.Options;
 #endif
 #endif
@@ -54,18 +68,27 @@ using Leistd.RealTime.Subscriptions;
 #endif
 #if (LocalIdentity && IncludeMultiTenancy)
 using CompanyName.ProjectName.Application.Tenants.Provider;
-#if (Impersonation)
-using CompanyName.ProjectName.Application.Tenants.AppServices;
-#endif
 using Leistd.MultiTenancy.Management;
 using Leistd.MultiTenancy.Management.Events;
 using Leistd.MultiTenancy.Management.Provisioning;
+#endif
+#if (IncludeWebhooks)
+using CompanyName.ProjectName.Application.Webhooks.AppServices;
+using Leistd.Webhooks.Events;
+#if (LocalIdentity)
+using CompanyName.ProjectName.Application.Webhooks.Provider;
+using Leistd.Webhooks.Definitions;
+#endif
 #endif
 using Leistd.EventBus.EventHandlers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Leistd.Authorization.Definitions;
 using Leistd.Authorization.Subjects;
+
+#if (IncludeDistributedEvents)
+using Leistd.EventBus.Distributed.Events;
+#endif
 
 namespace CompanyName.ProjectName.Application;
 
@@ -76,6 +99,10 @@ public static class DependencyInjection
 
     public static IServiceCollection AddApplicationServices(this IServiceCollection services)
     {
+#if (TenantWorkspace && RemoteTokenAuth)
+        services.TryAddTransient<IWorkspaceAppService,
+            RemoteWorkspaceAppService>();
+#endif
         services.AddMapsterObjectMapper(options =>
         {
             // 各模块 Mappings/ 下实现 IRegister 的映射配置，登记到组件自己的 TypeAdapterConfig；
@@ -85,6 +112,9 @@ public static class DependencyInjection
         });
 
         services.TryAddTransient<ISystemInitializer, SystemInitializer>();
+#if (RemoteTokenAuth)
+        services.TryAddTransient<ResourceAdminBootstrapAppService>();
+#endif
 
 #if (LocalIdentity)
         services.TryAddTransient<UserSortingValidator>();
@@ -92,14 +122,13 @@ public static class DependencyInjection
         services.TryAddTransient<ICaptchaAppService, CaptchaAppService>();
 #if (Email)
         services.TryAddTransient<EmailChallengeStore>();
-        services.TryAddTransient<PasswordResetCodeMailer>();
-        services.TryAddTransient<TwoFactorCodeMailComposer>();
+        services.TryAddTransient<AccountCodeMailer>();
         services.TryAddTransient<IEmailVerificationAppService, EmailVerificationAppService>();
         services.TryAddTransient<IPasswordResetAppService, PasswordResetAppService>();
 #endif
         services.TryAddTransient<SessionIssuer>();
         services.TryAddTransient<IUserSessionValidator, UserSessionValidator>();
-        services.TryAddTransient<ISessionIdleTimeoutReader, SessionIdleTimeoutReader>();
+        services.TryAddTransient<ISessionExpiryReader, SessionExpiryReader>();
         // 本次请求里已校验的会话与它是否受限：认证事件写入，中间件、协议端点与"当前用户"同读这一份
         services.TryAddScoped<ICurrentSessionState, CurrentSessionState>();
         services.AddUserSessionCacheEviction();
@@ -115,6 +144,9 @@ public static class DependencyInjection
         services.TryAddEnumerable(ServiceDescriptor.Transient<IEventHandler<TwoFactorSetupCompletedEvent>, TwoFactorSetupCompletedEventHandler>());
         services.TryAddTransient<TwoFactorChallengeStore>();
         services.TryAddTransient<TwoFactorMethodResolver>();
+        services.TryAddTransient<PasskeyCeremonyStore>();
+        services.TryAddTransient<PasskeyAssertionVerifier>();
+        services.TryAddTransient<IPasskeyAppService, PasskeyAppService>();
         // 不再登录的用户没有"登录时顺手清理"的时机，过期会话与其中的原始 IP 由这个作业每天清掉
         services.AddRecurringJob<ExpiredUserSessionCleanupJob>(
             ExpiredUserSessionCleanupJob.Name,
@@ -137,6 +169,8 @@ public static class DependencyInjection
         // OAuth 主体工厂与开放应用管理仅供自签发令牌模式使用。
         services.TryAddTransient<IAuthPrincipalFactory, AuthPrincipalFactory>();
         services.TryAddTransient<IOpenApplicationAppService, OpenApplicationAppService>();
+        services.TryAddTransient<OpenApplicationHomeUrlValidator>();
+        services.TryAddTransient<ISystemAppService, SystemAppService>();
 #endif
 #if (ExternalLogin)
         services.TryAddTransient<IExternalAuthAppService, ExternalAuthAppService>();
@@ -144,13 +178,30 @@ public static class DependencyInjection
 #endif
 
         services.TryAddTransient<IUserAppService, UserAppService>();
+#if (OpenIddictServer)
+        services.TryAddTransient<IAdministratorAppService, AdministratorAppService>();
+#endif
 
         services.TryAddTransient<IRoleAppService, RoleAppService>();
 
         services.TryAddTransient<IPlatformStatisticsAppService, PlatformStatisticsAppService>();
+#if (IncludeWebhooks)
+        services.TryAddTransient<IWebhookStatisticsAppService, WebhookStatisticsAppService>();
+        // 订阅的创建、轮换、启停与删除转成操作记录（提交后分发，回滚的写入不留痕）
+        services.TryAddEnumerable(ServiceDescriptor.Transient<IEventHandler<WebhookSubscriptionChangedEvent>, WebhookSubscriptionChangedAuditHandler>());
+#if (LocalIdentity)
+        // 对外发布的事件类型；发布未登记的类型会抛出，订阅也只能选登记过的类型
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IWebhookDefinitionProvider, WebhookDefinitionProvider>());
+#endif
+#endif
+
+#if (IncludeDistributedEvents)
+        services.TryAddEnumerable(ServiceDescriptor.Transient<IEventHandler<DistributedEventManagedEvent>, DistributedEventManagedAuditHandler>());
+#endif
 
         services.AddApplicationDefinitions();
-        // 语言与时区的部署基线是这两项设置的代码默认值；所有形态都有，绑定在定义提供器旁边。
+#if (!RemoteTokenAuth)
+        // 语言与时区的部署基线是这两项设置的代码默认值，绑定在定义提供器旁边；资源服务不持有账户偏好，不绑定。
         // 以校验器是否已登记判断绑定过没有：重复绑定会追加一份变更令牌源，注册就不再幂等
         if (!services.Any(descriptor => descriptor.ServiceType == typeof(IValidateOptions<DisplayDefaultsOptions>) &&
                 descriptor.ImplementationType == typeof(DisplayDefaultsOptionsValidator)))
@@ -160,9 +211,13 @@ public static class DependencyInjection
                 .ValidateOnStart();
             services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<DisplayDefaultsOptions>, DisplayDefaultsOptionsValidator>());
         }
+#endif
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ISettingDefinitionProvider, SettingDefinitionProvider>());
         // 设置值的业务校验：值域（布尔、区间、候选）写在定义上，这里只放定义表达不了的规则
+#if (!RemoteTokenAuth)
         services.TryAddEnumerable(ServiceDescriptor.Transient<ISettingValueValidator, TimeZoneSettingValidator>());
+#endif
+        services.TryAddEnumerable(ServiceDescriptor.Transient<ISettingValueValidator, TelemetryExportSettingValidator>());
 #if (IncludeNotifications)
         services.TryAddEnumerable(ServiceDescriptor.Transient<ISettingValueValidator, NotificationRetentionSettingValidator>());
 #endif
@@ -170,6 +225,16 @@ public static class DependencyInjection
         services.TryAddEnumerable(ServiceDescriptor.Transient<ISettingValueValidator, EmailSettingValidator>());
         services.TryAddTransient<IEmailSettingsAppService, EmailSettingsAppService>();
 #endif
+        // 账户偏好：持有方读写本服务的设置；资源服务经端口读写 Identity（实现在 Infrastructure，带缓存与回源）
+#if (!RemoteTokenAuth)
+        services.TryAddTransient<IAccountPreferenceStore, LocalAccountPreferenceStore>();
+#else
+        services.TryAddTransient<IAccountPreferenceStore, RemoteAccountPreferenceStore>();
+        services.TryAddTransient<ISystemAppService, RemoteSystemAppService>();
+#endif
+        services.TryAddTransient<RecipientTextRenderer>();
+        services.TryAddTransient<AccountPreferenceValueValidator>();
+        services.TryAddTransient<IAccountPreferenceAppService, AccountPreferenceAppService>();
         // 组件写入后发布的事件转成本项目的操作记录（提交后分发，回滚的写入不留痕）
         services.TryAddEnumerable(ServiceDescriptor.Transient<IEventHandler<SettingChangedEvent>, SettingChangedAuditHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Transient<IEventHandler<PermissionGrantsReplacedEvent>, PermissionGrantsReplacedAuditHandler>());
@@ -195,7 +260,25 @@ public static class DependencyInjection
         // 租户管理的编排与补偿在多租户组件里（存储由 Infrastructure 的 AddMultiTenancyEfCore 提供）；
         // 本项目只负责开通内容与启用前置条件
         services.AddTenantManagement();
+#if (TenantWorkspace && !OpenIddictServer)
+        services.TryAddTransient<IAuthPrincipalFactory, AuthPrincipalFactory>();
+#endif
+        if (!services.Any(descriptor => descriptor.ServiceType == typeof(IOptionsChangeTokenSource<DefaultTenantOptions>)))
+            services.AddOptions<DefaultTenantOptions>()
+                .BindConfiguration(DefaultTenantOptions.SectionName);
         services.TryAddTransient<ITenantProvisioner, TenantSeeder>();
+#if (TenantWorkspace && OpenIddictServer)
+        services.TryAddTransient<IWorkspaceTenantLookupAppService,
+            WorkspaceTenantLookupAppService>();
+#endif
+#if (TenantWorkspace)
+        services.TryAddTransient<IWorkspaceAppService,
+            WorkspaceAppService>();
+#endif
+#if (TenantWorkspace)
+        services.TryAddTransient<ITenantStaffAppService,
+            TenantStaffAppService>();
+#endif
         services.TryAddEnumerable(ServiceDescriptor.Transient<ITenantActivationGuard, TenantHasUsersActivationGuard>());
         services.TryAddEnumerable(ServiceDescriptor.Transient<IEventHandler<TenantChangedEvent>, TenantChangedAuditHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Transient<IEventHandler<TenantConnectionChangedEvent>, TenantConnectionChangedAuditHandler>());

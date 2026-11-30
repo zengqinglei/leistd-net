@@ -31,8 +31,10 @@
         data-testid="workbench-composer"
       >
         <button
+          hlmBtn
+          variant="ghost"
           type="button"
-          class="text-muted-foreground focus-visible:ring-ring/50 flex h-11 w-full cursor-text items-center gap-3 rounded-md px-2 text-base outline-none focus-visible:ring-[3px]"
+          class="text-muted-foreground h-11 w-full justify-start gap-3 text-base"
           data-testid="workbench-search"
           (click)="commandPalette.open()"
         >
@@ -43,7 +45,12 @@
         @if (quickActions().length) {
           <div class="flex flex-wrap gap-2 px-1">
             @for (action of quickActions(); track action.label) {
-              <a hlmBtn variant="outline" size="sm" [routerLink]="action.route">
+              <a
+                hlmBtn
+                variant="outline"
+                size="sm"
+                [routerLink]="layoutService.scopePath(action.route)"
+              >
                 <ng-icon [name]="action.icon" data-icon="inline-start" />
                 {{ t(action.label) }}
               </a>
@@ -73,7 +80,7 @@
               <a
                 hlmCard
                 size="sm"
-                routerLink="/workspace/placeholder"
+                [routerLink]="layoutService.scopePath('/workspace/placeholder')"
                 class="hover:ring-foreground/20 flex-row items-center gap-0 py-0 transition-shadow sm:flex-col sm:items-stretch"
               >
                 <span
@@ -110,7 +117,7 @@
                 hlmCard
                 size="sm"
                 class="hover:ring-foreground/20 transition-shadow"
-                [routerLink]="link.route"
+                [routerLink]="layoutService.scopePath(link.route)"
                 [hlmTooltip]="t(link.label)"
                 [appTruncatedTooltip]="label"
               >
@@ -165,16 +172,20 @@
                 }
               </ul>
             } @else if (notificationService.loadFailed()) {
-              <div class="flex flex-col items-center gap-2 py-6 text-sm" role="alert">
-                <span class="text-muted-foreground">{{ t('common.loadFailed') }}</span>
-                <button
-                  hlmBtn
-                  variant="outline"
-                  size="sm"
-                  (click)="notificationService.loadNotifications()"
-                >
-                  {{ t('common.retry') }}
-                </button>
+              <div hlmEmpty class="py-6" role="alert">
+                <div hlmEmptyHeader>
+                  <p hlmEmptyTitle>{{ t('common.loadFailed') }}</p>
+                </div>
+                <div hlmEmptyContent>
+                  <button
+                    hlmBtn
+                    variant="outline"
+                    size="sm"
+                    (click)="notificationService.loadNotifications()"
+                  >
+                    {{ t('common.retry') }}
+                  </button>
+                </div>
               </div>
             } @else if (notificationService.loading()) {
               <div class="flex flex-col gap-3" aria-busy="true">
@@ -183,9 +194,11 @@
                 }
               </div>
             } @else {
-              <p class="text-muted-foreground py-6 text-center text-sm">
-                {{ t('workspace.dashboard.notifications.empty') }}
-              </p>
+              <div hlmEmpty class="py-6">
+                <div hlmEmptyHeader>
+                  <p hlmEmptyTitle>{{ t('workspace.dashboard.notifications.empty') }}</p>
+                </div>
+              </div>
             }
           </div>
         </section>
@@ -259,7 +272,12 @@
                     <span class="min-w-0 flex-1 truncate">{{
                       t('workspace.dashboard.security.emailUnverified')
                     }}</span>
-                    <a hlmBtn variant="outline" size="sm" routerLink="/workspace/settings/profile">
+                    <a
+                      hlmBtn
+                      variant="outline"
+                      size="sm"
+                      [routerLink]="layoutService.scopePath('/workspace/settings/profile')"
+                    >
                       {{ t('workspace.dashboard.security.fix') }}
                     </a>
                   }
@@ -274,7 +292,11 @@
                     <span class="min-w-0 flex-1 truncate">{{
                       t('workspace.dashboard.security.twoFactorOff')
                     }}</span>
-                    <a hlmBtn size="sm" routerLink="/workspace/settings/security">
+                    <a
+                      hlmBtn
+                      size="sm"
+                      [routerLink]="layoutService.scopePath('/workspace/settings/security')"
+                    >
                       {{ t('workspace.dashboard.security.fix') }}
                     </a>
                   }
@@ -305,7 +327,7 @@
                 variant="ghost"
                 size="sm"
                 class="text-muted-foreground -my-1 text-xs"
-                routerLink="/workspace/settings/security"
+                [routerLink]="layoutService.scopePath('/workspace/settings/security')"
               >
                 {{ t('workspace.dashboard.devices.manage') }}
               </a>

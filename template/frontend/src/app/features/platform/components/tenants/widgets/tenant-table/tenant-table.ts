@@ -12,6 +12,7 @@ import {
 import { TranslocoDirective } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
+// prettier-ignore
 import {
   lucideBan,
   lucideBuilding2,
@@ -26,16 +27,24 @@ import {
   lucidePencil,
   lucideSearchX,
   lucideTrash2,
+  //#if (TenantWorkspace)
+  lucideUsers,
+  //#endif
 } from '@ng-icons/lucide';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
+import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef, PaginationState } from '@tanstack/angular-table';
 
-import { SettingContextService } from '../../../../../../core/settings/setting-context-service';
+import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import {
+  TableLoading,
+  TableLoadingBody,
+} from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
 import { StatusDot } from '../../../../../../shared/directives/status-dot';
@@ -64,10 +73,13 @@ import { TenantOutputDto } from '../../../../dtos/tenant.dto';
 @Component({
   selector: 'app-tenant-table',
   imports: [
+    ...HlmEmptyImports,
     NgTemplateOutlet,
     ColumnValue,
     StatusDot,
     TableFit,
+    TableLoading,
+    TableLoadingBody,
     AppDate,
     AppNumber,
     NgIcon,
@@ -97,6 +109,9 @@ import { TenantOutputDto } from '../../../../dtos/tenant.dto';
       lucidePencil,
       lucideSearchX,
       lucideTrash2,
+      //#if (TenantWorkspace)
+      lucideUsers,
+      //#endif
     }),
   ],
   templateUrl: './tenant-table.html',
@@ -104,13 +119,11 @@ import { TenantOutputDto } from '../../../../dtos/tenant.dto';
 })
 export class TenantTable {
   // 统一按展示时区渲染，避免同一时刻在不同页面显示成不同时间。
-  protected readonly displayTimeZone = inject(SettingContextService).timeZone;
-  protected readonly displayLocale = inject(SettingContextService).displayLocale;
+  protected readonly displayTimeZone = inject(AccountPreferencesService).timeZone;
+  protected readonly displayLocale = inject(AccountPreferencesService).displayLocale;
   //#if (!IncludeLocalization)
   protected readonly t = englishText(ENGLISH);
   //#endif
-  readonly deletingId = input<string | null>(null);
-  readonly activationId = input<string | null>(null);
   readonly impersonatingId = input<string | null>(null);
   readonly tenants = input<TenantOutputDto[]>([]);
   readonly totalCount = input(0);
@@ -123,6 +136,10 @@ export class TenantTable {
 
   /** 行操作按权限裁剪；隐藏只影响体验，服务端仍对每个请求独立校验。 */
   readonly canUpdate = input(true);
+  //#if (TenantWorkspace)
+  readonly canStaffAccess = input(false);
+  readonly staff = output<TenantOutputDto>();
+  //#endif
   readonly canDelete = input(true);
   //#if (Impersonation)
 
@@ -233,6 +250,9 @@ export class TenantTable {
 
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
+  //#if (TenantWorkspace)
+  'tenants.staff.manage': 'Platform staff',
+  //#endif
   'common.loadFailed': "Couldn't load the list",
   'common.retry': 'Retry',
   'tenants.colName': 'Name',

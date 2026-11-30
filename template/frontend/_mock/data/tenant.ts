@@ -1,5 +1,10 @@
+//#if (LocalIdentity)
 import { TenantConnectionDto } from '../../src/app/features/platform/dtos/tenant-connection.dto';
 import { TenantOutputDto } from '../../src/app/features/platform/dtos/tenant.dto';
+//#endif
+//#if (IncludeDistributedEvents)
+import { DISTRIBUTED_EVENT_TENANTS } from './distributed-events';
+//#endif
 
 /** 一条连接登记；Mock 不保存连接串（真实后端加密存储、从不返回）。 */
 export interface MockTenantConnection {
@@ -21,6 +26,24 @@ export interface MockTenant {
 // 一启用一停用：覆盖登录页「租户已停用」与登录 403 的演示路径。
 // 连接也一空一多：空数组是"不分库"那一档，globex 的两条覆盖"同一租户在多个服务各登记一条"。
 export const TENANTS: MockTenant[] = [
+  //#if (IncludeDistributedEvents)
+  {
+    id: DISTRIBUTED_EVENT_TENANTS[0],
+    name: 'portal-east',
+    displayName: '门户-华东',
+    isActive: true,
+    creationTime: '2025-05-01T00:00:00Z',
+    connections: [],
+  },
+  {
+    id: DISTRIBUTED_EVENT_TENANTS[1],
+    name: 'portal-south',
+    displayName: '门户-华南',
+    isActive: true,
+    creationTime: '2025-05-02T00:00:00Z',
+    connections: [{ name: 'default', version: 1 }],
+  },
+  //#endif
   {
     id: 'tenant_acme',
     name: 'acme',
@@ -34,14 +57,19 @@ export const TENANTS: MockTenant[] = [
     id: 'tenant_globex',
     name: 'globex',
     displayName: 'Globex Inc',
+    //#if (TenantWorkspace)
+    isActive: true,
+    //#else
     isActive: false,
+    //#endif
     creationTime: '2025-04-15T00:00:00Z',
     connections: [
       { name: 'default', version: 3 },
-      { name: 'crm', version: 1 },
+      { name: 'billing', version: 1 },
     ],
   },
 ];
+//#if (LocalIdentity)
 
 export function toTenantOutput(tenant: MockTenant): TenantOutputDto {
   return {
@@ -65,3 +93,4 @@ export function toTenantConnection(
     version: connection.version,
   };
 }
+//#endif

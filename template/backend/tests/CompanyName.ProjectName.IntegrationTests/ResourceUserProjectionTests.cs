@@ -9,8 +9,6 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
 
 namespace CompanyName.ProjectName.IntegrationTests;
 
@@ -21,6 +19,45 @@ namespace CompanyName.ProjectName.IntegrationTests;
 public sealed class ResourceUserProjectionTests(ProjectWebApplicationFactory factory)
     : IClassFixture<ProjectWebApplicationFactory>
 {
+#if (TenantWorkspace)
+    [Fact]
+    public async Task A_linked_member_accepts_updated_issuer_profile_on_the_next_authenticated_request()
+    {
+        var subject = Guid.CreateVersion7();
+        var home = Guid.CreateVersion7();
+        using var session = factory.CreateResourceSession(subject, ProjectWebApplicationFactory.NewTenantId());
+        session.Client.DefaultRequestHeaders.Add("X-Project-Test-Home", home.ToString());
+        session.Client.DefaultRequestHeaders.Add("X-Project-Test-Username", "platform.before");
+        session.Client.DefaultRequestHeaders.Add("X-Project-Test-DisplayName", "Before");
+        (await session.Client.GetAsync("/api/v1/auth/me")).EnsureSuccessStatusCode();
+        Assert.Equal(home, (await FindUserAsync(subject))!.HomeUserId);
+        session.Client.DefaultRequestHeaders.Remove("X-Project-Test-Username");
+        session.Client.DefaultRequestHeaders.Remove("X-Project-Test-DisplayName");
+        session.Client.DefaultRequestHeaders.Add("X-Project-Test-Username", "platform.after");
+        session.Client.DefaultRequestHeaders.Add("X-Project-Test-DisplayName", "After");
+        (await session.Client.GetAsync("/api/v1/auth/me")).EnsureSuccessStatusCode();
+        var projected = (await FindUserAsync(subject))!;
+        Assert.Equal(home, projected.HomeUserId);
+        Assert.Equal("platform.after", projected.Username);
+        Assert.Equal("After", projected.DisplayName);
+    }
+#endif
+
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("True", true)]
+    [InlineData("false", false)]
+    [InlineData("invalid", false)]
+    [InlineData(null, false)]
+    public async Task Current_user_reads_boolean_email_verification_claims(string? claim, bool expected)
+    {
+        using var session = factory.CreateResourceSession(Guid.CreateVersion7(), tenantId: null);
+        if (claim is not null)
+            session.Client.DefaultRequestHeaders.Add(ResourceTestAuthenticationHandler.EmailVerifiedHeader, claim);
+        var me = await session.Client.GetFromJsonAsync<JsonElement>("/api/v1/auth/me");
+        Assert.Equal(expected, me.GetProperty("isEmailVerified").GetBoolean());
+    }
+
     /// <summary>首次持令牌访问就建行，且主键等于令牌里的 sub。</summary>
     [Fact]
     public async Task A_first_authenticated_request_projects_the_subject_into_a_local_row()
@@ -94,7 +131,7 @@ public sealed class ResourceUserProjectionTests(ProjectWebApplicationFactory fac
 
         var before = await session.Client.GetFromJsonAsync<JsonElement>("/api/v1/auth/me");
         Assert.Equal(
-            ["email", "id", "isEmailVerified", "isSuperAdmin", "roles", "username"],
+            ["email", "id", "isEmailVerified", "isSuperAdmin", "preferenceOverrides", "preferences", "roles", "username"],
             before.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
         Assert.Equal(subjectId, before.GetProperty("id").GetGuid());
         Assert.Equal("", before.GetProperty("username").GetString());
@@ -135,11 +172,6 @@ public sealed class ResourceUserProjectionTests(ProjectWebApplicationFactory fac
         using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
             services.ConfigureDbContext<MyProjectDbContext>(options => options.AddInterceptors(race));
-            // 宿主用 Serilog 接管了日志工厂，不换回标准工厂，"没有记下警告"就恒成立、证伪不了
-            services.RemoveAll<ILoggerFactory>();
-            services.AddLogging(logging => logging.AddFakeLogging().SetMinimumLevel(LogLevel.Warning)
-                // 操作记录写日志时，启动期检查要求该类别在 Information 可用
-                .AddFilter("Leistd.OperationRecords", LogLevel.Information));
         }));
         using var first = ProjectWebApplicationFactory.CreateResourceSession(host, subjectId, tenantId);
         using var second = ProjectWebApplicationFactory.CreateResourceSession(host, subjectId, tenantId);
@@ -159,28 +191,23 @@ public sealed class ResourceUserProjectionTests(ProjectWebApplicationFactory fac
         Assert.Equal(1, await CountUsersAsync(subjectId, host.Services));
     }
 
-    /// <summary>投影持续失败：只重试一次，记下警告后放行请求，不留下用户行。</summary>
+    /// <summary>非唯一约束错误：记下警告后放行请求，不留下用户行。</summary>
     /// <remarks>投影不是安全闸门：拦下请求只会让一个可预见的写入故障把该用户的每个请求都变成 500。</remarks>
     [Fact]
-    public async Task A_projection_that_keeps_failing_is_retried_once_then_logged_and_the_request_proceeds()
+    public async Task A_projection_failure_outside_a_unique_constraint_is_logged_without_retry()
     {
         var subjectId = Guid.CreateVersion7();
         var failing = new FailingUserInsert(subjectId);
         using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
             services.ConfigureDbContext<MyProjectDbContext>(options => options.AddInterceptors(failing));
-            services.RemoveAll<ILoggerFactory>();
-            services.AddLogging(logging => logging.AddFakeLogging().SetMinimumLevel(LogLevel.Warning)
-                // 操作记录写日志时，启动期检查要求该类别在 Information 可用
-                .AddFilter("Leistd.OperationRecords", LogLevel.Information));
         }));
         using var session = ProjectWebApplicationFactory.CreateResourceSession(host, subjectId, ProjectWebApplicationFactory.NewTenantId());
 
         using var response = await session.Client.GetAsync("/api/health/live");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        // 两次：首次加一次重试；不重试是 1，重试循环会大于 2
-        Assert.Equal(2, failing.Attempts);
+        Assert.Equal(1, failing.Attempts);
         Assert.Contains(
             host.Services.GetFakeLogCollector().GetSnapshot(),
             record => record.Category?.EndsWith(nameof(ResourceUserProvisioningMiddleware), StringComparison.Ordinal) == true

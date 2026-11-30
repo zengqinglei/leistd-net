@@ -13,6 +13,17 @@ export interface MockRole {
 }
 
 export const ROLES: MockRole[] = [
+  //#if (TenantWorkspace)
+  {
+    id: 'role_empty',
+    name: 'Observer',
+    displayName: 'Observer',
+    isStatic: false,
+    isDefault: false,
+    sort: 200,
+    creationTime: '2026-11-01T00:00:00Z',
+  },
+  //#endif
   {
     id: 'role_admin',
     name: 'Admin',
@@ -109,11 +120,12 @@ export const PERMISSION_DEFINITIONS = [
       //#endif
     ],
   },
-  //#if (OpenIddictServer)
+  //#if (OpenIddictServer || IncludeWebhooks || IncludeDistributedEvents)
   {
-    name: 'Developer',
-    displayName: 'Developer',
+    name: 'Integrations',
+    displayName: 'Integrations',
     permissions: [
+      //#if (OpenIddictServer)
       {
         name: PERMISSIONS.openApplications.default,
         displayName: 'Open applications',
@@ -129,6 +141,29 @@ export const PERMISSION_DEFINITIONS = [
           ),
         ],
       },
+      //#endif
+      //#if (IncludeWebhooks)
+      {
+        name: PERMISSIONS.webhooks.default,
+        displayName: 'Webhooks',
+        parentName: undefined,
+        children: [leaf(PERMISSIONS.webhooks.manage, 'Manage', PERMISSIONS.webhooks.default)],
+      },
+      //#endif
+      //#if (IncludeDistributedEvents)
+      {
+        name: PERMISSIONS.distributedEvents.default,
+        displayName: 'Distributed events',
+        parentName: undefined,
+        children: [
+          leaf(
+            PERMISSIONS.distributedEvents.manage,
+            'Manage',
+            PERMISSIONS.distributedEvents.default,
+          ),
+        ],
+      },
+      //#endif
     ],
   },
   //#endif

@@ -1,5 +1,5 @@
-import { addCalendarDays, zonedCalendarDate } from './zoned-time';
 import { formatAppDate } from '../pipes/app-date-pipe';
+import { addCalendarDays, zonedCalendarDate } from './zoned-time';
 
 /**
  * 相对时间的写法（如列表里"多久以前"）。需要界面语言词条的两种（「刚刚」「昨天 HH:mm」）只给出种类，
@@ -53,4 +53,23 @@ export function formatRelativeTime(
     kind: 'text',
     text: formatAppDate(instant, sameYear ? 'monthDay' : 'date', timeZone, locale),
   };
+}
+
+/** 最长单位的可读等待时长；使用界面语言的单位格式，不拼接秒数或词条。 */
+export function formatElapsedTime(seconds: number, locale = 'en'): string {
+  const elapsed = Math.max(0, seconds);
+  const [scale, unit] =
+    elapsed >= 86_400
+      ? [86_400, 'day']
+      : elapsed >= 3600
+        ? [3600, 'hour']
+        : elapsed >= 60
+          ? [60, 'minute']
+          : [1, 'second'];
+  return new Intl.NumberFormat(locale, {
+    style: 'unit',
+    unit,
+    unitDisplay: 'long',
+    maximumFractionDigits: 0,
+  }).format(Math.floor(elapsed / scale));
 }

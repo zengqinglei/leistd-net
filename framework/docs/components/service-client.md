@@ -1,6 +1,6 @@
-# 服务间调用客户端
+# 出站 HTTP 客户端
 
-服务调用统一处理链路标识、OAuth 机器认证、用户令牌交换与远程错误还原。Refit 是默认的业务客户端编写方式；身份由签发方令牌证明。
+本系统内部服务与第三方的出站 HTTP 共用一套管道：传输故障分类、关联标识、远端错误还原与配置绑定；调用内部服务另有 OAuth 机器认证与用户令牌交换。Refit 是默认的业务客户端编写方式。
 
 ## 何时使用
 
@@ -11,8 +11,9 @@
 | 工作负载身份与机器令牌 | `AddServiceAuthentication`、`AddClientCredentials` | `Leistd.ServiceClient.OAuth` |
 | 单跳用户委托 | `AddTokenExchange` | `Leistd.ServiceClient.OAuth` |
 | 当前请求的用户访问令牌 | `AddUserAccessTokenAccessor` 或 `AddAuthenticatedUserAccessTokenAccessor` | `Leistd.ServiceClient.AspNetCore` |
+| 第三方 HTTP 接口（自带认证、非 Leistd 错误格式） | `AddServiceClient` 加自写认证处理器，见[第三方接入](#第三方接入) | `Leistd.ServiceClient.Core` |
 
-Core 的 `IUserAccessTokenAccessor` 只定义证明来源，不依赖 ASP.NET Core 或 OpenIddict。OAuth 复用官方 OpenIddict.Client 7.7 的发现文档与客户端认证，不推导令牌端点；机器回源与用户交换使用同一工作负载注册。
+Core 的 `IUserAccessTokenAccessor` 只定义证明来源，不依赖 ASP.NET Core 或 OpenIddict。OAuth 复用官方 OpenIddict.Client 7.8 的发现文档与客户端认证，不推导令牌端点；机器回源与用户交换使用同一工作负载注册。
 
 ## 安装
 
@@ -22,7 +23,7 @@ dotnet add package Leistd.ServiceClient.OAuth
 dotnet add package Leistd.ServiceClient.AspNetCore
 ```
 
-声明 Refit 接口的项目直接引用 Refit，以激活源生成器；接口为 public。
+声明 Refit 接口的项目直接引用 `Refit` 17，以激活源生成器；接口为 public。`Leistd.ServiceClient.Refit` 提供 `AddRefitServiceClient`，并携带反射构建器 `Refit.Reflection` 和用于注册的 `Refit.HttpClientFactory.Reflection`。
 
 ## 注册
 
@@ -61,7 +62,7 @@ builder.Services.AddUserAccessTokenAccessor("OpenIddict.Validation.AspNetCore");
 
 ### 请求与响应
 
-Refit 客户端默认使用 System.Text.Json Web 约定。常用形态如下：
+服务客户端默认使用 System.Text.Json Web 约定，写 camelCase 字符串枚举，读取数字枚举和字符串形式的数字，`object` 类型的 JSON 值读取为 `JsonElement`。常用形态如下：
 
 | 数据 | 声明 |
 | --- | --- |
@@ -84,6 +85,8 @@ var order = await response.ReadContentAsync<OrderDto>();
 
 默认 Refit 配置通过 `TransportExceptionFactory` 原样传递发送阶段的异常，保留标准管道的故障分类与 .NET 原生取消语义。全局异常处理中，远端故障映射为 502、不可达映射为 503、弹性管道超时映射为 504。`Task<ApiResponse<T>>` 的发送阶段遇到组件异常时也会直接抛出，不写入 Refit 的 `Error`；自定义配置请从 `ServiceClientRefitSettings.Create()` 开始，以保留此契约。
 
+管道内处理器抛出的 `BusinessException`（如令牌交换要求重新认证的 `AuthenticationRequiredException`）是本服务对调用方的语义，标准管道不把它包成 `ServiceClientException`，`Task<T>`、`Task<ApiResponse<T>>` 与手写客户端都原样抛出，由全局异常处理生成响应，`AuthenticationRequiredException` 默认返回 401。宿主自加的处理器要表达上游或内部故障时，抛 `ServiceClientException` 及其派生类型。
+
 远程错误映射为：
 
 | 响应 | 结果 |
@@ -96,6 +99,11 @@ var order = await response.ReadContentAsync<OrderDto>();
 | 网络、超时或反序列化失败 | 抛 `ServiceClientException`；调用方主动取消原样上抛 |
 
 不要将远程状态直接当作本地业务结果；需要转换时捕获 `RemoteServiceException`，按 `RemoteStatusCode`、`ErrorCode` 和 `RemoteTraceId` 显式决策。
+要把上游的业务拒绝原样交还本服务调用方（如代表用户转交写入）时，调用 `ToBusinessException(fallbackMessage)`：
+只有带业务码的 4xx 才返回 `RemoteBusinessException`，它沿用上游的错误码、状态与公开说明 `Detail`（ProblemDetails 的 `detail`，只在带业务码时还原）；
+其余情况返回 `null`，按依赖故障处理。
+异常 `Message` 只含 HTTP 方法、不含查询串的请求地址、远端状态码、错误码与远端 traceId，只用于诊断，不作为公开文案；
+它不含响应原文与远端说明，原文只留在 `ResponseBody` 属性（默认日志提供程序不输出异常属性）；读取或反序列化失败时不复制内层异常的消息，内层异常照常作为 `InnerException` 保留。
 API 边界的默认响应：未处理的远端拒绝及无效或提前中断的响应返回 502（不透传上游状态或消息），本地配置及未分类故障返回 500，连接不可达返回 503，等待超时返回 504。
 宿主知道某个上游的稳定契约时，可用 `MapException<RemoteServiceException>` 显式分类。
 
@@ -108,7 +116,9 @@ API 边界的默认响应：未处理的远端拒绝及无效或提前中断的�
 业务代码 → 传输故障分类 → 关联标识 → 机器认证或用户交换 → 网络
 ```
 
-关联标识经追踪组件透传，未注册时直通。Core 不转发用户或租户请求头；下游从已验证 JWT 的主体读取用户与租户。
+关联标识经追踪组件透传，未注册时直通；`ForwardCorrelationId` 为 `false` 的客户端也直通。
+W3C `traceparent` 由 .NET 运行时传播，不受该项影响，需要关闭时用官方 `DistributedContextPropagator`。
+Core 不转发用户或租户请求头；下游从已验证 JWT 的主体读取用户与租户。
 
 机器模式只代表 client credentials 的工作负载，不恢复自然人身份。用户模式通过 `IUserAccessTokenAccessor` 获取当前请求的访问令牌作为 subject；
 ASP.NET Core 宿主按上面的注册契约选择证明来源；仅有 Cookie 或后台用户身份不能提供访问令牌证明。
@@ -118,17 +128,45 @@ ASP.NET Core 宿主按上面的注册契约选择证明来源；仅有 Cookie �
 
 ### 缓存与故障
 
-组件默认关闭官方客户端令牌存储。令牌按官方客户端返回的到期时间缓存在进程内（HybridCache，DisableDistributedCache）：机器令牌提前 60 秒失效，用户交换令牌提前 10 秒失效；
+组件默认关闭官方客户端令牌存储。令牌使用 `IMemoryCache` 按官方客户端返回的到期时间缓存在本进程。机器令牌在过半寿命后的首次调用续取，不可达时回落至到期前 60 秒，按键每 30 秒重试、记 Warning；用户交换令牌提前 10 秒失效，不提前续取或回落。
 同一实例内同键的并发抓取合并为一次。缓存键含签发方、工作负载、命名客户端、目标范围及完整 subject 令牌的 SHA-256 摘要。
 
-401 清除对应缓存，下次调用重新获取；缓存后端删除故障记 Warning、不覆盖原响应；请求取消照常传播。组件不自动重放业务请求，调用方按幂等性决定重试。
-令牌请求的协议拒绝归类为 `RemoteFailure`，API 默认返回 502，诊断保留官方错误码。
+机器令牌过半续取时，有未到可用截止的旧令牌则单次最多等待 1 秒；超时先返回旧令牌并设 30 秒节流，原回源继续。续取成功替换令牌，明确拒绝或 401 清除旧令牌；等待期间已清除或到达可用截止的令牌不能回填。每个调用方可单独取消等待，共享回源继续受 OpenIddict 客户端时限约束。无旧令牌及 Token Exchange 沿用正常等待，该预算不是整条 HTTP 调用链的上限。
 
-官方客户端 7.x 会在响应解析失败、非成功状态码且没有 OAuth error、成功状态码却取不出响应时把远端响应原文（含访问令牌）写进 Error 日志。
-组件在发现文档、JWKS 和令牌响应上排在官方处理器之前接手这几步：取消照常传播，其余失败按官方相同的错误码拒绝，日志只记录状态码、Content-Type 与长度。
+401 清除对应的进程内令牌，下次调用重新获取。组件不自动重放业务请求，调用方按幂等性决定重试。
+令牌端点的真实失败响应使用 `RemoteServiceException`（`RemoteFailure`，默认 502），保留真实状态、OAuth 错误码及 `IsOAuthError` 来源。Token Exchange 被以 `invalid_grant` 拒绝时改抛 `AuthenticationRequiredException`（默认 401），原 `RemoteServiceException` 作为内层异常，OAuth 诊断从中读取。这是组件对 `invalid_grant` 的约定：按 RFC 6749 与 OpenIddict 的用法，它表示签发方不再接受该用户凭据（会话结束、令牌过期或撤销、用户停用），重试和换上游都无效，只能重新认证。签发方若把调用方配置问题（如授权方不匹配）也答成 `invalid_grant`，同样会被当作需要重新认证，应在签发方把这类拒绝改用 `invalid_target`、`unauthorized_client` 等代码。令牌响应守卫对该错误只记 Information，其余 OAuth 错误仍记 Error；业务请求转成 401 后由全局异常处理按 4xx 另记一条。传输失败归 `Unavailable` / `Timeout`（503 / 504），无效响应归 `InvalidResponse`（502）。
+`ServiceClientFailureClassifier.IsUnavailable` 统一判断依赖暂不可达：传输不可达或超时、HTTP 408/429/5xx；真实 OAuth 错误优先，只有 `server_error` / `temporarily_unavailable` 属暂时故障。业务接口错误码不按 OAuth 解释。明确拒绝立即丢弃旧令牌；主动取消照常传播。
+
+官方客户端在响应解析失败、非成功状态码且没有 OAuth error、成功状态码却取不出响应时一律拒绝为 `server_error`，7.x 还会把调用方取消当成 JSON 不合法；7.8 起官方默认也不再记录响应原文。
+组件在发现文档、JWKS 和令牌响应上排在官方处理器之前接手这几步：取消照常传播，其余失败转换为组件异常并保留实际 HTTP 状态与 OAuth 错误来源，日志只记录状态码、Content-Type 与长度。
 官方客户端 7.x 发送请求时还会把调用方主动取消记成网络故障（Error 日志）并拒绝为 `server_error`。组件替换这几类请求的官方发送处理器：
-调用方令牌已取消时取消照常传播，不记 Error；调用方令牌有效时的连接失败与超时与官方相同，记事件 6182 Error，并以同样的错误码、描述与 URI 拒绝。
+调用方令牌已取消时取消照常传播，不记 Error；调用方令牌有效时的连接失败与超时仍记事件 6182 Error，并传播原始传输异常，由组件统一分类。
 保护作用于同一宿主内经 OpenIddict.Client 发出的发现、JWKS 与令牌请求，不含用户信息、内省、撤销等端点。
+
+## 第三方接入
+
+第三方接口同样经 `AddServiceClient` 注册，认证、重试与日志在返回的构建器上按对方契约组合：
+
+```csharp
+builder.Services
+    .AddServiceClient<IIdentityCheckApi, IdentityCheckApiClient, IdentityCheckOptions>(
+        "IdentityCheck", options => options.ForwardCorrelationId = false)
+    // 先挂、在外层：总超时包住取凭据，每次重试都重新经过认证处理器
+    .AddStandardResilienceHandler(options => options.Retry.DisableForUnsafeHttpMethods())
+    .AddHttpMessageHandler<IdentityCheckAuthHandler>();
+builder.Services.AddTransient<IdentityCheckAuthHandler>();
+```
+
+| 话题 | 做法 |
+| --- | --- |
+| 认证 | Basic、API Key、先换令牌等由宿主自写 `DelegatingHandler`，注册为 Transient 后追加到构建器；同一客户端不再叠加 `AddClientCredentials` / `AddTokenExchange` |
+| 按租户凭据 | 处理器在发送时按 `ICurrentTenant` 取当前租户的凭据，没有当前租户时直接失败，不回退宿主凭据；凭据缓存按租户分键并随轮换失效。不按租户建命名客户端：注册是静态的，跟不上运行期新增的租户 |
+| 重试与超时 | 一个客户端只挂一个弹性管道，先于认证处理器挂载：在外层时总超时才包住取凭据，每次重试也重新签名；非幂等写请求关闭不安全方法的重试（如上例）。超时后写入结果不确定，靠对方的查询接口或回调确认，不重放写请求 |
+| 异常 | 适配器捕获 `RemoteServiceException`，按 `RemoteStatusCode` 和必要时解析的 `ResponseBody` 转成项目自己的异常或结果，不让它作为未处理异常冒出；`ResponseBody` 可能含个人信息，记录前先脱敏 |
+| 成功状态下的业务失败 | `ReadContentAsync<T>()` 之后由适配器按对方语义判断；`MapException` 只作用于异常 |
+| 请求地址与日志 | .NET 9 起 `IHttpClientFactory` 默认日志已脱敏查询串，不要开启 AppContext 开关 `System.Net.Http.DisableUriRedaction`；路径段含个人信息时，用 Microsoft.Extensions.Http.Diagnostics 的 `AddExtendedHttpClientLogging` 配合路径脱敏，或对该客户端 `RemoveAllLoggers()` 后由适配器记录脱敏字段；不为第三方开启请求或响应正文日志 |
+| 关联标识 | 对方不接收本系统的关联标识时设 `ForwardCorrelationId = false` |
+| 指标 | 组件不另出指标。.NET 内置的 System.Net.Http 指标（如 `http.client.request.duration`，维度含 `server.address`、`http.response.status_code`、`error.type`）按 `server.address` 区分对方，弹性管道另出重试、超时与熔断指标；余额不足、认证失败等业务类别由适配器用 `IMeterFactory` 自建计数器 |
 
 ## 接口参考
 
@@ -150,6 +188,7 @@ ASP.NET Core 宿主按上面的注册契约选择证明来源；仅有 Cookie �
 | --- | --- | --- |
 | Leistd:ServiceAuth | Authority、ClientId、ClientSecret | 绝对签发者 URI、工作负载 ID、密钥，启动必填 |
 | Leistd:ServiceClients:{Name} | BaseAddress | 可由宿主通过 HttpClient 构建器设置；没有地址时调用失败 |
+| Leistd:ServiceClients:{Name} | ForwardCorrelationId | 是否向该服务转发关联标识，默认 `true`；首次读取后固定（`IOptions`），配置重载不生效 |
 | Leistd:ServiceClients:{Name} | Scope | 机器范围（空格分隔） |
 | Leistd:ServiceClients:{Name}:TokenExchange | Audience、Scope | 用户委托目标，两者必填 |
 
@@ -158,7 +197,7 @@ ASP.NET Core 宿主按上面的注册契约选择证明来源；仅有 Cookie �
   "Leistd": {
     "ServiceAuth": { "Authority": "https://login.example.com/", "ClientId": "orders-api" },
     "ServiceClients": {
-      "Identity": { "BaseAddress": "https://login.example.com/", "Scope": "tenant-routing.read" },
+      "Identity": { "BaseAddress": "https://login.example.com/", "Scope": "identity-api" },
       "Billing": { "BaseAddress": "https://billing.example.com/", "TokenExchange": { "Audience": "billing-api", "Scope": "billing-api" } }
     }
   }

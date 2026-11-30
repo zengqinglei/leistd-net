@@ -1,4 +1,3 @@
-import { ensureRolesCanBeManaged, requirePermission } from './authorization';
 import { PagedResultDto } from '../../src/app/shared/dtos/paged-result.dto';
 import { MockException, MockRequest } from '../core/models';
 import { MockSortFields, sortMockRows } from '../core/sorting';
@@ -25,9 +24,11 @@ import {
   getCurrentUser,
   MockReauthenticationProof,
 } from '../utils/current-user';
-//#else
+//#endif
+//#if (!(LocalIdentity))
 import { getCurrentUser } from '../utils/current-user';
 //#endif
+import { ensureRolesCanBeManaged, requirePermission } from './authorization';
 
 function getQueryValue(value: unknown) {
   const normalized = Array.isArray(value) ? value[0] : value;
@@ -52,6 +53,16 @@ function sortUsers(users: typeof USERS, sorting?: string) {
 
 export function getUsers(params: any): PagedResultDto<any> {
   let users = [...USERS];
+  //#if (TenantWorkspace)
+  const actor = getCurrentUser();
+  users = users
+    .filter((user) => !user.workspaceAccessRemoved)
+    .filter((user) =>
+      actor?.workspaceTenantId
+        ? user.workspaceTenantId === actor.workspaceTenantId
+        : !user.homeUserId,
+    );
+  //#endif
   const offset = +(getQueryValue(params.offset) ?? 0);
   const limit = +(getQueryValue(params.limit) ?? 10);
   const keyword = getQueryValue(params.keyword)?.toLowerCase();
@@ -167,9 +178,22 @@ export function updateUser(id: string, value: any) {
   const emailChanged = email.toLowerCase() !== String(user.email ?? '').toLowerCase();
   const markedVerified = value.isEmailVerified === true && !user.isEmailVerified;
   if (emailChanged || markedVerified) {
-    ensureOperatorReauthenticated({ password: value.password, twoFactorCode: value.twoFactorCode });
+    ensureOperatorReauthenticated({
+      password: value.password,
+      twoFactorCode: value.twoFactorCode,
+      passkey: value.passkey,
+    });
   }
 
+  //#if (Email)
+  // 与后端 User.UpdateManagement 一致：换了地址，邮箱验证码随之关闭（即使同时标为已验证），指向它的首选清除
+  if (emailChanged && user.emailTwoFactorEnabled) {
+    user.emailTwoFactorEnabled = false;
+    if (user.preferredTwoFactorMethod === 'email') {
+      user.preferredTwoFactorMethod = undefined;
+    }
+  }
+  //#endif
   Object.assign(user, {
     email,
     displayName: value.displayName,
@@ -240,6 +264,7 @@ export function resetPassword(id: string, value: any) {
   ensureOperatorReauthenticated({
     password: value.currentPassword,
     twoFactorCode: value.twoFactorCode,
+    passkey: value.passkey,
   });
   user.password = value.password;
   rotateSecurityVersion(user);
@@ -283,11 +308,13 @@ export function resetTwoFactor(id: string, value: MockReauthenticationProof = {}
     });
   }
   ensureOperatorReauthenticated(value);
-  // 与后端一致：身份验证器、恢复码、邮箱验证码与首选一并清掉
+  // 与后端一致：身份验证器、通行密钥、恢复码、邮箱验证码与首选一并清掉
   user.twoFactorEnabled = false;
+  user.passkeys = [];
   user.recoveryCodes = [];
   user.emailTwoFactorEnabled = false;
   user.preferredTwoFactorMethod = undefined;
+  rotateSecurityVersion(user);
 }
 
 /**

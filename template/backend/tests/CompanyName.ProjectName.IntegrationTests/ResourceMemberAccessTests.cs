@@ -7,7 +7,6 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using CompanyName.ProjectName.Application.OperationRecords.Provider;
 using CompanyName.ProjectName.Application.Permissions.Provider;
-using CompanyName.ProjectName.Application.Settings.Provider;
 using CompanyName.ProjectName.Domain.Users.Entities;
 using CompanyName.ProjectName.Domain.Users.Errors;
 using CompanyName.ProjectName.Infrastructure.Persistence;
@@ -105,9 +104,9 @@ public sealed class ResourceMemberAccessTests(ProjectWebApplicationFactory facto
                 && record.Outcome == OperationRecordOutcome.Succeeded));
 #else
         Assert.DoesNotContain(factory.Services.GetRequiredService<OperationRecordLogCapture>().Snapshot(), entry =>
-            Equals(OperationRecordLogCapture.Field(entry, "OperationAction"), OperationRecordActions.UserDisabled)
-            && Equals(OperationRecordLogCapture.Field(entry, "OperationTargetId"), subjectId.ToString())
-            && OperationRecordLogCapture.Field(entry, "OperationOutcome")?.ToString() == "Succeeded");
+            OperationRecordLogCapture.Field(entry, "OperationAction") == OperationRecordActions.UserDisabled
+            && OperationRecordLogCapture.Field(entry, "OperationTargetId") == subjectId.ToString()
+            && OperationRecordLogCapture.Field(entry, "OperationOutcome") == "Succeeded");
 #endif
     }
 
@@ -134,11 +133,11 @@ public sealed class ResourceMemberAccessTests(ProjectWebApplicationFactory facto
             services.ConfigureDbContext<MyProjectDbContext>(options => options.AddInterceptors(failing))));
         using var session = ProjectWebApplicationFactory.CreateResourceSession(host, subjectId, ProjectWebApplicationFactory.NewTenantId());
 
-        using var response = await PutOwnTimeZoneAsync(session.Client);
+        using var response = await PatchOwnThemeAsync(session.Client);
 
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-        // 投影读两次（首次加一次重试）都失败，授权阶段又按主键读一次
-        Assert.Equal(3, failing.Count);
+        // 普通读取异常交给授权阶段再判定；只有唯一约束冲突会重试投影。
+        Assert.Equal(2, failing.Count);
     }
 
     [Fact]
@@ -150,12 +149,12 @@ public sealed class ResourceMemberAccessTests(ProjectWebApplicationFactory facto
         await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.ConfigureDbContext<MyProjectDbContext>(options => options.AddInterceptors(counter))));
         using var session = ProjectWebApplicationFactory.CreateResourceSession(host, subjectId, tenantId);
-        using (var warmUp = await PutOwnTimeZoneAsync(session.Client))
-            Assert.Equal(HttpStatusCode.NoContent, warmUp.StatusCode);
+        using (var warmUp = await PatchOwnThemeAsync(session.Client))
+            Assert.Equal(HttpStatusCode.OK, warmUp.StatusCode);
 
         counter.Reset();
-        using (var allowed = await PutOwnTimeZoneAsync(session.Client))
-            Assert.Equal(HttpStatusCode.NoContent, allowed.StatusCode);
+        using (var allowed = await PatchOwnThemeAsync(session.Client))
+            Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
         // 只有投影那一次主键读：授权阶段用的是它的快照
         Assert.Equal(1, counter.Count);
 
@@ -258,11 +257,11 @@ public sealed class ResourceMemberAccessTests(ProjectWebApplicationFactory facto
     }
 #endif
 
-    // 计数的探针：只要求当前用户、处理本身不查用户表（读设置会按权限判定可管理项，RBAC 主体解析每请求查库），
+    // 计数的探针：只要求当前用户、处理本身不查用户表（改本人偏好转交 Identity，测试里是内存替身），
     // 计到的用户表读取因此只来自投影与授权阶段
-    private static Task<HttpResponseMessage> PutOwnTimeZoneAsync(HttpClient client)
-        => client.PutAsJsonAsync("/api/v1/settings/current-user",
-            new { Name = SettingConstant.Display.TimeZone, Value = "Asia/Tokyo" });
+    private static Task<HttpResponseMessage> PatchOwnThemeAsync(HttpClient client)
+        => client.PatchAsync("/api/v1/auth/me/preferences",
+            new StringContent("""{"theme":"dark"}""", System.Text.Encoding.UTF8, "application/merge-patch+json"));
 
     private static async Task AssertRejectedAsync(HttpClient client, string path, string code, bool post = false)
     {

@@ -11,7 +11,6 @@ import { PaginationState, RowSelectionState, SortingState } from '@tanstack/angu
 import { BehaviorSubject } from 'rxjs';
 import { page, userEvent } from 'vitest/browser';
 
-import { UserTable } from './user-table';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
 //#endif
@@ -21,9 +20,11 @@ import {
   setCoarsePointer,
   tapAt,
 } from '../../../../../../shared/utils/coarse-pointer.testing';
+import { focusWithKeyboard } from '../../../../../../shared/utils/keyboard-focus.testing';
 import { parkPointer } from '../../../../../../shared/utils/pointer.testing';
 import { expectAriaSortOnSortedHeaderOnly } from '../../../../../../shared/utils/table-sorting.testing';
 import { UserManagementOutputDto } from '../../../../dtos/user-management.dto';
+import { UserTable } from './user-table';
 
 /** 用户表格的交互状态：分页与排序是 manual 模式，验证回传给父级的意图，而不是表格里剩几行。 */
 describe('UserTable', () => {
@@ -86,6 +87,49 @@ describe('UserTable', () => {
     fixture.componentRef.setInput('pagination', { pageIndex: 0, pageSize: 20 } as PaginationState);
     fixture.detectChanges();
   });
+  //#if (TenantWorkspace)
+
+  it('marks linked staff and hides credential and delete actions', async () => {
+    fixture.componentRef.setInput('users', [
+      { ...user('linked-1', 'platform.alice'), homeUserId: 'home-1', email: '' },
+    ]);
+    fixture.detectChanges();
+    const [table] = await fixture.getDeferBlocks();
+    await table.render(DeferBlockState.Complete);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.textContent).toMatch(/platformBadge|Platform/);
+    expect(component.isPlatformAccount(component.users()[0])).toBe(true);
+    expect(host.querySelector('tbody button[aria-label="Edit"]')).toBeNull();
+    expectAriaSortOnSortedHeaderOnly(host, null);
+    viewport.next(desktop(false));
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+    expandButtons()[0].click();
+    await fixture.whenStable();
+    expect(host.querySelector('[data-detail-column="email"]')?.textContent?.trim()).toBe('-');
+    expect(
+      host.querySelector('[data-testid="user-detail-identity"] [hlmBadge]')?.textContent,
+    ).toMatch(/platformBadge|Platform/);
+  });
+  //#endif
+
+  it('keeps the same data rows and interactive actions while reloading', async () => {
+    const [table] = await fixture.getDeferBlocks();
+    await table.render(DeferBlockState.Complete);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const row = host.querySelector('tbody tr');
+    expect(row?.textContent).toContain('alice');
+    fixture.componentRef.setInput('loading', true);
+    fixture.detectChanges();
+    expect(host.querySelector('tbody tr')).toBe(row);
+    expect(host.querySelector('tbody')?.hasAttribute('inert')).toBe(false);
+    expect(host.querySelector('[hlmTableContainer]')?.getAttribute('aria-busy')).toBe('true');
+    fixture.componentRef.setInput('loading', false);
+    fixture.detectChanges();
+    expect(host.querySelector('tbody')?.hasAttribute('inert')).toBe(false);
+  });
 
   //#if (LocalIdentity)
   it('shows a locked badge only on locked-out users', async () => {
@@ -102,8 +146,10 @@ describe('UserTable', () => {
     const badges = host.querySelectorAll('[data-testid="user-locked"]');
     expect(badges.length).toBe(1);
     expect(badges[0].closest('tr')?.textContent).toContain('alice');
-    // 锁定期限在 Tooltip 里，徽章要能被键盘聚焦才看得到
-    expect(badges[0].getAttribute('tabindex')).toBe('0');
+    // 锁定期限是原因：徽章是可聚焦按钮，经 aria-describedby 读到同一段文字
+    const button = badges[0].querySelector('button')!;
+    const reason = host.querySelector(`#${button.getAttribute('aria-describedby')}`);
+    expect(reason?.textContent?.trim()).not.toBe('');
   });
 
   //#endif
@@ -328,7 +374,7 @@ describe('UserTable', () => {
     }
     // 外层可聚焦：键盘聚焦即弹出原因提示（鼠标悬停走同一提示），并由提示自身补 aria-describedby
     const wrapper = inline[0].parentElement!;
-    wrapper.focus();
+    await focusWithKeyboard(wrapper);
     await expect
       .poll(() => document.querySelector('[role="tooltip"]')?.textContent ?? '')
       .toMatch(SUPER_ADMIN_REASON);
@@ -432,8 +478,6 @@ describe('UserTable', () => {
       const [table] = await fixture.getDeferBlocks();
       await table.render(DeferBlockState.Complete);
       await fixture.whenStable();
-      // hlmBtn 的尺寸类在插入后才套上，transition-all 会把按钮从细指针尺寸过渡到 44px，量之前等它结束
-      await Promise.all(document.getAnimations().map((animation) => animation.finished));
       const selections: RowSelectionState[] = [];
       const sorts: SortingState[] = [];
       component.rowSelectionChange.subscribe((value) => selections.push(value));
@@ -524,7 +568,7 @@ describe('UserTable', () => {
     ).find((span) => /:09/.test(span.textContent ?? ''))!;
     expect(time.textContent).not.toMatch(/:07/);
 
-    time.focus();
+    await focusWithKeyboard(time);
     await expect.poll(() => document.body.textContent?.includes(':09:07')).toBe(true);
   });
 
@@ -927,8 +971,9 @@ describe('UserTable', () => {
 
   /** 菜单经 CDK 浮层挂在 document 上，不在组件宿主里。 */
   async function openRowMenu(): Promise<HTMLElement> {
-    rowMenuTrigger()!.click();
-    fixture.detectChanges();
+    const trigger = rowMenuTrigger()!;
+    await userEvent.click(trigger);
+    await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('true');
     await fixture.whenStable();
     return document.querySelector<HTMLElement>('[data-slot="dropdown-menu"]')!;
   }
@@ -976,10 +1021,9 @@ describe('UserTable', () => {
   function expandedStates(): (string | null)[] {
     return expandButtons().map((button) => button.getAttribute('aria-expanded'));
   }
-  it('shows the active row write on its closed action menu without locking other rows', async () => {
+  it('keeps row action menus enabled with stable icons', async () => {
     fixture.componentRef.setInput('users', [user('1', 'alice'), user('2', 'bob')]);
     fixture.componentRef.setInput('canDelete', true);
-    fixture.componentRef.setInput('deletingId', '1');
     fixture.detectChanges();
     for (const block of await fixture.getDeferBlocks())
       await block.render(DeferBlockState.Complete);
@@ -990,10 +1034,9 @@ describe('UserTable', () => {
       ),
     );
     expect(buttons.length).toBe(2);
-    expect(buttons[0].disabled).toBe(true);
-    expect(buttons[0].querySelector('hlm-spinner')).not.toBeNull();
+    expect(buttons[0].disabled).toBe(false);
+    expect(buttons[0].querySelector('hlm-spinner')).toBeNull();
     expect(buttons[1].disabled).toBe(false);
-    fixture.componentRef.setInput('deletingId', null);
     fixture.detectChanges();
     expect(buttons[0].disabled).toBe(false);
   });

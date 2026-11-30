@@ -77,6 +77,26 @@ public sealed class AuthorizationAndAuditingTests(ProjectWebApplicationFactory f
 
 
     [Fact]
+    public async Task A_role_reader_can_list_roles_but_cannot_create_them()
+    {
+        using var admin = await Factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var readerRole = await CreateRoleAsync(admin.Client);
+        await GrantAsync(PermissionGrantProviderNames.Role, readerRole.Id, PermissionConstant.Roles.Default);
+        var reader = await CreateUserAsync(admin.Client, [readerRole.Id]);
+        using var session = await Factory.LoginAsync(reader.Username, TestPassword);
+
+        using var list = await session.Client.GetAsync("/api/v1/roles?offset=0&limit=10");
+        Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+
+        var name = $"roles_probe_{Guid.NewGuid():N}"[..24];
+        var input = new CreateRoleInputDto { Name = name, DisplayName = "Role creation probe" };
+        using var rejected = await session.Client.PostAsJsonAsync("/api/v1/roles", input);
+        Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
+        using var created = await admin.Client.PostAsJsonAsync("/api/v1/roles", input);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+    }
+
+    [Fact]
     public async Task Update_permission_alone_cannot_change_roles()
     {
         using var superAdmin = await Factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
@@ -319,24 +339,27 @@ public sealed class AuthorizationAndAuditingTests(ProjectWebApplicationFactory f
         }
 
         // 操作记录的"凭什么"是该分组的子权限，不是入口权限
-        var target = $"{SettingScopes.Host}/{SettingConstant.Logging.RequestLevel}";
-        Task<int> RecordedAsync() => OperationRecordQueries.CountSucceededAsync(
-            Factory, superAdmin.Client, OperationRecordActions.SettingChanged, target,
+        var target = $"{SettingScopes.Host}/{SettingConstant.Logging.RequestLogging}";
+        Task<int> RecordedAsync(string action) => OperationRecordQueries.CountSucceededAsync(
+            Factory, superAdmin.Client, action, target,
             authorizationBasis: PermissionConstant.Settings.Operations);
-        var recordedBefore = await RecordedAsync();
+        var changedBefore = await RecordedAsync(OperationRecordActions.SettingChanged);
+        var clearedBefore = await RecordedAsync(OperationRecordActions.SettingCleared);
 
         using (var accepted = await operations.Client.PutAsJsonAsync(
                    "/api/v1/settings/current-tenant",
-                   new { Name = SettingConstant.Logging.RequestLevel, Value = "Warning" }))
+                   new { Name = SettingConstant.Logging.RequestLogging, Value = "false" }))
         {
             Assert.Equal(HttpStatusCode.NoContent, accepted.StatusCode);
         }
 
         using var cleared = await operations.Client.PutAsJsonAsync(
             "/api/v1/settings/current-tenant",
-            new { Name = SettingConstant.Logging.RequestLevel, Value = (string?)null });
+            new { Name = SettingConstant.Logging.RequestLogging, Value = (string?)null });
         Assert.Equal(HttpStatusCode.NoContent, cleared.StatusCode);
-        Assert.Equal(recordedBefore + 2, await RecordedAsync());
+        // 清除会删掉这一层的值所在的行：写入与清除是两种动作，操作记录分开记
+        Assert.Equal(changedBefore + 1, await RecordedAsync(OperationRecordActions.SettingChanged));
+        Assert.Equal(clearedBefore + 1, await RecordedAsync(OperationRecordActions.SettingCleared));
     }
 
     [Fact]

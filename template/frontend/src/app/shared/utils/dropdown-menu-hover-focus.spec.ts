@@ -40,7 +40,6 @@ describe('dropdown menu hover focus', () => {
   async function settle(fixture: { whenStable: () => Promise<unknown> }): Promise<void> {
     await fixture.whenStable();
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    await Promise.all(document.getAnimations().map((animation) => animation.finished));
   }
 
   /** 按文案取当前打开的菜单项（浮层挂在 document 上）。 */
@@ -55,9 +54,11 @@ describe('dropdown menu hover focus', () => {
   async function open() {
     const fixture = TestBed.createComponent(TestHost);
     await fixture.whenStable();
-    (fixture.nativeElement as HTMLElement)
-      .querySelector<HTMLElement>('[data-testid="trigger"]')!
-      .click();
+    const trigger = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+      '[data-testid="trigger"]',
+    )!;
+    await userEvent.click(trigger);
+    await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('true');
     await settle(fixture);
     return fixture;
   }

@@ -299,7 +299,7 @@ Microsoft 没有规定注释密度、`<remarks>` 行数或示例配额。本仓�
 1. **方法参数用 BCL 守卫**：`ArgumentNullException.ThrowIfNull`、`ArgumentException.ThrowIfNullOrWhiteSpace`、`ArgumentOutOfRangeException.ThrowIf*`。不手写 `if + throw` 重复它们已有的判断，**也不自建 `Check` 一类的守卫工具类**——那是 BCL 提供这些方法之前的写法，再包一层只会让参数名要手写。枚举这类没有对应守卫的，手写 `throw new ArgumentOutOfRangeException(nameof(x), x, "…")`。
 2. **`Map*` / `Add*` / `Use*` 的选项对象，校验写在选项类自己的 `internal void Validate()` 里**，入口只调 `options.Validate()`。缺必填项抛 `ArgumentException`（`ThrowIfNullOrWhiteSpace` 借 `CallerArgumentExpression` 把 `ParamName` 填成属性名）。**不要每个类再写一个私有的"为空就抛"辅助方法**：同一段逻辑复制到每个组件后，消息格式会各走各的。
 3. **走配置绑定的 Options 用 `IValidateOptions<T>` + `ValidateOnStart()`**，验证器单独成文件、与选项类同目录。失败一律 `ValidateOptionsResult.Fail(IEnumerable<string>)`（一条失败一项，运维一次能看全），每条消息以**配置键**开头（`Leistd:Email:Smtp:Host is required.`）；由宿主在代码里配置、没有配置节的选项，改以**类型名.属性名**开头。
-4. **异常类型按原因分**：值不合法 → `ArgumentException` 系；宿主没注册、重复注册、组合非法 → `InvalidOperationException`；运行期依赖缺失 → 组件自己的业务异常。同一个条件只在一处校验：启动期已经拒绝的，运行期不再写一遍。
+4. **异常类型按原因分**：值不合法 → `ArgumentException` 系；宿主没注册、重复注册、组合非法 → `InvalidOperationException`；运行期依赖缺失 → 组件自己的业务异常。外部数据在边界校验一次，内部靠类型系统流转，不逐层重复判断；框架公开 API 就是边界，仍按 FDG 保留第 1 条的 BCL 守卫。启动期已经拒绝的条件，运行期不再写一遍。
 5. **宿主组合错误：能从已登记的事实推断就在启动期校验，推断不了就写组合规范，不加声明式 API。**
    - 可以校验的，判据都来自框架自己的注册：代理工厂登记的标记（`UnitOfWorkWeavingCheck`）、登记了周期任务却没有调度器（`RecurringJobSchedulerCheck`）、开了注册表校验却没注册存储（`TenantStoreRegistrationValidator`）、同一存储被注册两次（`EnsureSingleAuthoritative`）。标记由注册方自己放（见 §6.1），同 ASP.NET Core"端点带授权元数据却没有授权中间件"时报错。
    - 要宿主**先声明意图**才能校验的，不加（如"声明本系统分库、再校验是否装了租户连接路由"）：会漏调注册的宿主同样会漏调声明；把声明与注册放在一起，声明又是多余的。这类错误写进组件文档的组合规范——该注册什么、多宿主时放进共用的组合方法、业务侧需要硬保证时自加守卫——理由同设计原则 §5 第 4、5 条。
@@ -356,7 +356,7 @@ Microsoft 没有规定注释密度、`<remarks>` 行数或示例配额。本仓�
 
 | 情形 | 做法 | 例 |
 | --- | --- | --- |
-| 官方完全覆盖，封装不带额外语义 | 删除，升级说明写明官方入口 | `MapsterProfile` → Mapster `IRegister`；自建单飞 → `HybridCache` |
+| 官方完全覆盖，封装不带额外语义 | 删除，升级说明写明官方入口 | `MapsterProfile` → Mapster `IRegister`；可共享缓存数据的自建单飞 → `HybridCache`（见 [6.7](#67-缓存)） |
 | 抽象有官方没有的语义或替换点 | **保留抽象，默认实现取官方值，只删内部的平行实现** | `ICorrelationIdProvider` 默认取 `Activity.TraceId`；资源授权保留业务入口，判定走 `IAuthorizationService` |
 | 没有读取方的配置键、死代码、无扩展意义的工具函数 | 删除 | 无人读取的选项字段 |
 
@@ -389,6 +389,34 @@ Microsoft 没有规定注释密度、`<remarks>` 行数或示例配额。本仓�
 注册入口须幂等：相同登记重复调用不重复生效；不同参数重复调用按入口契约处理（合并、覆盖或抛 `InvalidOperationException`），并在 XML 注释写明。注册面的测试要求见 §7.3。
 
 ---
+
+### 6.7 缓存
+
+按数据性质选接口，不靠一个缓存抽象加配置统一切换：
+
+| 数据 | 接口 |
+| --- | --- |
+| 数据库或远端结果的缓存，丢失可重算，共享只是优化 | `HybridCache`；是否启用二级由宿主注册的 `IDistributedCache` 决定 |
+| 必须留在本进程：凭据、令牌、含口令的连接串、不可序列化对象 | `IMemoryCache` |
+| 必须多节点共享的短期状态：会话票据、挑战、验证码 | `IDistributedCache`；`HybridCache` 的一级不跨节点失效 |
+
+`HybridCacheEntryFlags` 的关闭标志只用于第一类条目的性能或场景取舍，并注释原因；不用它把数据留在本进程，它是按场景的取舍提示，替换实现不一定遵守。第二类需要同键合并时在本类按键共享进行中的任务，可接受重复回源的不做合并。
+
+回源回调可能在线程池执行，且拿不到调用方的执行上下文。按租户隔离的查询结果用 `TenantHybridCache`，它自动给键和标签加租户段，并在回源时恢复租户。结果依赖语言、工作区等其他维度时，在调用前读取这些值、写入键并经 `state` 传给回调。避免在回调里发起需要当前用户令牌的 Token Exchange 调用。
+
+### 6.8 日志事件号
+
+需要接告警或按事件检索的日志带固定事件号（`EventId` 的编号与名称），编号在组件文档的排障表里登记编号、事件名、级别与结构化字段。号段按组件分配，新组件取下一个空闲的百号段并在这里登记：
+
+| 号段 | 归属 |
+| --- | --- |
+| 4100–4199 | 事件总线 |
+| 4200–4299 | 设置 |
+| 4300–4399 | 多租户 |
+| 7100–7199 | 操作记录 |
+| 50000–59999 | 生成项目：50000–50999 留给模板代码，51000–59999 给业务，规则在模板后端规范 |
+
+框架只用 1000–9999。EF Core 占 10000 起的号段（Core 10000、Relational 20000、Provider 30000、Provider design 35000），生成项目的号段因此从 50000 起。
 
 ## 7. 测试
 

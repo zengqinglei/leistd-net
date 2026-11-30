@@ -1,9 +1,6 @@
 using CompanyName.ProjectName.Api.Auth.Authorization;
 #if (LocalIdentity && IncludeMultiTenancy)
 using CompanyName.ProjectName.Application.Tenants.Dtos;
-#if (OpenIddictServer)
-using CompanyName.ProjectName.Application.TenantConnections.Constants;
-#endif
 using Leistd.MultiTenancy.AspNetCore.Endpoints;
 #endif
 using CompanyName.ProjectName.Application.OperationRecords.Provider;
@@ -19,6 +16,13 @@ using Leistd.OperationRecords.AspNetCore.Attributes;
 using Leistd.OperationRecords.AspNetCore.Endpoints;
 #endif
 using Leistd.Settings.AspNetCore.Endpoints;
+#if (IncludeWebhooks)
+using Leistd.Webhooks.AspNetCore.Endpoints;
+#endif
+
+#if (IncludeDistributedEvents)
+using Leistd.EventBus.AspNetCore.Endpoints;
+#endif
 
 namespace CompanyName.ProjectName.Api.Hosting;
 
@@ -80,6 +84,29 @@ public static class ComponentEndpoints
             options.ExportAction = OperationRecordActions.OperationRecordsExported;
         });
 #endif
+#if (IncludeWebhooks)
+
+        // 订阅的写操作留痕：成功记录由订阅变更事件的处理器在提交后写（见 WebhookSubscriptionChangedAuditHandler），
+        // 被拒与业务拒绝由端点上的动作码补记失败。测试事件与手动重发不改变"谁能收到、凭什么验签"，不记
+        api.MapGroup("webhooks")
+            .MapWebhooks(options =>
+            {
+                options.ReadPolicy = PermissionConstant.Webhooks.Default;
+                options.ManagePolicy = PermissionConstant.Webhooks.Manage;
+            })
+            .WithMetadataOn(WebhookEndpoints.CreateSubscriptionName,
+                new OperationRecordActionAttribute(OperationRecordActions.WebhookSubscriptionCreated))
+            .WithMetadataOn(WebhookEndpoints.UpdateSubscriptionName,
+                new OperationRecordActionAttribute(OperationRecordActions.WebhookSubscriptionUpdated, "id"))
+            .WithMetadataOn(WebhookEndpoints.DeleteSubscriptionName,
+                new OperationRecordActionAttribute(OperationRecordActions.WebhookSubscriptionDeleted, "id"))
+            .WithMetadataOn(WebhookEndpoints.RotateSecretName,
+                new OperationRecordActionAttribute(OperationRecordActions.WebhookSubscriptionSecretRotated, "id"))
+            .WithMetadataOn(WebhookEndpoints.EnableSubscriptionName,
+                new OperationRecordActionAttribute(OperationRecordActions.WebhookSubscriptionEnabled, "id"))
+            .WithMetadataOn(WebhookEndpoints.DisableSubscriptionName,
+                new OperationRecordActionAttribute(OperationRecordActions.WebhookSubscriptionDisabled, "id"));
+#endif
 #if (IncludeNotifications)
 
         api.MapGroup("notifications").MapNotifications(options => options.AccessPolicy = ApiPolicies.CurrentUser);
@@ -100,10 +127,27 @@ public static class ComponentEndpoints
             options.ManagePolicy = PermissionConstant.Tenants.Update;
 #if (OpenIddictServer)
             // 机器端点只在签发令牌的形态下映射：不签发令牌时不可能存在机器主体，永远无人可用的内部端点只是攻击面
-            options.RuntimeReadPolicy = TenantConnectionPolicies.RuntimeRead;
-            options.MigrationReadPolicy = TenantConnectionPolicies.MigrationRead;
+            options.RuntimeReadPolicy = ApiPolicies.IdentityMachine;
+            options.MigrationReadPolicy = ApiPolicies.IdentityMachine;
 #endif
         });
+#endif
+
+#if (IncludeDistributedEvents)
+        api.MapGroup("distributed-events")
+            .MapDistributedEvents(options =>
+            {
+                options.ReadPolicy = PermissionConstant.DistributedEvents.Default;
+                options.ManagePolicy = PermissionConstant.DistributedEvents.Manage;
+            })
+            .WithMetadataOn(DistributedEventEndpoints.RedeliverName,
+                new OperationRecordActionAttribute(OperationRecordActions.DistributedEventRedelivered))
+            .WithMetadataOn(DistributedEventEndpoints.ReplayName,
+                new OperationRecordActionAttribute(OperationRecordActions.DistributedEventReplayed))
+            .WithMetadataOn(DistributedEventEndpoints.RedecodeName,
+                new OperationRecordActionAttribute(OperationRecordActions.DistributedEventRedecoded))
+            .WithMetadataOn(DistributedEventEndpoints.DiscardName,
+                new OperationRecordActionAttribute(OperationRecordActions.DistributedEventDiscarded));
 #endif
 
         return app;

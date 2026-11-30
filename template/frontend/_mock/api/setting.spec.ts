@@ -1,10 +1,6 @@
 import { HttpHeaders } from '@angular/common/http';
 
 //#if (LocalIdentity)
-import { AUTH_API } from './auth';
-//#endif
-import { SETTING_API } from './setting';
-//#if (LocalIdentity)
 import { TENANT_HEADER } from '../../src/app/core/tenancy/tenant-protocol';
 //#endif
 import { MockException } from '../core/models';
@@ -13,6 +9,10 @@ import { TENANT_SETTING_VALUES, USER_SETTING_VALUES } from '../data/settings';
 import { USERS } from '../data/user';
 //#endif
 import { setMockSessionTenantKey, setMockSessionUserId } from '../utils/current-user';
+//#if (LocalIdentity)
+import { AUTH_API } from './auth';
+//#endif
+import { SETTING_API } from './setting';
 
 type MockHandler = (req: { body: unknown; headers: HttpHeaders }) => unknown;
 
@@ -44,6 +44,7 @@ describe('settings mock', () => {
   const get = 'GET /api/v1/settings';
   const putUser = 'PUT /api/v1/settings/current-user';
   const putTenant = 'PUT /api/v1/settings/current-tenant';
+  const testTelemetry = 'POST /api/v1/settings/telemetry/test';
   function statusOf(run: () => unknown): number {
     try {
       run();
@@ -67,7 +68,7 @@ describe('settings mock', () => {
   });
 
   it('registers the settings endpoints', () => {
-    const expected = [get, putTenant, putUser];
+    const expected = [get, putTenant, putUser, testTelemetry];
     //#if (Email)
     // 测试邮件端点仅随有效邮件能力生成
     expected.push('POST /api/v1/settings/email/test');
@@ -129,6 +130,107 @@ describe('settings mock', () => {
     row = (api[get](request()) as SettingRow[]).find((s) => s.name === 'Display.TimeZone');
     expect(row?.userValue).toBeNull();
     expect(row?.tenantValue).toBe('America/New_York');
+  });
+
+  // 与后端一致：要运维分组的子权限；没有导出地址按 422 给原因码，有地址即通过，不留任何记录
+  it('tests the telemetry export with a definite result', () => {
+    signIn('user_demo');
+    expect(statusOf(() => api[testTelemetry](request()))).toBe(403);
+
+    signIn('user_admin');
+    let rejection: MockException | undefined;
+    try {
+      api[testTelemetry](request());
+    } catch (error: unknown) {
+      if (!(error instanceof MockException)) throw error;
+      rejection = error;
+    }
+    expect(rejection?.status).toBe(422);
+    expect(rejection?.error.code).toBe('AppSetting:TelemetryExportNotConfigured');
+
+    api[putTenant](request({ name: 'Telemetry.Export.Endpoint', value: 'http://collector:4318' }));
+    // 与 API 一致：200 空正文。处理器无返回值，拦截器按 200 回空正文
+    expect(api[testTelemetry](request())).toBeUndefined();
+    expect(TENANT_SETTING_VALUES.size).toBe(1);
+  });
+
+  // 请求日志与遥测导出开关是布尔；认证头是机密设置，写入后只报告"已设置"，值不下发
+  it('serves request logging and telemetry export as host settings with write-only headers', () => {
+    signIn('user_admin');
+    expect(
+      statusOf(() =>
+        api[putTenant](request({ name: 'Telemetry.Export.Headers', value: 'x-api-key=secret-a' })),
+      ),
+    ).toBe(200);
+
+    const rows = api[get](request()) as (SettingRow & {
+      isBoolean: boolean;
+      isSecret: boolean;
+      hasSecretValue: boolean;
+      defaultValue: string | null;
+    })[];
+    const find = (name: string) => rows.find((s) => s.name === name);
+    expect(rows.some((s) => s.name === 'Logging.RequestLevel')).toBe(false);
+    for (const name of ['Logging.RequestLogging', 'Telemetry.Export.Enabled']) {
+      expect(find(name)).toMatchObject({
+        group: 'Operations',
+        isBoolean: true,
+        allowsHostScope: true,
+      });
+    }
+    expect(find('Telemetry.Export.Endpoint')).toMatchObject({ isBoolean: false, isSecret: false });
+    expect(find('Telemetry.Export.Headers')).toMatchObject({
+      isSecret: true,
+      hasSecretValue: true,
+      tenantValue: null,
+    });
+    expect(JSON.stringify(rows)).not.toContain('secret-a');
+  });
+
+  // 与后端的遥测导出校验同一组正反例：拒绝时不落库，被拒的值（可能夹带凭据）不出现在错误里
+  it.each([
+    ['Telemetry.Export.Endpoint', 'collector:4318', 'AppSetting:TelemetryEndpointInvalid'],
+    ['Telemetry.Export.Endpoint', 'ftp://collector', 'AppSetting:TelemetryEndpointInvalid'],
+    [
+      'Telemetry.Export.Endpoint',
+      'http://collector:4318/?key=secret',
+      'AppSetting:TelemetryEndpointInvalid',
+    ],
+    [
+      'Telemetry.Export.Endpoint',
+      'http://user:secret@collector:4318',
+      'AppSetting:TelemetryEndpointInvalid',
+    ],
+    ['Telemetry.Export.Headers', 'x-api-key', 'AppSetting:TelemetryHeadersInvalid'],
+    ['Telemetry.Export.Headers', '=secret', 'AppSetting:TelemetryHeadersInvalid'],
+    ['Telemetry.Export.Headers', 'bad name=secret', 'AppSetting:TelemetryHeadersInvalid'],
+    ['Telemetry.Export.Headers', 'x-a=1,,x-b=2', 'AppSetting:TelemetryHeadersInvalid'],
+  ])('rejects %s = %s', (name, value, code) => {
+    signIn('user_admin');
+    let rejection: MockException | undefined;
+    try {
+      api[putTenant](request({ name, value }));
+    } catch (error: unknown) {
+      if (!(error instanceof MockException)) throw error;
+      rejection = error;
+    }
+
+    expect(rejection?.status).toBe(400);
+    expect(rejection?.error.code).toBe(code);
+    expect(JSON.stringify(rejection?.error)).not.toContain('secret');
+    expect(TENANT_SETTING_VALUES.size).toBe(0);
+  });
+
+  it.each([
+    ['Telemetry.Export.Endpoint', 'http://collector:4318'],
+    ['Telemetry.Export.Endpoint', 'https://otlp.example.com/tenant-a/otlp/'],
+    ['Telemetry.Export.Headers', 'x-api-key=A, x-tenant=one%20two'],
+    ['Telemetry.Export.Endpoint', null],
+    ['Telemetry.Export.Headers', null],
+  ])('accepts %s = %s', (name, value) => {
+    signIn('user_admin');
+
+    expect(statusOf(() => api[putTenant](request({ name, value })))).toBe(200);
   });
 
   //#if (IncludeMultiTenancy)
@@ -332,6 +434,29 @@ describe('settings mock', () => {
     if (!row) throw new Error('Logging.MinimumLevel is not in the list');
     return row;
   }
+
+  // 候选值与后端一致地下发并校验：界面的下拉只认它，不在其中的值写不进去；不限取值的设置不带这个字段
+  it('delivers and enforces the allowed values of a setting', () => {
+    signIn('user_admin');
+    const rows = api[get](request()) as (SettingRow & { allowedValues?: string[] })[];
+    const find = (name: string) => rows.find((row) => row.name === name);
+
+    expect(find('Logging.MinimumLevel')?.allowedValues).toEqual([
+      'Trace',
+      'Debug',
+      'Information',
+      'Warning',
+      'Error',
+      'Critical',
+    ]);
+    expect(find('Display.TimeZone')).not.toHaveProperty('allowedValues');
+    expect(
+      statusOf(() => api[putTenant](request({ name: 'Logging.MinimumLevel', value: 'Verbose' }))),
+    ).toBe(400);
+    expect(
+      statusOf(() => api[putTenant](request({ name: 'Logging.MinimumLevel', value: 'Warning' }))),
+    ).toBe(200);
+  });
 
   it('returns English display names from the backend resources', () => {
     const row = minimumLevel({ 'Accept-Language': 'en' });

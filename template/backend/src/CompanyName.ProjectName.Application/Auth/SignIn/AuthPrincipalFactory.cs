@@ -1,68 +1,152 @@
 #if (LocalIdentity)
-using System.Collections.Immutable;
 using System.Security.Claims;
-using CompanyName.ProjectName.Application.Auth.OAuth;
-using CompanyName.ProjectName.Domain.Auth.Entities;
-using CompanyName.ProjectName.Application.Auth.Policies;
-using CompanyName.ProjectName.Application.Auth.Options;
+#if (TenantWorkspace)
+using CompanyName.ProjectName.Application.Shared;
+using CompanyName.ProjectName.Domain.Tenants.Entities;
+#endif
 using CompanyName.ProjectName.Domain.Users.Repositories;
-using CompanyName.ProjectName.Domain.Users.Policies;
 using CompanyName.ProjectName.Domain.Users.ValueObjects;
 using Leistd.Ddd.Domain.Repositories;
 using Leistd.Security.Claims;
 using Leistd.Timing;
 using Leistd.UnitOfWork;
+using Leistd.MultiTenancy.Context;
+using Microsoft.Extensions.Options;
 #if (IncludeMultiTenancy)
 using Leistd.MultiTenancy.Stores;
 #endif
-using Leistd.MultiTenancy.Context;
-using Microsoft.Extensions.Options;
+#if (OpenIddictServer)
+using System.Collections.Immutable;
+using CompanyName.ProjectName.Application.Auth.OAuth;
+using CompanyName.ProjectName.Domain.Auth.Entities;
+using CompanyName.ProjectName.Application.Auth.Policies;
+using CompanyName.ProjectName.Application.Auth.Options;
+using CompanyName.ProjectName.Application.Settings.Preferences;
+using CompanyName.ProjectName.Domain.Users.Policies;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
-using static OpenIddict.Abstractions.OpenIddictConstants;
 using System.Globalization;
+using static OpenIddict.Abstractions.OpenIddictConstants;
+#endif
 
 namespace CompanyName.ProjectName.Application.Auth.SignIn;
 
 public class AuthPrincipalFactory(
     IUserRepository userRepository,
+#if (OpenIddictServer)
     IRepository<UserSession, Guid> userSessionRepository,
     ILoginSecurityPolicyProvider loginSecurityPolicy,
+#endif
     IClock clock,
+#if (OpenIddictServer)
     IOptions<OAuthResourceOptions> oauthOptions,
+#endif
     IOptions<ClaimTypeOptions> claimTypes,
     ICurrentTenant currentTenant,
 #if (IncludeMultiTenancy)
     ITenantStore tenantStore,
 #endif
-    IUnitOfWorkManager unitOfWorkManager) : IAuthPrincipalFactory
+    IUnitOfWorkManager unitOfWorkManager
+#if (OpenIddictServer)
+    , IAccountPreferenceStore preferenceStore
+#endif
+#if (TenantWorkspace)
+    , IRepository<UserTenantAccess, Guid> accessRepository
+#endif
+    ) : IAuthPrincipalFactory
 {
+#if (TenantWorkspace)
+    /// <inheritdoc />
+    public async Task<ClaimsPrincipal?> CreateWorkspaceAsync(ClaimsPrincipal homePrincipal, Guid tenantId,
+        IEnumerable<string>? scopes = null, CancellationToken cancellationToken = default)
+    {
+        if (claimTypes.Value.ReadTenant(homePrincipal).TenantId is not null ||
+            !Guid.TryParse(claimTypes.Value.FindUserId(homePrincipal), out var homeUserId)) return null;
+        var tenant = await tenantStore.FindAsync(tenantId, cancellationToken);
+        if (tenant is not { IsActive: true } || !await accessRepository.AnyAsync(
+                access => access.HomeUserId == homeUserId && access.TenantId == tenantId, cancellationToken)) return null;
+
+        using (currentTenant.Change(null))
+        using (unitOfWorkManager.Begin(requiresNew: true))
+        {
+            var home = await userRepository.GetByIdAsync(homeUserId, cancellationToken);
+            if (home is null || home.GetAccessStatus(clock.Now) != UserAccessStatus.Allowed) return null;
+        }
+        using (currentTenant.Change(tenant.Id, tenant.Name))
+        using (unitOfWorkManager.Begin(requiresNew: true))
+        {
+            var member = await userRepository.GetOneAsync(user => user.HomeUserId == homeUserId, cancellationToken);
+            if (member is null) return null;
+            var principal = await CreateAsync(member.Id, scopes, cancellationToken);
+            if (principal is null) return null;
+            var identity = (ClaimsIdentity)principal.Identity!;
+            identity.AddClaim(new Claim(WorkspaceClaimTypes.HomeUserId, homeUserId.ToString()));
+            foreach (var claim in homePrincipal.Claims.Where(c => c.Type is "auth_time" or "amr"))
+                identity.AddClaim(claim.Clone());
+#if (OpenIddictServer)
+            principal.SetDestinations(GetDestinations);
+#endif
+            return principal;
+        }
+    }
+#endif
+
+#if (OpenIddictServer)
     /// <inheritdoc />
     public async Task<ClaimsPrincipal?> CreateFromTokenAsync(
         ClaimsPrincipal tokenPrincipal,
         IEnumerable<string>? scopes = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool recordSessionActivity = false)
     {
+#if (TenantWorkspace)
+        if (tokenPrincipal.GetClaim(WorkspaceClaimTypes.HomeUserId) is { } homeSubject)
+        {
+            var tenantClaim = claimTypes.Value.ReadTenant(tokenPrincipal);
+            if (!tenantClaim.IsValid || tenantClaim.TenantId is not { } workspaceTenantId) return null;
+            var identity = new ClaimsIdentity(TokenValidationParameters.DefaultAuthenticationType);
+            SubjectClaims.Set(identity, claimTypes.Value, homeSubject);
+            var home = new ClaimsPrincipal(identity);
+            return await CreateWorkspaceAsync(home, workspaceTenantId, scopes, cancellationToken);
+        }
+#endif
         if (!Guid.TryParse(claimTypes.Value.FindUserId(tokenPrincipal), out var userId) ||
             await ResolveTokenTenantAsync(tokenPrincipal, cancellationToken) is not { } tenant)
             return null;
 
         // 租户切换与工作单元在这里建立而不是放进辅助方法：AsyncLocal 在被 await 的方法里改，回不到调用方
         using (currentTenant.Change(tenant.Id, tenant.Name))
-        using (unitOfWorkManager.Begin(requiresNew: true))
+        using (var unitOfWork = unitOfWorkManager.Begin(requiresNew: true))
         {
-            // 会话绑定的授权（签发时带了 sid）：会话已退出、撤销或空闲到期就不再续期。
-            // 只判定、不记活跃：后台续期不能替 Identity 会话续命；判定失败一律拒绝（fail closed）。
-            var sessionClaim = tokenPrincipal.GetClaim(CustomClaimTypes.SessionId);
-            if (sessionClaim is not null && !await IsSessionActiveAsync(sessionClaim, userId, cancellationToken))
-                return null;
-
             var principal = await CreateAsync(userId, scopes, cancellationToken);
             if (principal is null) return null;
             if (tokenPrincipal.GetClaim(Claims.AuthenticationTime) is { } authenticationTime)
                 principal.SetClaim(Claims.AuthenticationTime, long.Parse(authenticationTime, CultureInfo.InvariantCulture));
-            if (sessionClaim is not null)
+
+            if (tokenPrincipal.GetClaim(CustomClaimTypes.SessionId) is { } sessionClaim)
+            {
+                if (!Guid.TryParse(sessionClaim, out var sessionId) ||
+                    await userSessionRepository.GetByIdAsync(sessionId, cancellationToken) is not { } session ||
+                    session.UserId != userId)
+                    return null;
+
+                var policy = (await loginSecurityPolicy.GetAsync(cancellationToken)).Sessions;
+                var now = clock.Now;
+                if (session.IsExpired(now, policy))
+                    return null;
+
+                // 会话绑定的客户端按契约只在用户请求中刷新。
+                if (recordSessionActivity && session.Touch(now, session.IpAddress))
+                {
+                    await userSessionRepository.UpdateAsync(session, cancellationToken);
+                    await unitOfWork.CompleteAsync(cancellationToken);
+                }
+
                 principal.SetClaim(CustomClaimTypes.SessionId, sessionClaim);
+                var expiresAt = policy.AbsoluteExpiry(session.AuthenticatedAt, session.KeepSignedIn);
+                principal.SetExpirationDate(new DateTimeOffset(DateTime.SpecifyKind(expiresAt, DateTimeKind.Utc)));
+            }
+
             principal.SetDestinations(GetDestinations);
             return principal;
         }
@@ -89,11 +173,17 @@ public class AuthPrincipalFactory(
         identity.SetClaim(Claims.Name, user.DisplayName ?? user.Username);
         identity.SetClaim(Claims.PreferredUsername, user.Username);
         identity.SetClaim(Claims.Email, user.Email);
+        identity.SetClaim(Claims.EmailVerified, user.EmailConfirmed);
 
         if (AvatarPolicy.IsExternalUrl(user.Avatar))
         {
             identity.SetClaim(Claims.Picture, user.Avatar!);
         }
+
+        // OIDC 标准声明：给第三方依赖方的界面语言与时区；本系统的资源服务不读它们（令牌刷新前是旧值），走偏好接口
+        var preferences = (await preferenceStore.GetForUserAsync(user.Id, cancellationToken))?.Preferences;
+        identity.SetClaim(Claims.Locale, preferences?.Language);
+        identity.SetClaim(Claims.Zoneinfo, preferences?.TimeZone);
 
         identity.SetClaims(Claims.Role, roleNames.ToImmutableArray());
         identity.SetClaim(CustomClaimTypes.IsSuperAdmin, user.IsSuperAdmin ? "true" : "false");
@@ -146,6 +236,18 @@ public class AuthPrincipalFactory(
             {
                 claims[Claims.Picture] = user.Avatar!;
             }
+
+            // 生效值（个人 → 组织 → 部署基线）；三层都没有时不发，交给依赖方自己回落
+            var preferences = (await preferenceStore.GetForUserAsync(user.Id, cancellationToken))?.Preferences;
+            if (preferences?.Language is { } locale)
+            {
+                claims[Claims.Locale] = locale;
+            }
+
+            if (preferences?.TimeZone is { } zoneinfo)
+            {
+                claims[Claims.Zoneinfo] = zoneinfo;
+            }
         }
 
         if (tokenPrincipal.HasScope(Scopes.Email))
@@ -191,13 +293,6 @@ public class AuthPrincipalFactory(
 
     private sealed record TokenTenant(Guid? Id, string? Name);
 
-    // 在令牌所属租户的上下文与工作单元里调用：空闲时限按那个租户的策略
-    private async Task<bool> IsSessionActiveAsync(string sessionClaim, Guid userId, CancellationToken cancellationToken) =>
-        Guid.TryParse(sessionClaim, out var sessionId) &&
-        await userSessionRepository.GetByIdAsync(sessionId, cancellationToken) is { } session &&
-        session.UserId == userId &&
-        !session.IsExpired(clock.Now, (await loginSecurityPolicy.GetAsync(cancellationToken)).SessionIdleTimeout);
-
     private IEnumerable<string> GetDestinations(Claim claim)
     {
         return claim.Type switch
@@ -216,7 +311,12 @@ public class AuthPrincipalFactory(
                 Destinations.AccessToken,
                 Destinations.IdentityToken
             ],
-            Claims.Email when claim.Subject?.HasScope(Scopes.Email) == true =>
+            // 偏好声明只给 id_token：访问令牌不承载展示偏好
+            Claims.Locale or Claims.Zoneinfo when claim.Subject?.HasScope(Scopes.Profile) == true =>
+            [
+                Destinations.IdentityToken
+            ],
+            Claims.Email or Claims.EmailVerified when claim.Subject?.HasScope(Scopes.Email) == true =>
             [
                 Destinations.AccessToken,
                 Destinations.IdentityToken
@@ -226,6 +326,9 @@ public class AuthPrincipalFactory(
                 Destinations.AccessToken,
                 Destinations.IdentityToken
             ],
+#if (TenantWorkspace)
+            WorkspaceClaimTypes.HomeUserId => [Destinations.AccessToken],
+#endif
             CustomClaimTypes.IsSuperAdmin =>
             [
                 Destinations.AccessToken
@@ -237,5 +340,22 @@ public class AuthPrincipalFactory(
             _ => []
         };
     }
+#else
+    public async Task<ClaimsPrincipal?> CreateAsync(Guid userId, IEnumerable<string>? scopes = null, CancellationToken cancellationToken = default)
+    {
+        var user = await userRepository.GetByIdAsync(userId, cancellationToken);
+        if (user is null || user.GetAccessStatus(clock.Now) != UserAccessStatus.Allowed) return null;
+        var identity = new ClaimsIdentity(AuthenticationSchemeNames.Workspace, "name", "role");
+        foreach (var type in claimTypes.Value.UserIds.Append("sub").Distinct()) identity.AddClaim(new Claim(type, user.Id.ToString()));
+        identity.AddClaim(new Claim("name", user.DisplayName ?? user.Username));
+        identity.AddClaim(new Claim("preferred_username", user.Username));
+        identity.AddClaim(new Claim("email", user.Email));
+        identity.AddClaim(new Claim("email_verified", user.EmailConfirmed ? "true" : "false"));
+        if (user.TenantId is { } tenantId) identity.AddClaim(new Claim(claimTypes.Value.TenantId, tenantId.ToString()));
+        foreach (var role in await userRepository.GetRoleNamesAsync(user.Id, cancellationToken)) identity.AddClaim(new Claim("role", role));
+        return new ClaimsPrincipal(identity);
+    }
+#endif
+
 }
 #endif

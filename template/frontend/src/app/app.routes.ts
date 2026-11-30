@@ -5,6 +5,9 @@ import { provideTranslocoScope } from '@jsverse/transloco';
 
 import { authGuard } from './core/guards/auth-guard';
 import { forbiddenGuard, permissionGuard } from './core/guards/permission-guard';
+//#if (TenantWorkspace)
+import { workspaceDeniedGuard, workspaceGuard } from './core/guards/workspace-guard';
+//#endif
 //#if (IncludeLocalization)
 import { resolveTranslationScopes } from './core/i18n/translation-scopes';
 //#endif
@@ -12,10 +15,38 @@ import { DefaultLayout } from './layout/default/default-layout';
 //#if (LocalIdentity)
 import { EmptyLayout } from './layout/empty/empty-layout';
 //#endif
+//#if (TenantWorkspace)
+import { TenantLayout } from './layout/tenant/tenant-layout';
+//#endif
 import { WorkspaceLayout } from './layout/workspace/workspace-layout';
 import { PLATFORM_ENTRY_PERMISSIONS } from './shared/constants/permission.constants';
 
-export const routes: Routes = [
+const baseRoutes: Routes = [
+  //#if (OpenIddictServer)
+  {
+    path: 'auth/login-expired',
+    //#if (IncludeLocalization)
+    providers: [provideTranslocoScope('identityExpiry')],
+    resolve: { translations: resolveTranslationScopes },
+    //#endif
+    loadComponent: () =>
+      import('./features/account/components/identity-expired/identity-expired').then(
+        (m) => m.IdentityExpired,
+      ),
+  },
+  {
+    path: 'auth/logout-expired',
+    //#if (IncludeLocalization)
+    providers: [provideTranslocoScope('identityExpiry')],
+    resolve: { translations: resolveTranslationScopes },
+    //#endif
+    data: { logout: true },
+    loadComponent: () =>
+      import('./features/account/components/identity-expired/identity-expired').then(
+        (m) => m.IdentityExpired,
+      ),
+  },
+  //#endif
   //#if (LocalIdentity)
   {
     path: 'auth',
@@ -25,6 +56,17 @@ export const routes: Routes = [
     //#endif
     component: EmptyLayout,
     loadChildren: () => import('./features/account/account.routes').then((r) => r.AUTH_ROUTES),
+  },
+  //#endif
+  //#if (ResourceBrowserSession)
+  {
+    path: 'auth/sign-in-failed',
+    //#if (IncludeLocalization)
+    providers: [provideTranslocoScope('signInFailed')],
+    resolve: { translations: resolveTranslationScopes },
+    //#endif
+    loadComponent: () =>
+      import('./core/components/sign-in-failed/sign-in-failed').then((m) => m.SignInFailed),
   },
   //#endif
   //#if (RemoteTokenAuth)
@@ -38,7 +80,11 @@ export const routes: Routes = [
   {
     path: 'workspace',
     component: WorkspaceLayout,
+    //#if (TenantWorkspace)
+    canActivate: [authGuard, workspaceGuard],
+    //#else
     canActivate: [authGuard],
+    //#endif
     loadChildren: () =>
       import('./features/workspace/workspace.routes').then((r) => r.WORKSPACE_ROUTES),
   },
@@ -61,7 +107,11 @@ export const routes: Routes = [
     path: 'platform',
     component: DefaultLayout,
     // 按权限放行，不按角色名。各子路由再声明各自所需的权限。
+    //#if (TenantWorkspace)
+    canActivate: [authGuard, workspaceGuard, permissionGuard],
+    //#else
     canActivate: [authGuard, permissionGuard],
+    //#endif
     data: {
       // 引用单一来源，不要在这里手写清单；缘由见 PLATFORM_ENTRY_PERMISSIONS 的注释
       permissions: [...PLATFORM_ENTRY_PERMISSIONS],
@@ -87,3 +137,39 @@ export const routes: Routes = [
       import('./features/public/components/not-found/not-found').then((m) => m.NotFound),
   },
 ];
+
+//#if (TenantWorkspace)
+export const routes: Routes = [
+  {
+    path: 'workspace-denied',
+    canActivate: [authGuard, workspaceDeniedGuard],
+    runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+    loadComponent: () =>
+      import('./core/components/workspace-denied/workspace-denied').then((m) => m.WorkspaceDenied),
+  },
+  {
+    path: 'w/:workspace',
+    component: TenantLayout,
+    canActivate: [authGuard, workspaceGuard],
+    runGuardsAndResolvers: 'paramsChange',
+    children: [
+      ...baseRoutes
+        .filter((route) => route.path === 'platform' || route.path === 'workspace')
+        .map((route) => ({ ...route, canActivate: [authGuard], data: {} })),
+      { path: '**', redirectTo: 'platform' },
+    ],
+  },
+  ...baseRoutes.map((route) =>
+    route.path === 'platform'
+      ? {
+          // 父路由只匹配平台入口，避免空路径把公共首页也纳入认证与工作区守卫。
+          path: 'platform',
+          canActivate: [authGuard, workspaceGuard],
+          children: [{ ...route, path: '', canActivate: [permissionGuard] }],
+        }
+      : route,
+  ),
+];
+//#else
+export const routes: Routes = baseRoutes;
+//#endif

@@ -1,10 +1,10 @@
 # 后端开发规范
 
-本项目后端编码规范，同时遵循 [项目通用约定](./coding-common.md)。接口契约见 [API 规范](./api.md)，认证与权限侧别见 [认证与授权](./auth.md)。`Leistd.*` 的 API 以实际还原版本的包内文档与 XML 为准，定位方法见 [后端说明](../../backend/README.md#leistd-框架-api)。
+后端遵循[通用约定](./coding-common.md)、[API 规范](./api.md)与[认证授权](./auth.md)。`Leistd.*` API 以还原包的文档与 XML 为准。 [后端说明](../../backend/README.md#leistd-框架-api)
 
 ## 1. 技术栈
 
-.NET 10、EF Core 10、PostgreSQL、Redis（多实例部署）、Mapster（`Leistd.ObjectMapping.Mapster` + `IObjectMapper`）、Serilog。精确版本以项目文件为准。
+.NET 10、EF Core 10、PostgreSQL、Redis（多实例部署）、Mapster（`Leistd.ObjectMapping.Mapster` + `IObjectMapper`）、`ILogger` 内置提供程序与 OpenTelemetry。精确版本以项目文件为准。
 
 ## 2. 分层与目录
 
@@ -19,7 +19,7 @@
 
 与宿主实体、业务政策无关的通用机制由框架组件提供，不另建平行技术实现。
 
-目录按功能模块组织，类型目录是模块下的一级目录（如 `Settings/AppServices`），不嵌进子功能目录；子功能目录（如 `Auth/Sessions`）只放不属于下列类型的协作类型，按职责命名（`*Store`、`*Verifier`、`*Factory`、`*Guard`），`*Service` 只用于应用服务与领域服务。没有专属分类的框架扩展点实现放所属模块的 `Provider/`（配套定义可共置，如租户连接的 `TenantConnections/Provider`）；未分类的少量协作类型可留模块根；不预建空目录或没有实际职责的层级。
+按模块组织目录。类型目录放模块一级（如 `Settings/AppServices`）。子功能目录（如 `Auth/Sessions`）只放下列分类以外的协作类型，按职责命名（`*Store`、`*Verifier`、`*Factory`、`*Guard`）。`*Service` 只用于应用与领域服务。未分类的框架扩展点归模块的 `Provider/`，配套定义可共置（如 `TenantConnections/Provider`）。少量协作类型可留模块根，避免空目录与无职责层级。
 
 - **Application**：`AppServices`（接口与实现）、`Dtos`、`Mappings`、`Errors`、`Events`（应用层发布、不来自实体的事件）、`EventHandlers`、`BackgroundJobs`，按需 `Constants`、`Abstractions`（由宿主实现的端口）、`Provider`（框架扩展点实现）、`Policies`、`Options`（仅应用用例消费的配置）。跨模块共用、不属于任何模块的约定（认证方案名、分页）放 `Shared/`，不作兜底目录。
 - **Domain**：`Entities`（实体与聚合）、`ValueObjects`（不可变值类型，含有限状态枚举）、`DomainServices`、`Events`（实体发出的事件）、`Policies`、`Errors`、`Options`（仅领域自身消费的配置）、`Abstractions`（端口及其输入输出模型）、`Repositories`（聚合的自定义仓储接口）。不认识任何实体的领域共享能力按语义放 `Shared/`，它不是兜底目录；子目录名不与常用 BCL 类型同名。
@@ -44,7 +44,7 @@ HTTP 输入模型（Controller 绑定的请求体与查询 DTO、框架端点绑
 
 ### 3.2 时间
 
-- 业务代码注入 `Leistd.Timing.IClock`（`clock.Now`，恒为 UTC）。不就地读取 `DateTime.Now`/`UtcNow`、`DateTimeOffset.Now`/`UtcNow`、`TimeProvider.System.GetUtcNow()`：它们隐藏依赖、不可测。
+- 业务代码经 `Leistd.Timing.IClock` 读取 UTC（`clock.Now`），禁用 `DateTime.Now`/`UtcNow`、`DateTimeOffset.Now`/`UtcNow` 和 `TimeProvider.System.GetUtcNow()`。
 - ASP.NET Core 认证、Cookie、票据等框架集成回调要求 `TimeProvider` 时可注入 `TimeProvider`。
 - 实体不注入服务：时间相关方法接收 `DateTime now`，由调用方传入。
 - 契约里的时间字段写明单位（秒或毫秒）。
@@ -62,6 +62,7 @@ HTTP 输入模型（Controller 绑定的请求体与查询 DTO、框架端点绑
 规则判定在实体或领域服务；应用服务据其结果（如 `user.CanBeManagedBy(...)`）按用例选码抛出，自行组合实体字段做判定属于违规。
 
 缓存、通知等副作用经本地事件在提交后由应用层 `IEventHandler<TEvent>` 执行：纯实体变更的由实体 `AddLocalEvent(...)` 发出；随用例而异的（如本人改密与管理员重置的提醒）由应用服务发布。
+提交后必须完成的工作由本地事件处理器入队触发，周期任务兜底，见[后台任务规范](./background-jobs.md#1-选择与放置)。
 
 ```csharp
 // UserDomainService.CreateUserAsync(string username, CancellationToken cancellationToken)
@@ -79,7 +80,10 @@ return await userRepository.InsertAsync(new User(username), cancellationToken);
 // UserAppService.GetPagedListAsync(GetUserPagedInputDto input, CancellationToken cancellationToken)
 var query = await userRepository.GetQueryableAsync(cancellationToken);
 if (!string.IsNullOrWhiteSpace(input.Keyword))
-    query = query.Where(u => u.Username.Contains(input.Keyword));
+{
+    var keyword = input.Keyword.Trim().ToLowerInvariant();   // 列转小写：PostgreSQL 译为 lower()，InMemory 同样可执行
+    query = query.Where(u => u.Username.ToLower().Contains(keyword));
+}
 var totalCount = await asyncExecuter.CountAsync(query, cancellationToken);
 var users = await asyncExecuter.ToListAsync(
     query.OrderBySorting(input.Sorting).ThenBy(u => u.Id).Skip(input.Offset).Take(input.Limit), cancellationToken);
@@ -124,6 +128,14 @@ return new PagedResult<UserOutputDto>(totalCount, objectMapper.Map<List<User>, L
 ### 3.10 设置与 Options
 
 部署期定死的配置（连接与签名凭据、协议参数）用 `IOptions<T>`，不在服务里读 `IConfiguration["键"]`。租户级、用户级与运行期可改的宿主级设置、设置定义与分组见 [设置规范](./settings.md)。
+
+为已知收件人生成待投递、持久化或交付的文本时，在其租户中用 `RecipientTextRenderer` 按其语言与时区渲染，不直接读取环境区域性。常规请求查询沿用请求语言。
+
+### 3.11 缓存
+
+按数据性质选接口：可重算的查询结果用 `HybridCache`，是否用 Redis 由部署注册决定，不加 `DisableDistributedCache`；凭据、令牌等必须留在本进程的用 `IMemoryCache`；会话票据、挑战、验证码等多节点共享的短期状态用 `IDistributedCache`（`HybridCache` 的本机层不跨节点失效）。
+
+租户查询注入 `TenantHybridCache`。回源可能拿不到调用方的环境上下文，在调用前读取影响结果的其他维度，写进键并经 `state` 传入。避免在回源中发起需要用户令牌的 Token Exchange 调用。比如全局系统目录用 `HybridCache`，按当前语言构造键，同时把语言和 API 客户端作为 `state` 传给回源回调。
 
 ## 4. 依赖注入
 
@@ -184,4 +196,8 @@ XML 按需补契约。短摘要写 `/// <summary>说明。</summary>`；正文�
 | 启动期与组合期（`Program.cs`、`Add*Services`、`IValidateOptions`）、DbMigrator 等一次性作业；参数与编程契约 | BCL 异常（`InvalidOperationException`、`ArgumentException` 等） |
 
 - 部署配置错误在启动期失败：`AddOptions<T>().Validate(...).ValidateOnStart()`；连接串缺失时由创建 DbContext 直接抛出并指明键名。组合期只为**选择注册哪种实现**（是否接 Redis、加载哪些证书）读配置，在读取处校验并报出键名，集成测试用 `UseSetting` 覆盖这类键。
-- 日志用结构化消息模板，消息为英文：`logger.LogWarning("Login failed too many times for user {UserId}", userId)`；不可记录的内容见[通用约定 §1](./coding-common.md#1-语言与敏感信息)。
+- 日志用结构化消息模板，消息为英文：`logger.LogWarning("Login failed too many times for user {UserId}", userId)`；不可记录的内容见[通用约定 §1](./coding-common.md#1-语言与敏感信息)。关联标识与租户由框架放进日志作用域（`leistd.correlationId`、`leistd.tenantId`），不要再拼进消息；请求完成日志由宿主统一记录，见 [日志](../deploy/configuration.md#日志)。路径段是机密的端点（如回调地址里的路由键）调用 `WithSensitiveRoute()`，控制器标 `[SensitiveRoute]`：完成日志与追踪只记路由模板；业务日志不记路径与路由值。
+- 需要接告警或按事件检索的日志带固定事件号（`EventId` 的编号与名称），常量集中在一个类里，并在项目文档登记编号、事件名、级别与结构化字段。号段：本项目业务用 51000–59999；50000–50999 留给模板代码，1000–9999 是框架组件，10000 起是 EF Core。告警按日志类别加事件号匹配。
+
+- 业务指标经 `IMeterFactory` 创建 Meter；Meter 与 `ActivitySource` 均用 `CompanyName.ProjectName.*` 项目前缀命名，宿主已按此前缀采集。标签必须有界，不带租户 Id、用户或地址；确有可变维度时限定数量，超出归入 `other`，不建通用截断组件。
+- 新增独立 Worker 时，将 `TelemetryExtensions` 源码与包引用迁到宿主共用位置，调用同一入口；Worker 不反向引用 Api，没有入站 HTTP，也不需要指标端点。导出配置与排障见 [遥测导出](../deploy/configuration.md#遥测导出)。

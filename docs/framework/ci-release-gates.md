@@ -28,6 +28,18 @@
 
 不使用 workflow 级 paths-ignore。汇总严格核对每项 success/skipped、候选、计划与适用证明；检查数为零、失败、取消、意外跳过或缺失回执均失败。格式直接读取生成 frontend 文件，使用锁定 Prettier 与实际配置/忽略范围，避免 .tmp 被 Git 忽略后假绿；不扩展到根 docs。
 
+### 同一 PR 的文档增量
+
+直接 PR 的 `synchronize` 可承接前一 head 已成功的责任，合并候选验证方式保持不变。`PullRequest` 分别记录 Number、Repository、HeadSha、BaseSha、CandidateSha；`PrDocumentation` 冻结来源链。
+
+- 先确认 `before` 是当前分支 head 的祖先，分支增量全部属于已有 `internal`、`generated-doc`、`package-doc` 分类。
+- 使用工作流自带 token 的 `actions: read` 查询同仓库、同 PR、同 `ci.yml` 对 `before` 的最新运行与最新 attempt；计划作业、必过汇总及运行均须成功。固定该 attempt 的计划构件，并核对其归属、head/base/合并候选与实际 Git 父提交。
+- 来源与当前合并候选的 base 必须相同，两个合并候选的完整差异也须全部是文档。目标分支前移直接回退，不跨基线承接。
+- 依赖输入未变时承接来源的依赖审计结论，新增公告由定时审计兜底。当前静态闸门照常执行，生成文档加实际生成与文档检查；随包文档加打包与包内容、XML、示例编译等原职责；Spartan 登记文档仍加前端闸门。其余责任承接旧成功结论，跳过不记作本次执行通过。
+- 计划保留来源 RunId、Attempt、HeadSha、BaseSha、CandidateSha、PlanArtifactId；连续文档增量携带先前的来源链。新候选汇总重新核对每段 Git 关系、文档差异与当前应执行责任，再给当前候选成功结论。
+
+来源失败、取消、缺失、attempt 变化、构件缺失/过期、API/权限/分页/查询失败、force-push、未知或非文档输入、证据链不全及计划超过既有传输预算，均回到原 PR 完整差异计划。其他 PR 事件、手动、合并后的 develop 与发布计划保持原规则。正反例由 `scripts/test-quality-validation-plan.py` 验证。
+
 非发布 push 只有同时满足下列条件，才允许轻量文档责任：
 
 - before 是候选祖先；
@@ -104,12 +116,12 @@ PR 墙钟中位 ≤ 510 秒、各路径总交付成本中位低于基线的目�
 
 PostgreSQL/OIDC 的登记路径在计划器里，PR 只在命中时运行，否则计划记为不适用，由放行前的 full 承担：
 
-- `POSTGRESQL_INPUT`：持久化、迁移、租户、DbMigrator、DataProtection 与 data、multi-tenancy、unit-of-work、DDD Infrastructure 家族，以及各家族的 `*.EntityFrameworkCore` 项目；
-- `OIDC_INPUT`：认证、令牌、Connect、OpenIddict、开放应用、Security、会话、服务调用与租户，以及 authorization、security、service-client、multi-tenancy 家族。
+- `POSTGRESQL_INPUT`：持久化、迁移、租户、DbMigrator、DataProtection 与 data、multi-tenancy、unit-of-work、DDD Infrastructure 家族，以及各家族的 `*.EntityFrameworkCore` 项目，加端到端脚本本身；
+- `OIDC_INPUT`：认证、令牌、Connect、OpenIddict、开放应用、Security、会话、服务调用、租户与 DbMigrator，以及 authorization、security、service-client、multi-tenancy 家族，加端到端脚本本身与它读取迁移身份 scope 的部署 compose。
 
 包内容的输入闭包不含模板源码，已证明仅改模板前端或后端时不重复核对基线已验证的包内容；候选 Framework 仍重新打包，供场景与端到端从同一候选 feed 消费。随包文档同改时取责任并集，保留包内容验证。
 
-前后端各自省略的阶段要求实际生成输入保持不变。前端生产依赖审计不在场景片里，由独立的"前端依赖审计"作业执行（`scripts/audit-frontend-dependencies.ps1`）：两套锁文件各生成一次条件全开的最大闭包，核对它覆盖模板锁文件的全部依赖块，门槛 high/critical 为 0，只对网络类错误重试。计划字段 `DependencyAudit` 决定是否运行：stable 与手动运行恒执行（计划校验强制 stable 为真）；其余候选只在依赖闭包或审计本身的输入有改动（前端根下非源码文件、`template.json`、计划器、计划契约、审计脚本、`ci.yml`/`release.yml`）或无法证明输入差异时执行。依赖未变但漏洞库新增的公告不由 PR 承担，由 `scheduled-checks.yml` 每个工作日对 develop 全量审计发现；同一 workflow 扫描 NuGet 依赖（构建时 NU1900–NU1904 只告警，不阻断）并以 verify Fast 运行模板升级闸门。
+前后端各自省略的阶段要求实际生成输入保持不变。前端生产依赖审计不在场景片里，由独立的"前端依赖审计"作业执行（`scripts/audit-frontend-dependencies.ps1`）：两套锁文件各生成一次条件全开的最大闭包，核对它覆盖模板锁文件的全部依赖块，调用模板前端的统一脚本阻断有修复版本的 high/critical，警告暂无修复版本的公告，只对网络类错误重试。计划字段 `DependencyAudit` 决定是否运行：stable 与手动运行恒执行（计划校验强制 stable 为真）；其余候选只在依赖闭包或审计本身的输入有改动（前端根下非源码文件、`template.json`、计划器、计划契约、审计脚本、`ci.yml`/`release.yml`）或无法证明输入差异时执行。依赖未变但漏洞库新增的公告不由 PR 承担，由 `scheduled-checks.yml` 每个工作日对 develop 全量审计发现；同一 workflow 扫描 NuGet 依赖（构建时 NU1900–NU1904 只告警，不阻断）并以 verify Fast 运行模板升级闸门。
 
 Framework 依赖闭包只裁剪各自含单一 PackageReference 的空 restore/build 消费项目；全包内容、源码包集、DLL/XML/文档、重复包、缺失候选依赖仍先核对。它不裁剪 Framework 用例、DI/反射/配置语义、模板或服务闭环；出现显式跨项目编译输入时回退全量。人工 `-PackageIds` 保持已有局部入口，CI 使用独立计划并仍要求完整候选 feed。
 
@@ -166,7 +178,7 @@ Framework 依赖闭包只裁剪各自含单一 PackageReference 的空 restore/b
 | full 全部登记场景 | 所有场景 Backend（含后端单元与集成测试）与 Runtime 为 pass；有前端的场景 Lint/Frontend/Test（Test 为前端测试）为 pass，且真实 Chromium 执行的用例数 > 0；无前端场景这三项为 not-applicable；登记 Verify 的本地身份场景另执行 Playwright 端到端且用例数 > 0；两步验证与确认身份的浏览器主路径在这批用例里，仓库不另设浏览器闭环 | `check-template-matrix-results.ps1`：回执 `BrowserTests` 取自 Vitest 汇总行，Test 为 pass 时须 > 0，否则须为 0；`E2ETests` 取自 Playwright 汇总行，是最终通过的用例数（passed 加重试后通过的 flaky，每个用例计一次），本地身份场景 Verify 为 pass 时须 > 0，否则须为 0 |
 | 两个容器场景 | `$ContainerScenarios`（`standalone-external-login`、`resource-capabilities-03`）都执行容器阶段且为 pass | 同上，`Container=pass`，缺少场景结果同样拒绝 |
 | PG 端到端、OIDC HTTP 端到端 | 作业为 success，且执行的断言数 > 0 | 作业状态；`check-quality-proof.ps1 -Kind postgresql/oidc` 核对 `e2e-proof.json` 的 `Assertions` |
-| 生成证明 | 320 个形态、768 组互不相同的原始输入映射到这 320 个形态、三种角色的等价比对、4 个 Ci 变体、全部 `verify.ps1` 变体的步骤与失败传播 | `check-quality-proof.ps1 -Kind generation` 核对四片 `generation-results.json`：同一候选与源码摘要（与检出的模板源码逐文件比对）、形态无缺号无重复、对照片各项齐全，每个形态的 `verify.ps1` 键都被对照片核对过 |
+| 生成证明 | 模型中的全部有效形态、默认 Ci 的全部原始输入映射、三种角色的等价比对、其余 Ci 取值在有无前端形态上的变体、全部 `verify.ps1` 变体的步骤与失败传播 | `check-quality-proof.ps1 -Kind generation` 核对全部分片的 `generation-results.json`：同一候选与源码摘要（与检出的模板源码逐文件比对）、形态无缺号无重复、对照片各项齐全，每个形态的 `verify.ps1` 键都被对照片核对过；规模由共用形态模型计算 |
 | 框架 | 全部测试项目都有回执；包内容检查与隔离消费检查通过 | 全集清单等于候选登记的全部测试项目并逐项有回执；`-Kind package` 要求全部包与全部消费者 |
 
 反例夹具在 `scripts/test-quality-validation-plan.py`（放行计划、回执与证明）和 `scripts/test-workflow-change-scope.py`（汇总作业状态与证明步骤接线）。
@@ -191,7 +203,11 @@ Framework 依赖闭包只裁剪各自含单一 PackageReference 的空 restore/b
 依赖缓存：setup-node 的 npm 缓存；第三方 NuGet 包的 HTTP 下载缓存（`~/.local/share/NuGet/http-cache`，键为全部 `Directory.Packages.props` 与锁文件的哈希），用于矩阵、框架测试、包消费与 PostgreSQL/OIDC 作业。
 
 - 缓存恢复后与保存前都删除其中的 `leistd.*` 条目；Leistd 包只经 packageSourceMapping 从候选包源还原，矩阵的解包目录仍按 run 隔离，候选包的版本与来源断言不受缓存影响。
-- Playwright 浏览器与 Docker 镜像不缓存：最近四次 full 运行中"安装单测用的 Chromium"一步为 26–42 秒（中位约 32 秒），其中包括生成工具项目与 `--with-deps` 的系统依赖安装，后者不在缓存范围内，可省的只有浏览器下载，净收益不足以抵消读到旧浏览器版本的风险；镜像拉取未单独测量，没有证据前不加。
+- 单测用 Chromium 由 `scripts/install-test-chromium.ps1` 安装。版本直接读模板的两份锁文件，不再为读版本先生成工具项目。`--with-deps` 下载的系统依赖 .deb 用 `actions/cache` 缓存，键为 runner 镜像（`ImageOS`、`ImageVersion`）加 Playwright 版本。
+  - 依据：2026-10 最近约 40 轮 CI 共 118 次执行，这一步中位 36 秒、P90 121 秒、最长 870 秒，超过 90 秒的 13 次。长尾来自 Ubuntu apt 镜像下载（单次 26 MB 用时 7 分 49 秒，曾让作业撞上 40 分钟上限）；浏览器本体从 Playwright CDN 下载约 6 秒。
+  - 浏览器本体仍不缓存：Playwright 官方不推荐，恢复与下载耗时相当。不去掉 `--with-deps`：runner 镜像没有中日文字体，量宽与断行断言依赖它们。
+  - 效果按上文的测量要求在合入后核对，前后各至少三轮。
+- Docker 镜像不缓存：镜像拉取未单独测量，没有证据前不加。
 
 CI 墙钟从本次尝试的起点到最后一个必要质量作业的 `completed_at` 计算，不用含收尾时间的 `updated_at`：初次执行用 `created_at`，重跑按各自 `run_started_at` 分别计时，不包含两次尝试之间的间隔。
 

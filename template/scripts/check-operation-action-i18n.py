@@ -12,8 +12,11 @@
   2. 每个动作码在 `en.json` 与 `zh-CN.json` 的 `operationRecords/{lang}.json` 的 `actions` 下都必须有非空词条。
 
 **刻意只做单向校验，不报"多余词条"。** 词条文件里允许存在本项目暂时用不到的键：
-前端词条是 JSON，没有条件编译，某个功能没启用时它对应的组件不在了、键却还留着。
+多数句子不随功能裁剪，某个功能没启用时它对应的组件不在了、键却还留着。
 反向校验会把这些既有键一并判红，而它们并不是缺陷。
+
+词条源码可用模板条件指令包住可选键（与 `check-i18n.py` 同一规则）：模板源码里去掉指令行后
+两个分支的键同时存在，生成项目里已是严格 JSON；普通 JSON 注释与非法内容仍然失败。
 
 自测：`python3 scripts/check-operation-action-i18n.py --self-test`
 """
@@ -46,7 +49,16 @@ ACTIONS_SOURCE = _single(
     os.path.join('backend', 'src', '*.Application', 'OperationRecords', 'Provider',
                  'OperationRecordActions.cs'), '动作码定义')
 I18N_DIR = os.path.join(ROOT, 'frontend', 'public', 'i18n')
-LOCALES = ('en', 'zh-CN')
+LANGUAGE_SERVICE = os.path.join(ROOT, 'frontend', 'src', 'app', 'core', 'services', 'language-service.ts')
+
+
+def declared_locales():
+    """前端 `LANG_OPTIONS` 里的语言；它与后端清单是否一致由 check-i18n.py 检查。不启用多语言时没有这个文件。"""
+    if not os.path.isfile(LANGUAGE_SERVICE):
+        return ()
+    with open(LANGUAGE_SERVICE, encoding='utf-8') as handle:
+        found = re.search(r'export const LANG_OPTIONS\s*=\s*\[(.*?)\]\s*as const', handle.read(), re.S)
+    return tuple(re.findall(r"\bid:\s*'([^']+)'", found[1])) if found else ()
 
 # 不启用多语言的场景没有词条文件（template.json 在 !IncludeLocalization 时整个排除
 # public/i18n/**），句子只能内联在组件里。于是同一批英文句子有了**两个事实源**，
@@ -82,9 +94,13 @@ def extract_action_codes(text):
     return [m.group('value') for m in CONST_RE.finditer(match.group('body'))]
 
 
+# 只认独占一行的模板条件指令；写成正则而不是字面记号，免得本文件随模板经过生成引擎时被当成真指令。
+TEMPLATE_DIRECTIVE_RE = re.compile(r'(?m)^[ \t]*//[ \t]*#(?:if|elif|else|endif)\b[^\n]*(?:\n|$)')
+
+
 def read_action_entries(path):
     with open(path, encoding='utf-8') as handle:
-        data = json.load(handle)
+        data = json.loads(TEMPLATE_DIRECTIVE_RE.sub('', handle.read()))
     node = data.get('actions', {})
     return node if isinstance(node, dict) else {}
 
@@ -228,6 +244,29 @@ def self_test():
         if len(check(source, i18n, ('en',))) != 1:
             failures.append('空白词条应被判为缺失')
 
+        # 模板源码里的条件指令行：去掉后照常解析；普通注释仍是非法 JSON。
+        # 记号拼出来，免得本文件经过生成引擎时被当成真指令。
+        directive_if, directive_endif = ('//' + '#' + word for word in ('if', 'endif'))
+
+        def write_raw(locale, text):
+            with open(os.path.join(i18n, 'operationRecords', f'{locale}.json'), 'w', encoding='utf-8') as handle:
+                handle.write(text)
+
+        write_raw('en', '{\n  "actions": {\n'
+                        f'    {directive_if} (Feature)\n'
+                        '    "role.deleted": "Deleted role {{target}}",\n'
+                        f'    {directive_endif}\n'
+                        '    "user.created": "Created user {{target}}"\n  }\n}\n')
+        if check(source, i18n, ('en',)):
+            failures.append('条件指令行包住的词条应能解析并计入')
+
+        write_raw('en', '{\n  "actions": {\n'
+                        '    // not a template directive\n'
+                        '    "role.deleted": "Deleted role {{target}}",\n'
+                        '    "user.created": "Created user {{target}}"\n  }\n}\n')
+        if not any('不是合法 JSON' in problem for problem in check(source, i18n, ('en',))):
+            failures.append('普通 JSON 注释必须仍判为非法 JSON')
+
         write('en', {
             'user.created': 'Created user {{target}}',
             'role.deleted': 'Deleted role {{target}}',
@@ -283,7 +322,7 @@ def self_test():
             print(f'  - {failure}')
         return 1
 
-    print('✅ 规则自检通过（10 例）。')
+    print('✅ 规则自检通过（12 例）。')
     return 0
 
 
@@ -295,7 +334,11 @@ def main():
         return self_test()
 
     require_inline = IS_TEMPLATE_SOURCE or not os.path.isdir(I18N_DIR)
-    problems = check(ACTIONS_SOURCE, I18N_DIR, LOCALES, TABLE_SOURCE, require_inline)
+    locales = declared_locales()
+    if os.path.isdir(I18N_DIR) and not locales:
+        print(f'❌ 找不到语言清单：{LANGUAGE_SERVICE} 的 LANG_OPTIONS')
+        return 1
+    problems = check(ACTIONS_SOURCE, I18N_DIR, locales, TABLE_SOURCE, require_inline)
     if problems:
         print(f'❌ 动作码句子模板检查失败（共 {len(problems)} 项）：')
         for problem in sorted(problems):
@@ -310,9 +353,9 @@ def main():
     if not os.path.isdir(I18N_DIR):
         scope = '仅内联英文句子表：本项目未启用多语言'
     elif require_inline:
-        scope = f'{len(LOCALES)} 种语言，并与内联英文句子表一一对应'
+        scope = f'{len(locales)} 种语言，并与内联英文句子表一一对应'
     else:
-        scope = f'{len(LOCALES)} 种语言'
+        scope = f'{len(locales)} 种语言'
     print(f'✅ 动作码句子模板检查通过（{len(codes)} 个动作码 × {scope}）。')
     return 0
 

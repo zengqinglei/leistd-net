@@ -18,19 +18,19 @@ import {
   lucideUserPlus,
 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
+import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { filter, map } from 'rxjs';
 
 import { LayoutService } from '../../../../core/services/layout-service';
-//#if (!IncludeLocalization)
-import { englishText } from '../../../../shared/utils/english-text';
-//#endif
-// prettier-ignore
 import {
   groupPath,
   groupSettings,
   settingsInScope,
-  SettingsPageState,
-} from '../../settings-page-state';
+} from '../../../../core/settings/setting-groups';
+//#if (!IncludeLocalization)
+import { englishText } from '../../../../shared/utils/english-text';
+//#endif
+import { SettingsPageState } from '../../settings-page-state';
 import { SettingsPanelLink, SettingsShell } from '../../widgets/settings-shell/settings-shell';
 
 /**
@@ -74,6 +74,7 @@ const GROUP_ICONS: Readonly<Record<string, string>> = {
   ],
   // prettier-ignore
   imports: [
+    ...HlmEmptyImports,
     HlmButton,
     SettingsShell,
     //#if (IncludeLocalization)
@@ -225,7 +226,7 @@ const GROUP_DESCRIPTIONS: Readonly<Record<string, string>> = {
   //#if (IncludeOperationRecords || IncludeNotifications)
   Retention: 'How long expired data is kept before it is cleaned up',
   //#endif
-  Operations: 'How much detail the logs record',
+  Operations: 'Log detail, request logging and telemetry export',
 };
 
 /** 不含本地化时进程级设置的说明，与 `en.json` 的 `hostScope` 同步。 */

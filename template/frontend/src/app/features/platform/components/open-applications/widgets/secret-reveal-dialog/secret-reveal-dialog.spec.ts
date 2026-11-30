@@ -3,11 +3,12 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { toast } from '@spartan-ng/brain/sonner';
 
-import { SecretRevealDialog } from './secret-reveal-dialog';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
 //#endif
+import { focusWithKeyboard } from '../../../../../../shared/utils/keyboard-focus.testing';
 import { parkPointer } from '../../../../../../shared/utils/pointer.testing';
+import { SecretRevealDialog } from './secret-reveal-dialog';
 
 import type { Mock } from 'vitest';
 
@@ -108,7 +109,7 @@ describe('SecretRevealDialog', () => {
     const element = await openDialog();
     const [clientIdButton] = copyButtons(element);
 
-    clientIdButton.focus();
+    await focusWithKeyboard(clientIdButton);
     await afterFocusTooltipTimer();
 
     expect(tooltip()).not.toBeNull();

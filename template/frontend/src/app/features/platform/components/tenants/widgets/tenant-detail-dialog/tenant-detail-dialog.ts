@@ -1,5 +1,6 @@
-// prettier-ignore
 import {
+  viewChild,
+  ElementRef,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -11,7 +12,6 @@ import {
   output,
   signal,
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormField, form, maxLength, required, validate } from '@angular/forms/signals';
 //#if (IncludeLocalization)
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
@@ -21,12 +21,16 @@ import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSeparator } from '@spartan-ng/helm/separator';
+import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { firstValueFrom, catchError, EMPTY, finalize, Subscription, tap } from 'rxjs';
 
+import { DialogClose } from '../../../../../../core/components/dialog-close/dialog-close';
 import { applicationErrorMessage } from '../../../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../../../core/feedback/confirm-service';
-import { SettingContextService } from '../../../../../../core/settings/setting-context-service';
+import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import { injectFormSubmission } from '../../../../../../core/validation/form-submission';
+import { ImeGuard } from '../../../../../../shared/directives/ime-guard';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
@@ -58,12 +62,13 @@ interface ConnectionEditorModel {
 @Component({
   selector: 'app-tenant-detail-dialog',
   // prettier-ignore
-  imports: [
+  imports: [ImeGuard, DialogClose,
     AppDate,
     FormField,
     HlmButton,
     HlmInput,
     HlmSeparator,
+    HlmSkeleton,
     HlmSpinner,
     ...HlmDialogImports,
     ...HlmFieldImports,
@@ -75,6 +80,8 @@ interface ConnectionEditorModel {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TenantDetailDialog {
+  private readonly connectionRoot = viewChild.required<ElementRef<HTMLElement>>('connectionRoot');
+  // 仅防确认流程重入，不驱动行内禁用或 spinner。
   readonly removingConnection = signal<string | null>(null);
 
   readonly open = model(false);
@@ -92,8 +99,8 @@ export class TenantDetailDialog {
   private readonly connectionService = inject(TenantConnectionService);
   private readonly confirmService = inject(ConfirmService);
   private readonly destroyRef = inject(DestroyRef);
-  protected readonly displayTimeZone = inject(SettingContextService).timeZone;
-  protected readonly displayLocale = inject(SettingContextService).displayLocale;
+  protected readonly displayTimeZone = inject(AccountPreferencesService).timeZone;
+  protected readonly displayLocale = inject(AccountPreferencesService).displayLocale;
   //#if (IncludeLocalization)
   private readonly transloco = inject(TranslocoService);
   //#else
@@ -120,7 +127,10 @@ export class TenantDetailDialog {
 
   /** 写操作的失败面与列表查询分开：一条改不动，不该把已经列出来的连接一起清掉。 */
   protected readonly actionError = signal<string | null>(null);
-  protected readonly submitting = signal(false);
+  private readonly submitForm = injectFormSubmission();
+  protected readonly submitting = computed(() => this.connectionForm().submitting());
+  readonly cancelConnection = () => this.closeEditor();
+  readonly editFromDetail = () => this.onEdit();
 
   protected readonly editorMode = signal<ConnectionEditorMode>('idle');
   /** 'edit' 档下正在改的那条；决定提交时用哪个名字与哪个版本。 */
@@ -128,6 +138,8 @@ export class TenantDetailDialog {
 
   /** 刷新令牌：写操作成功后递增，复用加载 effect 那条带取消语义的路径重新拉列表。 */
   private readonly reloadToken = signal(0);
+  /** 当前列出的是哪个租户、哪一次令牌：令牌变了而租户没变是写后重取，保留已列出的连接。 */
+  private listed: { tenantId: string; token: number } | null = null;
 
   protected readonly editorModel = signal<ConnectionEditorModel>({
     name: '',
@@ -145,13 +157,17 @@ export class TenantDetailDialog {
     effect((onCleanup) => {
       const tenant = this.tenant();
       // 读一次刷新令牌，把"写完重新拉一遍"也并到这条路径上
-      this.reloadToken();
+      const token = this.reloadToken();
 
       if (!this.open() || !tenant || !this.canManage()) {
+        this.listed = null;
         return;
       }
 
-      const subscription = this.loadConnections(tenant.id);
+      // 打开或换租户从头加载；写后重取与重试保留已列出的连接
+      const refetch = this.listed?.tenantId === tenant.id && this.listed.token !== token;
+      this.listed = { tenantId: tenant.id, token };
+      const subscription = this.loadConnections(tenant.id, refetch);
 
       // 关闭或换租户时取消上一次查询，否则 A 的慢响应会配到 B 的标识上。
       onCleanup(() => subscription.unsubscribe());
@@ -166,8 +182,10 @@ export class TenantDetailDialog {
     });
   }
 
-  private loadConnections(tenantId: string): Subscription {
-    this.connections.set(null);
+  private loadConnections(tenantId: string, keepList: boolean): Subscription {
+    if (!keepList) {
+      this.connections.set(null);
+    }
     this.connectionsError.set(null);
     this.connectionsLoading.set(true);
 
@@ -199,6 +217,7 @@ export class TenantDetailDialog {
     this.actionError.set(null);
     this.editingConnection.set(null);
     this.editorModel.set({ name: '', connectionString: '' });
+    this.connectionForm().reset();
     this.editorMode.set('add');
   }
 
@@ -207,6 +226,7 @@ export class TenantDetailDialog {
     this.editingConnection.set(connection);
     // 连接串不预填：接口从不返回它，填一个占位值只会被原样提交回去覆盖真值
     this.editorModel.set({ name: connection.name, connectionString: '' });
+    this.connectionForm().reset();
     this.editorMode.set('edit');
   }
 
@@ -218,39 +238,44 @@ export class TenantDetailDialog {
   }
 
   /** 提交登记或改连接串。`PUT` 整串覆盖，没有"不传即保留"，因此连接串留空按必填报错。 */
-  submitEditor(): void {
-    const tenant = this.tenant();
-    if (!tenant || this.editorMode() === 'idle' || this.connectionForm().invalid()) {
-      return;
+  async submitEditor(event?: Event): Promise<void> {
+    if (event instanceof KeyboardEvent) {
+      if (event.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
     }
+    this.editorModel.update((value) => ({ ...value, name: value.name.trim() }));
+    // 失败时留着编辑器不关：连接串是手敲进来的，不能让用户因一次失败重新输入。
+    await this.submitForm(
+      this.connectionForm,
+      this.connectionRoot().nativeElement,
+      async () => {
+        const tenant = this.tenant();
+        if (!tenant || this.editorMode() === 'idle') {
+          return;
+        }
 
-    const editing = this.editingConnection();
-    const model = this.editorModel();
-    // 名字大小写不敏感：先归一化再提交，免得界面上看着是新的一条、写进去是同一行
-    const name = editing ? editing.name : normalizeTenantConnectionName(model.name);
-    // 首次登记预期这一条尚不存在（null）；改已有的那条必须带上读到的版本，
-    // 否则后端按"忘了带版本"拒绝，而不是让后写者悄悄盖掉别人的改动。
-    const expectedVersion = editing ? editing.version : null;
+        const editing = this.editingConnection();
+        const model = this.editorModel();
+        // 名字大小写不敏感：先归一化再提交，免得界面上看着是新的一条、写进去是同一行
+        const name = editing ? editing.name : normalizeTenantConnectionName(model.name);
+        // 首次登记预期这一条尚不存在（null）；改已有的那条必须带上读到的版本，
+        // 否则后端按"忘了带版本"拒绝，而不是让后写者悄悄盖掉别人的改动。
+        const expectedVersion = editing ? editing.version : null;
 
-    this.actionError.set(null);
-    this.submitting.set(true);
-    this.connectionService
-      .setConnection(tenant.id, name, {
-        expectedVersion,
-        connectionString: model.connectionString,
-      })
-      .pipe(
-        finalize(() => this.submitting.set(false)),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe({
-        next: () => {
-          this.closeEditor();
-          this.reload();
-        },
-        // 失败时留着编辑器不关：连接串是手敲进来的，关掉等于让人重敲一遍
-        error: (error: unknown) => this.actionError.set(applicationErrorMessage(error)),
-      });
+        this.actionError.set(null);
+
+        await firstValueFrom(
+          this.connectionService.setConnection(tenant.id, name, {
+            expectedVersion,
+            connectionString: model.connectionString,
+          }),
+        );
+        this.closeEditor();
+        this.connectionForm().reset();
+        this.reload();
+      },
+      (message) => this.actionError.set(message),
+    );
   }
 
   async removeConnection(connection: TenantConnectionDto): Promise<void> {
@@ -264,6 +289,9 @@ export class TenantDetailDialog {
       }
 
       const confirmed = await this.confirmService.open({
+        owner: this.destroyRef,
+        action: () =>
+          this.connectionService.removeConnection(tenant.id, connection.name, connection.version),
         //#if (IncludeLocalization)
         header: this.transloco.translate('tenants.deleteConnectionTitle'),
         message: this.transloco.translate('tenants.deleteConnectionDescription', {
@@ -283,21 +311,14 @@ export class TenantDetailDialog {
       }
 
       this.actionError.set(null);
-
-      try {
-        await firstValueFrom(
-          this.connectionService.removeConnection(tenant.id, connection.name, connection.version),
-        );
-        this.reload();
-      } catch (error: unknown) {
-        this.actionError.set(applicationErrorMessage(error));
-      }
+      this.reload();
     } finally {
       this.removingConnection.set(null);
     }
   }
 
-  private reload(): void {
+  /** 写后重取与读取失败后的重试：保留已列出的连接。 */
+  protected reload(): void {
     this.reloadToken.update((token) => token + 1);
   }
 
@@ -339,6 +360,8 @@ const ENGLISH: Record<string, string> = {
   'tenants.inactive': 'Inactive',
   'tenants.colCreatedAt': 'Created at',
   'tenants.detailSectionConnections': 'Database connections',
+  'app.startup.loading': 'Loading...',
+  'common.retry': 'Retry',
   'tenants.addConnection': 'Add connection',
   'tenants.shardRequiresInactive':
     'To give this tenant a database of its own, deactivate it first: its data currently lives in the database each service is configured with, and registering a connection does not move it.',

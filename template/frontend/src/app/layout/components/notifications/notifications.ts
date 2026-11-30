@@ -17,18 +17,24 @@ import { lucideBell, lucideCircleAlert, lucideInbox } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
+import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmPopoverImports } from '@spartan-ng/helm/popover';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { interval } from 'rxjs';
+import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
+import { defer, interval } from 'rxjs';
 
 import { applicationErrorMessage } from '../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../core/feedback/confirm-service';
+import { AccountPreferencesService } from '../../../core/services/account-preferences-service';
+//#if (!TenantWorkspace)
 import { AuthService } from '../../../core/services/auth-service';
+//#endif
 import {
   NOTIFICATION_ICONS,
   NotificationService,
 } from '../../../core/services/notification-service';
-import { SettingContextService } from '../../../core/settings/setting-context-service';
+//#if (TenantWorkspace)
+import { WorkspaceContextService } from '../../../core/services/workspace-context-service';
+//#endif
 import { NotificationItem } from '../../../shared/components/notification-item/notification-item';
 import { RelativeTimeLabel } from '../../../shared/components/relative-time-label/relative-time-label';
 import { PopoverAria } from '../../../shared/directives/popover-aria';
@@ -45,10 +51,11 @@ import { resolveDisplayTimeZone } from '../../../shared/utils/zoned-time';
   host: { class: 'inline-flex' },
   // prettier-ignore
   imports: [
+    ...HlmEmptyImports,
     NgIcon,
     HlmButton,
     HlmBadge,
-    HlmSpinner,
+    HlmSkeleton,
     RelativeTimeLabel,
     ...HlmPopoverImports,
     PopoverAria,
@@ -69,18 +76,33 @@ import { resolveDisplayTimeZone } from '../../../shared/utils/zoned-time';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Notifications implements OnInit {
+  // 仅防确认流程重入，不驱动行内禁用或 spinner。
   readonly clearingAll = signal<boolean>(false);
 
   private readonly router = inject(Router);
+  //#if (!TenantWorkspace)
   private readonly authService = inject(AuthService);
+  //#endif
+  //#if (TenantWorkspace)
+  private readonly workspace = inject(WorkspaceContextService);
+  //#endif
+  private actorId(): string | undefined {
+    //#if (TenantWorkspace)
+    return this.workspace.actorId();
+    //#else
+    return this.authService.currentUser()?.id;
+    //#endif
+  }
+
   // 统一按展示时区渲染，避免同一时刻在不同页面显示成不同时间；设置里的时区当前运行时用不了时回落到浏览器时区。
-  private readonly displayTimeZoneSetting = inject(SettingContextService).timeZone;
+  private readonly displayTimeZoneSetting = inject(AccountPreferencesService).timeZone;
   protected readonly displayTimeZone = computed(() =>
     resolveDisplayTimeZone(this.displayTimeZoneSetting()),
   );
   /** 分钟级时钟："多久以前"随它更新，组件销毁时停止。 */
   protected readonly now = signal(Date.now());
-  protected readonly displayLocale = inject(SettingContextService).displayLocale;
+  protected readonly displayLocale = inject(AccountPreferencesService).displayLocale;
+  private readonly destroyRef = inject(DestroyRef);
   private readonly confirmService = inject(ConfirmService);
   //#if (IncludeLocalization)
   private readonly transloco = inject(TranslocoService);
@@ -142,13 +164,13 @@ export class Notifications implements OnInit {
     if (item.isRead) {
       return true;
     }
-    const userId = this.authService.currentUser()?.id;
+    const userId = this.actorId();
     try {
       await this.notificationService.markAsRead(item.id);
     } catch (error: unknown) {
-      if (this.authService.currentUser()?.id === userId) this.showRequestError(error);
+      if (this.actorId() === userId) this.showRequestError(error);
     }
-    return this.authService.currentUser()?.id === userId;
+    return this.actorId() === userId;
   }
 
   async markAllNotificationsRead(): Promise<void> {
@@ -170,6 +192,8 @@ export class Notifications implements OnInit {
     try {
       // 清空不可撤销，先确认。
       const confirmed = await this.confirmService.open({
+        owner: this.destroyRef,
+        action: () => defer(() => this.notificationService.clearAll()),
         //#if (IncludeLocalization)
         message: this.transloco.translate('layout.notifications.clearAllConfirm'),
         header: this.transloco.translate('layout.notifications.clearAll'),
@@ -184,13 +208,6 @@ export class Notifications implements OnInit {
         variant: 'destructive',
       });
       if (!confirmed) {
-        return;
-      }
-      try {
-        await this.notificationService.clearAll();
-      } catch (error: unknown) {
-        // 删除失败：保持面板打开并提示，避免「看起来成功、重开还在」。
-        this.showRequestError(error);
         return;
       }
       this.notificationOpen.set('closed');

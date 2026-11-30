@@ -1,18 +1,14 @@
 #if (Email)
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using CompanyName.ProjectName.Application.Settings.Provider;
 using Leistd.Email.Abstractions;
 using Leistd.Security.OneTimeCodes;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Internal;
 using Microsoft.Extensions.Time.Testing;
 
 namespace CompanyName.ProjectName.IntegrationTests;
@@ -25,7 +21,7 @@ namespace CompanyName.ProjectName.IntegrationTests;
 /// 时钟换成手动推进的：身份验证器同一步的码只认一次，发码有间隔，用例靠推进时钟跨过它们，不靠真实等待。
 /// 组织开关在宿主上默认打开，关闭它的用例在结束前恢复。
 /// </remarks>
-public sealed partial class TwoFactorMethodsTests(ProjectWebApplicationFactory factory)
+public sealed class TwoFactorMethodsTests(ProjectWebApplicationFactory factory)
     : IClassFixture<ProjectWebApplicationFactory>
 {
     private const string Password = "TwoFactorMethods!Passw0rd";
@@ -39,7 +35,7 @@ public sealed partial class TwoFactorMethodsTests(ProjectWebApplicationFactory f
         var user = await CreateUserAsync(host, "tfm_default");
         await EnableAuthenticatorAsync(host, user, clock);
         await EnableEmailAsync(host, user, clock);
-        var sentBefore = Mailbox(host).CountFor(user.Email);
+        var sentBefore = SentCount(host, user.Email);
 
         Step(clock);
         var prompt = await PasswordStepAsync(host, user);
@@ -48,7 +44,8 @@ public sealed partial class TwoFactorMethodsTests(ProjectWebApplicationFactory f
         Assert.Equal(["authenticator", "email", "recoveryCode"], prompt.Methods);
         Assert.StartsWith(user.Email[..1], prompt.MaskedEmail);
         Assert.NotEqual(user.Email, prompt.MaskedEmail);
-        Assert.Equal(sentBefore, Mailbox(host).CountFor(user.Email));
+        await SendEmailCodeAsync(host, prompt.Token, user.Email);
+        Assert.Equal(sentBefore + 1, SentCount(host, user.Email));
     }
 
     /// <summary>首选邮箱：默认即邮箱；发码后凭邮件里的码完成登录。</summary>
@@ -74,11 +71,14 @@ public sealed partial class TwoFactorMethodsTests(ProjectWebApplicationFactory f
         Assert.Equal("email", prompt.DefaultMethod);
 
         var code = await SendEmailCodeAsync(host, prompt.Token, user.Email);
-        using var signedIn = await SecondStepAsync(host, new { prompt.Token, EmailCode = code });
+        using var signedIn = await SecondStepAsync(host, prompt.Token, new { EmailCode = code });
         Assert.Equal(HttpStatusCode.OK, (await signedIn.GetAsync("/api/v1/auth/me")).StatusCode);
     }
 
-    /// <summary>码只认本次第二步最近发出的那一个：别的挑战发的不认，重发之后旧码不认，输错计入失败。</summary>
+    /// <summary>
+    /// 码只认本次第二步最近发出的那一个：没发过码的挑战交来的码按"已失效"拒绝；发送间隔内重发沿用上一封、不另发信；
+    /// 跨过间隔重发之后旧码不认。
+    /// </summary>
     [Fact]
     public async Task An_email_code_only_counts_for_the_latest_send_of_its_own_challenge()
     {
@@ -93,20 +93,114 @@ public sealed partial class TwoFactorMethodsTests(ProjectWebApplicationFactory f
         var firstCode = await SendEmailCodeAsync(host, first.Token, user.Email);
 
         var second = await PasswordStepAsync(host, user);
-        Assert.Equal("Auth:TwoFactorCodeInvalid", await SecondStepErrorAsync(host, new { second.Token, EmailCode = firstCode }));
+        Assert.Equal("Auth:EmailCodeExpired", await SecondStepErrorAsync(host, second.Token, new { EmailCode = firstCode }));
 
-        // 发送间隔之内重发被拒；跨过之后重发，前一个码作废
+        // 发送间隔之内重发：不另发信，回报剩余间隔
+        var sentBefore = SentCount(host, user.Email);
+        clock.Advance(TimeSpan.FromSeconds(20));
         using (var tooSoon = await PostEmailCodeAsync(host, first.Token))
         {
-            Assert.Equal("Auth:EmailCodeSendTooFrequent", await ErrorCodeAsync(tooSoon));
+            Assert.Equal(HttpStatusCode.OK, tooSoon.StatusCode);
+            var body = await tooSoon.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.InRange(body.GetProperty("retryAfterSeconds").GetInt32(), 1, 40);
+            // 沿用上一封：回报它的真实剩余有效期，不延长
+            Assert.InRange(body.GetProperty("expiresInSeconds").GetInt32(), 279, 280);
         }
 
+        // 跨过之后重发，前一个码作废；间隔内的那次没有发信
         clock.Advance(TimeSpan.FromMinutes(1));
         var resent = await SendEmailCodeAsync(host, first.Token, user.Email);
-        Assert.Equal("Auth:TwoFactorCodeInvalid", await SecondStepErrorAsync(host, new { first.Token, EmailCode = firstCode }));
+        Assert.Equal(sentBefore + 1, SentCount(host, user.Email));
+        Assert.Equal("Auth:TwoFactorCodeInvalid", await SecondStepErrorAsync(host, first.Token, new { EmailCode = firstCode }));
 
-        using var signedIn = await SecondStepAsync(host, new { first.Token, EmailCode = resent });
+        using var signedIn = await SecondStepAsync(host, first.Token, new { EmailCode = resent });
         Assert.Equal(HttpStatusCode.OK, (await signedIn.GetAsync("/api/v1/auth/me")).StatusCode);
+    }
+
+    /// <summary>
+    /// 待完成登录的期限是邮箱码有效期 N 的两倍（N=5）：t=0 发码、t=4 重发，新码是完整 5 分钟；
+    /// t=6 再请求时剩余 4 &lt; 5，不新发、不发信（<c>Auth:EmailCodeResendTooLate</c>），但登录不结束，
+    /// 临时 Cookie 照旧，t=8.9 用 t=4 的码完成登录。
+    /// </summary>
+    [Fact]
+    public async Task A_late_resend_is_refused_without_ending_the_sign_in()
+    {
+        var (host, clock) = await CreateHostAsync();
+        using var ownedHost = host;
+        var user = await CreateUserAsync(host, "tfm_window");
+        await EnableEmailAsync(host, user, clock);
+
+        var prompt = await PasswordStepAsync(host, user);
+        await SendEmailCodeAsync(host, prompt.Token, user.Email);
+        clock.Advance(TimeSpan.FromMinutes(4));
+        Assert.Equal(300, await SendAndReadExpiryAsync(host, prompt.Token));
+        var resent = await Mailbox(host).NextCodeAsync(user.Email);
+
+        clock.Advance(TimeSpan.FromMinutes(2));
+        var sentBefore = SentCount(host, user.Email);
+        using (var late = await PostEmailCodeAsync(host, prompt.Token))
+        {
+            Assert.Equal("Auth:EmailCodeResendTooLate", await ErrorCodeAsync(late));
+            Assert.Empty(PendingSignIn.SetCookies(host, late));
+        }
+        Assert.Equal(sentBefore, SentCount(host, user.Email));
+
+        clock.Advance(TimeSpan.FromMinutes(2.9));
+        using var signedIn = await SecondStepAsync(host, prompt.Token, new { EmailCode = resent });
+        Assert.Equal(HttpStatusCode.OK, (await signedIn.GetAsync("/api/v1/auth/me")).StatusCode);
+    }
+
+    /// <summary>
+    /// 剩余恰好等于一个码的有效期（N=5，t=5 首发）：照常新发，有效 300 秒。t=5.5 再请求时剩余 4.5 &lt; 5，
+    /// 但还在发送间隔内：沿用这一封、回报真实剩余（约 270 秒）、不另发信，原期限不变，t=9.9 照样用它完成登录。
+    /// </summary>
+    [Fact]
+    public async Task A_first_send_with_exactly_one_code_lifetime_left_is_issued_and_then_reused()
+    {
+        var (host, clock) = await CreateHostAsync();
+        using var ownedHost = host;
+        var user = await CreateUserAsync(host, "tfm_exact");
+        await EnableEmailAsync(host, user, clock);
+
+        var prompt = await PasswordStepAsync(host, user);
+        clock.Advance(TimeSpan.FromMinutes(5));
+        Assert.Equal(300, await SendAndReadExpiryAsync(host, prompt.Token));
+        var code = await Mailbox(host).NextCodeAsync(user.Email);
+
+        clock.Advance(TimeSpan.FromSeconds(30));
+        var sentBefore = SentCount(host, user.Email);
+        Assert.InRange(await SendAndReadExpiryAsync(host, prompt.Token), 269, 270);
+        Assert.Equal(sentBefore, SentCount(host, user.Email));
+
+        clock.Advance(TimeSpan.FromMinutes(4.4));
+        using var signedIn = await SecondStepAsync(host, prompt.Token, new { EmailCode = code });
+        Assert.Equal(HttpStatusCode.OK, (await signedIn.GetAsync("/api/v1/auth/me")).StatusCode);
+    }
+
+    /// <summary>期限按创建时的 N 算：N=3（期限 6 分钟），t=2 首发有效 180 秒；t=3.5 重发时剩余 2.5 &lt; 3，不新发。</summary>
+    [Fact]
+    public async Task The_lifetime_follows_a_non_default_code_lifetime()
+    {
+        var (host, clock) = await CreateHostAsync();
+        using var ownedHost = host;
+        var user = await CreateUserAsync(host, "tfm_short");
+        await EnableEmailAsync(host, user, clock);
+        await ProjectWebApplicationFactory.SetTenantSettingAsync(host, SettingConstant.Registration.EmailCodeExpiryMinutes, "3");
+        try
+        {
+            var prompt = await PasswordStepAsync(host, user);
+            clock.Advance(TimeSpan.FromMinutes(2));
+            Assert.Equal(180, await SendAndReadExpiryAsync(host, prompt.Token));
+            await Mailbox(host).NextCodeAsync(user.Email);
+
+            clock.Advance(TimeSpan.FromMinutes(1.5));
+            using var late = await PostEmailCodeAsync(host, prompt.Token);
+            Assert.Equal("Auth:EmailCodeResendTooLate", await ErrorCodeAsync(late));
+        }
+        finally
+        {
+            await ProjectWebApplicationFactory.SetTenantSettingAsync(host, SettingConstant.Registration.EmailCodeExpiryMinutes, null);
+        }
     }
 
     /// <summary>
@@ -130,7 +224,7 @@ public sealed partial class TwoFactorMethodsTests(ProjectWebApplicationFactory f
             for (var attempt = 0; attempt < 3; attempt++)
             {
                 Assert.Equal("Auth:TwoFactorMethodUnavailable",
-                    await SecondStepErrorAsync(host, new { unavailable.Token, EmailCode = "000000" }));
+                    await SecondStepErrorAsync(host, unavailable.Token, new { EmailCode = "000000" }));
             }
 
             await AllowEmailAsync(host, true);
@@ -139,7 +233,7 @@ public sealed partial class TwoFactorMethodsTests(ProjectWebApplicationFactory f
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 Assert.Equal("Auth:TwoFactorCodeInvalid",
-                    await SecondStepErrorAsync(host, new { first.Token, EmailCode = "000000" }));
+                    await SecondStepErrorAsync(host, first.Token, new { EmailCode = "000000" }));
             }
 
             // 换一次第二步，失败次数照样累计：第 3 次即锁定
@@ -147,10 +241,10 @@ public sealed partial class TwoFactorMethodsTests(ProjectWebApplicationFactory f
             var second = await PasswordStepAsync(host, user);
             var code = await SendEmailCodeAsync(host, second.Token, user.Email);
             Assert.Equal("Auth:UserTemporarilyLockedOut",
-                await SecondStepErrorAsync(host, new { second.Token, EmailCode = "000000" }));
+                await SecondStepErrorAsync(host, second.Token, new { EmailCode = "000000" }));
 
             Assert.Equal("Auth:TwoFactorChallengeExpired",
-                await SecondStepErrorAsync(host, new { second.Token, EmailCode = code }));
+                await SecondStepErrorAsync(host, second.Token, new { EmailCode = code }));
             using var locked = await PostEmailCodeAsync(host, first.Token);
             Assert.Equal("Auth:UserTemporarilyLockedOut", await ErrorCodeAsync(locked));
         }
@@ -178,7 +272,7 @@ public sealed partial class TwoFactorMethodsTests(ProjectWebApplicationFactory f
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 Assert.Equal("Auth:TwoFactorCodeInvalid",
-                    await SecondStepErrorAsync(host, new { prompt.Token, EmailCode = "000000" }));
+                    await SecondStepErrorAsync(host, prompt.Token, new { EmailCode = "000000" }));
             }
 
             clock.Advance(TimeSpan.FromMinutes(1));
@@ -186,14 +280,14 @@ public sealed partial class TwoFactorMethodsTests(ProjectWebApplicationFactory f
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 Assert.Equal("Auth:TwoFactorCodeInvalid",
-                    await SecondStepErrorAsync(host, new { prompt.Token, EmailCode = "000000" }));
+                    await SecondStepErrorAsync(host, prompt.Token, new { EmailCode = "000000" }));
             }
 
             // 第 5 次输错用完这次第二步；之后正确的码也不认
             Assert.Equal("Auth:TwoFactorChallengeExpired",
-                await SecondStepErrorAsync(host, new { prompt.Token, EmailCode = "000000" }));
+                await SecondStepErrorAsync(host, prompt.Token, new { EmailCode = "000000" }));
             Assert.Equal("Auth:TwoFactorChallengeExpired",
-                await SecondStepErrorAsync(host, new { prompt.Token, EmailCode = resent }));
+                await SecondStepErrorAsync(host, prompt.Token, new { EmailCode = resent }));
         }
         finally
         {
@@ -212,15 +306,14 @@ public sealed partial class TwoFactorMethodsTests(ProjectWebApplicationFactory f
         await EnableAuthenticatorAsync(host, user, clock);
         await EnableEmailAsync(host, user, clock);
         clock.Advance(TimeSpan.FromMinutes(1));
-        var sentBefore = Mailbox(host).CountFor(user.Email);
+        var sentBefore = SentCount(host, user.Email);
 
         Step(clock);
         var prompt = await PasswordStepAsync(host, user);
-        Assert.Equal(sentBefore, Mailbox(host).CountFor(user.Email));
 
         var code = await SendEmailCodeAsync(host, prompt.Token, user.Email);
-        Assert.Equal(sentBefore + 1, Mailbox(host).CountFor(user.Email));
-        using var signedIn = await SecondStepAsync(host, new { prompt.Token, EmailCode = code });
+        Assert.Equal(sentBefore + 1, SentCount(host, user.Email));
+        using var signedIn = await SecondStepAsync(host, prompt.Token, new { EmailCode = code });
         Assert.Equal(HttpStatusCode.OK, (await signedIn.GetAsync("/api/v1/auth/me")).StatusCode);
     }
 
@@ -305,7 +398,7 @@ public sealed partial class TwoFactorMethodsTests(ProjectWebApplicationFactory f
         {
             var prompt = await PasswordStepAsync(host, user);
             var code = await SendEmailCodeAsync(host, prompt.Token, user.Email);
-            using var client = await SecondStepAsync(host, new { prompt.Token, EmailCode = code });
+            using var client = await SecondStepAsync(host, prompt.Token, new { EmailCode = code });
             var me = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/me");
             Assert.True(me.GetProperty("twoFactorSetupRequired").GetBoolean());
         }
@@ -336,7 +429,7 @@ public sealed partial class TwoFactorMethodsTests(ProjectWebApplicationFactory f
             Assert.Equal("Auth:EmailCodeInvalid", await ErrorCodeAsync(wrong));
         }
 
-        var code = await Mailbox(host).LastCodeAsync(user.Email);
+        var code = await Mailbox(host).NextCodeAsync(user.Email);
         using (var enable = await session.PostAsJsonAsync("/api/v1/auth/me/two-factor/email/enable", new { challengeId, code }))
         {
             Assert.Equal(HttpStatusCode.OK, enable.StatusCode);
@@ -388,10 +481,9 @@ public sealed partial class TwoFactorMethodsTests(ProjectWebApplicationFactory f
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(clock);
-            services.Configure<MemoryDistributedCacheOptions>(options => options.Clock = new CacheClock(clock));
             services.RemoveAll<IEmailSender>();
-            services.AddSingleton<CapturingMailbox>();
-            services.AddSingleton<IEmailSender>(provider => provider.GetRequiredService<CapturingMailbox>());
+            services.AddSingleton<CodeMailbox>();
+            services.AddSingleton<IEmailSender>(provider => provider.GetRequiredService<CodeMailbox>());
         }));
         await AllowEmailAsync(host, true);
         return (host, clock);
@@ -401,8 +493,12 @@ public sealed partial class TwoFactorMethodsTests(ProjectWebApplicationFactory f
         ProjectWebApplicationFactory.SetTenantSettingAsync(
             host, SettingConstant.Security.AllowEmailTwoFactor, allowed ? "true" : null);
 
-    private static CapturingMailbox Mailbox(WebApplicationFactory<Program> host) =>
-        host.Services.GetRequiredService<CapturingMailbox>();
+    private static CodeMailbox Mailbox(WebApplicationFactory<Program> host) =>
+        host.Services.GetRequiredService<CodeMailbox>();
+
+    // 信在后台投递：等到一封确定会到的信之后再数，它之前排队的信也都已到达
+    private static int SentCount(WebApplicationFactory<Program> host, string email) =>
+        Mailbox(host).CodeRecipients.Count(to => string.Equals(to, email, StringComparison.OrdinalIgnoreCase));
 
     private static async Task<TestUser> CreateUserAsync(WebApplicationFactory<Program> host, string prefix)
     {
@@ -444,7 +540,7 @@ public sealed partial class TwoFactorMethodsTests(ProjectWebApplicationFactory f
     {
         using var session = await SignInAsync(host, user, clock);
         var challengeId = await BeginEmailSetupAsync(session);
-        var code = await Mailbox(host).LastCodeAsync(user.Email);
+        var code = await Mailbox(host).NextCodeAsync(user.Email);
         using var enable = await session.PostAsJsonAsync(
             "/api/v1/auth/me/two-factor/email/enable", new { challengeId, code });
         Assert.Equal(HttpStatusCode.OK, enable.StatusCode);
@@ -462,7 +558,7 @@ public sealed partial class TwoFactorMethodsTests(ProjectWebApplicationFactory f
 
         Step(clock);
         var prompt = await PasswordStepAsync(host, user);
-        return await SecondStepAsync(host, new { prompt.Token, Code = Code(user.Secret, clock) });
+        return await SecondStepAsync(host, prompt.Token, new { Code = Code(user.Secret, clock) });
     }
 
     private static async Task<Guid> BeginEmailSetupAsync(HttpClient client)
@@ -481,7 +577,7 @@ public sealed partial class TwoFactorMethodsTests(ProjectWebApplicationFactory f
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(body.GetProperty("requiresTwoFactor").GetBoolean());
         return new Prompt(
-            body.GetProperty("twoFactorToken").GetString()!,
+            PendingSignIn.Read(host, response) ?? throw new InvalidOperationException("The first step wrote no pending sign-in cookie."),
             [.. body.GetProperty("twoFactorMethods").EnumerateArray().Select(method => method.GetString()!)],
             body.GetProperty("defaultTwoFactorMethod").GetString()!,
             body.TryGetProperty("maskedEmail", out var masked) ? masked.GetString() : null);
@@ -489,8 +585,16 @@ public sealed partial class TwoFactorMethodsTests(ProjectWebApplicationFactory f
 
     private static async Task<HttpResponseMessage> PostEmailCodeAsync(WebApplicationFactory<Program> host, string token)
     {
-        using var client = ProjectWebApplicationFactory.CreateProjectClient(host);
-        return await client.PostAsJsonAsync("/api/v1/auth/two-factor/email-code", new { token });
+        using var client = PendingSignIn.Client(host, token);
+        return await client.PostAsync("/api/v1/auth/two-factor/email-code", null);
+    }
+
+    // 发码并读出回报的有效期（秒）；信由调用方按需取
+    private static async Task<int> SendAndReadExpiryAsync(WebApplicationFactory<Program> host, string token)
+    {
+        using var response = await PostEmailCodeAsync(host, token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("expiresInSeconds").GetInt32();
     }
 
     private static async Task<string> SendEmailCodeAsync(WebApplicationFactory<Program> host, string token, string email)
@@ -499,22 +603,23 @@ public sealed partial class TwoFactorMethodsTests(ProjectWebApplicationFactory f
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(body.GetProperty("expiresInSeconds").GetInt32() > 0);
-        return await Mailbox(host).LastCodeAsync(email);
+        return await Mailbox(host).NextCodeAsync(email);
     }
 
-    private static async Task<HttpClient> SecondStepAsync(WebApplicationFactory<Program> host, object input)
+    private static async Task<HttpClient> SecondStepAsync(WebApplicationFactory<Program> host, string pending, object input)
     {
-        var client = ProjectWebApplicationFactory.CreateProjectClient(host);
+        var client = PendingSignIn.Client(host, pending);
         using var response = await client.PostAsJsonAsync("/api/v1/auth/two-factor", input);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        client.DefaultRequestHeaders.Remove("Cookie");
         client.DefaultRequestHeaders.Add("Cookie", string.Join("; ",
-            response.Headers.GetValues("Set-Cookie").Select(value => value.Split(';', 2)[0])));
+            response.Headers.GetValues("Set-Cookie").Select(value => value.Split(';', 2)[0]).Where(pair => !pair.EndsWith('='))));
         return client;
     }
 
-    private static async Task<string?> SecondStepErrorAsync(WebApplicationFactory<Program> host, object input)
+    private static async Task<string?> SecondStepErrorAsync(WebApplicationFactory<Program> host, string pending, object input)
     {
-        using var client = ProjectWebApplicationFactory.CreateProjectClient(host);
+        using var client = PendingSignIn.Client(host, pending);
         using var response = await client.PostAsJsonAsync("/api/v1/auth/two-factor", input);
         Assert.False(response.IsSuccessStatusCode);
         return await ErrorCodeAsync(response);
@@ -540,39 +645,5 @@ public sealed partial class TwoFactorMethodsTests(ProjectWebApplicationFactory f
     }
 
     private sealed record Prompt(string Token, string[] Methods, string DefaultMethod, string? MaskedEmail);
-
-    private sealed class CacheClock(TimeProvider time) : ISystemClock
-    {
-        public DateTimeOffset UtcNow => time.GetUtcNow();
-    }
-
-    /// <summary>收下每封验证码邮件里的码；这里的码都是同步发送，发码请求返回时信已到达。安全提醒等不带码的信不收。</summary>
-    private sealed partial class CapturingMailbox : IEmailSender
-    {
-        private readonly ConcurrentDictionary<string, ConcurrentQueue<string>> _inbox = new(StringComparer.OrdinalIgnoreCase);
-
-        public Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
-        {
-            var match = CodeRegex().Match(message.Body);
-            if (!match.Success)
-            {
-                return Task.CompletedTask;
-            }
-
-            _inbox.GetOrAdd(message.To, _ => new ConcurrentQueue<string>()).Enqueue(match.Groups[1].Value);
-            return Task.CompletedTask;
-        }
-
-        public int CountFor(string email) => _inbox.TryGetValue(email, out var codes) ? codes.Count : 0;
-
-        public Task<string> LastCodeAsync(string email)
-        {
-            Assert.True(_inbox.TryGetValue(email, out var codes) && !codes.IsEmpty, $"No email arrived for {email}.");
-            return Task.FromResult(codes.Last());
-        }
-
-        [GeneratedRegex(@">(\d{6})<", RegexOptions.CultureInvariant)]
-        private static partial Regex CodeRegex();
-    }
 }
 #endif

@@ -4,7 +4,8 @@
 <ng-container>
 <!--#endif-->
   <div class="flex flex-col h-full overflow-hidden">
-    <div class="flex flex-1 flex-col gap-6 overflow-y-auto p-4 sm:p-6">
+    <!-- 滚动列负责滚动、不分配高度：直接子项不收缩，带 overflow-hidden 的子项否则会被压扁、内容被裁 -->
+    <div class="relative flex flex-1 flex-col gap-6 overflow-y-auto p-4 sm:p-6 *:shrink-0">
       <!-- 左组用 flex-auto 而不是 flex-1：基准为 0 时左组总能挤进同一行、再在组内折行；
          不写死基准宽度（中英文按钮宽度不同）。 -->
       <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
@@ -14,6 +15,10 @@
               <ng-icon name="lucideSearch" />
             </hlm-input-group-addon>
             <input
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              [attr.aria-label]="t('users.filter.searchPlaceholder')"
               hlmInputGroupInput
               type="text"
               [placeholder]="t('users.filter.searchPlaceholder')"
@@ -64,7 +69,11 @@
             (click)="reloadList()"
             [hlmTooltip]="t('common.refresh')"
           >
-            <ng-icon name="lucideRefreshCw" data-icon="inline-start" />
+            @if (loading()) {
+              <hlm-spinner data-icon="inline-start" />
+            } @else {
+              <ng-icon name="lucideRefreshCw" data-icon="inline-start" />
+            }
             {{ t('common.refresh') }}
           </button>
           <!--#if (LocalIdentity)-->
@@ -93,29 +102,17 @@
               hlmBtn
               variant="ghost"
               size="sm"
-              [disabled]="batchBusy() || loading()"
+              [disabled]="loading()"
               (click)="batchSetActive(true)"
             >
-              @if (batchBusy()) {
-                <hlm-spinner class="text-base" data-icon="inline-start" />
-              } @else {
-                <ng-icon name="lucideCircleCheck" data-icon="inline-start" />
-              }
+              <ng-icon name="lucideCircleCheck" data-icon="inline-start" />
+
               {{ t('users.batch.enable') }}
             </button>
             <!--#if (LocalIdentity)-->
-            <button
-              hlmBtn
-              variant="ghost"
-              size="sm"
-              [disabled]="batchBusy() || loading()"
-              (click)="batchUnlock()"
-            >
-              @if (batchBusy()) {
-                <hlm-spinner class="text-base" data-icon="inline-start" />
-              } @else {
-                <ng-icon name="lucideLockOpen" data-icon="inline-start" />
-              }
+            <button hlmBtn variant="ghost" size="sm" [disabled]="loading()" (click)="batchUnlock()">
+              <ng-icon name="lucideLockOpen" data-icon="inline-start" />
+
               {{ t('users.batch.unlock') }}
             </button>
             <!--#endif-->
@@ -125,7 +122,7 @@
               hlmBtn
               variant="ghost"
               size="sm"
-              [disabled]="batchBusy() || loading()"
+              [disabled]="loading()"
               (click)="batchRolesVisible.set(true)"
             >
               <ng-icon name="lucideShieldCheck" data-icon="inline-start" />
@@ -138,14 +135,11 @@
               variant="ghost"
               size="sm"
               class="text-destructive"
-              [disabled]="batchBusy() || loading()"
+              [disabled]="loading()"
               (click)="batchSetActive(false)"
             >
-              @if (batchBusy()) {
-                <hlm-spinner class="text-base" data-icon="inline-start" />
-              } @else {
-                <ng-icon name="lucideBan" data-icon="inline-start" />
-              }
+              <ng-icon name="lucideBan" data-icon="inline-start" />
+
               {{ t('users.batch.disable') }}
             </button>
           }
@@ -157,9 +151,6 @@
       }
 
       <app-user-table
-        [deletingId]="deletingId()"
-        [activationId]="activationId()"
-        [unlockingId]="unlockingId()"
         [resettingTwoFactorId]="resettingTwoFactorId()"
         [users]="users()"
         [totalCount]="totalRecords()"
@@ -201,31 +192,40 @@
   <app-user-edit-dialog
     [(visible)]="editDialogVisible"
     [loading]="editDialogLoading()"
-    [saving]="editDialogSaving()"
+    [editing]="editingUserId() !== null"
+    [loadError]="editDialogError()"
+    (retry)="retryUserDetail()"
     [user]="selectedUser()"
     [availableRoles]="availableRoles()"
+    [rolesLoading]="rolesLoading()"
+    [rolesError]="rolesError()"
+    (reloadRoles)="loadRoleOptions()"
     [canAssignRoles]="canManageUserRoles()"
-    (saved)="handleSave($event)"
+    [saveAction]="handleSave"
   />
   <!--#endif-->
   <app-batch-roles-dialog
     [(open)]="batchRolesVisible"
     [userCount]="selectedIds().length"
     [availableRoles]="availableRoles()"
-    [saving]="batchBusy()"
-    (assign)="batchAssignRoles($event)"
+    [rolesLoading]="rolesLoading()"
+    [rolesError]="rolesError()"
+    (reloadRoles)="loadRoleOptions()"
+    [saveAction]="batchAssignRoles"
   />
   <app-user-roles-dialog
     [(open)]="rolesDialogVisible"
     [user]="rolesDialogUser()"
     [availableRoles]="availableRoles()"
+    [rolesLoading]="rolesLoading()"
+    [rolesError]="rolesError()"
+    (reloadRoles)="loadRoleOptions()"
     (saved)="onRolesSaved()"
   />
   <!--#if (LocalIdentity)-->
   <app-reset-user-password-dialog
     [(visible)]="resetPasswordDialogVisible"
-    [(saving)]="resetPasswordSaving"
-    (saved)="handleResetPassword($event)"
+    [saveAction]="handleResetPassword"
   />
   <app-reauthenticate-dialog
     [visible]="reauth.visible()"
@@ -241,8 +241,11 @@
     "
     [hasPassword]="reauth.hasPassword()"
     [twoFactorEnabled]="reauth.twoFactorEnabled()"
+    [hasPasskeys]="reauth.hasPasskeys()"
+    [(passkeyFailure)]="reauth.passkeyFailure"
     [codeRejected]="reauth.codeRejected()"
     (confirmed)="reauth.confirm($event)"
+    (passkeyRequested)="reauth.confirmWithPasskey()"
     (signInAgain)="reauth.signInAgain()"
   />
   <!--#endif-->

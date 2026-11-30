@@ -13,7 +13,7 @@
       <button
         hlmBtn
         variant="outline"
-        size="icon"
+        size="icon-sm"
         hlmPopoverTrigger
         [attr.aria-label]="
           notificationCount() > 0
@@ -42,8 +42,10 @@
           <span class="font-semibold">{{ t('layout.notifications.title') }}</span>
           @if (notificationCount() > 0) {
             <button
+              hlmBtn
+              variant="link"
+              size="sm"
               type="button"
-              class="text-xs text-primary hover:underline disabled:opacity-50"
               [disabled]="markingAllRead()"
               (click)="markAllNotificationsRead()"
             >
@@ -71,35 +73,56 @@
             </button>
           </div>
         }
-        @if (notifications().length === 0) {
-          <!-- 图标与文案各自成行、整体居中：用 flex 列布局，不依赖 ng-icon 的 display。 -->
-          <div
-            class="text-muted-foreground flex flex-col items-center justify-center gap-2 py-10 text-sm"
-            [attr.aria-busy]="notificationService.loading() || null"
-          >
-            @if (notificationService.loading()) {
-              <hlm-spinner />
-              <span>{{ t('layout.notifications.loading') }}</span>
-            } @else if (notificationService.loadFailed()) {
-              <ng-icon name="lucideCircleAlert" class="text-2xl opacity-60" />
-              <span>{{ t('layout.notifications.loadFailed') }}</span>
-              <button
-                hlmBtn
-                variant="outline"
-                size="sm"
-                data-testid="notifications-retry"
-                (click)="retryLoad()"
-              >
-                {{ t('common.retry') }}
-              </button>
-            } @else {
-              <ng-icon name="lucideInbox" class="text-2xl opacity-60" />
-              <span>{{ t('layout.notifications.empty') }}</span>
+        @if (notifications().length === 0 && notificationService.loading()) {
+          <!-- 首次加载：通知行骨架占住列表的位置（图标、标题、正文、时间） -->
+          <div class="flex flex-col gap-0.5 p-1" data-testid="notifications-loading">
+            <span class="sr-only" role="status">{{ t('layout.notifications.loading') }}</span>
+            @for (row of [1, 2, 3]; track row) {
+              <div class="flex items-start gap-4 px-3 py-3" aria-hidden="true">
+                <div hlmSkeleton class="size-8 shrink-0 rounded-full"></div>
+                <div class="flex min-w-0 flex-1 flex-col gap-2">
+                  <div hlmSkeleton class="h-4 w-3/5"></div>
+                  <div hlmSkeleton class="h-4 w-full"></div>
+                  <div hlmSkeleton class="h-3 w-16"></div>
+                </div>
+              </div>
+            }
+          </div>
+        } @else if (notifications().length === 0) {
+          <div hlmEmpty class="py-10">
+            <div hlmEmptyHeader>
+              <div hlmEmptyMedia variant="icon">
+                <ng-icon
+                  [name]="notificationService.loadFailed() ? 'lucideCircleAlert' : 'lucideInbox'"
+                />
+              </div>
+              <p hlmEmptyTitle [attr.role]="notificationService.loadFailed() ? 'alert' : null">
+                {{
+                  t(
+                    notificationService.loadFailed()
+                      ? 'layout.notifications.loadFailed'
+                      : 'layout.notifications.empty'
+                  )
+                }}
+              </p>
+            </div>
+            @if (notificationService.loadFailed()) {
+              <div hlmEmptyContent>
+                <button
+                  hlmBtn
+                  variant="outline"
+                  size="sm"
+                  data-testid="notifications-retry"
+                  (click)="retryLoad()"
+                >
+                  {{ t('common.retry') }}
+                </button>
+              </div>
             }
           </div>
         } @else {
           <!-- 条目之间只留间距：本项目的虚线表示添加 -->
-          <div class="flex max-h-[420px] flex-col gap-0.5 overflow-y-auto p-1">
+          <div class="relative flex max-h-[420px] flex-col gap-0.5 overflow-y-auto p-1">
             @for (n of notifications(); track n.id) {
               <app-notification-item
                 [notification]="n"
@@ -121,16 +144,7 @@
             }
           </div>
           <div class="border-t border-border p-1">
-            <button
-              hlmBtn
-              variant="ghost"
-              class="w-full"
-              [disabled]="clearingAll()"
-              (click)="clearAllNotifications()"
-            >
-              @if (clearingAll()) {
-                <hlm-spinner class="text-base" data-icon="inline-start" />
-              }
+            <button hlmBtn variant="ghost" class="w-full" (click)="clearAllNotifications()">
               {{ t('layout.notifications.clearAll') }}
             </button>
           </div>

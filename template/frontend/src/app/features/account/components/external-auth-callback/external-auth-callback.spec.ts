@@ -6,9 +6,9 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, UrlTree, convertToParamMap, provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 
-import { ExternalAuthCallback } from './external-auth-callback';
 import {
   confirmWithCode,
+  reauthenticateCancelButton,
   reauthenticateForm,
 } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog.testing';
 import { ApplicationHttpError } from '../../../../core/errors/application-http-error';
@@ -16,11 +16,12 @@ import { ApplicationHttpError } from '../../../../core/errors/application-http-e
 import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing';
 //#endif
 //#if (OpenIddictServer)
-import { ReturnUrlService } from '../../../../core/routing/return-url-service';
+import { FullPageNavigationService } from '../../../../core/routing/full-page-navigation-service';
 //#endif
 import { AuthService } from '../../../../core/services/auth-service';
 import { SessionContextService } from '../../../../core/services/session-context-service';
 import { AccountService } from '../../services/account-service';
+import { ExternalAuthCallback } from './external-auth-callback';
 
 /** 外部登录回调的接线：会话上下文须在导航之前建立；业务拒绝展示服务端下发的原因。 */
 describe('ExternalAuthCallback', () => {
@@ -54,6 +55,10 @@ describe('ExternalAuthCallback', () => {
     authService.loadUser.mockReturnValue(of(undefined) as never);
 
     const sessionContext = {
+      enter: async (navigate: () => Promise<unknown>) => {
+        await sessionContext.establish();
+        return navigate();
+      },
       establish: vi
         .fn()
         .mockName('establish')
@@ -96,38 +101,47 @@ describe('ExternalAuthCallback', () => {
 
   it('establishes the session before navigating', async () => {
     fixture.detectChanges();
-    await new Promise((resolve) => setTimeout(resolve));
-
-    expect(calls).toContain('navigate');
+    await expect.poll(() => calls).toContain('navigate');
     expect(calls.indexOf('establish')).toBeGreaterThanOrEqual(0);
     expect(calls.indexOf('establish')).toBeLessThan(calls.indexOf('navigate'));
   });
 
-  it('preserves the protected return address when a second step is required', async () => {
+  // 还要第二步：服务端只写了临时 Cookie，去第二步页（它凭 Cookie 读可用方式），受保护的原目标随之带过去
+  it('goes to the second step page with the protected return address', async () => {
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
     accountService.externalLoginCallback.mockReturnValue(
       of({
         requiresTwoFactor: true,
-        twoFactorToken: 'challenge',
         twoFactorMethods: ['authenticator', 'recoveryCode'],
         defaultTwoFactorMethod: 'authenticator',
-        returnUrl: '/connect/authorize?state=original',
+        returnUrl: '/workspace/settings/security',
       }),
     );
     fixture.detectChanges();
-    await new Promise((resolve) => setTimeout(resolve));
-    expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/auth/login'], {
-      state: {
-        twoFactorPrompt: {
-          token: 'challenge',
-          methods: ['authenticator', 'recoveryCode'],
-          defaultMethod: 'authenticator',
-          maskedEmail: null,
-        },
-        returnUrl: '/connect/authorize?state=original',
-      },
-    });
+    await expect.poll(() => navigate.mock.calls.length).toBe(1);
+    const [target, extras] = navigate.mock.calls[0]!;
+    expect(typeof target === 'string' ? target : router.serializeUrl(target)).toBe(
+      '/auth/two-factor?returnUrl=%2Fworkspace%2Fsettings%2Fsecurity',
+    );
+    expect(extras).toEqual({ replaceUrl: true });
     expect(calls).not.toContain('establish');
   });
+
+  it.each(['loadUser', 'establish', 'navigate'])(
+    'offers a usable exit when %s fails',
+    async (step) => {
+      vi.spyOn(console, 'error').mockReturnValue(undefined);
+      const error = new Error('Preparation failed');
+      if (step === 'loadUser') authService.loadUser.mockReturnValue(throwError(() => error));
+      if (step === 'establish')
+        vi.mocked(TestBed.inject(SessionContextService).establish).mockRejectedValue(error);
+      if (step === 'navigate') vi.mocked(TestBed.inject(Router).navigate).mockRejectedValue(error);
+      fixture.detectChanges();
+      const host = fixture.nativeElement as HTMLElement;
+      await expect.poll(() => host.querySelector('a')?.getAttribute('href')).toBe('/auth/login');
+    },
+  );
 
   it('uses the protected return address after establishing a session', async () => {
     accountService.externalLoginCallback.mockReturnValue(
@@ -140,8 +154,7 @@ describe('ExternalAuthCallback', () => {
         return true;
       });
     fixture.detectChanges();
-    await new Promise((resolve) => setTimeout(resolve));
-    expect(navigate).toHaveBeenCalledWith('/workspace/settings/security');
+    await expect.poll(() => navigate.mock.calls).toContainEqual(['/workspace/settings/security']);
     expect(calls.indexOf('establish')).toBeLessThan(calls.indexOf('navigate-return'));
   });
 
@@ -157,9 +170,7 @@ describe('ExternalAuthCallback', () => {
     );
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     fixture.detectChanges();
-    await new Promise((resolve) => setTimeout(resolve));
-
-    expect(navigate).toHaveBeenCalledOnce();
+    await expect.poll(() => navigate.mock.calls.length).toBe(1);
     expect(TestBed.inject(Router).serializeUrl(navigate.mock.calls[0][0] as UrlTree)).toBe(
       '/auth/two-factor-setup?returnUrl=%2Fworkspace%2Fsettings%2Fsecurity',
     );
@@ -167,17 +178,17 @@ describe('ExternalAuthCallback', () => {
   });
   //#if (OpenIddictServer)
 
+  // 完成端点刚下发会话：授权端点会重新校验会话与首绑要求，离开前不读当前用户、不建立会话上下文
   it('continues an authorization request with a full page load', async () => {
     const target = '/connect/authorize?client_id=resource&request_uri=urn%3Aabc';
     accountService.externalLoginCallback.mockReturnValue(of({ returnUrl: target }));
-    const loadPage = vi
-      .spyOn(TestBed.inject(ReturnUrlService), 'loadPage')
+    const leave = vi
+      .spyOn(TestBed.inject(FullPageNavigationService), 'replace')
       .mockImplementation(() => undefined);
     fixture.detectChanges();
-    await new Promise((resolve) => setTimeout(resolve));
-
-    expect(loadPage).toHaveBeenCalledExactlyOnceWith(target);
-    expect(calls.indexOf('establish')).toBeGreaterThanOrEqual(0);
+    await expect.poll(() => leave.mock.calls).toEqual([[target]]);
+    expect(authService.loadUser).not.toHaveBeenCalled();
+    expect(calls).not.toContain('establish');
   });
   //#endif
 
@@ -197,10 +208,7 @@ describe('ExternalAuthCallback', () => {
     );
 
     fixture.detectChanges();
-    await new Promise((resolve) => setTimeout(resolve));
-    fixture.detectChanges();
-
-    expect(fixture.nativeElement.textContent).toContain(reason);
+    await expect.poll(() => fixture.nativeElement.textContent).toContain(reason);
     expect(calls).not.toContain('navigate');
   });
 
@@ -217,9 +225,9 @@ describe('ExternalAuthCallback', () => {
     );
 
     fixture.detectChanges();
-    await new Promise((resolve) => setTimeout(resolve));
-    fixture.detectChanges();
-
+    await expect
+      .poll(() => (fixture.nativeElement as HTMLElement).querySelector('a[href="/auth/login"]'))
+      .not.toBeNull();
     expect(fixture.nativeElement.textContent).not.toContain(detail);
   });
 
@@ -237,23 +245,21 @@ describe('ExternalAuthCallback', () => {
     );
 
     fixture.detectChanges();
-    await new Promise((resolve) => setTimeout(resolve));
-    fixture.detectChanges();
-
+    await expect
+      .poll(() => (fixture.nativeElement as HTMLElement).querySelector('a[href="/auth/login"]'))
+      .not.toBeNull();
     expect(accountService.externalLoginCallback).not.toHaveBeenCalled();
     expect(calls).not.toContain('navigate');
-    const back = (fixture.nativeElement as HTMLElement).querySelector('a[href="/auth/login"]');
-    expect(back).not.toBeNull();
   });
 
   it('returns a cancelled link to the security settings without completing it', async () => {
     returnWith({ intent: 'link', error: 'cancelled' });
 
     fixture.detectChanges();
-    await new Promise((resolve) => setTimeout(resolve));
-
+    await expect
+      .poll(() => vi.mocked(TestBed.inject(Router).navigate).mock.calls)
+      .toContainEqual([['/workspace/settings/security']]);
     expect(accountService.linkExternalLogin).not.toHaveBeenCalled();
-    expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/workspace/settings/security']);
   });
 
   // 绑定时会话不够新：票据没被消费，留在回调页请本人确认身份，带上验证码重试同一次绑定
@@ -265,8 +271,7 @@ describe('ExternalAuthCallback', () => {
     const navigate = TestBed.inject(Router).navigate;
 
     fixture.detectChanges();
-    await new Promise((resolve) => setTimeout(resolve));
-    await fixture.whenStable();
+    await expect.poll(reauthenticateForm).not.toBeNull();
 
     expect(accountService.linkExternalLogin).toHaveBeenCalledWith('github', {
       password: undefined,
@@ -275,13 +280,14 @@ describe('ExternalAuthCallback', () => {
     expect(navigate).not.toHaveBeenCalled();
 
     await confirmWithCode(fixture, '123456');
-    await new Promise((resolve) => setTimeout(resolve));
+    await expect
+      .poll(() => vi.mocked(navigate).mock.calls)
+      .toContainEqual([['/workspace/settings/security']]);
 
     expect(accountService.linkExternalLogin).toHaveBeenLastCalledWith('github', {
       password: undefined,
       twoFactorCode: '123456',
     });
-    expect(navigate).toHaveBeenCalledWith(['/workspace/settings/security']);
   });
 
   // 用不了身份验证器：重新登录后回到账户与安全重新发起绑定，不回到这张票据的回调页
@@ -292,8 +298,7 @@ describe('ExternalAuthCallback', () => {
     );
 
     fixture.detectChanges();
-    await new Promise((resolve) => setTimeout(resolve));
-    await fixture.whenStable();
+    await expect.poll(reauthenticateForm).not.toBeNull();
     reauthenticateForm()!
       .querySelector<HTMLButtonElement>('[data-testid="reauthenticate-sign-in-again-link"]')!
       .click();
@@ -321,14 +326,13 @@ describe('ExternalAuthCallback', () => {
     );
 
     fixture.detectChanges();
-    await new Promise((resolve) => setTimeout(resolve));
-    (
-      fixture.componentInstance as unknown as { onReauthVisibleChange(v: boolean): void }
-    ).onReauthVisibleChange(false);
-    await new Promise((resolve) => setTimeout(resolve));
+    await expect.poll(reauthenticateCancelButton).not.toBeNull();
+    reauthenticateCancelButton()!.click();
+    await expect
+      .poll(() => vi.mocked(TestBed.inject(Router).navigate).mock.calls)
+      .toContainEqual([['/workspace/settings/security']]);
 
     expect(accountService.linkExternalLogin).toHaveBeenCalledOnce();
-    expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/workspace/settings/security']);
   });
 
   // 后退键重放旧回调：会话仍在时直接回到应用，而不是对已登录用户显示"登录失败"。
@@ -336,14 +340,14 @@ describe('ExternalAuthCallback', () => {
     returnWith({ intent: 'login', error: 'failed' });
 
     fixture.detectChanges();
-    await new Promise((resolve) => setTimeout(resolve));
-    fixture.detectChanges();
+    await expect
+      .poll(() => (fixture.nativeElement as HTMLElement).querySelector('a[href="/auth/login"]'))
+      .not.toBeNull();
 
     expect(accountService.externalLoginCallback).not.toHaveBeenCalled();
+    // 没有本次下发会话的结果：先读当前用户探测会话，再进入应用
+    expect(authService.loadUser).toHaveBeenCalledOnce();
     expect(calls).toEqual(['establish', 'navigate']);
-    expect(
-      (fixture.nativeElement as HTMLElement).querySelector('a[href="/auth/login"]'),
-    ).toBeNull();
   });
 });
 //#endif

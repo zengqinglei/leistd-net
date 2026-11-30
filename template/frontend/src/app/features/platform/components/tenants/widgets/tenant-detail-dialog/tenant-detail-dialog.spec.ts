@@ -2,16 +2,23 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Observable, of, Subject } from 'rxjs';
+import { Observable, of, Subject, throwError } from 'rxjs';
+import { userEvent } from 'vitest/browser';
 
-import { TenantDetailDialog } from './tenant-detail-dialog';
+import { acceptConfirmAction } from '../../../../../../core/feedback/confirm-action.testing';
 import { ConfirmService } from '../../../../../../core/feedback/confirm-service';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
 //#endif
+import {
+  renderSubmission,
+  rejectedField,
+} from '../../../../../../core/validation/form-submission.testing';
+import { setCoarsePointer } from '../../../../../../shared/utils/coarse-pointer.testing';
 import { TenantConnectionDto } from '../../../../dtos/tenant-connection.dto';
 import { TenantOutputDto } from '../../../../dtos/tenant.dto';
 import { TenantConnectionService } from '../../../../services/tenant-connection-service';
+import { TenantDetailDialog } from './tenant-detail-dialog';
 
 import type { Mock, MockedObject } from 'vitest';
 
@@ -48,13 +55,13 @@ describe('TenantDetailDialog', () => {
     setConnection = vi
       .fn()
       .mockName('setConnection')
-      .mockReturnValue(of(connectionOf('t-a', 'crm')));
+      .mockReturnValue(of(connectionOf('t-a', 'billing')));
     removeConnection = vi.fn().mockName('removeConnection').mockReturnValue(of(undefined));
 
     confirm = {
       open: vi.fn().mockName('ConfirmService.open'),
     };
-    confirm.open.mockResolvedValue(true);
+    confirm.open.mockImplementation(acceptConfirmAction);
 
     TestBed.configureTestingModule({
       imports: [TenantDetailDialog],
@@ -141,12 +148,128 @@ describe('TenantDetailDialog', () => {
     expect(requested).toEqual(['t-a', 't-b']);
 
     // globex 先回来，acme 迟到。发完要 complete，否则界面一直停在加载态。
-    await resolve('t-b', [connectionOf('t-b', 'globex-crm')]);
+    await resolve('t-b', [connectionOf('t-b', 'globex-billing')]);
     await resolve('t-a', [connectionOf('t-a', 'acme-legacy')]);
 
-    expect(text()).toContain('globex-crm');
+    expect(text()).toContain('globex-billing');
     // 取消掉的那次请求不该再写回界面，否则 globex 的身份信息会配上 acme 的连接列表
     expect(text()).not.toContain('acme-legacy');
+  });
+
+  // 首次加载：行骨架占住连接列表的位置，不放裸 spinner；交付后骨架让位给列表
+  it('shows row skeletons in place of the connection list until it arrives', async () => {
+    await setUp();
+    await open(tenant('t-a', 'acme'));
+
+    expect(
+      dialogHost()!.querySelector('[data-testid="tenant-connections-loading"]'),
+    ).not.toBeNull();
+    expect(dialogHost()!.querySelector('[data-dialog-body] hlm-spinner')).toBeNull();
+
+    await resolve('t-a', []);
+    expect(dialogHost()!.querySelector('[data-testid="tenant-connections-loading"]')).toBeNull();
+    expect(text()).toContain(label('tenants.connectionsEmpty'));
+  });
+
+  // 骨架按连接行的结构占位：带边框、右侧有两个按钮位，行高与交付后的连接行一致
+  async function expectSkeletonMatchesRow(): Promise<void> {
+    await setUp();
+    await open(tenant('t-a', 'acme'));
+    const skeleton = dialogHost()!.querySelector<HTMLElement>(
+      '[data-testid="tenant-connections-loading"] [aria-hidden="true"]',
+    )!;
+    expect(skeleton.classList).toContain('border');
+    expect(skeleton.lastElementChild!.querySelectorAll('[hlmSkeleton]')).toHaveLength(2);
+    const skeletonHeight = skeleton.offsetHeight;
+
+    await resolve('t-a', [connectionOf('t-a', 'default')]);
+    const row = dialogHost()!.querySelector<HTMLElement>(
+      '[data-testid="tenant-connections"] > div',
+    )!;
+    expect(row.offsetHeight).toBe(skeletonHeight);
+  }
+
+  // 触屏下行内按钮升到 44px，骨架的按钮位要跟着升，否则加载完每行变高
+  it.each([false, true])(
+    'shapes the connection skeleton like a registered connection row (coarse pointer: %s)',
+    async (coarse) => {
+      await setCoarsePointer(coarse);
+      try {
+        await expectSkeletonMatchesRow();
+      } finally {
+        await setCoarsePointer(false);
+      }
+    },
+  );
+
+  // 写后重取：已列出的连接保留并标忙，不换回骨架
+  it('keeps the listed connections busy while they are refetched after a write', async () => {
+    await setUp();
+    const existing = connectionOf('t-a', 'default', 3);
+    await openWith(tenant('t-a', 'acme'), [existing]);
+
+    await component.removeConnection(existing);
+    await fixture.whenStable();
+
+    expect(requested).toEqual(['t-a', 't-a']);
+    expect(dialogHost()!.querySelector('[data-testid="tenant-connections-loading"]')).toBeNull();
+    expect(
+      dialogHost()!.querySelector('[data-testid="tenant-connections"]')!.getAttribute('aria-busy'),
+    ).toBe('true');
+    expect(text()).toContain('default');
+
+    await resolve('t-a', []);
+    expect(text()).toContain(label('tenants.connectionsEmpty'));
+    expect(
+      dialogHost()!.querySelector('[data-testid="tenant-connections"]')!.hasAttribute('aria-busy'),
+    ).toBe(false);
+  });
+
+  // 重取失败：保留已列出的连接，就地说明原因并给重试
+  it('keeps the listed connections and retries in place when a refetch fails', async () => {
+    await setUp();
+    const existing = connectionOf('t-a', 'default', 3);
+    await openWith(tenant('t-a', 'acme'), [existing]);
+    await component.removeConnection(existing);
+    await fixture.whenStable();
+    expect(requested).toEqual(['t-a', 't-a']);
+    pending.get('t-a')!.error(new Error('Connections unavailable'));
+    await fixture.whenStable();
+
+    expect(text()).toContain('Connections unavailable');
+    expect(text()).toContain('default');
+
+    dialogHost()!
+      .querySelector<HTMLButtonElement>('[data-testid="tenant-connections-retry"]')!
+      .click();
+    await fixture.whenStable();
+    expect(requested).toHaveLength(3);
+    expect(text()).not.toContain('Connections unavailable');
+    expect(text()).toContain('default');
+
+    await resolve('t-a', []);
+    expect(text()).toContain(label('tenants.connectionsEmpty'));
+  });
+
+  // 首次读取失败后重试：错误先撤下，期间只有骨架
+  it('retries a failed first load in place and shows the skeleton meanwhile', async () => {
+    await setUp();
+    await open(tenant('t-a', 'acme'));
+    pending.get('t-a')!.error(new Error('Connections unavailable'));
+    await fixture.whenStable();
+    expect(text()).toContain('Connections unavailable');
+
+    dialogHost()!
+      .querySelector<HTMLButtonElement>('[data-testid="tenant-connections-retry"]')!
+      .click();
+    await fixture.whenStable();
+
+    expect(text()).not.toContain('Connections unavailable');
+    expect(
+      dialogHost()!.querySelector('[data-testid="tenant-connections-loading"]'),
+    ).not.toBeNull();
+    await resolve('t-a', [connectionOf('t-a', 'default')]);
+    expect(text()).toContain('default');
   });
 
   // 一条登记都没有就是"不单独分库"这一档。这句话是界面上唯一能看出当前状态的东西：
@@ -164,11 +287,11 @@ describe('TenantDetailDialog', () => {
 
     await openWith(tenant('t-a', 'acme'), [
       connectionOf('t-a', 'default', 3),
-      connectionOf('t-a', 'crm', 1),
+      connectionOf('t-a', 'billing', 1),
     ]);
 
     expect(text()).toContain('default');
-    expect(text()).toContain('crm');
+    expect(text()).toContain('billing');
     expect(text()).toContain(label('tenants.fieldConnectionVersion'));
     expect(text()).not.toContain(label('tenants.connectionsEmpty'));
     expect(text()).not.toMatch(/Host=|Password=|User ID=/i);
@@ -179,14 +302,14 @@ describe('TenantDetailDialog', () => {
     await openWith(tenant('t-a', 'acme'), []);
 
     component.startAdd();
-    // 填 Crm 也放行：后端按小写归一化存取，两种写法命中同一条
-    component.connectionForm.name().value.set('Crm');
+    // 填 Billing 也放行：后端按小写归一化存取，两种写法命中同一条
+    component.connectionForm.name().value.set('Billing');
     component.connectionForm.connectionString().value.set('Host=db;Password=spec');
     await fixture.whenStable();
 
     component.submitEditor();
 
-    expect(setConnection).toHaveBeenCalledWith('t-a', 'crm', {
+    expect(setConnection).toHaveBeenCalledWith('t-a', 'billing', {
       expectedVersion: null,
       connectionString: 'Host=db;Password=spec',
     });
@@ -194,7 +317,7 @@ describe('TenantDetailDialog', () => {
 
   it('change connection string: keeps the name, sends the version read, and never prefills the input', async () => {
     await setUp();
-    const existing = connectionOf('t-a', 'crm', 5);
+    const existing = connectionOf('t-a', 'billing', 5);
     await openWith(tenant('t-a', 'acme'), [existing]);
 
     component.startEdit(existing);
@@ -209,7 +332,7 @@ describe('TenantDetailDialog', () => {
     component.submitEditor();
 
     // 版本传错（比如照搬 null）后端会按"忘了带版本"拒绝，或者让后写者盖掉别人的改动
-    expect(setConnection).toHaveBeenCalledWith('t-a', 'crm', {
+    expect(setConnection).toHaveBeenCalledWith('t-a', 'billing', {
       expectedVersion: 5,
       connectionString: 'Host=db;Password=rotated',
     });
@@ -218,7 +341,7 @@ describe('TenantDetailDialog', () => {
   // PUT 是整串覆盖，后端没有"不传即保留原值"这一档：留空静默不提交会让人以为已经保存
   it('marks the form invalid and does not submit when the connection string is empty', async () => {
     await setUp();
-    const existing = connectionOf('t-a', 'crm', 5);
+    const existing = connectionOf('t-a', 'billing', 5);
     await openWith(tenant('t-a', 'acme'), [existing]);
 
     component.startEdit(existing);
@@ -235,7 +358,7 @@ describe('TenantDetailDialog', () => {
     await openWith(tenant('t-a', 'acme'), []);
 
     component.startAdd();
-    component.connectionForm.name().value.set('crm db!');
+    component.connectionForm.name().value.set('billing db!');
     component.connectionForm.connectionString().value.set('Host=db;Password=spec');
     await fixture.whenStable();
 
@@ -254,10 +377,10 @@ describe('TenantDetailDialog', () => {
   // 同名再"添加"一次会被后端按版本冲突拒掉，在提交前就说清楚该走"改连接串"
   it('marks the form invalid and does not submit when the connection name is already registered', async () => {
     await setUp();
-    await openWith(tenant('t-a', 'acme'), [connectionOf('t-a', 'crm', 2)]);
+    await openWith(tenant('t-a', 'acme'), [connectionOf('t-a', 'billing', 2)]);
 
     component.startAdd();
-    component.connectionForm.name().value.set('CRM');
+    component.connectionForm.name().value.set('BILLING');
     component.connectionForm.connectionString().value.set('Host=db;Password=spec');
     await fixture.whenStable();
 
@@ -275,18 +398,29 @@ describe('TenantDetailDialog', () => {
 
   it('confirms before deleting a connection, then sends the version read', async () => {
     await setUp();
-    const existing = connectionOf('t-a', 'crm', 7);
+    const existing = connectionOf('t-a', 'billing', 7);
     await openWith(tenant('t-a', 'acme'), [existing]);
 
     await component.removeConnection(existing);
 
     expect(confirm.open).toHaveBeenCalled();
-    expect(removeConnection).toHaveBeenCalledWith('t-a', 'crm', 7);
+    expect(removeConnection).toHaveBeenCalledWith('t-a', 'billing', 7);
+  });
+
+  it('keeps connection deletion errors in the confirmation without parent duplication', async () => {
+    await setUp();
+    const existing = connectionOf('t-a', 'billing', 7);
+    await openWith(tenant('t-a', 'acme'), [existing]);
+    removeConnection.mockReturnValue(throwError(() => new Error('Conflict')));
+    await component.removeConnection(existing);
+    expect(removeConnection).toHaveBeenCalledOnce();
+    await fixture.whenStable();
+    expect(document.querySelector('[role="dialog"] [role="alert"]')).toBeNull();
   });
 
   it('does not send a request when the delete confirmation is cancelled', async () => {
     await setUp();
-    const existing = connectionOf('t-a', 'crm', 7);
+    const existing = connectionOf('t-a', 'billing', 7);
     await openWith(tenant('t-a', 'acme'), [existing]);
     confirm.open.mockResolvedValue(false);
 
@@ -347,24 +481,67 @@ describe('TenantDetailDialog', () => {
     await setUp();
     const target = tenant('t-a', 'a');
     await open(target);
-    await resolve(target.id, [connectionOf(target.id, 'crm')]);
+    await resolve(target.id, [connectionOf(target.id, 'billing')]);
     let answer!: (value: boolean) => void;
     confirm.open.mockReturnValue(new Promise<boolean>((done) => (answer = done)));
-    const pending = component.removeConnection(connectionOf(target.id, 'crm'));
-    const duplicate = component.removeConnection(connectionOf(target.id, 'crm'));
+    const pending = component.removeConnection(connectionOf(target.id, 'billing'));
+    const duplicate = component.removeConnection(connectionOf(target.id, 'billing'));
     fixture.detectChanges();
     const button = Array.from(
       document.querySelectorAll<HTMLButtonElement>('.cdk-overlay-container button'),
     ).find((item) => /delete/i.test(item.textContent ?? ''))!;
     try {
       expect(confirm.open).toHaveBeenCalledOnce();
-      expect(button.disabled).toBe(true);
-      expect(button.querySelector('hlm-spinner')).not.toBeNull();
+      expect(button.disabled).toBe(false);
+      expect(button.querySelector('hlm-spinner')).toBeNull();
     } finally {
       answer(false);
       await Promise.all([pending, duplicate]);
     }
     fixture.detectChanges();
     expect(button.disabled).toBe(false);
+  });
+
+  it('review R1 enters one connection request and retains the editor after failure', async () => {
+    await setUp();
+    await openWith(tenant('t-a', 'acme'), []);
+    component.startAdd();
+    await fixture.whenStable();
+    const response = new Subject<TenantConnectionDto>();
+    setConnection.mockReturnValue(response);
+    await userEvent.fill(document.getElementById('tenant-connection-name')!, '  billing  ');
+    await userEvent.fill(connectionStringField()!, ' raw connection string ');
+    await userEvent.keyboard('{Enter}');
+    await fixture.whenStable();
+    expect(setConnection).toHaveBeenCalledExactlyOnceWith('t-a', 'billing', {
+      expectedVersion: null,
+      connectionString: ' raw connection string ',
+    });
+    expect(component.connectionForm().submitting()).toBe(true);
+    await userEvent.keyboard('{Enter}');
+    expect(setConnection).toHaveBeenCalledOnce();
+    response.error(rejectedField('ConnectionString'));
+    await renderSubmission(fixture, () => undefined);
+    expect(connectionStringField()!.value).toBe(' raw connection string ');
+    expect(document.activeElement).toBe(connectionStringField());
+    expect(component.connectionForm().submitting()).toBe(false);
+    expect(document.body.textContent).toContain('Server rejected this field');
+  });
+  it('review R1 confirms abandoning a dirty connection and preserves it when declined', async () => {
+    await setUp();
+    await openWith(tenant('t-a', 'acme'), []);
+    component.startAdd();
+    await fixture.whenStable();
+    await userEvent.fill(document.getElementById('tenant-connection-name')!, 'billing');
+    confirm.open.mockResolvedValueOnce(false);
+    document
+      .querySelector<HTMLElement>('hlm-dialog-content')!
+      .dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+    await fixture.whenStable();
+    expect(confirm.open).toHaveBeenCalledOnce();
+    expect(component.open()).toBe(true);
+    expect(document.getElementById('tenant-connection-name')).not.toBeNull();
   });
 });

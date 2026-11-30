@@ -33,7 +33,7 @@ UnitTests 验证隔离规则和边界、注册生命周期/幂等；IntegrationT
 - PostgreSQL 端到端承担跨进程与多库拆分；真实库集成测试覆盖了某个路由断言，不代表端到端里的对应断言都能删除：删除前逐条指出覆盖同一行为的测试，属于安全判据的另做变异验证。
 - 不能为了测试新建只有测试调用的生产 Provider 选择抽象。
 
-条件 using 守卫覆盖 768 个原始符号赋值，生成矩阵覆盖登记场景，范围不同。默认前端保留真实 Chromium、隔离与完整 spec 发现；未经等价反例验证，不关闭隔离、改 jsdom 或删除发现/翻译/形态断言来提速。新增场景要验证特性组合，不能只测 Identity/Resource 正常路径。
+条件 using 守卫覆盖 9216 个原始符号赋值（含 `Ci`），生成矩阵覆盖登记场景，范围不同。默认前端保留真实 Chromium、隔离与完整 spec 发现；未经等价反例验证，不关闭隔离、改 jsdom 或删除发现/翻译/形态断言来提速。新增场景要验证特性组合，不能只测 Identity/Resource 正常路径。
 
 OIDC 端到端（`scripts/test-template-oidc-e2e.ps1`）只放跨进程才能证明的 HTTP 链路：多个 Resource 共用的框架实现只验 orders 一个服务，协议规则的变体（令牌交换的各条拒绝、Resource 验签的签发方/受众/有效期/未签名）在生成项目集成测试里。
 
@@ -41,6 +41,7 @@ OIDC 端到端（`scripts/test-template-oidc-e2e.ps1`）只放跨进程才能证
 
 - 生成项目的 Playwright E2E 承担两条主路径：组织要求两步验证时在页面上完成设置并登录，以及会话不够新时在对话框里确认身份后保存（`template/frontend/e2e/`，tag 为 `@auth`）。后者借模拟登录的会话达到"不够新"，不等真实时间，也不加只给测试用的服务端入口，因此只在能模拟登录的形态（多租户且开启操作记录）生成。它们计入回执的 `E2ETests`，见[放行责任](../framework/ci-release-gates.md#放行责任)。
 - CI 上失败用例最多重试两次，首次重试时抓 trace；重试后才通过的标为 flaky，不阻断，但矩阵日志和运行摘要会给出警告，报告与 trace 在本片的 `e2e-report-<片>` 产物里，成功时也保留。flaky 不说明失败来自环境，也可能是产品竞态，需要排查。本地不重试。
+- `identity-workspace` 登记 `Verify`，由生成项目的 `workspaces.e2e.ts` 验证从公共根地址进入并登录时没有额外整页加载、宿主平台和工作区平台的直接打开及整页刷新，以及切换和人员授权；只发现前端 spec 不代表执行了这些浏览器用例。
 - 其余浏览器语义按层下沉：Cookie、服务端票据、续期与拒绝、退出与确认页、外部登录协议由生成项目集成测试承担，界面交互由前端浏览器模式组件测试承担，逐项去向见 [浏览器认证维护规则](browser-authentication.md#测试分工)。Google、GitHub 真实登录改为手工验证。
 
 默认 HTTP 端到端还生成启用业务实时的纯 API Resource，以正式管理员命令授予权限，再由独立 .NET SignalR 客户端通过真实 Bearer/WebSocket 订阅宿主角色列表。实际创建角色后验证提交后的事件，并拒绝跨作用域、未知资源及无作用域资源键的订阅；同时验证没有前端目录且根路径不提供 SPA。该用例认证外部客户端消费能力；浏览器里的列表刷新与断线后补查由前端组件测试承担（`roles.spec.ts`、`signalr-service.spec.ts`）。
@@ -51,7 +52,7 @@ OIDC 端到端（`scripts/test-template-oidc-e2e.ps1`）只放跨进程才能证
 
 ### 档位与分片
 
-- **`core`**：PR 的代表场景，即默认产物 `identity`、Verify 场景 `identity-all-features`，以及两个容器场景（含前端的 `standalone-external-login`、纯 API 的 `resource-capabilities-03`）。每片恰好一个场景；两个容器场景必须属于每一档。
+- **`core`**：PR 的代表场景，即默认产物 `identity`、Verify 场景 `identity-all-features`、出站 Webhook 场景 `webhooks`，以及两个容器场景（含前端的 `standalone-external-login`、纯 API 的 `resource-capabilities-03`）。每片恰好一个场景；两个容器场景必须属于每一档。
 - **`full`**：执行登记全集、真实集成及适用容器，发布等待同 SHA 的完整结果。每片至少一个场景。
 - **全局覆盖只由 `full` 证明**：`check-template-scenario-coverage.py` 对全部模板文件求值文件级 modifiers、嵌套条件与 computed 符号，要求 `full` 登记场景生成每个可达条件行，并覆盖有效能力的全部可达两两组合；PR 不承担这两项。新增条件分支让闸门变红时，补登记场景或改写条件，不删除闸门；场景一个不删。
 - **执行方式**：人工复现 CI 失败只用 `scripts/test-template-matrix.ps1 -Scenarios <失败场景>`；CI 每片一个作业，使用计划的 `-Tier <档位> -Slice <片名>`，不能与 `-Scenarios` 混用。
@@ -96,7 +97,7 @@ PR 有意不承担全局覆盖，放行候选必须完整：这是责任迁移�
 
 ### 形态生成
 
-全部有效形态生成作业拆成四片：三片按序号取模生成 320 个形态，对照片承担 768 组原始输入映射、角色等价、Ci 变体与全部 `verify.ps1` 变体的检查，并自行重新生成所需的代表形态。四片都必须在同候选汇总中成功，汇总核对四片同一候选与源码、形态无缺号无重复、对照片证明齐全。只改框架时不跑形态生成；内部文档变更时按既有范围规则记为不适用。
+全部有效形态生成作业按模型配置分片：形态片按序号取模生成模型中的全部有效形态，对照片承担默认 Ci 的全部原始输入映射、角色等价、Ci 变体与全部 `verify.ps1` 变体的检查，并自行重新生成所需的代表形态。生成器与证明汇总共用 `check-template-scenario-coverage.py` 的形态模型，可用 `python3 scripts/check-template-scenario-coverage.py --generation-space` 查看规模。生成检查同时解析生产与开发 Compose，拒绝重复键、非服务层级的服务和缺失的依赖目标；形态生成与矩阵共用 `test-template-generation.py` 的结构判据。所有分片都必须在同候选汇总中成功，汇总核对分片同一候选与源码、形态无缺号无重复、对照片证明齐全。只改框架时不跑形态生成；内部文档变更时按既有范围规则记为不适用。
 
 ### 矩阵回执
 
@@ -152,7 +153,7 @@ PR 有意不承担全局覆盖，放行候选必须完整：这是责任迁移�
   - 无冲突退出 0 并写目标标记；有冲突退出 2，目标标记暂存在 `.leistd/` 下的 template.pending.json，没有未合并路径、改动的文件里也没有冲突标记时 `-Complete` 才写入。
   - 无标记的存量项目用 `-Adopt` 从某个提交的模板源码一次性接入，基线须与项目生成那次提交（`-BaselineCommit`，缺省为唯一根提交）一致（差异逐项确认），项目改过的规范基线（生成项目的 docs/standards）迁到 docs/project 下同名文件，只写目标包版本的标记。
 - **升级闸门** `pwsh template-package/test-template-upgrade.ps1 -PreviousVersion <上一版> -CandidatePackage <候选 nupkg>`：从第二个模板版本起是模板发布的前提，发布时以 verify Full 运行（见[模板版本与发布](./versioning.md#验证与推送)）；每个工作日的定时检查另以 verify Fast 对 develop 运行，提前暴露问题。
-  - 上一版在仓库之外生成 `identity-all-features` 与 `resource-capabilities-03`，提交项目定制（新增 npm 依赖，纯 API 为 NuGet 依赖；一处源码修改；替换一个图片，纯 API 没有图片时不适用），定制只放在上一版与候选之间稳定的位置。
+  - 上一版在仓库之外用旧版支持的固定参数生成 `identity-all-features` 与 `resource-capabilities-03`，提交项目定制（新增 npm 依赖，纯 API 为 NuGet 依赖；一处源码修改；替换一个图片，纯 API 没有图片时不适用），定制只放在上一版与候选之间稳定的位置。
   - 再用生成项目自带的同步脚本同步到候选，三类分开验收：无冲突自动合并、与候选重建的差异恰好是定制文件、verify 通过；在候选改动的同一行另做修改时退出 2、该文件是唯一的未合并路径且保留双方内容、标记未更新，未解决或只 `git add` 而留着冲突标记时 `-Complete` 被拒绝；按候选一侧解决并 `git add` 后 `-Complete`、verify 通过。
   - `-LocalFeedPath` 给出候选 Framework 包源时 verify 只用这批包。
 - **同步本地验收** `pwsh template-package/test-template-sync.ps1`：把 `template/` 副本打成 0.1.0、0.1.1（改一行、换图片、删文件、加文档、改依赖清单与锁文件）、0.1.2（只改文件名大小写）与 0.2.0（参数改名）几个本地包，不改动模板源码；跑升级闸门，再跑诊断反例（工作区不干净、缺少标记、源码生成、参数不兼容、已是目标版本、没有待完成同步时的 `-Complete`、`-ProjectRoot` 不是工作树根目录）、二进制与删除/修改冲突在 git 里的解决与 `-Complete`、新增路径上有被忽略的本地文件、只改大小写的改名，以及从首个模板包之前的真实提交存量接入、再同步到下一版。改同步脚本、标记库或闸门时运行，verify 缺省 `-Fast`。
@@ -160,19 +161,23 @@ PR 有意不承担全局覆盖，放行候选必须完整：这是责任迁移�
 
 ## 前端依赖维护
 
-默认与本地化载荷的 Angular 运行时、CDK、编译器和构建工具须按官方 peer 范围配套更新，并同时更新两套锁文件。先在隔离副本验证安装、原审计阈值、lint、构建与真实浏览器测试，再同步依赖文件；完整条件矩阵由 CI 执行，不能因依赖改动免除。不得用 `--force`、`--legacy-peer-deps` 或降低审计阈值绕过依赖冲突与安全门禁。
+默认与本地化载荷的 Angular 运行时、CDK、编译器和构建工具须按官方 peer 范围配套更新，并同时更新两套锁文件。先在隔离副本验证安装、生产依赖审计、lint、构建与真实浏览器测试，再同步依赖文件；完整条件矩阵由 CI 执行，不能因依赖改动免除。不得用 `--force`、`--legacy-peer-deps` 或降低审计阈值绕过依赖冲突与安全门禁。
 
-审计口径：门槛是生产依赖 high/critical 为 0（`npm audit --omit=dev --audit-level=high`），本仓的"前端依赖审计"作业、生成项目 CI 的审计作业（GitHub 在 `verify` 作业内的审计步骤、GitLab 的 `frontend-audit`）与 testing.md 提示的本地命令同口径，不是全部 severity 总数为 0。生成项目的 `verify` 不含审计，CI 只在前端锁文件变化、定时和手动时运行；本仓同理：模板发布放行（stable）必须审计，PR 与 develop 只在依赖闭包或审计输入有改动时审计，依赖未变时新出的公告由每个工作日的定时检查发现（触发规则与覆盖核对见 [CI 与发布闸门](../framework/ci-release-gates.md)）。生产审计通过不代表工具链或部署产物没有漏洞。
+两套清单的 `dependencies` 与 `devDependencies` 按 npm 的顺序排列，由前端依赖闸门运行 `node scripts/check-frontend-dependency-order.mjs` 检查。这样 npm 添加依赖时只插入新条目，避免重排旧条目与模板升级发生冲突。
 
-开发工具链的公告不阻断门槛，但须逐条记下：哪个工具引入、用途、相关输入能否到达、为何暂时接受、何时复查。"没有可达路径"与"没有兼容修复"是两种理由，分开写；没有修复不能单独证明不可达，dev 标记也不等于安全。2026-10 的现状：
+本仓和生成项目的 GitHub CI、GitLab CI 与本地验证共用前端的 `node scripts/audit-dependencies.mjs`。脚本读取 `npm audit --json --omit=dev --package-lock-only` 的报告。生产依赖的 high/critical 公告在 `fixAvailable` 为 `true`，或建议版本大于等于建议包在锁文件中的版本时阻断。暂无修复版本或建议降级时输出公告编号、包名和受影响区间。GitHub 使用工作流警告，其他环境打印警告。查询或解析报告失败会阻断，只有查询遇到网络错误才有限重试。生成项目的 `verify` 不含审计，CI 只在前端锁文件变化、定时和手动时运行；本仓同理：模板发布放行（stable）必须审计，PR 与 develop 只在依赖闭包或审计输入有改动时审计，依赖未变时新出的公告由每个工作日的定时检查发现（触发规则与覆盖核对见 [CI 与发布闸门](../framework/ci-release-gates.md)）。生产审计通过不代表工具链或部署产物没有漏洞。
+
+开发工具链和生产依赖中暂无修复版本的公告须逐条记下：哪个工具引入、用途、相关输入能否到达、为何暂时接受、何时复查。"没有可达路径"与"没有兼容修复"是两种理由，分开写；没有修复不能单独证明不可达，dev 标记也不等于安全。2026-10 的现状：
 
 | 公告 | 引入路径 | 情况 | 复查时机 |
 | --- | --- | --- | --- |
 | `braces` 3.0.3（[GHSA-vfj7-8cjw-p6xm](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm)） | Stylelint 与 Spartan CLI→`ts-morph` 经 `micromatch` 引入，只在本地 lint 与组件生成时匹配仓库内的 glob | 上游无补丁版本 | 上游发布修复或 Stylelint/Spartan CLI 换掉该依赖时 |
 | `undici` 7.29.0（如 [GHSA-rfgv-xxqx-mfg5](https://github.com/advisories/GHSA-rfgv-xxqx-mfg5)） | Nx 23.3.0 精确依赖，经 Spartan CLI 引入，属于本地开发与 CI 都会执行的开发工具链（Spartan CLI 的 info/healthcheck 与组件生成），不进入生产前端运行载荷。Nx 只在其 http-client 发起请求（Nx Cloud、`nx release` 的 GitHub 客户端等）且设置了 `HTTP(S)_PROXY`/`ALL_PROXY` 时才加载 undici，输入是远端服务的响应；本仓不配置 Nx Cloud 或 `nx release` | 7.29.1 已有修复，但被 Nx 精确钉住。没有证明所有 CLI 路径都不可达；考虑到维护成本暂时接受，不强行 override 父工具链钉住的版本 | Nx 放宽或升级该依赖时，与 Spartan CLI 配套升级 |
-| `vite` 8.3.0（如 [GHSA-587h-7wmj-h5pm](https://github.com/advisories/GHSA-587h-7wmj-h5pm)，受影响 8.3.0–8.3.2） | `@angular/build` 22.2.3 精确依赖，只用于 `ng serve` 开发服务器；顶层 `vite` 8.3.4（Vitest 用）不受影响。high 一条是开发服务器打开编辑器的中间件在 Windows 上可绕过路径检查，与同批公告组合可执行命令，前提是能向开发服务器发请求；其余为 moderate/low 的开发服务器文件读取问题 | 修复在 8.3.3 起；`@angular/build` 22.3 预发布已改用 8.3.4，正式版尚未发布 | `@angular/build` 22.3 正式版发布后按 Angular 配套升级 |
+| `picomatch` 4.0.7（[GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf)） | Angular CLI 的 `@angular-devkit/core` 经 schematics 引入，用于开发工具的文件匹配 | picomatch 暂无修复版本，审计输出警告。它在构建时匹配项目自身的 glob，不进入浏览器包 | picomatch 发布修复或引入路径变化时，重新审计两套锁文件 |
 
 清零方式按本项目的维护取舍：不用 `npm audit fix --force` 降级 Angular/Spartan/Nx，不加未经验证的 `overrides` 强行替换父工具链钉住的版本，优先等上游后配套升级；确需 override 时按上一段的隔离验证执行并写明退出条件。这是控制维护成本的决定，不是 npm 的规定。
+
+Angular 22.3.0 的 Oxc WASM 绑定在 npm 发布包里要求 `@napi-rs/wasm-runtime` 1.2.7 系列，但绑定使用的 emnapi alpha 超出该系列的 peer 范围。两套清单只对 `@oxc-parser/binding-wasm32-wasi@0.158.0` 指定 runtime 1.2.5，与 [Oxc 该版本的构建配置](https://github.com/oxc-project/oxc/blob/crates_v0.158.0/pnpm-workspace.yaml#L12-L19)一致。Angular 升级后，先在生成副本去掉覆盖，严格 peer 解析和 WASM 加载通过后再移除两套覆盖。
 
 ## lint 缓存与失效
 

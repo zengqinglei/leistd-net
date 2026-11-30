@@ -1,4 +1,8 @@
 {
+  //#if (TenantWorkspace)
+  "platformBadge": "Platform",
+  "platformReason": "Credentials are managed by the home account. Remove access from tenant management in the platform console.",
+  //#endif
   "page": {
     "title": "User management"
   },
@@ -121,6 +125,7 @@
     "saved": "Roles updated"
   },
   "batch": {
+    "selectRolesHint": "Select at least one role to add.",
     "toolbar": "Bulk actions",
     "selected": "{{count}} selected",
     "enable": "Enable",

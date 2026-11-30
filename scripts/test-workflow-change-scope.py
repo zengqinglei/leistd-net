@@ -332,11 +332,14 @@ def check_template_package_responsibilities():
 
 
 def check_quality_aggregation():
+    spec = importlib.util.spec_from_file_location('shape_model', ROOT / 'scripts/check-template-scenario-coverage.py')
+    model = importlib.util.module_from_spec(spec); spec.loader.exec_module(model)
     workflow = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
     jobs = workflow['jobs']
     required = ['quality-plan', 'docs-sync', 'docs-sync-windows', 'frontend-gates', 'dependency-audit', 'framework-pack', 'test',
                 'template-slices', 'template-generation', 'package-consumption', 'postgresql-e2e', 'oidc-e2e']
     assert set(jobs['template-matrix']['needs']) == set(required) and jobs['template-matrix']['if'] == 'always()'
+    assert any(step.get('run') == 'node scripts/check-frontend-dependency-order.mjs' for step in jobs['frontend-gates']['steps'])
     # The audit reaches the external advisory database: it runs only when the plan requires it, the summary holds it
     # to success or skipped by that field, and no scenario slice audits.
     audit = jobs['dependency-audit']
@@ -344,7 +347,10 @@ def check_quality_aggregation():
     assert audit['steps'][-1]['run'] == 'pwsh scripts/audit-frontend-dependencies.ps1', audit
     summary = next(s for s in jobs['template-matrix']['steps'] if s.get('id') == 'quality')['run']
     assert "$plan.DependencyAudit" in summary and "$jobs['dependency-audit'].result" in summary, summary
-    assert 'npm audit' not in (ROOT / 'scripts/test-template-matrix.ps1').read_text(encoding='utf-8')
+    audit_wrapper = (ROOT / 'scripts/audit-frontend-dependencies.ps1').read_text(encoding='utf-8')
+    assert "Invoke-Checked 'node' @('scripts/audit-dependencies.mjs')" in audit_wrapper and '& npm audit' not in audit_wrapper
+    matrix = (ROOT / 'scripts/test-template-matrix.ps1').read_text(encoding='utf-8')
+    assert all(command not in matrix for command in ('npm audit', 'audit-dependencies.mjs', 'audit-frontend-dependencies.ps1'))
     scheduled = yaml.safe_load((ROOT / '.github/workflows/scheduled-checks.yml').read_text(encoding='utf-8'))
     # PyYAML reads the "on" key as True.
     assert set(scheduled[True]) == {'schedule', 'workflow_dispatch'} and scheduled['permissions'] == {'contents': 'read'}, scheduled[True]
@@ -390,10 +396,11 @@ def check_quality_aggregation():
     for job, artifact in [('postgresql-e2e', 'postgresql-e2e-proof'), ('oidc-e2e', 'oidc-e2e-proof')]:
         upload = next(s for s in jobs[job]['steps'] if s.get('with', {}).get('name') == artifact)
         assert 'if' not in upload and upload['with']['if-no-files-found'] == 'error', upload
-    # Generation runs as three modulo shards plus the control shard; each shard uploads its own proofs and
+    # Generation runs as model-defined modulo shards plus the control shard; each uploads its own proofs and
     # the summary downloads them by pattern into separate directories (same file names must not merge).
     generation = jobs['template-generation']
-    assert generation['strategy']['matrix']['shard'] == ['0', '1', '2', 'control'] and not generation['strategy']['fail-fast']
+    assert generation['strategy']['matrix']['shard'] == model.generation_shard_names() and not generation['strategy']['fail-fast']
+    assert generation['timeout-minutes'] == 30
     assert "--shard '${{ matrix.shard }}'" in next(s for s in generation['steps'] if 'test-template-generation.py' in s.get('run', ''))['run']
     for artifact in ('template-generation-proof', 'generated-documentation-proof'):
         upload = next(s for s in generation['steps'] if s.get('with', {}).get('name', '').startswith(artifact))
@@ -404,16 +411,23 @@ def check_quality_aggregation():
     assert workflow['env'] == {'PLAN_SCOPE': "${{ github.event_name == 'pull_request' && !inputs.candidate_sha && 'core' || 'full' }}"}
     assert 'tier' not in workflow[True]['workflow_call']['inputs'] and not workflow[True]['workflow_dispatch'], workflow[True]
     # Third-party NuGet download cache: keyed on Directory.Packages.props, Leistd entries removed after restore and before save.
+    # The only other cache holds Chromium's system-dependency packages: read version -> restore -> install, one condition.
+    nuget_caches = 0
     for name, job in jobs.items():
         steps = job['steps']
         for index, step in enumerate(steps):
             if not step.get('uses', '').startswith('actions/cache@'):
                 continue
+            if step['with']['path'] == '~/.cache/playwright-apt':
+                check_chromium_apt_cache(steps, index, (name, step))
+                continue
+            nuget_caches += 1
             assert step['with']['path'] == '~/.local/share/NuGet/http-cache' and 'Directory.Packages.props' in step['with']['key'], (name, step)
             assert "-iname '*leistd.*' -delete" in steps[index + 1]['run'], (name, steps[index + 1])
             restores = [i for i, s in enumerate(steps) if re.search(r'dotnet (?:restore|test|build)|test-template-|test-package-consumption', s.get('run', ''))]
             cleanup = [i for i, s in enumerate(steps) if s.get('name') == '保存前清除 Leistd 缓存条目']
             assert restores and index < min(restores) and len(cleanup) == 1 and cleanup[0] > max(restores) and 'if' not in steps[cleanup[0]], (name, restores, cleanup)
+    assert nuget_caches > 0, 'NuGet download cache steps disappeared'
     script = scope_step('ci.yml', 'template-matrix', 'quality')
     with candidate_fixture() as (repo, planner, base):
         for mode, path in [('internal', 'README.md'), ('generated', 'template/docs/standards/testing.md'),
@@ -1146,7 +1160,12 @@ def check_template_release_wiring():
                      'Leistd.Templates.${{ steps.tver.outputs.version }}.nupkg'):
         assert fragment in gate_step['run'], (fragment, gate_step['run'])
     prepare = [s for s in steps[validate:gate] if s.get('if') == gate_condition]
-    assert any('pack-local-feed.ps1' in s.get('run', '') and 'playwright' in s.get('run', '') for s in prepare), prepare
+    assert any('pack-local-feed.ps1' in s.get('run', '') for s in prepare), prepare
+    # Chromium：读版本 -> 恢复系统依赖安装包缓存 -> 安装，三步都在包验证之后、升级闸门之前，条件与闸门一致
+    apt_cache = next(i for i, s in enumerate(steps) if s.get('with', {}).get('path') == '~/.cache/playwright-apt')
+    assert validate < apt_cache - 1 and apt_cache + 1 < gate, (validate, apt_cache, gate)
+    check_chromium_apt_cache(steps, apt_cache, 'release upgrade gate')
+    assert steps[apt_cache]['if'] == gate_condition, steps[apt_cache]
     assert any(s.get('uses', '').startswith('actions/setup-node@') for s in prepare), prepare
     assert all(s.get('if') != "steps.tver.outputs.lastTag != ''" for s in steps), 'upgrade gate steps must not run on develop or manual runs'
     writes = [s for s in steps if s.get('uses', '').startswith(('NuGet/login@', 'softprops/action-gh-release@'))
@@ -1158,6 +1177,15 @@ def check_template_release_wiring():
     release = next(s for s in steps if s.get('uses', '').startswith('softprops/action-gh-release@'))
     assert release['with']['make_latest'] is False and release['with']['prerelease'] is False, release
     print('PASS template release wiring: publish steps gated on main, after package validation, nuget.org restore and the upgrade gate, single tag creation')
+
+
+def check_chromium_apt_cache(steps, index, context):
+    """单测 Chromium 的系统依赖安装包缓存：键取读版本那一步的输出，前一步读版本、后一步用同一路径安装，三步同一条件。"""
+    cache, version, install = steps[index], steps[index - 1], steps[index + 1]
+    assert cache['with']['key'] == '${{ steps.playwright.outputs.cache-key }}' and 'restore-keys' not in cache['with'], context
+    assert version.get('id') == 'playwright' and version.get('run', '').strip() == 'pwsh scripts/install-test-chromium.ps1 -VersionOnly', (context, version)
+    assert install.get('run', '').strip() == 'pwsh scripts/install-test-chromium.ps1 -AptCachePath ~/.cache/playwright-apt', (context, install)
+    assert version.get('if') == cache.get('if') == install.get('if'), (context, version.get('if'), cache.get('if'), install.get('if'))
 
 
 def release_step_named(name):

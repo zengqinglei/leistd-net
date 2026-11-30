@@ -1,3 +1,7 @@
+//#if (IncludeLocalization)
+import { SUPPORTED_LANGS } from '../../src/app/core/services/language-service';
+//#endif
+import { THEME_MODES } from '../../src/app/core/services/theme-service';
 import { StoredMap } from '../utils/stored-map';
 
 /** 设置的 Mock 数据。覆盖值按主体键控，键形状对齐真实 Store 的 `ScopeKey`，用户级也带租户。 */
@@ -19,7 +23,12 @@ export interface MockSettingDefinition {
   isBoolean?: boolean;
   /** 机密设置：值不下发，只报告是否设过。 */
   isSecret?: boolean;
+  /** 候选值（与后端定义的 `WithAllowedValues` 一致）：界面据此渲染下拉，写入不在其中的值被拒绝。 */
+  allowedValues?: readonly string[];
 }
+
+/** 日志级别，与后端 `SettingConstant.Logging.Levels` 一致（.NET `LogLevel` 名称，不含 `None`）。 */
+const LOG_LEVELS = ['Trace', 'Debug', 'Information', 'Warning', 'Error', 'Critical'] as const;
 
 //#if (ExternalLogin)
 /** 外部登录提供方标识与设置名中段的对应，按标识排序（与真实后端状态端点的顺序一致）。 */
@@ -72,6 +81,7 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
     defaultValue: null,
     allowsTenantScope: true,
     allowsUserScope: true,
+    allowedValues: SUPPORTED_LANGS,
   },
   //#endif
   {
@@ -81,6 +91,16 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
     defaultValue: null,
     allowsTenantScope: true,
     allowsUserScope: true,
+  },
+  {
+    // 只有个人层：外观跟账户走，没有组织默认
+    name: 'Display.Theme',
+    displayName: 'Appearance',
+    group: 'Display',
+    defaultValue: null,
+    allowsTenantScope: false,
+    allowsUserScope: true,
+    allowedValues: THEME_MODES,
   },
   // 进程级：两个层级标记都是 false，只有 allowsHostScope。与真实后端一样，租户上下文下
   // 不下发这类设置，写入也被拒绝（见 api/setting.ts）。
@@ -166,14 +186,33 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
   //#endif
   //#if (LocalIdentity)
   {
+    name: 'Security.AllowKeepSignedIn',
+    displayName: 'Allow longer sign-in sessions',
+    group: 'Security',
+    defaultValue: 'true',
+    allowsTenantScope: true,
+    allowsUserScope: false,
+    isBoolean: true,
+  },
+  {
+    name: 'Security.RememberDeviceDays',
+    displayName: 'Days to remember two-factor authentication',
+    group: 'Security',
+    defaultValue: '30',
+    allowsTenantScope: true,
+    allowsUserScope: false,
+    minimum: 0,
+    maximum: 90,
+  },
+  {
     name: 'Security.SessionIdleTimeoutDays',
-    displayName: 'Sign out after this many idle days',
+    displayName: 'Idle days for longer sign-in sessions',
     group: 'Security',
     defaultValue: '7',
     allowsTenantScope: true,
     allowsUserScope: false,
     minimum: 1,
-    maximum: 365,
+    maximum: 7,
   },
   //#endif
   //#if (ExternalLogin)
@@ -273,15 +312,49 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
     allowsTenantScope: false,
     allowsUserScope: false,
     allowsHostScope: true,
+    allowedValues: LOG_LEVELS,
   },
   {
-    name: 'Logging.RequestLevel',
-    displayName: 'Request log level',
+    // 默认值即部署基线 RequestLogging:Enabled（代码默认开）
+    name: 'Logging.RequestLogging',
+    displayName: 'Log each completed request',
     group: 'Operations',
-    defaultValue: 'Information',
+    defaultValue: 'true',
     allowsTenantScope: false,
     allowsUserScope: false,
     allowsHostScope: true,
+    isBoolean: true,
+  },
+  {
+    // 兜底值是"部署配置了 OTLP 地址"：Mock 的演示部署没有配，默认关闭，地址也没有继承值
+    name: 'Telemetry.Export.Enabled',
+    displayName: 'Export telemetry over OTLP',
+    group: 'Operations',
+    defaultValue: 'false',
+    allowsTenantScope: false,
+    allowsUserScope: false,
+    allowsHostScope: true,
+    isBoolean: true,
+  },
+  {
+    name: 'Telemetry.Export.Endpoint',
+    displayName: 'OTLP endpoint',
+    group: 'Operations',
+    defaultValue: null,
+    allowsTenantScope: false,
+    allowsUserScope: false,
+    allowsHostScope: true,
+  },
+  {
+    // 机密设置：与 SMTP 口令一样只写不回显，只报告是否设过
+    name: 'Telemetry.Export.Headers',
+    displayName: 'OTLP headers',
+    group: 'Operations',
+    defaultValue: null,
+    allowsTenantScope: false,
+    allowsUserScope: false,
+    allowsHostScope: true,
+    isSecret: true,
   },
   //#if (IncludeOperationRecords)
   {
@@ -413,8 +486,12 @@ export const SETTING_GROUP_NAMES: Readonly<Record<string, string>> = {
 export const SETTING_TEXTS_ZH_CN: Readonly<Record<string, string>> = {
   'Setting:Display.Language': '界面语言',
   'Setting:Display.TimeZone': '时区',
+  'Setting:Display.Theme': '外观',
   'Setting:Logging.MinimumLevel': '最小日志级别',
-  'Setting:Logging.RequestLevel': '请求日志级别',
+  'Setting:Logging.RequestLogging': '记录请求完成日志',
+  'Setting:Telemetry.Export.Enabled': '经 OTLP 导出遥测数据',
+  'Setting:Telemetry.Export.Endpoint': 'OTLP 导出地址',
+  'Setting:Telemetry.Export.Headers': 'OTLP 认证头',
   //#if (IncludeOperationRecords)
   'Setting:Audit.RetentionEnabled': '到期操作记录搬入归档',
   //#endif
@@ -448,7 +525,9 @@ export const SETTING_TEXTS_ZH_CN: Readonly<Record<string, string>> = {
   'Setting:Security.AllowEmailTwoFactor': '允许用邮箱验证码作为登录第二步',
   //#endif
   //#if (LocalIdentity)
-  'Setting:Security.SessionIdleTimeoutDays': '会话空闲多少天后退出',
+  'Setting:Security.SessionIdleTimeoutDays': '保持登录档的空闲天数',
+  'Setting:Security.AllowKeepSignedIn': '允许保持登录',
+  'Setting:Security.RememberDeviceDays': '记住两步验证的天数',
   //#endif
   //#if (Email)
   'Setting:Email.SmtpHost': 'SMTP 主机',

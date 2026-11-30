@@ -1,4 +1,6 @@
 import {
+  viewChild,
+  ElementRef,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -26,17 +28,22 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
+import { firstValueFrom } from 'rxjs';
 import { finalize } from 'rxjs/operators';
 
-import {
-  ReauthenticateDialog,
-  ReauthenticationProof,
-} from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
+import { ReauthenticateDialog } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
 import { injectReauthentication } from '../../../../core/components/reauthenticate-dialog/reauthentication';
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 import { AuthService } from '../../../../core/services/auth-service';
 //#if (Email)
 import { SecurityConfigService } from '../../../../core/services/security-config-service';
+//#endif
+import { injectFormSubmission } from '../../../../core/validation/form-submission';
+//#if (Email)
+import { OtpCodeInput } from '../../../../shared/components/otp-code-input/otp-code-input';
+//#endif
+//#if (Email)
+import { ImeGuard } from '../../../../shared/directives/ime-guard';
 //#endif
 import {
   AvatarImageRejected,
@@ -46,7 +53,6 @@ import {
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
-import { UpdateCurrentUserInputDto } from '../../dtos/account.dto';
 import { AccountService } from '../../services/account-service';
 //#if (Email)
 import { resendCountdown } from '../../utils/resend-countdown';
@@ -93,6 +99,10 @@ interface EmailChallenge {
   // prettier-ignore
   imports: [
     FormField,
+    //#if (Email)
+    OtpCodeInput,
+    ImeGuard,
+    //#endif
     NgIcon,
     HlmButton,
     HlmSpinner,
@@ -109,18 +119,23 @@ interface EmailChallenge {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ProfilePanel {
+  //#if (Email)
+  private readonly emailCodeRoot = viewChild.required<ElementRef<HTMLElement>>('emailCodeRoot');
+  //#endif
+  private readonly profileRoot = viewChild.required<ElementRef<HTMLElement>>('profileRoot');
   private readonly authService = inject(AuthService);
   private readonly accountService = inject(AccountService);
-//#if (Email)
+  //#if (Email)
   private readonly securityConfig = inject(SecurityConfigService);
-//#endif
+  //#endif
   //#if (IncludeLocalization)
   private readonly transloco = inject(TranslocoService);
   //#else
   protected readonly t = englishText(ENGLISH);
   //#endif
 
-  readonly saving = signal(false);
+  private readonly submitForm = injectFormSubmission();
+  readonly saving = computed(() => this.profileForm().submitting());
   /** 换邮箱而会话不够新时，请本人确认身份后重试保存。 */
   protected readonly reauth = injectReauthentication();
   readonly user = computed(() => this.authService.currentUser());
@@ -173,22 +188,27 @@ export class ProfilePanel {
    * 部署能不能发邮箱验证码（验证码摘要密钥是否已配置）。取回之前按"能"处理：
    * 多数部署都配了，先藏起按钮再冒出来反而闪一下；真不能时发送端也会给出明确原因。
    */
-//#if (Email)
+  //#if (Email)
   readonly emailVerificationAvailable = computed(
     () => this.securityConfig.config()?.emailVerificationAvailable ?? true,
   );
 
   readonly emailChallenge = signal<EmailChallenge | null>(null);
-  readonly emailCode = signal('');
+  private readonly emailCodeModel = signal({ code: '' });
+  readonly emailCodeForm = form(this.emailCodeModel, (path) => {
+    required(path.code);
+    pattern(path.code, /^\d{6}$/, { error: { kind: 'otpCode' } });
+  });
+  readonly emailCode = this.emailCodeForm.code().value;
   readonly sendingCode = signal(false);
-  readonly confirmingCode = signal(false);
+  readonly confirmingCode = computed(() => this.emailCodeForm().submitting());
   private readonly resendCountdown = resendCountdown();
   /** 距离可以重发还剩几秒；0 表示可以发。 */
   readonly resendSeconds = this.resendCountdown.remaining;
   /** 倒计时针对的地址：服务端按地址限频，换了地址的倒计时不再适用。 */
   private resendEmail: string | null = null;
 
-//#endif
+  //#endif
   readonly profileForm = form(this.formModel, (path) => {
     required(path.username);
     pattern(path.username, /^[a-zA-Z0-9_]{3,64}$/, { error: { kind: 'usernamePattern' } });
@@ -201,10 +221,10 @@ export class ProfilePanel {
   });
 
   constructor() {
-//#if (Email)
+    //#if (Email)
     // 进入面板时取当前的验证码发送前提
     this.securityConfig.refresh();
-//#endif
+    //#endif
     // 当前用户的资料一变（首次取回、保存成功后写回）就按它重填；表单模型不参与追踪，
     // 否则每敲一个字都会触发重填，把输入抹掉。
     effect(() => {
@@ -217,7 +237,7 @@ export class ProfilePanel {
   reset(): void {
     const saved = this.savedProfile();
     this.formModel.set({ ...saved });
-//#if (Email)
+    //#if (Email)
     // 已保存的邮箱变了（改邮箱后保存），手里那个挑战是发给旧地址的，作废
     if (this.emailChallenge()?.email !== saved.email) {
       this.emailChallenge.set(null);
@@ -227,7 +247,7 @@ export class ProfilePanel {
     if (this.resendEmail !== null && this.resendEmail !== saved.email) {
       this.stopResendCountdown();
     }
-//#endif
+    //#endif
   }
 
   /** 选完图片即处理并上传：裁成正方形、缩到 256，失败原因就地说清。 */
@@ -288,7 +308,7 @@ export class ProfilePanel {
       });
   }
 
-//#if (Email)
+  //#if (Email)
   /** 给已保存的邮箱发验证码，并开始重发倒计时。 */
   sendEmailCode(): void {
     const email = this.user()?.email;
@@ -315,34 +335,27 @@ export class ProfilePanel {
       });
   }
 
-  confirmEmailCode(): void {
+  async confirmEmailCode(): Promise<void> {
+    this.emailCode.set(this.emailCode().trim());
     const challenge = this.emailChallenge();
-    const code = this.emailCode().trim();
-    if (!challenge || code.length === 0) {
-      return;
-    }
+    if (!challenge) return;
+    await this.submitForm(this.emailCodeForm, this.emailCodeRoot().nativeElement, async () => {
+      const user = await firstValueFrom(
+        this.accountService.confirmCurrentEmail({
+          challengeId: challenge.challengeId,
+          code: this.emailCode(),
+        }),
+      );
 
-    this.confirmingCode.set(true);
-    this.accountService
-      .confirmCurrentEmail({ challengeId: challenge.challengeId, code })
-      .pipe(finalize(() => this.confirmingCode.set(false)))
-      .subscribe({
-        next: (user) => {
-          this.authService.setCurrentUser(user);
-          this.emailChallenge.set(null);
-          this.emailCode.set('');
-          //#if (IncludeLocalization)
-          toast.success(this.transloco.translate('account.profile.emailVerifiedSuccess'));
-          //#else
-          toast.success(this.t('account.profile.emailVerifiedSuccess'));
-          //#endif
-        },
-        error: (error) => this.showRequestError(error),
-      });
-  }
-
-  onEmailCodeInput(event: Event): void {
-    this.emailCode.set((event.target as HTMLInputElement).value);
+      this.authService.setCurrentUser(user);
+      this.emailChallenge.set(null);
+      this.emailCode.set('');
+      //#if (IncludeLocalization)
+      toast.success(this.transloco.translate('account.profile.emailVerifiedSuccess'));
+      //#else
+      toast.success(this.t('account.profile.emailVerifiedSuccess'));
+      //#endif
+    });
   }
 
   private startResendCountdown(email: string, seconds: number): void {
@@ -355,58 +368,56 @@ export class ProfilePanel {
     this.resendEmail = null;
   }
 
-//#endif
+  //#endif
   /**
    * 保存资料。先不带凭证提交；换邮箱而会话不够新时服务端要求确认身份，弹出对话框，带上本人交出的
    * 口令或验证码重试**这一次提交时的资料**：等确认期间当前用户可能被刷新、表单可能被重填，重试不再读表单。
    * 凭证被拒时留在对话框里就地说明，取消则不保存。
    */
-  onSubmit(): void {
-    if (this.profileForm().invalid()) {
-      this.profileForm().markAsTouched();
-      return;
-    }
+  async onSubmit(): Promise<void> {
+    this.formModel.update((value) => ({
+      ...value,
+      username: value.username.trim(),
+      email: value.email.trim(),
+      displayName: value.displayName.trim(),
+      phoneNumber: value.phoneNumber.trim(),
+    }));
+    await this.submitForm(this.profileForm, this.profileRoot().nativeElement, async () => {
+      const { username, email, displayName, phoneNumber } = this.formModel();
+      // 捕获本次资料，确认身份期间刷新用户不能改写待重试的载荷。
+      const profile = {
+        username,
+        email,
+        displayName: displayName || undefined,
+        phoneNumber: phoneNumber || undefined,
+      };
+      const user = await firstValueFrom(
+        this.reauth.execute((proof) =>
+          this.accountService.updateCurrentUser({
+            ...profile,
+            currentPassword: proof?.password,
+            twoFactorCode: proof?.twoFactorCode,
+            passkey: proof?.passkey,
+          }),
+        ),
+        { defaultValue: undefined },
+      );
+      if (!user) return;
 
-    const { username, email, displayName, phoneNumber } = this.formModel();
-    this.save({
-      username: username.trim(),
-      email: email.trim(),
-      displayName: displayName.trim() || undefined,
-      phoneNumber: phoneNumber.trim() || undefined,
-    });
-  }
-
-  private save(profile: UpdateCurrentUserInputDto, proof?: ReauthenticationProof): void {
-    this.saving.set(true);
-    this.accountService
-      .updateCurrentUser({
-        ...profile,
-        currentPassword: proof?.password,
-        twoFactorCode: proof?.twoFactorCode,
-      })
-      .pipe(finalize(() => this.saving.set(false)))
-      .subscribe({
-        next: (user) => {
-          this.reauth.complete();
-          this.authService.setCurrentUser(user);
-          // 服务端规整后的资料可能与写回前相同（只改了首尾空白），不会触发重填，这里显式按它重填
-          this.reset();
-          //#if (IncludeLocalization)
-          toast.success(this.transloco.translate('common.success'), {
-            description: this.transloco.translate('account.profile.updateSuccess'),
-          });
-          //#else
-          toast.success(this.t('common.success'), {
-            description: this.t('account.profile.updateSuccess'),
-          });
-          //#endif
-        },
-        error: (error) => {
-          if (!this.reauth.handleError(error, proof, (next) => this.save(profile, next))) {
-            this.showRequestError(error);
-          }
-        },
+      this.reauth.complete();
+      this.authService.setCurrentUser(user);
+      // 服务端规整后的资料可能与写回前相同（只改了首尾空白），不会触发重填，这里显式按它重填
+      this.reset();
+      //#if (IncludeLocalization)
+      toast.success(this.transloco.translate('common.success'), {
+        description: this.transloco.translate('account.profile.updateSuccess'),
       });
+      //#else
+      toast.success(this.t('common.success'), {
+        description: this.t('account.profile.updateSuccess'),
+      });
+      //#endif
+    });
   }
 
   private showRequestError(error: unknown): void {
@@ -449,7 +460,6 @@ const ENGLISH: Record<string, string> = {
   'account.profile.emailVerificationUnavailable':
     'Email verification is not set up on this deployment yet.',
   'account.profile.codeLabel': 'Verification code',
-  'account.profile.codePlaceholder': '6-digit code from the email',
   'account.profile.confirmCode': 'Verify',
   'account.profile.resendIn': 'Resend in {{seconds}}s',
   'account.profile.resendCode': 'Resend code',

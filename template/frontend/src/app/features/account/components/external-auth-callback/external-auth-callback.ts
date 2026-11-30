@@ -17,6 +17,9 @@ import {
   ApplicationHttpError,
   applicationErrorMessage,
 } from '../../../../core/errors/application-http-error';
+//#if (OpenIddictServer)
+import { FullPageNavigationService } from '../../../../core/routing/full-page-navigation-service';
+//#endif
 import { ReturnUrlService } from '../../../../core/routing/return-url-service';
 import { AuthService } from '../../../../core/services/auth-service';
 import { AuthorizationService } from '../../../../core/services/authorization-service';
@@ -25,7 +28,6 @@ import { SessionContextService } from '../../../../core/services/session-context
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
 import { AccountService } from '../../services/account-service';
-import { twoFactorPromptOf } from '../two-factor-challenge/two-factor-challenge';
 
 /**
  * 外部登录回调：从路由取 provider（`/auth/external-callback/{provider}`）并读取完成意图，
@@ -54,11 +56,16 @@ export class ExternalAuthCallback implements OnInit {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private readonly returnUrls = inject(ReturnUrlService);
+  //#if (OpenIddictServer)
+  private readonly fullPage = inject(FullPageNavigationService);
+  //#endif
   //#if (IncludeLocalization)
   private readonly transloco = inject(TranslocoService);
   //#else
   protected readonly t = englishText(ENGLISH);
   //#endif
+
+  protected readonly processing = signal(true);
 
   /**
    * 失败说明：本端的说法存词条键、由模板按当前语言取，服务端下发的原因原样显示。
@@ -76,58 +83,71 @@ export class ExternalAuthCallback implements OnInit {
   }
 
   private async processCallback(): Promise<void> {
-    const params = this.route.snapshot.queryParamMap;
-    const intent = params.get('intent') ?? 'login';
-    const provider = this.route.snapshot.paramMap.get('provider');
-
-    if (!provider) {
-      this.error.set({ key: 'account.externalCallback.missingParams' });
-      return;
-    }
-
-    // 用户在提供商处取消或协议校验失败时，后端带原因码回到这里，不签发外部票据，也不调用完成端点。
-    const failure = params.get('error');
-    if (failure) {
-      const key =
-        failure === 'cancelled'
-          ? 'account.externalCallback.cancelled'
-          : 'account.externalCallback.failed';
-      if (intent === 'link') {
-        //#if (IncludeLocalization)
-        toast.error(this.transloco.translate(key));
-        //#else
-        toast.error(this.t(key));
-        //#endif
-        await this.returnToSecurity();
-        return;
-      }
-      // 后退重放旧回调时原会话往往仍然有效：直接回到应用，不展示"登录失败"。
-      if (await this.isSignedIn()) {
-        await this.enterApplication();
-        return;
-      }
-      this.error.set({ key });
-      return;
-    }
-
-    // 查询参数仅选择完成端点意图，必须匹配后端保护的票据。
-    if (intent === 'link') {
-      await this.completeLink(provider);
-      return;
-    }
-
+    //#if (OpenIddictServer)
+    // 整页回到授权端点时保留处理中提示直到页面卸载
+    let left = false;
+    //#endif
     try {
-      // 后端验证并消费外部票据，决定最终会话或第二步凭据。
+      const params = this.route.snapshot.queryParamMap;
+      const intent = params.get('intent') ?? 'login';
+      const provider = this.route.snapshot.paramMap.get('provider');
+
+      if (!provider) {
+        this.error.set({ key: 'account.externalCallback.missingParams' });
+        return;
+      }
+
+      // 用户在提供商处取消或协议校验失败时，后端带原因码回到这里，不签发外部票据，也不调用完成端点。
+      const failure = params.get('error');
+      if (failure) {
+        const key =
+          failure === 'cancelled'
+            ? 'account.externalCallback.cancelled'
+            : 'account.externalCallback.failed';
+        if (intent === 'link') {
+          //#if (IncludeLocalization)
+          toast.error(this.transloco.translate(key));
+          //#else
+          toast.error(this.t(key));
+          //#endif
+          await this.returnToSecurity();
+          return;
+        }
+        // 后退重放旧回调时原会话往往仍然有效：直接回到应用，不展示"登录失败"。
+        if (await this.isSignedIn()) {
+          await this.enterApplication();
+          return;
+        }
+        this.error.set({ key });
+        return;
+      }
+
+      // 查询参数仅选择完成端点意图，必须匹配后端保护的票据。
+      if (intent === 'link') {
+        await this.completeLink(provider);
+        return;
+      }
+
+      // 后端验证并消费外部票据，下发最终会话，或（还要第二步时）只写待完成登录的临时 Cookie。
       const result = await lastValueFrom(this.accountService.externalLoginCallback(provider));
 
-      // 需要第二步：会话还没下发，回登录页做第二步（凭据与可用方式走导航状态，不进地址栏）
-      const twoFactorPrompt = twoFactorPromptOf(result);
-      if (twoFactorPrompt) {
-        await this.router.navigate(['/auth/login'], {
-          state: { twoFactorPrompt, returnUrl: result.returnUrl },
+      // 需要第二步：会话还没下发，去第二步页（它凭临时 Cookie 读可用方式，刷新也能接着做）
+      if (result?.requiresTwoFactor) {
+        await this.router.navigateByUrl(this.returnUrls.twoFactorLogin(result.returnUrl), {
+          replaceUrl: true,
         });
         return;
       }
+      //#if (OpenIddictServer)
+
+      // 回到授权端点是整页离开：完成端点刚下发会话，服务端会重新校验会话与首绑要求，
+      // 不必先读当前用户、在即将离开的页面上建立会话上下文
+      if (this.returnUrls.isServerPage(result?.returnUrl)) {
+        this.fullPage.replace(result.returnUrl);
+        left = true;
+        return;
+      }
+      //#endif
 
       await lastValueFrom(this.authService.loadUser());
       await this.enterApplication(result?.returnUrl);
@@ -140,6 +160,12 @@ export class ExternalAuthCallback implements OnInit {
         return;
       }
       this.error.set({ key: 'account.externalCallback.failed' });
+    } finally {
+      //#if (OpenIddictServer)
+      if (!left) this.processing.set(false);
+      //#else
+      this.processing.set(false);
+      //#endif
     }
   }
 
@@ -153,11 +179,12 @@ export class ExternalAuthCallback implements OnInit {
       await this.router.navigateByUrl(this.returnUrls.twoFactorSetup(returnUrl));
       return;
     }
-    await this.sessionContext.establish();
-    await this.returnUrls.navigate(returnUrl, () =>
-      this.router.navigate([
-        this.authorizationService.canAccessPlatform() ? '/platform' : '/workspace',
-      ]),
+    await this.sessionContext.enter(() =>
+      this.returnUrls.navigate(returnUrl, () =>
+        this.router.navigate([
+          this.authorizationService.canAccessPlatform() ? '/platform' : '/workspace',
+        ]),
+      ),
     );
   }
 
@@ -183,6 +210,7 @@ export class ExternalAuthCallback implements OnInit {
         this.accountService.linkExternalLogin(provider, {
           password: proof?.password,
           twoFactorCode: proof?.twoFactorCode,
+          passkey: proof?.passkey,
         }),
       );
       //#if (IncludeLocalization)
@@ -230,15 +258,19 @@ export class ExternalAuthCallback implements OnInit {
   }
 
   private async returnToSecurity(): Promise<void> {
-    // 回调页整页加载时启动流程不取当前用户（它按登录流程处理），这里补上再回设置页；
-    // 取不到说明会话已不在，交给路由守卫带去登录页
+    this.processing.set(true);
     try {
-      await lastValueFrom(this.authService.loadUser());
-      await this.sessionContext.establish();
-    } catch {
-      // 由守卫处理
+      // 回调页整页加载时启动流程不取当前用户（它按登录流程处理），这里补上再回设置页；
+      // 取不到说明会话已不在，交给路由守卫带去登录页。
+      try {
+        await lastValueFrom(this.authService.loadUser());
+      } catch {
+        // 由守卫处理
+      }
+      await this.sessionContext.enter(() => this.router.navigate(['/workspace/settings/security']));
+    } finally {
+      this.processing.set(false);
     }
-    await this.router.navigate(['/workspace/settings/security']);
   }
 }
 //#if (!IncludeLocalization)
@@ -246,8 +278,8 @@ export class ExternalAuthCallback implements OnInit {
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
   'account.login.loginFailed': 'Sign-in failed',
+  'account.externalCallback.processing': 'Completing sign-in…',
   'account.externalCallback.processingAria': 'Completing sign-in',
-  'account.externalCallback.processing': 'Processing third-party sign-in',
   'account.externalCallback.missingParams': 'Missing required callback parameters',
   'account.externalCallback.failed': 'Third-party sign-in failed. Please go back and try again.',
   'account.externalCallback.cancelled': 'Third-party sign-in was cancelled.',

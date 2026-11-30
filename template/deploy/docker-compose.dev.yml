@@ -20,6 +20,22 @@ services:
       timeout: 5s
       retries: 10
 
+#if (IncludeDistributedEvents)
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - dev-rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      # 按 RabbitMQ 官方建议只探测 AMQP 端口；rabbitmq-diagnostics 每次都要加入 Erlang 集群，频繁执行会持续占用 CPU。
+      test: ["CMD", "nc", "-z", "localhost", "5672"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+#endif
+
   redis:
     image: redis:8-alpine
     ports:
@@ -36,3 +52,6 @@ services:
 
 volumes:
   dev-pgdata-18:
+#if (IncludeDistributedEvents)
+  dev-rabbitmq-data:
+#endif

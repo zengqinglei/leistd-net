@@ -1,6 +1,6 @@
 # Leistd 组件总览
 
-本页是 Leistd 框架按功能分组的组件索引。当前 `framework/components/` 共有 **26 个能力分组、69 个 NuGet 包**；DDD 四层基座的 4 个包另见 [DDD 四层基座](../ddd-struct/ddd-struct.md)。
+本页是 Leistd 框架按功能分组的组件索引。当前 `framework/components/` 共有 **27 个能力分组、78 个 NuGet 包**；DDD 四层基座的 4 个包另见 [DDD 四层基座](../ddd-struct/ddd-struct.md)。
 
 ## 组件清单
 
@@ -17,7 +17,7 @@
 | 数据访问共享契约 | 连接解析、连接归属、分页、异步流过滤状态及 provider 中立的查询执行契约；EF 实现为可选包 | `Leistd.Data`、`Leistd.Data.EntityFrameworkCore` | [`data`](./data.md) |
 | 服务注册回调与拦截器织入 | DI 包提供服务注册回调；DynamicProxy 扩展包在此基础上按约定织入 AOP 拦截器。 | `Leistd.DependencyInjection`、`Leistd.DependencyInjection.DynamicProxy` | [`dependency-injection`](./dependency-injection.md) |
 | 邮件发送 | 统一的 IEmailSender 抽象与 SMTP 实现：发送失败抛异常，不需要投递的环境显式注册空发送器 | `Leistd.Email.Core`、`Leistd.Email.Smtp` | [`email`](./email.md) |
-| 事件总线 | 进程内发布/订阅事件总线，发布方与 IEventHandler 处理器解耦，由 DI 同步消费 | `Leistd.EventBus.Core`、`Leistd.EventBus.Local` | [`event-bus`](./event-bus.md) |
+| 事件总线 | 本地提交阶段事件；事务发件箱与持久收件箱支持跨服务投递、恢复和目录，传输可选回环、RabbitMQ、Kafka 或自定义 | `Leistd.EventBus.Core`、`Leistd.EventBus.Local`、`Leistd.EventBus.Distributed`、`Leistd.EventBus.EntityFrameworkCore`、`Leistd.EventBus.AspNetCore`、`Leistd.EventBus.RabbitMQ`、`Leistd.EventBus.Kafka` | [`event-bus`](./event-bus.md) |
 | 业务异常与全局异常处理 | 语义化业务异常体系 + ASP.NET Core 全局处理器，统一转换为 RFC 9457 ProblemDetails 响应 | `Leistd.ExceptionHandling.Core`、`Leistd.ExceptionHandling.AspNetCore` | [`exception-handling`](./exception-handling.md) |
 | 分布式锁与本地锁 | 统一的加锁抽象 ILock，可在内存（单机）与 Redis（分布式）实现间按 DI 注册切换。 | `Leistd.Lock.Core`、`Leistd.Lock.Memory`、`Leistd.Lock.Redis` | [`lock`](./lock.md) |
 | 多语言本地化 | 基于嵌入 JSON 资源的 IStringLocalizer 实现：文案随包分发、按 culture 查表，未命中时返回键本身 | `Leistd.Localization.Core`、`Leistd.Localization.AspNetCore` | [`localization`](./localization.md) |
@@ -27,15 +27,16 @@
 | 操作记录 | 关键操作的审计留痕：什么人在什么时间做了什么、结果如何；业务显式调用，授权阶段的拒绝按注解补记 | `Leistd.OperationRecords.Core`、`Leistd.OperationRecords.EntityFrameworkCore`、`Leistd.OperationRecords.Logging`、`Leistd.OperationRecords.AspNetCore` | [`operation-records`](./operation-records.md) |
 | 实时通信 | 通用业务事件实时推送通道：按 resourceKey 订阅与订阅授权扩展点，基于 SignalR 实现 | `Leistd.RealTime.Core`、`Leistd.RealTime.AspNetCore.SignalR` | [`realtime`](./realtime.md) |
 | 统一 API 响应 | 统一 {code, message, data} 响应模型与 ASP.NET Core 自动包装过滤器 | `Leistd.Response.Core`、`Leistd.Response.AspNetCore` | [`response`](./response.md) |
-| 设置 | 运行期可改的设置：业务声明定义与值域，框架按 用户 → 租户 → 代码默认值 回落解析并持久化；自带设置页端点，宿主级设置可经配置源覆盖部署配置 | `Leistd.Settings.Core`、`Leistd.Settings.EntityFrameworkCore`、`Leistd.Settings.AspNetCore`、`Leistd.Settings.Hosting` | [`settings`](./settings.md) |
-| 服务间调用客户端 | 服务互调标准管道：Refit 与手写强类型客户端注册、链路标识透传、client credentials 与 Token Exchange 认证（令牌缓存、401 后重新获取）、响应读取与远端错误还原 | `Leistd.ServiceClient.Core`、`Leistd.ServiceClient.Refit`、`Leistd.ServiceClient.OAuth`、`Leistd.ServiceClient.AspNetCore` | [`service-client`](./service-client.md) |
+| 设置 | 运行期可改的设置：业务声明定义与值域，框架按 用户 → 租户 → 代码默认值 回落解析并持久化；自带设置页端点，宿主级设置可经配置源覆盖部署配置，租户设置可共享给其他服务只读 | `Leistd.Settings.Core`、`Leistd.Settings.EntityFrameworkCore`、`Leistd.Settings.AspNetCore`、`Leistd.Settings.Hosting`、`Leistd.Settings.ServiceClient` | [`settings`](./settings.md) |
+| 出站 HTTP 客户端 | 内部服务与第三方的出站标准管道：Refit 与手写强类型客户端注册、关联标识透传（可按客户端关闭）、client credentials 与 Token Exchange 认证（令牌缓存、401 后重新获取）、响应读取与远端错误还原 | `Leistd.ServiceClient.Core`、`Leistd.ServiceClient.Refit`、`Leistd.ServiceClient.OAuth`、`Leistd.ServiceClient.AspNetCore` | [`service-client`](./service-client.md) |
 | 身份与会话安全 | 主体访问、请求信息、Cookie 票据、浏览器来源防护、一次码和可选 OpenIddict 集成。 | `Leistd.Security.Core`、`Leistd.Security.AspNetCore`、`Leistd.Security.OneTimeCodes`、`Leistd.Security.OpenIddict.Validation`、`Leistd.Security.OpenIddict.Server` | [`security`](./security.md) |
 | 关联标识 | 业务关联标识：默认等于 `Activity` 的 TraceId，可由调用方或入口显式指定；写入日志作用域，在 ASP.NET Core 入站、HttpClient 出站与后台任务之间传递。 | `Leistd.Tracing.Core`、`Leistd.Tracing.AspNetCore`、`Leistd.Tracing.HttpClient` | [`tracing`](./tracing.md) |
 | 工作单元与事务 | 用 [UnitOfWork] 特性与 AOP 拦截器声明式管理数据库事务边界，并按提交阶段编排领域事件发布。 | `Leistd.UnitOfWork.Core`、`Leistd.UnitOfWork.EntityFrameworkCore` | [`unit-of-work`](./unit-of-work.md) |
+| 出站 Webhook | 把业务事件推送到外部系统登记的地址：随业务事务写库、提交后签名发送、失败持久重试；自带订阅与投递日志管理端点、投递统计与保留期 | `Leistd.Webhooks.Core`、`Leistd.Webhooks.EntityFrameworkCore`、`Leistd.Webhooks.AspNetCore` | [`webhooks`](./webhooks.md) |
 
 ## 定制组件行为
 
-带端点的组件（设置、权限、多租户、操作记录、通知）按"契约与用例 / 存储 / `Map*` 端点"分包。需要偏离默认行为时，从上往下选第一个够用的层级：
+带端点的组件（设置、权限、多租户、操作记录、通知、出站 Webhook、分布式事件）按"契约与用例 / 存储 / `Map*` 端点"分包。需要偏离默认行为时，从上往下选第一个够用的层级：
 
 | 层级 | 做法 | 适用 |
 | --- | --- | --- |
@@ -53,8 +54,8 @@
 
 | 层次 | 分组 | 说明 |
 | --- | --- | --- |
-| 基础原语 | `aop`、`core`、`data`、`event-bus`、`exception-handling`、`localization`、`lock`、`object-mapping` | 不引用其他分组 |
-| 运行时基座 | `dependency-injection`、`security`、`tracing`、`email`、`response`、`unit-of-work`、`service-client`、`aspnetcore-signalr`、`auditing`、`realtime`、`background-jobs` | 只引用基础原语和本层分组 |
-| 带存储与端点的组件 | `multi-tenancy`、`authorization`、`authorization-resource`、`authorization-data-scope`、`settings`、`operation-records`、`notifications` | 可引用以上各层和本层分组 |
+| 基础原语 | `aop`、`core`、`data`、`event-bus`（Core/Local）、`exception-handling`、`localization`、`lock`、`object-mapping` | 不引用其他分组 |
+| 运行时基座 | `dependency-injection`、`security`、`tracing`、`email`、`response`、`unit-of-work`、`service-client`、`aspnetcore-signalr`、`auditing`、`realtime`、`background-jobs`、`event-bus`（Distributed/传输） | 只引用基础原语和本层分组 |
+| 带存储与端点的组件 | `multi-tenancy`、`authorization`、`authorization-resource`、`authorization-data-scope`、`settings`、`operation-records`、`notifications`、`webhooks`、`event-bus`（存储/端点） | 可引用以上各层和本层分组 |
 
 具体某个包引用了哪些分组，查看该包的 csproj 或 NuGet 依赖。组件不依赖 `ddd-struct`，方向是 `Leistd.Ddd.*` 引用组件包。

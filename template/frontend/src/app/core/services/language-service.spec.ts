@@ -15,8 +15,8 @@ import {
 } from '@jsverse/transloco';
 import { defer, Subject, throwError } from 'rxjs';
 
-import { LanguageService, provideLanguageInitializer } from './language-service';
 import { provideTranslocoTesting } from '../i18n/transloco.testing';
+import { LanguageService, provideLanguageInitializer } from './language-service';
 
 import type { Mock } from 'vitest';
 
@@ -175,6 +175,29 @@ describe('LanguageService', () => {
     expect(document.documentElement.lang).toBe('zh-CN');
     expect(transloco.translate('greeting')).toBe('你好');
     expect(greeting()).toBe('你好');
+  });
+
+  it('prepares without changing the device and commits synchronously after loading', async () => {
+    const { service, transloco } = await startInEnglish();
+    const prepared = service.prepare('zh-CN');
+    loader.resolve('zh-CN', { greeting: '你好' });
+    await prepared;
+    expectActive(service, transloco, 'en', 'Hello');
+    expect(localStorage.getItem(LanguageService.STORAGE_KEY)).toBe('en');
+    service.commit();
+    expectActive(service, transloco, 'zh-CN', '你好');
+    expect(localStorage.getItem(LanguageService.STORAGE_KEY)).toBe('zh-CN');
+  });
+
+  it('discards a prepared language without activating it when its request finishes later', async () => {
+    const { service, transloco } = await startInEnglish();
+    const prepared = service.prepare('zh-CN');
+    service.discard();
+    loader.resolve('zh-CN', { greeting: '你好' });
+    await prepared;
+    service.commit();
+    expectActive(service, transloco, 'en', 'Hello');
+    expect(localStorage.getItem(LanguageService.STORAGE_KEY)).toBe('en');
   });
 
   it('preloads every visited scope before activating a language', async () => {
@@ -390,7 +413,7 @@ describe('LanguageService', () => {
     const service = TestBed.inject(LanguageService);
 
     void service.applyAccountLang('en');
-    const back = service.resetToDeviceLang();
+    const back = service.setDeviceLang('zh-CN');
     expect(await isSettled(back)).toBe(false);
 
     loader.fail('zh-CN');

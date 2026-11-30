@@ -21,32 +21,45 @@ namespace CompanyName.ProjectName.Application.Settings.Provider;
 /// 存键会让界面直接显示 <c>Setting:Display.Language</c> 这样的内部标识。
 /// 本地化项目按 <c>Setting:{name}</c> 查词条翻译，查不到才回落到这里的文案——
 /// 键由名称推导，不必在定义里再抄一遍。</para>
-/// <para>设置页的面板顺序取接口里各分组首次出现的先后，接口按这里的定义顺序返回。显示（语言与时区）在最前：
-/// 它同时是个人偏好的第一段；系统设置其余各段按管理员的使用频率排：注册、登录与会话、外部登录、邮件发送，
+/// <para>设置页的面板顺序取接口里各分组首次出现的先后，接口按这里的定义顺序返回。显示（语言、时区、外观）在最前：
+/// 它同时是个人偏好的第一段，组内先放影响能否读懂的语言，再放影响数据解读的时区，最后是外观；系统设置其余各段按管理员的使用频率排：注册、登录与会话、外部登录、邮件发送，
 /// 运维与数据保留在最后。</para>
 /// </remarks>
 /// <para>值域（布尔、整数区间、候选值）声明在定义上：设置组件在写入端据此校验，设置页据此渲染控件。
 /// 覆盖部署配置的宿主级设置（日志级别、审计、发信参数、外部登录）不写默认值——设置组件按绑定取部署基线
 /// （见 Api 的 <c>HostSettingBindings</c>），清除覆盖值即回落到部署配置，而不是回落到一个写死的值。</para>
+#if (!RemoteTokenAuth)
 /// <param name="displayDefaults">界面语言与时区的部署基线：两项的代码默认值取自它，空为跟随设备。</param>
+#endif
 #if (LocalIdentity)
 /// <param name="registrationOptions">
 /// 注册策略的部署基线：注册类设置的代码默认值取自它，因此 <c>appsettings</c> 仍是
 /// 部署期唯一的真相，设置表只承载租户级覆盖。
 /// </param>
 /// <param name="sessionOptions">会话空闲时限的部署基线（组合根按会话 Cookie 的有效期配置）。</param>
+#endif
+/// <param name="telemetrySettings">是否登记遥测导出设置：部署关闭了 OpenTelemetry SDK 时不登记。</param>
+#if (LocalIdentity)
 public class SettingDefinitionProvider(
     IOptions<DisplayDefaultsOptions> displayDefaults,
     IOptions<UserRegistrationOptions> registrationOptions,
-    IOptions<UserSessionOptions> sessionOptions) : ISettingDefinitionProvider
+    IOptions<UserSessionOptions> sessionOptions,
+    IOptions<TelemetrySettingsOptions> telemetrySettings) : ISettingDefinitionProvider
+{
+#elif (!RemoteTokenAuth)
+public class SettingDefinitionProvider(
+    IOptions<DisplayDefaultsOptions> displayDefaults,
+    IOptions<TelemetrySettingsOptions> telemetrySettings) : ISettingDefinitionProvider
 {
 #else
-public class SettingDefinitionProvider(IOptions<DisplayDefaultsOptions> displayDefaults) : ISettingDefinitionProvider
+public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> telemetrySettings) : ISettingDefinitionProvider
 {
 #endif
     /// <inheritdoc />
     public void Define(ISettingDefinitionContext context)
     {
+#if (!RemoteTokenAuth)
+        // 语言、时区、外观是账户偏好，由本服务持有；资源服务不定义，向 Identity 读取（见 IAccountPreferenceStore）。
         var display = displayDefaults.Value;
 #if (IncludeLocalization)
         // 界面语言：组织给默认、个人可覆盖。解析顺序 个人 → 组织 → 部署基线 → 设备。
@@ -72,6 +85,17 @@ public class SettingDefinitionProvider(IOptions<DisplayDefaultsOptions> displayD
             scopes: SettingScopes.All,
             displayName: "Time zone",
             group: SettingConstant.Groups.Display).IsVisibleToClients = true;
+
+        // 外观只在个人层；未设置时由前端保留设备当前值，显式 system 才跟随设备亮暗。
+        context.Add(
+            SettingConstant.Display.Theme,
+            defaultValue: null,
+            scopes: SettingScopes.User,
+            displayName: "Appearance",
+            group: SettingConstant.Groups.Display)
+            .WithAllowedValues(SettingConstant.Display.ThemeModes)
+            .IsVisibleToClients = true;
+#endif
 
 #if (LocalIdentity)
 
@@ -182,15 +206,30 @@ public class SettingDefinitionProvider(IOptions<DisplayDefaultsOptions> displayD
             .IsVisibleToClients = true;
 #endif
 
-        // 会话空闲多久失效：租户各自的安全策略。基线取自部署的会话 Cookie 有效期；
-        // 调短后在途会话下一次实际校验（最多隔一个校验缓存周期）按新时长判定，调长后续发的 Cookie 跟上新时长
+        context.Add(
+            SettingConstant.Security.AllowKeepSignedIn,
+            defaultValue: "true",
+            scopes: SettingScopes.Tenant,
+            displayName: "Allow longer sign-in sessions",
+            group: SettingConstant.Groups.Security)
+            .AsBoolean()
+            .IsVisibleToClients = true;
         context.Add(
             SettingConstant.Security.SessionIdleTimeoutDays,
-            defaultValue: ((int)sessionOptions.Value.IdleTimeout.TotalDays).ToString(CultureInfo.InvariantCulture),
+            defaultValue: sessionOptions.Value.IdleDays.ToString(CultureInfo.InvariantCulture),
             scopes: SettingScopes.Tenant,
-            displayName: "Sign out after this many idle days",
+            displayName: "Idle days for longer sign-in sessions",
             group: SettingConstant.Groups.Security)
-            .AsInteger(1, 365)
+            .AsInteger(1, sessionOptions.Value.IdleDays)
+            .IsVisibleToClients = true;
+
+        context.Add(
+            SettingConstant.Security.RememberDeviceDays,
+            defaultValue: Math.Min(30, sessionOptions.Value.RememberDeviceMaxDays).ToString(CultureInfo.InvariantCulture),
+            scopes: SettingScopes.Tenant,
+            displayName: "Days to remember two-factor authentication",
+            group: SettingConstant.Groups.Security)
+            .AsInteger(0, sessionOptions.Value.RememberDeviceMaxDays)
             .IsVisibleToClients = true;
 
 #if (ExternalLogin)
@@ -217,10 +256,10 @@ public class SettingDefinitionProvider(IOptions<DisplayDefaultsOptions> displayD
         AddEmail(context, SettingConstant.Email.DefaultFromName, "Sender name");
 #endif
 #endif
-        // 日志是**进程级**的：一个进程只有一个 logger，按租户各存一份无从生效，
+        // 日志是**进程级**的：一个进程只有一套日志管道，按租户各存一份无从生效，
         // 因此用 Host 层——租户上下文的写入会被就地拒绝，而不是写进去不起作用。
         //
-        // 默认值取部署基线（Serilog 配置节），与注册策略取 appsettings 是同一个口径：
+        // 默认值取部署基线（Logging 配置节），与注册策略取 appsettings 是同一个口径：
         // 配置给基线、设置表给运行期覆盖。写死成 Information 的话，部署把级别配成
         // Warning 也会被顶掉，而清除覆盖值同样回不到部署基线。
         context.Add(
@@ -231,15 +270,19 @@ public class SettingDefinitionProvider(IOptions<DisplayDefaultsOptions> displayD
             .WithAllowedValues(SettingConstant.Logging.Levels)
             .IsVisibleToClients = true;
 
-        // 正常完成的请求记成哪一级。调到 Verbose 就等于关掉请求日志——
-        // 全局最小级别通常是 Information，Verbose 的记录不会落盘。
+        // 是否记录正常完成的请求；失败请求（5xx）不受它影响。默认值取请求日志选项的属性默认值
         context.Add(
-            SettingConstant.Logging.RequestLevel,
+            SettingConstant.Logging.RequestLogging,
             scopes: SettingScopes.Host,
-            displayName: "Request log level",
+            displayName: "Log each completed request",
             group: SettingConstant.Groups.Operations)
-            .WithAllowedValues(SettingConstant.Logging.Levels)
+            .AsBoolean()
             .IsVisibleToClients = true;
+
+        if (telemetrySettings.Value.ExportConfigurable)
+        {
+            DefineTelemetryExport(context);
+        }
 
 #if (IncludeOperationRecords)
         // 操作记录保留期同样是进程级：归档任务跨租户统一执行。默认值取部署基线，
@@ -300,8 +343,10 @@ public class SettingDefinitionProvider(IOptions<DisplayDefaultsOptions> displayD
 #endif
     }
 
+#if (!RemoteTokenAuth)
     // 部署基线空白即"未配置"：作为默认值时与没有默认值等价，交给设备决定
     private static string? Normalize(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+#endif
 #if (IncludeNotifications)
 
     private static void AddNotificationPreference(
@@ -348,4 +393,31 @@ public class SettingDefinitionProvider(IOptions<DisplayDefaultsOptions> displayD
         return definition;
     }
 #endif
+
+    // 遥测导出同样是进程级。开关与地址的默认值取部署基线；认证头是机密设置，没有默认值，未设置时用部署配置里的
+    private static void DefineTelemetryExport(ISettingDefinitionContext context)
+    {
+        context.Add(
+            SettingConstant.Telemetry.ExportEnabled,
+            scopes: SettingScopes.Host,
+            displayName: "Export telemetry over OTLP",
+            group: SettingConstant.Groups.Operations)
+            .AsBoolean()
+            .IsVisibleToClients = true;
+
+        context.Add(
+            SettingConstant.Telemetry.ExportEndpoint,
+            scopes: SettingScopes.Host,
+            displayName: "OTLP endpoint",
+            group: SettingConstant.Groups.Operations)
+            .IsVisibleToClients = true;
+
+        var exportHeaders = context.Add(
+            SettingConstant.Telemetry.ExportHeaders,
+            scopes: SettingScopes.Host,
+            displayName: "OTLP headers",
+            group: SettingConstant.Groups.Operations);
+        exportHeaders.IsEncrypted = true;
+        exportHeaders.IsVisibleToClients = true;
+    }
 }

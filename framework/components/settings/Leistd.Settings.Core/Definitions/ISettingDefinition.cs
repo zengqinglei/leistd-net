@@ -25,10 +25,18 @@ public interface ISettingDefinition
     /// <summary>是否允许下发到客户端，默认 <see langword="false"/>。</summary>
     bool IsVisibleToClients { get; set; }
 
+    /// <summary>是否共享给其他服务只读，默认 <see langword="false"/>。</summary>
+    /// <remarks>
+    /// <para>共享设置经 <c>MapSharedSettings</c> 映射的端点按租户下发生效值（租户层的值，没有时为代码默认值），
+    /// 不含个人覆盖；其他服务用 <c>Leistd.Settings.ServiceClient</c> 的读取器读取。</para>
+    /// <para>只有允许租户层、非机密、非进程级的设置可以共享，否则首次访问定义时抛出 <see cref="InvalidOperationException"/>。</para>
+    /// </remarks>
+    bool IsShared { get; set; }
+
     /// <summary>是否为机密设置：值落库前加密，读取时解密。</summary>
     /// <remarks>
-    /// <para>用于口令、令牌一类的值。加解密用宿主的 Data Protection（<c>IDataProtectionProvider</c>）；
-    /// 宿主没注册时，读写机密设置会失败，不会存成明文。</para>
+    /// <para>用于口令、令牌一类的值。加解密默认用宿主的 Data Protection（<c>IDataProtectionProvider</c>），
+    /// 可经 <see cref="Options.SettingEncryptionOptions"/> 换成专用实例；都没有时，读写机密设置会失败，不会存成明文。</para>
     /// <para>机密设置永不下发客户端：即使标记了 <see cref="IsVisibleToClients"/>，
     /// <see cref="ISettingProvider.GetAllAsync"/> 按“仅客户端可见”读取时也不包含它；该标记只表示界面上可写。</para>
     /// <para>代码默认值不加密：机密设置的默认值应当为空，由宿主在未设置时自行回落（例如回落到配置文件）。</para>

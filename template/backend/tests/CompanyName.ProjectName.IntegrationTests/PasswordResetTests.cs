@@ -14,11 +14,9 @@ using Leistd.MultiTenancy.AspNetCore.Options;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Internal;
 using Microsoft.Extensions.Time.Testing;
 
 namespace CompanyName.ProjectName.IntegrationTests;
@@ -260,7 +258,8 @@ public sealed partial class PasswordResetTests(ProjectWebApplicationFactory fact
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         using var body = JsonDocument.Parse(await login.Content.ReadAsStringAsync());
         Assert.True(body.RootElement.GetProperty("requiresTwoFactor").GetBoolean());
-        Assert.False(login.Headers.Contains("Set-Cookie"));
+        // 只写待完成登录的临时 Cookie，不写会话 Cookie
+        Assert.Equal(PendingSignIn.SetCookies(host, login).Count, login.Headers.GetValues("Set-Cookie").Count());
     }
 
     /// <summary>注册与找回各用一种用途：注册时发到这个地址的码，不能拿来找回同一地址上账号的口令。</summary>
@@ -359,7 +358,6 @@ public sealed partial class PasswordResetTests(ProjectWebApplicationFactory fact
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(clock);
             services.AddSingleton(clock);
-            services.Configure<MemoryDistributedCacheOptions>(options => options.Clock = new CacheClock(clock));
             services.RemoveAll<ICaptchaVerifier>();
             services.AddSingleton<ICaptchaVerifier, AcceptingCaptcha>();
             services.RemoveAll<IEmailSender>();
@@ -457,11 +455,6 @@ public sealed partial class PasswordResetTests(ProjectWebApplicationFactory fact
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
     }
 #endif
-
-    private sealed class CacheClock(TimeProvider time) : ISystemClock
-    {
-        public DateTimeOffset UtcNow => time.GetUtcNow();
-    }
 
     private sealed record TestUser(Guid Id, string Username, string Email);
 

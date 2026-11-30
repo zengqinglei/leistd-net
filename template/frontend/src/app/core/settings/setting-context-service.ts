@@ -1,77 +1,70 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 import { SettingService } from './setting-service';
-import { SETTINGS } from './setting.constants';
 import { SettingOutputDto } from './setting.dto';
-//#if (IncludeLocalization)
-import { LanguageService } from '../services/language-service';
-//#endif
 
 /**
  * 本次会话生效的设置值：启动时加载一次放进 signal，设置页改完调用 {@link load} 刷新；
- * 未登录时为空，读取方回落到自己的默认行为。
+ * 未登录时为空，读取方回落到自己的默认行为。账户偏好（语言、时区、外观）不在这里，
+ * 见 `AccountPreferencesService`。
  */
 @Injectable({ providedIn: 'root' })
 export class SettingContextService {
   private readonly settingService = inject(SettingService);
-  //#if (IncludeLocalization)
-  private readonly languageService = inject(LanguageService);
-  //#endif
   private readonly settings = signal<readonly SettingOutputDto[]>([]);
   /** 每次载入与清空都换一代：只有最新一代的响应能写快照，晚到的旧响应与清空前发出的请求一律作废。 */
   private generation = 0;
+  private loadedKey: string | undefined;
+  private entryRead: { key: string; promise: Promise<readonly SettingOutputDto[]> } | undefined;
 
-  /** 当前快照（只读）。设置页据此跟上页外的写入，例如页头的语言切换。 */
+  /** 当前快照（只读）。 */
   readonly snapshot = this.settings.asReadonly();
 
-  /** 展示时区（IANA 名），未设置时为 `undefined`，按浏览器本地时区展示；时间统一在此读取后换算。 */
-  readonly timeZone = computed(() => this.valueOf(SETTINGS.display.timeZone));
-
   /**
-   * 日期书写用的 locale，由界面语言而非时区驱动；取不到时为 `undefined`，由 `appDate` 回落到
-   * `YYYY-MM-DD`。
+   * 建立范围时静默读取，失败则使用默认值。保存后的刷新保留有效快照，失败交给调用方。
    */
-  readonly displayLocale = computed(() => this.resolveLocale());
-
-  /**
-   * 载入设置并返回本次快照。失败时向上抛出并保留上一份有效快照，降级由调用点决定：启动阶段可吞掉，
-   * 保存后的刷新失败必须让用户看见。
-   */
-  async load(): Promise<readonly SettingOutputDto[]> {
+  load(mode: 'entry' | 'refresh' = 'refresh', key = ''): Promise<readonly SettingOutputDto[]> {
     const generation = ++this.generation;
-    const settings = await firstValueFrom(this.settingService.getSettings());
-    // 期间又有更新的载入或已清空（主体离开）：不覆盖，交出当前快照
-    if (generation !== this.generation) {
-      return this.settings();
-    }
-
-    this.settings.set(settings);
-    return settings;
+    const entering = mode === 'entry';
+    if (entering) this.loadedKey = undefined;
+    const promise = this.read(entering, key, generation);
+    this.entryRead = entering ? { key, promise } : undefined;
+    return promise;
   }
 
-  //#if (IncludeLocalization)
-  /**
-   * 当前界面语言：读运行时的活动语言而非语言设置，后者推导不出未登录时的设备选择，
-   * 切换语言后也会与文案分叉。
-   */
-  //#else
-  /** 当前界面语言：单语言项目取浏览器语言，取不到时为 `undefined`。 */
-  //#endif
-  private resolveLocale(): string | undefined {
-    //#if (IncludeLocalization)
-    return this.languageService.activeLang();
-    //#else
-    try {
-      return navigator.language || undefined;
-    } catch {
-      return undefined;
+  /** 页面首读取同范围、同语言的快照，启动读取失败时由页面补读。 */
+  async ensureLoaded(key: string): Promise<readonly SettingOutputDto[]> {
+    if (this.entryRead?.key === key) {
+      const generation = this.generation;
+      await this.entryRead.promise;
+      if (generation !== this.generation) return this.settings();
     }
-    //#endif
+    return this.loadedKey === key ? this.settings() : this.load('refresh', key);
+  }
+
+  private async read(
+    entering: boolean,
+    key: string,
+    generation: number,
+  ): Promise<readonly SettingOutputDto[]> {
+    try {
+      const settings = await firstValueFrom(this.settingService.getSettings(entering));
+      if (generation === this.generation) {
+        this.loadedKey = key;
+        this.settings.set(settings);
+      }
+    } catch (error) {
+      if (!entering) throw error;
+      if (generation === this.generation) this.settings.set([]);
+    }
+    return this.settings();
   }
 
   clear(): void {
     this.generation++;
+    this.entryRead = undefined;
+    this.loadedKey = undefined;
     this.settings.set([]);
   }
 

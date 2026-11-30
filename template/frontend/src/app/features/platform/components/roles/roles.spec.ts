@@ -14,21 +14,22 @@ import { toast } from '@spartan-ng/brain/sonner';
 import { PaginationState, SortingState } from '@tanstack/angular-table';
 import { of, Subject, throwError } from 'rxjs';
 
-import { Roles } from './roles';
-import { RoleTable } from './widgets/role-table/role-table';
+import { acceptConfirmAction } from '../../../../core/feedback/confirm-action.testing';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing';
 //#endif
+import { AccountPreferencesService } from '../../../../core/services/account-preferences-service';
 import { AuthorizationService } from '../../../../core/services/authorization-service';
 //#if (IncludeRealTime)
 import { SignalRService } from '../../../../core/services/signalr-service';
 //#endif
 import { StartupService } from '../../../../core/services/startup-service';
-import { SettingContextService } from '../../../../core/settings/setting-context-service';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
 import { GetRolesInputDto, RoleOutputDto } from '../../dtos/role.dto';
 import { RoleService } from '../../services/role-service';
+import { Roles } from './roles';
+import { RoleTable } from './widgets/role-table/role-table';
 
 import type { MockedObject } from 'vitest';
 
@@ -45,6 +46,7 @@ describe('Roles page query round trip', () => {
     connect: vi.fn(() => Promise.resolve()),
     watchResource: vi.fn<(resourceKey: string, destroyRef?: DestroyRef) => void>(),
     resourceSubscribed$: new Subject<string>(),
+    isConnected: signal(false),
   };
   //#endif
 
@@ -64,6 +66,9 @@ describe('Roles page query round trip', () => {
   }
 
   beforeEach(async () => {
+    //#if (IncludeRealTime)
+    realtime.isConnected.set(false);
+    //#endif
     service = {
       getRoles: vi.fn().mockName('RoleService.getRoles'),
       deleteRole: vi.fn().mockReturnValue(of(undefined)),
@@ -98,10 +103,26 @@ describe('Roles page query round trip', () => {
 
     // 先建好设置上下文（连带语言服务），与应用启动一致；否则子表格首次渲染时才注入它，
     // 激活语言会让外层 *transloco 在视图未建完时重建。
-    TestBed.inject(SettingContextService);
+    TestBed.inject(AccountPreferencesService);
     fixture = TestBed.createComponent(Roles);
     component = fixture.componentInstance;
     fixture.detectChanges();
+  });
+
+  it('offers role creation only to a user with the create permission', async () => {
+    await fixture.whenStable();
+    expect(service.getRoles).toHaveBeenCalled();
+    const host = fixture.nativeElement as HTMLElement;
+    const createButton = () => host.querySelector('button:has(ng-icon[name="lucidePlus"])');
+    expect(createButton()).toBeNull();
+
+    TestBed.inject(AuthorizationService).setPermissions({
+      permissions: [PERMISSIONS.roles.default, PERMISSIONS.roles.create],
+      isSuperAdmin: false,
+      versionToken: 'r2',
+    });
+    await fixture.whenStable();
+    expect(createButton()).not.toBeNull();
   });
 
   it('writes paging to the URL and refetches the new page', async () => {
@@ -199,6 +220,76 @@ describe('Roles page query round trip', () => {
     expect(vi.mocked(service.getRoles).mock.calls.length).toBe(before + 1);
   });
 
+  /** 按当前的推送桩状态重建页面，返回之后发出的列表请求次数。 */
+  async function reopen(): Promise<() => number> {
+    fixture.destroy();
+    service.getRoles.mockClear();
+    fixture = TestBed.createComponent(Roles);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    await fixture.whenStable();
+    return () => vi.mocked(service.getRoles).mock.calls.length;
+  }
+
+  // 站内导航时连接通常已建立：先订阅、确认后才查，首次打开只发一次请求，那次确认不再补查
+  it('loads once after its subscription is confirmed when the connection is already up', async () => {
+    realtime.isConnected.set(true);
+    const calls = await reopen();
+    expect(calls()).toBe(0);
+    // 等确认就是首屏加载：处于加载态，不显示成"暂无角色"
+    expect(component.loading()).toBe(true);
+
+    realtime.resourceSubscribed$.next('host:roles');
+    await fixture.whenStable();
+    expect(calls()).toBe(1);
+    expect(component.loading()).toBe(false);
+
+    // 之后的确认（自动重连、重建连接）照常补查
+    realtime.resourceSubscribed$.next('host:roles');
+    await fixture.whenStable();
+    expect(calls()).toBe(2);
+  });
+
+  // 订阅被拒不会有确认：等到上限就先查，之后真来了确认仍补查一次
+  it('stops waiting for a confirmation that does not come', async () => {
+    realtime.isConnected.set(true);
+    // RxJS 的 timer 走 setInterval
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+    });
+    try {
+      const calls = await reopen();
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(calls()).toBe(0);
+      expect(component.loading()).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(calls()).toBe(1);
+      expect(component.loading()).toBe(false);
+
+      realtime.resourceSubscribed$.next('host:roles');
+      await fixture.whenStable();
+      expect(calls()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // 服务保留着最近一次推送：进页面前收到过"角色已变更"，新页面不能把这条旧事件当成新的再查一次
+  it('ignores the change event that arrived before the page opened', async () => {
+    realtime.lastResourceEvent.set({ eventName: 'Roles.Changed', payload: {} });
+    const calls = await reopen();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(calls()).toBe(1);
+
+    // 之后到达的同名事件照常刷新
+    realtime.lastResourceEvent.set({ eventName: 'Roles.Changed', payload: {} });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(calls()).toBe(2);
+  });
+
   it('holds the subscription for exactly the lifetime of the page', async () => {
     await fixture.whenStable();
     // 交给服务的是本页的 DestroyRef：页面销毁即撤销，连接前离开也由服务保证不再订阅
@@ -284,7 +375,9 @@ describe('Roles page query round trip', () => {
     try {
       expect(confirm).toHaveBeenCalledOnce();
       expect(component.deletingId()).toBeTruthy();
-      expect(table().deletingId()).toBe(component.deletingId());
+      expect(
+        (fixture.nativeElement as HTMLElement).querySelector('tbody button hlm-spinner'),
+      ).toBeNull();
     } finally {
       answer(false);
       await Promise.all([pending, duplicate]);
@@ -292,23 +385,48 @@ describe('Roles page query round trip', () => {
     expect(component.deletingId()).toBeFalsy();
   });
 
-  it('keeps the confirmed write alive and busy after its component is destroyed', async () => {
-    const response = new Subject<void>();
-    service.deleteRole.mockReturnValue(response);
-    vi.spyOn(TestBed.inject(ConfirmService), 'open').mockResolvedValue(true);
-    const notify = vi.spyOn(toast, 'success').mockImplementation(() => '');
-    const pending = component.onDelete(loadedRow);
-    await Promise.resolve();
-    expect(component.deletingId()).toBe(loadedRow.id);
-    expect(service.deleteRole).toHaveBeenCalledOnce();
+  it('leaves failed deletion feedback to the confirmation and keeps the list', async () => {
+    service.deleteRole.mockReturnValue(throwError(() => new Error('Conflict')));
+    vi.spyOn(TestBed.inject(ConfirmService), 'open').mockImplementation(acceptConfirmAction);
+    const notify = vi.spyOn(toast, 'error').mockImplementation(() => '');
+    const before = service.getRoles.mock.calls.length;
     await component.onDelete(loadedRow);
     expect(service.deleteRole).toHaveBeenCalledOnce();
-    fixture.destroy();
+    expect(service.getRoles).toHaveBeenCalledTimes(before);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('closes the confirmation on component destruction without a success toast', async () => {
+    const response = new Subject<void>();
+    service.deleteRole.mockReturnValue(response);
+    const notify = vi.spyOn(toast, 'success').mockImplementation(() => '');
+    const pending = component.onDelete(loadedRow);
+    await vi.waitFor(() => expect(document.querySelector('[role="alertdialog"]')).not.toBeNull());
+    document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')[1].click();
+    await vi.waitFor(() => expect(service.deleteRole).toHaveBeenCalledOnce());
     expect(response.observed).toBe(true);
-    response.next();
-    response.complete();
+    fixture.destroy();
     await pending;
+    expect(response.observed).toBe(false);
     expect(component.deletingId()).toBeNull();
-    expect(notify).toHaveBeenCalledOnce();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  // 页面骨架（各列表页同一写法，这里以角色页为代表）：滚动列的直接子项不收缩。
+  // 带 overflow-hidden 的子项（如直接放进来的表格外框）否则会被压到剩余高度，内容被裁且滚不到
+  it('never squeezes a clipping child of the scroll column', () => {
+    const host = fixture.nativeElement as HTMLElement;
+    host.style.display = 'block';
+    host.style.height = '400px';
+    const column = host.querySelector<HTMLElement>('.overflow-y-auto')!;
+    const frame = document.createElement('div');
+    frame.style.overflow = 'hidden';
+    const content = document.createElement('div');
+    content.style.height = '1200px';
+    frame.append(content);
+    column.append(frame);
+
+    expect(frame.getBoundingClientRect().height).toBe(1200);
+    expect(column.scrollHeight).toBeGreaterThan(column.clientHeight);
   });
 });

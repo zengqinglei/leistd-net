@@ -91,12 +91,16 @@ function Assert-GeneratedDocumentation([string]$ProjectRoot) {
     # frontend-i18n.md 另随 IncludeLocalization 裁剪（!IncludeLocalization 排除项），前端词条目录与它同进退。
     $hasFrontendI18n = Test-Path -LiteralPath (Join-Path $ProjectRoot "frontend/public/i18n")
     $expectedStandards = @("api.md", "api-batch-statistics.md", "auth.md", "background-jobs.md", "coding-backend.md",
-        "coding-common.md", "project-structure.md", "service-invocation.md", "settings.md", "tech-stack.md", "testing.md")
+        "coding-common.md", "project-structure.md", "service-invocation.md", "settings.md", "tech-stack.md", "testing.md", "testing-containers.md")
     if ($hasFrontend) {
         $expectedStandards += @("coding-frontend.md", "frontend-ui.md", "frontend-lists.md", "frontend-forms.md",
             "frontend-navigation.md", "frontend-routing.md", "frontend-data.md", "frontend-spartan.md")
     }
     if ($hasFrontendI18n) { $expectedStandards += "frontend-i18n.md" }
+    # webhooks.md 随 IncludeWebhooks 裁剪（!IncludeWebhooks 排除项）；按来源标记记录的参数判定，不靠其他产物推断。
+    $marker = Get-Content -LiteralPath (Join-Path $ProjectRoot ".leistd/template.json") -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable
+    if ($marker.parameters.IncludeWebhooks -eq $true) { $expectedStandards += "webhooks.md" }
+    if ($marker.parameters.IncludeDistributedEvents -eq $true) { $expectedStandards += "distributed-events.md" }
     $requiredFiles += @($expectedStandards | ForEach-Object { "docs/standards/$_" })
     if (-not $hasFrontend) {
         $requiredFiles = @($requiredFiles | Where-Object { $_ -notin @(".agents/skills/spartan/SKILL.md", "frontend/components.json") })

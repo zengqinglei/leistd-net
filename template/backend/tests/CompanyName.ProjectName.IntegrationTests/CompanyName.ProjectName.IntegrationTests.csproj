@@ -25,14 +25,15 @@
     <PackageReference Include="System.Linq.Dynamic.Core" />
     <PackageReference Include="Leistd.Data" />
     <PackageReference Include="Microsoft.Extensions.Diagnostics.Testing" />
-<!--#if (LocalIdentity || IncludeNotifications || IncludeRealTime)-->
-    <!-- 两步验证、清理任务与实时订阅的截止边界用官方时间替身 -->
+<!--#if (LocalIdentity || IncludeNotifications || IncludeRealTime || TenantWorkspace || !IncludeOperationRecords)-->
+    <!-- 两步验证、清理任务、实时订阅与结构化操作日志用官方时间替身 -->
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
 <!--#endif-->
 <!--#if (IncludeNotifications || IncludeRealTime)-->
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
 <!--#endif-->
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="JunitXml.TestLogger" PrivateAssets="all" />
     <!-- 集成测试跑在真实 PostgreSQL 上：每次测试运行一个容器，需要本机 Docker -->
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="xunit" />

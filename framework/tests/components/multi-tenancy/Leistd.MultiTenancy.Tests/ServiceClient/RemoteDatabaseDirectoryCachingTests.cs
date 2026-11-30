@@ -1,4 +1,5 @@
 using System.Net;
+using Leistd.ServiceClient.Exceptions;
 using System.Text;
 using Leistd.MultiTenancy.ConnectionStrings;
 using Leistd.MultiTenancy.ServiceClient;
@@ -6,19 +7,19 @@ using Leistd.MultiTenancy.ServiceClient.Options;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Internal;
+using Leistd.TestBase.Doubles;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
 namespace Leistd.MultiTenancy.Tests.ServiceClient;
 
-/// <summary>远端库目录的短时缓存：常驻服务按秒轮询逐库作业，期内只回源一次；失败不缓存，过期不返回陈旧清单。</summary>
+/// <summary>远端库目录的短时缓存：常驻服务按秒轮询逐库作业，期内只回源一次；不可达时在硬截止前回落，明确拒绝作废旧清单。</summary>
 /// <remarks>经 <c>AddRemoteTenantConnectionStore</c> 的真实注册与 HTTP 管道断言，只把最底层的网络换成脚本。</remarks>
 public sealed class RemoteDatabaseDirectoryCachingTests : IDisposable
 {
     private static readonly Guid TenantId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
-    private readonly FakeTimeProvider _clock = new();
+    private readonly BudgetClock _clock = new();
     private readonly ScriptedControlPlane _controlPlane = new();
     private readonly ServiceProvider _provider;
 
@@ -57,17 +58,30 @@ public sealed class RemoteDatabaseDirectoryCachingTests : IDisposable
         Assert.Equal(2, _controlPlane.Calls);
     }
 
+    [Fact]
+    public async Task An_unavailable_directory_uses_the_last_listing_until_the_hard_deadline()
+    {
+        var initial = await ListAsync();
+        _clock.Advance(TimeSpan.FromSeconds(30));
+        _controlPlane.Status = HttpStatusCode.ServiceUnavailable;
+        Assert.Same(initial, await ListAsync());
+        Assert.Same(initial, await ListAsync());
+        Assert.Equal(2, _controlPlane.Calls);
+        _clock.Advance(TimeSpan.FromHours(1));
+        await Assert.ThrowsAsync<RemoteServiceException>(() => ListAsync());
+    }
+
     // 全集给清理与盘点用、活跃清单给发布用，互相顶掉会让一方拿到另一方的口径
     [Fact]
     public async Task Connection_name_and_active_only_each_have_their_own_entry()
     {
-        await ListAsync("crm", activeOnly: true);
-        await ListAsync("crm", activeOnly: false);
-        await ListAsync("foundation", activeOnly: true);
+        await ListAsync("billing", activeOnly: true);
+        await ListAsync("billing", activeOnly: false);
+        await ListAsync("inventory", activeOnly: true);
 
         Assert.Equal(3, _controlPlane.Calls);
         Assert.Equal(
-            ["name=crm&activeOnly=true", "name=crm&activeOnly=false", "name=foundation&activeOnly=true"],
+            ["name=billing&activeOnly=true", "name=billing&activeOnly=false", "name=inventory&activeOnly=true"],
             _controlPlane.Queries);
     }
 
@@ -75,11 +89,11 @@ public sealed class RemoteDatabaseDirectoryCachingTests : IDisposable
     [Fact]
     public async Task Names_differing_only_in_case_share_one_entry_and_reach_the_control_plane_lowercased()
     {
-        await ListAsync("Crm");
-        await ListAsync("CRM");
+        await ListAsync("Billing");
+        await ListAsync("BILLING");
 
         Assert.Equal(1, _controlPlane.Calls);
-        Assert.Equal(["name=crm&activeOnly=true"], _controlPlane.Queries);
+        Assert.Equal(["name=billing&activeOnly=true"], _controlPlane.Queries);
     }
 
     // 命中直接复用实例：不复用就意味着每次都反序列化，且超过载荷上限的清单根本进不了缓存
@@ -143,7 +157,7 @@ public sealed class RemoteDatabaseDirectoryCachingTests : IDisposable
     }
 
     [Fact]
-    public async Task When_every_caller_cancels_the_next_listing_calls_again()
+    public async Task When_all_callers_cancel_the_next_caller_joins_the_same_listing()
     {
         _controlPlane.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var cts = new CancellationTokenSource();
@@ -153,9 +167,11 @@ public sealed class RemoteDatabaseDirectoryCachingTests : IDisposable
         await cts.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
 
-        _controlPlane.Gate = null;
-        await ListAsync();
-        Assert.Equal(2, _controlPlane.Calls);
+        var next = ListAsync();
+        Assert.False(next.IsCompleted);
+        _controlPlane.Gate.SetResult();
+        Assert.Same(await next.WaitAsync(TimeSpan.FromSeconds(5)), await ListAsync());
+        Assert.Equal(1, _controlPlane.Calls);
     }
 
     // 控制面短暂不可用恢复后，下一轮就能拿到清单，而不是等一个期限
@@ -205,16 +221,15 @@ public sealed class RemoteDatabaseDirectoryCachingTests : IDisposable
         }
 
         var services = new ServiceCollection()
-            .AddLogging()
+            .AddSingleton<TimeProvider>(_clock)
             .AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
         services.AddRemoteTenantConnectionStore("Identity").ConfigurePrimaryHttpMessageHandler(() => _controlPlane);
-        // HybridCache 的一级缓存按 MemoryCache 的时钟判过期
-        services.Configure<MemoryCacheOptions>(options => options.Clock = new FakeSystemClock(_clock));
+        services.Configure<MemoryCacheOptions>(options => options.Clock = new CacheClock(_clock));
         return services.BuildServiceProvider();
     }
 
     private async Task<TenantDatabaseListResult> ListAsync(
-        string name = "crm",
+        string name = "billing",
         bool activeOnly = true,
         ServiceProvider? provider = null,
         CancellationToken cancellationToken = default)
@@ -233,9 +248,44 @@ public sealed class RemoteDatabaseDirectoryCachingTests : IDisposable
         }
     }
 
-    private sealed class FakeSystemClock(TimeProvider clock) : ISystemClock
+    [Fact]
+    public async Task A_pending_directory_returns_the_cached_listing_after_one_second()
     {
-        public DateTimeOffset UtcNow => clock.GetUtcNow();
+        var initial = await ListAsync();
+        _clock.Advance(TimeSpan.FromSeconds(30));
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _controlPlane.Gate = gate;
+        var reader = ListAsync();
+        try
+        {
+            await _clock.BudgetStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            _clock.Advance(TimeSpan.FromSeconds(1));
+            Assert.Same(initial, await reader.WaitAsync(TimeSpan.FromSeconds(2)));
+            Assert.Same(initial, await ListAsync());
+            Assert.Equal(2, _controlPlane.Calls);
+            _clock.Advance(TimeSpan.FromSeconds(30));
+            var completion = ListAsync();
+            gate.SetResult();
+            var refreshed = await completion;
+            Assert.NotSame(initial, refreshed);
+            Assert.Same(refreshed, await ListAsync());
+            Assert.Equal(2, _controlPlane.Calls);
+        }
+        finally
+        {
+            gate.TrySetResult();
+        }
+    }
+
+    private sealed class BudgetClock : FakeTimeProvider
+    {
+        public TaskCompletionSource BudgetStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            BudgetStarted.TrySetResult();
+            return timer;
+        }
     }
 
     // 控制面 /databases 端点的脚本：可设状态码、清单规模与闸门

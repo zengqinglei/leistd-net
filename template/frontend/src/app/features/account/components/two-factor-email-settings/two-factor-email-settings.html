@@ -17,8 +17,8 @@
               t('account.twoFactorEmail.on')
             }}</span>
           }
-          @if (bothMethodsUsable() && status()?.defaultMethod === 'email') {
-            <!-- 两种方式都能用时标出登录先给哪一种；另一种的操作里有"设为默认" -->
+          @if (defaultChoice() && status()?.defaultMethod === 'email') {
+            <!-- 有别的方式可选时标出登录先给哪一种；其他方式的操作里有"设为默认" -->
             <span hlmBadge variant="outline" data-testid="two-factor-email-default">{{
               t('account.twoFactor.default')
             }}</span>
@@ -31,7 +31,7 @@
       @if (status(); as s) {
         @if (s.emailEnabled) {
           <div class="flex shrink-0 flex-wrap gap-2 self-start">
-            @if (bothMethodsUsable() && s.defaultMethod !== 'email') {
+            @if (defaultChoice() && s.defaultMethod !== 'email') {
               <button
                 hlmBtn
                 variant="outline"
@@ -87,6 +87,7 @@
     } @else if (status(); as s) {
       @if (challengeId()) {
         <form
+          #verificationRoot
           class="flex flex-col gap-3"
           novalidate
           data-testid="two-factor-email-confirm-form"
@@ -100,11 +101,16 @@
               [inputId]="codeInputId"
               [label]="t('account.twoFactorEmail.codeLabel')"
               [autofocus]="true"
-              [(value)]="code"
+              [formField]="verificationForm.code"
               (completed)="confirm()"
             />
+            @for (error of verificationForm.code().errors(); track error.kind) {
+              <hlm-field-error [validator]="error.kind">{{
+                error.message ?? t('validation.' + error.kind, error)
+              }}</hlm-field-error>
+            }
             <div class="flex gap-2">
-              <button hlmBtn type="submit" [disabled]="!codeValid() || busy()">
+              <button hlmBtn type="submit" [disabled]="busy()">
                 @if (busy()) {
                   <hlm-spinner class="text-base" data-icon="inline-start" />
                 }
@@ -142,8 +148,16 @@
         </p>
       }
     } @else {
-      <div class="flex justify-center py-6">
-        <hlm-spinner class="text-muted-foreground text-xl" />
+      <div
+        class="flex min-h-20 items-center gap-3"
+        data-testid="initial-loading"
+        aria-hidden="true"
+      >
+        <hlm-skeleton class="size-10 shrink-0" />
+        <div class="flex flex-1 flex-col gap-2">
+          <hlm-skeleton class="h-4 w-40 max-w-full" />
+          <hlm-skeleton class="h-3 w-64 max-w-full" />
+        </div>
       </div>
     }
   </section>
@@ -156,8 +170,11 @@
     [description]="t('account.twoFactorEmail.reauthDescription')"
     [hasPassword]="reauth.hasPassword()"
     [twoFactorEnabled]="reauth.twoFactorEnabled()"
+    [hasPasskeys]="reauth.hasPasskeys()"
+    [(passkeyFailure)]="reauth.passkeyFailure"
     [codeRejected]="reauth.codeRejected()"
     (confirmed)="reauth.confirm($event)"
+    (passkeyRequested)="reauth.confirmWithPasskey()"
     (signInAgain)="reauth.signInAgain()"
   />
 </ng-container>

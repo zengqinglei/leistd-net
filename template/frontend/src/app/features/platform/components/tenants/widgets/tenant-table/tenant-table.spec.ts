@@ -5,13 +5,15 @@ import { ComponentFixture, DeferBlockState, TestBed } from '@angular/core/testin
 import { provideRouter } from '@angular/router';
 import { PaginationState } from '@tanstack/angular-table';
 import { BehaviorSubject } from 'rxjs';
+import { userEvent } from 'vitest/browser';
 
-import { TenantTable } from './tenant-table';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
 //#endif
+import { focusWithKeyboard } from '../../../../../../shared/utils/keyboard-focus.testing';
 import { parkPointer } from '../../../../../../shared/utils/pointer.testing';
 import { TenantOutputDto } from '../../../../dtos/tenant.dto';
+import { TenantTable } from './tenant-table';
 
 /**
  * 租户表格与用户、角色表格共用受控分页与列收纳约定，但各自实现，因此各自用例钉住。
@@ -115,7 +117,7 @@ describe('TenantTable', () => {
     expect(cell).not.toBeNull();
     expect(cell!.textContent).not.toMatch(/\d:\d{2}:\d{2}/);
 
-    cell!.focus();
+    await focusWithKeyboard(cell!);
 
     await expect
       .poll(() => document.querySelector('[role="tooltip"]')?.textContent ?? '')
@@ -160,8 +162,9 @@ describe('TenantTable', () => {
     const triggers = host.querySelectorAll<HTMLElement>('tbody ng-icon[name="lucideEllipsis"]');
 
     async function impersonateItem(index: number): Promise<HTMLButtonElement> {
-      triggers[index].closest('button')!.click();
-      fixture.detectChanges();
+      const trigger = triggers[index].closest('button')!;
+      await userEvent.click(trigger);
+      await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('true');
       await fixture.whenStable();
       // 菜单挂在 document 上的浮层里，不在组件宿主内
       return document
@@ -189,9 +192,9 @@ describe('TenantTable', () => {
     await tableBlock.render(DeferBlockState.Complete);
     await fixture.whenStable();
     const host = fixture.nativeElement as HTMLElement;
-    const trigger = host.querySelector<HTMLElement>('tbody ng-icon[name="lucideEllipsis"]');
-    trigger!.closest('button')!.click();
-    fixture.detectChanges();
+    const trigger = host.querySelector('tbody ng-icon[name="lucideEllipsis"]')!.closest('button')!;
+    await userEvent.click(trigger);
+    await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('true');
     await fixture.whenStable();
     const menu = document.querySelector('[data-slot="dropdown-menu"]');
     expect(menu?.querySelector('ng-icon[name="lucideLogIn"]')).toBeNull();
@@ -301,9 +304,8 @@ describe('TenantTable', () => {
   function expandedStates(): (string | null)[] {
     return expandButtons().map((button) => button.getAttribute('aria-expanded'));
   }
-  it('shows the active row write on its closed action menu without locking other rows', async () => {
+  it('keeps row action menus enabled with stable icons', async () => {
     fixture.componentRef.setInput('canDelete', true);
-    fixture.componentRef.setInput('deletingId', '1');
     fixture.detectChanges();
     for (const block of await fixture.getDeferBlocks())
       await block.render(DeferBlockState.Complete);
@@ -314,10 +316,9 @@ describe('TenantTable', () => {
       ),
     );
     expect(buttons.length).toBe(2);
-    expect(buttons[0].disabled).toBe(true);
-    expect(buttons[0].querySelector('hlm-spinner')).not.toBeNull();
+    expect(buttons[0].disabled).toBe(false);
+    expect(buttons[0].querySelector('hlm-spinner')).toBeNull();
     expect(buttons[1].disabled).toBe(false);
-    fixture.componentRef.setInput('deletingId', null);
     fixture.detectChanges();
     expect(buttons[0].disabled).toBe(false);
   });

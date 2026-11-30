@@ -1,15 +1,17 @@
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { toast } from '@spartan-ng/brain/sonner';
+import { Observable, of, Subject, throwError } from 'rxjs';
 
-import { LoginDevices } from './login-devices';
-import { ConfirmService } from '../../../../core/feedback/confirm-service';
+import { acceptConfirmAction } from '../../../../core/feedback/confirm-action.testing';
+import { ConfirmOptions, ConfirmService } from '../../../../core/feedback/confirm-service';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing';
 //#endif
-import { SettingContextService } from '../../../../core/settings/setting-context-service';
+import { AccountPreferencesService } from '../../../../core/services/account-preferences-service';
 import { UserSessionOutputDto } from '../../../../shared/dtos/account-security.dto';
 import { AccountService } from '../../services/account-service';
+import { LoginDevices } from './login-devices';
 
 import type { MockedObject } from 'vitest';
 
@@ -34,8 +36,10 @@ describe('LoginDevices', () => {
   >;
   let confirmed: boolean;
 
-  async function render(sessions: UserSessionOutputDto[]): Promise<HTMLElement> {
-    account.getSessions.mockReturnValue(of(sessions));
+  async function render(
+    sessions: UserSessionOutputDto[] | Observable<UserSessionOutputDto[]>,
+  ): Promise<HTMLElement> {
+    account.getSessions.mockReturnValue(Array.isArray(sessions) ? of(sessions) : sessions);
     fixture = TestBed.createComponent(LoginDevices);
     fixture.detectChanges();
     await fixture.whenStable();
@@ -55,9 +59,15 @@ describe('LoginDevices', () => {
       imports: [LoginDevices],
       providers: [
         { provide: AccountService, useValue: account },
-        { provide: ConfirmService, useValue: { open: () => Promise.resolve(confirmed) } },
         {
-          provide: SettingContextService,
+          provide: ConfirmService,
+          useValue: {
+            open: (options: ConfirmOptions) =>
+              confirmed ? acceptConfirmAction(options) : Promise.resolve(false),
+          },
+        },
+        {
+          provide: AccountPreferencesService,
           useValue: { timeZone: signal<string | undefined>('UTC'), displayLocale: signal('en') },
         },
         //#if (IncludeLocalization)
@@ -66,6 +76,31 @@ describe('LoginDevices', () => {
       ],
     });
   });
+
+  it('shows a skeleton until the first device snapshot arrives', async () => {
+    const response = new Subject<UserSessionOutputDto[]>();
+    const host = await render(response);
+    expect(host.querySelector('[data-testid="initial-loading"] hlm-skeleton')).not.toBeNull();
+    response.next([session({})]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="initial-loading"]')).toBeNull();
+    expect(host.querySelector('[data-testid="session-row"]')).not.toBeNull();
+  });
+
+  it.each([{ sessions: [] }, { sessions: [session({})] }])(
+    'retains a loaded snapshot and toasts on refresh failure',
+    async ({ sessions }) => {
+      const host = await render(sessions);
+      const before = host.textContent;
+      const notify = vi.spyOn(toast, 'error').mockImplementation(() => '');
+      account.getSessions.mockReturnValue(throwError(() => new Error('offline')));
+      fixture.componentInstance.reload();
+      fixture.detectChanges();
+      expect(host.textContent).toBe(before);
+      expect(notify).toHaveBeenCalledOnce();
+    },
+  );
 
   it('marks the current device with no sign-out button; other devices can sign out', async () => {
     const host = await render([
@@ -128,7 +163,18 @@ describe('LoginDevices', () => {
     expect(account.revokeOtherSessions).toHaveBeenCalledTimes(1);
     expect(host.querySelectorAll('[data-testid="session-row"]').length).toBe(1);
   });
-  it('disables the trigger during confirmation and restores it on cancellation', async () => {
+  it('retains a device and leaves request errors to the confirmation', async () => {
+    account.revokeSession.mockReturnValue(throwError(() => new Error('Conflict')));
+    const notify = vi.spyOn(toast, 'error').mockImplementation(() => '');
+    const host = await render([session({ id: 'phone', isCurrent: false })]);
+    host.querySelector<HTMLButtonElement>('[data-testid="revoke-session"]')!.click();
+    await fixture.whenStable();
+    expect(account.revokeSession).toHaveBeenCalledOnce();
+    expect(host.querySelectorAll('[data-testid="session-row"]')).toHaveLength(1);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('keeps the trigger unchanged and prevents duplicate confirmations', async () => {
     let answer!: (value: boolean) => void;
     const confirmation = vi
       .spyOn(TestBed.inject(ConfirmService), 'open')
@@ -140,8 +186,8 @@ describe('LoginDevices', () => {
     fixture.detectChanges();
     try {
       expect(confirmation).toHaveBeenCalledOnce();
-      expect(button.disabled).toBe(true);
-      expect(button.querySelector('hlm-spinner')).not.toBeNull();
+      expect(button.disabled).toBe(false);
+      expect(button.querySelector('hlm-spinner')).toBeNull();
     } finally {
       answer(false);
       await fixture.whenStable();

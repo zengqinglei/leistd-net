@@ -12,6 +12,7 @@ import {
 import { TranslocoDirective } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
+// prettier-ignore
 import {
   lucideArrowUpDown,
   lucideBan,
@@ -37,6 +38,7 @@ import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
+import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
@@ -47,12 +49,24 @@ import {
   SortingState,
 } from '@tanstack/angular-table';
 
+import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+//#if (!TenantWorkspace)
 import { AuthService } from '../../../../../../core/services/auth-service';
-import { SettingContextService } from '../../../../../../core/settings/setting-context-service';
+//#endif
+//#if (TenantWorkspace)
+import { WorkspaceContextService } from '../../../../../../core/services/workspace-context-service';
+//#endif
 import {
   type ReadonlyListItem,
   ReadonlyListPopover,
 } from '../../../../../../shared/components/readonly-list-popover/readonly-list-popover';
+//#if (LocalIdentity)
+import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
+//#endif
+import {
+  TableLoading,
+  TableLoadingBody,
+} from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
 import { StatusDot } from '../../../../../../shared/directives/status-dot';
@@ -89,11 +103,17 @@ type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
 @Component({
   selector: 'app-user-table',
   imports: [
+    ...HlmEmptyImports,
     NgTemplateOutlet,
     ColumnValue,
     ReadonlyListPopover,
     StatusDot,
+    //#if (LocalIdentity)
+    StatusBadge,
+    //#endif
     TableFit,
+    TableLoading,
+    TableLoadingBody,
     AppDate,
     AppNumber,
     NgIcon,
@@ -136,17 +156,27 @@ type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class UserTable {
+  isPlatformAccount(_user: UserManagementOutputDto): boolean {
+    //#if (TenantWorkspace)
+    return !!_user.homeUserId;
+    //#else
+    return false;
+    //#endif
+  }
+
+  //#if (TenantWorkspace)
+  private readonly workspaceContext = inject(WorkspaceContextService);
+  //#endif
+  //#if (!TenantWorkspace)
   private readonly authService = inject(AuthService);
+  //#endif
   // 统一按展示时区渲染，避免同一时刻在不同页面显示成不同时间。
-  protected readonly displayTimeZone = inject(SettingContextService).timeZone;
-  protected readonly displayLocale = inject(SettingContextService).displayLocale;
+  protected readonly displayTimeZone = inject(AccountPreferencesService).timeZone;
+  protected readonly displayLocale = inject(AccountPreferencesService).displayLocale;
   //#if (!IncludeLocalization)
   protected readonly t = englishText(ENGLISH);
   //#endif
 
-  readonly deletingId = input<string | null>(null);
-  readonly activationId = input<string | null>(null);
-  readonly unlockingId = input<string | null>(null);
   readonly resettingTwoFactorId = input<string | null>(null);
   readonly users = input<UserManagementOutputDto[]>([]);
   readonly totalCount = input(0);
@@ -339,11 +369,19 @@ export class UserTable {
 
   /** 当前登录者本人：不能停用或删除自己（服务端同样拒绝）。 */
   isSelf(user: UserManagementOutputDto): boolean {
+    //#if (TenantWorkspace)
+    return user.id === this.workspaceContext.actorId();
+    //#else
     return user.id === this.authService.currentUser()?.id;
+    //#endif
   }
 
   isOtherSuperAdmin(user: UserManagementOutputDto): boolean {
+    //#if (TenantWorkspace)
+    return user.isSuperAdmin && user.id !== this.workspaceContext.actorId();
+    //#else
     return user.isSuperAdmin && user.id !== this.authService.currentUser()?.id;
+    //#endif
   }
 
   /** 他人查看内置超管行时，菜单内原因说明的元素 id，供被禁用的菜单项 aria-describedby 引用；其他行为 null。 */
@@ -393,6 +431,11 @@ const ENGLISH: Record<string, string> = {
   'users.tooltip.selfNoDisable': "You can't disable your own account",
   'users.tooltip.selfNoResetTwoFactor': 'Manage your own in Personal settings',
   'users.tooltip.selfNoDelete': "You can't delete your own account",
+  //#if (TenantWorkspace)
+  'users.platformBadge': 'Platform',
+  'users.platformReason':
+    'Credentials are managed by the home account. Remove access from tenant management in the platform console.',
+  //#endif
   'users.tooltip.superAdminNoManage':
     'Only the built-in super administrator can do this to their own account',
   'common.delete': 'Delete',

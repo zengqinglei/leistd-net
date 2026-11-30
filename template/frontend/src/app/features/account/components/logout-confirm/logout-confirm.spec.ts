@@ -1,15 +1,18 @@
 //#if (OpenIddictServer)
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { isObservable, Observable, of, Subject, throwError } from 'rxjs';
 
-import { LogoutConfirm } from './logout-confirm';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing';
 //#endif
+import { FullPageNavigationService } from '../../../../core/routing/full-page-navigation-service';
 import { AuthService } from '../../../../core/services/auth-service';
 import { LogoutConfirmationOutputDto } from '../../dtos/account.dto';
 import { AccountService } from '../../services/account-service';
+import { LogoutConfirm } from './logout-confirm';
+
+import type { MockInstance } from 'vitest';
 
 /**
  * 依赖方发起退出的确认页。
@@ -20,20 +23,25 @@ import { AccountService } from '../../services/account-service';
 describe('LogoutConfirm', () => {
   let fixture: ComponentFixture<LogoutConfirm>;
   let getLogoutConfirmation: ReturnType<typeof vi.fn>;
-
-  let submitted: HTMLFormElement[];
+  let post: MockInstance<FullPageNavigationService['post']>;
 
   async function render(
     query: Record<string, string>,
-    response: LogoutConfirmationOutputDto | Error,
+    response: LogoutConfirmationOutputDto | Error | Observable<LogoutConfirmationOutputDto>,
   ): Promise<void> {
     getLogoutConfirmation = vi
       .fn()
-      .mockReturnValue(response instanceof Error ? throwError(() => response) : of(response));
+      .mockReturnValue(
+        response instanceof Error
+          ? throwError(() => response)
+          : isObservable(response)
+            ? response
+            : of(response),
+      );
     TestBed.configureTestingModule({
       imports: [LogoutConfirm],
       providers: [
-        provideRouter([]),
+        provideRouter([{ path: 'auth/logout-expired', children: [] }]),
         //#if (IncludeLocalization)
         ...provideTranslocoTesting(['en']),
         //#endif
@@ -45,6 +53,9 @@ describe('LogoutConfirm', () => {
         },
       ],
     });
+    post = vi
+      .spyOn(TestBed.inject(FullPageNavigationService), 'post')
+      .mockImplementation(() => undefined);
     fixture = TestBed.createComponent(LogoutConfirm);
     await fixture.whenStable();
   }
@@ -52,27 +63,14 @@ describe('LogoutConfirm', () => {
   const element = (testId: string) =>
     (fixture.nativeElement as HTMLElement).querySelector(`[data-testid="${testId}"]`);
 
-  beforeEach(() => {
-    submitted = [];
-    vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(function (
-      this: HTMLFormElement,
-    ) {
-      submitted.push(this);
-    });
-  });
-
-  afterEach(() => {
-    fixture?.destroy();
-    document.querySelectorAll('form[action="/connect/logout"]').forEach((form) => form.remove());
-    vi.restoreAllMocks();
-  });
+  afterEach(() => fixture?.destroy());
 
   it('posts the confirmation with its antiforgery token back to the end session endpoint', async () => {
     await render(
       { request_uri: 'urn:request', confirmation: 'protected' },
       {
         isValid: true,
-        applicationName: 'CRM',
+        applicationName: 'BILLING',
         antiforgeryFieldName: '__RequestVerificationToken',
         antiforgeryToken: 'csrf-token',
       },
@@ -82,21 +80,25 @@ describe('LogoutConfirm', () => {
 
     (element('logout-confirm-submit') as HTMLButtonElement).click();
 
-    expect(submitted).toHaveLength(1);
-    const form = submitted[0];
-    expect(form.method).toBe('post');
-    expect(form.getAttribute('action')).toBe('/connect/logout');
-    expect(Object.fromEntries(new FormData(form))).toEqual({
+    expect(post).toHaveBeenCalledExactlyOnceWith('/connect/logout', {
       request_uri: 'urn:request',
       confirmation: 'protected',
       __RequestVerificationToken: 'csrf-token',
     });
   });
 
-  it('offers no confirmation when the request is no longer valid', async () => {
+  // 首次加载：骨架占住说明文字的位置，不放 spinner
+  it('shows a text skeleton while the request is checked', async () => {
+    await render({ request_uri: 'urn:request', confirmation: 'protected' }, new Subject());
+
+    expect(element('logout-confirm-loading')).not.toBeNull();
+    expect((fixture.nativeElement as HTMLElement).querySelector('hlm-spinner')).toBeNull();
+  });
+
+  it('sends expired confirmation to the Identity sign-out recovery page', async () => {
     await render({ request_uri: 'urn:request', confirmation: 'stale' }, { isValid: false });
 
-    expect(element('logout-confirm-invalid')).not.toBeNull();
+    expect(TestBed.inject(Router).url).toBe('/auth/logout-expired');
     expect(element('logout-confirm-submit')).toBeNull();
   });
 
@@ -104,7 +106,7 @@ describe('LogoutConfirm', () => {
     await render({ request_uri: 'urn:request', confirmation: 'protected' }, new Error('offline'));
 
     expect(element('logout-confirm-failed')).not.toBeNull();
-    expect(element('logout-confirm-invalid')).toBeNull();
+    expect(TestBed.inject(Router).url).not.toBe('/auth/logout-expired');
     expect(element('logout-confirm-submit')).toBeNull();
 
     getLogoutConfirmation.mockReturnValue(
@@ -121,7 +123,7 @@ describe('LogoutConfirm', () => {
     await render({ confirmation: 'protected' }, { isValid: true });
 
     expect(getLogoutConfirmation).not.toHaveBeenCalled();
-    expect(element('logout-confirm-invalid')).not.toBeNull();
+    expect(TestBed.inject(Router).url).toBe('/auth/logout-expired');
   });
 
   it('stays signed in when cancelled', async () => {
@@ -134,7 +136,7 @@ describe('LogoutConfirm', () => {
     (element('logout-confirm-cancel') as HTMLButtonElement).click();
 
     expect(navigate).toHaveBeenCalledWith('/');
-    expect(submitted).toHaveLength(0);
+    expect(post).not.toHaveBeenCalled();
   });
 });
 //#endif

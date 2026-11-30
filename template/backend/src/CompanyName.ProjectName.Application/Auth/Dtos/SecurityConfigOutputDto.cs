@@ -3,8 +3,14 @@ namespace CompanyName.ProjectName.Application.Auth.Dtos;
 /// <summary>当前租户的注册摘要，匿名可读：登录页、注册页、首页据此决定是否给出注册入口与验证方式。</summary>
 public record SecurityConfigOutputDto
 {
+    /// <summary>租户是否提供较长的会话档位。</summary>
+    public bool AllowKeepSignedIn { get; init; }
+
     /// <summary>是否开放自助注册。</summary>
     public bool RegistrationEnabled { get; init; }
+
+    /// <summary>部署配置了通行密钥的依赖方：登录页据此给出"用通行密钥登录"与条件式自动填充。</summary>
+    public bool PasskeysAvailable { get; init; }
 #if (Email)
 
     /// <summary>注册时是否要求邮箱验证。</summary>

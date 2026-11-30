@@ -1,5 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import {
+  ElementRef,
   afterNextRender,
   ChangeDetectionStrategy,
   Component,
@@ -12,19 +13,20 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { maxLength, FormField, form, required, pattern } from '@angular/forms/signals';
 //#if (IncludeLocalization)
-import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
+import { TranslocoDirective } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
-  lucideArrowLeft,
+  lucideFingerprint,
   lucideKeyRound,
   lucideMail,
   lucideShieldCheck,
   lucideSmartphone,
 } from '@ng-icons/lucide';
-import { toast } from '@spartan-ng/brain/sonner';
 import { HlmButton } from '@spartan-ng/helm/button';
+import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
@@ -35,20 +37,30 @@ import {
   ApplicationHttpError,
   applicationErrorMessage,
 } from '../../../../core/errors/application-http-error';
+import { injectFormSubmission } from '../../../../core/validation/form-submission';
+import { getPasskey, passkeySupport } from '../../../../core/webauthn/webauthn';
+import {
+  classifyWebAuthnError,
+  isWebAuthnError,
+  WebAuthnFailure,
+} from '../../../../core/webauthn/webauthn-error';
 import { OtpCodeInput } from '../../../../shared/components/otp-code-input/otp-code-input';
-import { SessionLoginOutputDto, TwoFactorMethod } from '../../../../shared/dtos/auth.dto';
+import { TwoFactorMethod } from '../../../../shared/dtos/auth.dto';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
-import { TwoFactorLoginInputDto } from '../../dtos/account.dto';
+import { TwoFactorLoginInputDto, TwoFactorLoginOutputDto } from '../../dtos/account.dto';
 import { AccountService } from '../../services/account-service';
 //#if (Email)
 import { resendCountdown } from '../../utils/resend-countdown';
 //#endif
 
-/** 登录第二步：第一步交来的凭据、本人此刻能用的方式与默认方式。 */
+/**
+ * 登录第二步：本人此刻能用的方式与默认方式。待完成的登录本身由服务端的 HttpOnly 临时 Cookie 表明，
+ * 页面脚本拿不到、也不需要它。
+ */
 export interface TwoFactorPrompt {
-  token: string;
+  rememberDeviceDays?: number;
   /** 能用的方式，按系统顺序，恢复码在最后。 */
   methods: TwoFactorMethod[];
   /** 直接给出的方式。 */
@@ -57,56 +69,59 @@ export interface TwoFactorPrompt {
   maskedEmail: string | null;
 }
 
-/** 从第一步（密码或外部登录）的结果里取出第二步；不需要第二步时为 null。 */
-export function twoFactorPromptOf(
-  result: SessionLoginOutputDto | null | undefined,
-): TwoFactorPrompt | null {
-  if (!result?.requiresTwoFactor || !result.twoFactorToken) {
-    return null;
-  }
-
-  const methods: TwoFactorMethod[] = result.twoFactorMethods?.length
-    ? result.twoFactorMethods
+/** 从待完成登录的上下文取出第二步。 */
+export function twoFactorPromptOf(context: TwoFactorLoginOutputDto): TwoFactorPrompt {
+  const methods: TwoFactorMethod[] = context.twoFactorMethods.length
+    ? context.twoFactorMethods
     : ['authenticator'];
   return {
-    token: result.twoFactorToken,
     methods,
-    defaultMethod: result.defaultTwoFactorMethod ?? methods[0],
-    maskedEmail: result.maskedEmail ?? null,
+    defaultMethod: context.defaultTwoFactorMethod ?? methods[0],
+    maskedEmail: context.maskedEmail ?? null,
+    rememberDeviceDays: context.rememberDeviceDays,
   };
 }
 
+/**
+ * 离开第二步：本人选择返回（`back`）；待完成的登录已到期（`expired`，可能是另一个标签页已经完成了它）；
+ * 账号此刻不能登录（`ended`，锁定或停用）。后两种带上服务端给出的原因（已本地化）。
+ */
+export type TwoFactorExit = { reason: 'back' } | { reason: 'expired' | 'ended'; message: string };
+
 const INPUT_IDS: Record<TwoFactorMethod, string> = {
+  passkey: 'two-factor-passkey',
   authenticator: 'two-factor-code',
   email: 'two-factor-email-code',
   recoveryCode: 'two-factor-recovery-code',
 };
 const ERROR_ID = 'two-factor-error';
-//#if (Email)
 
-/** 这次第二步已经无法继续的错误：发码遇到它们时回到密码那一步，其余就地说明。 */
+/** 这次第二步已经无法继续的错误：遇到它们回到密码那一步，其余就地说明、可以重试。 */
 const SECOND_STEP_ENDED: ReadonlySet<string> = new Set([
   API_ERROR_CODES.twoFactorChallengeExpired,
   API_ERROR_CODES.userLockedOut,
   API_ERROR_CODES.userTemporarilyLockedOut,
   API_ERROR_CODES.userDisabled,
 ]);
-//#endif
 const REUSE_HINT_ID = 'two-factor-code-reuse-hint';
 
 /** 各方式在"换一种验证方式"列表里的图标。 */
 const METHOD_ICONS: Record<TwoFactorMethod, string> = {
+  passkey: 'lucideFingerprint',
   authenticator: 'lucideSmartphone',
   email: 'lucideMail',
   recoveryCode: 'lucideKeyRound',
 };
 
 /**
- * 登录第二步：直接给出默认方式（本人首选，否则按 身份验证器 → 邮箱验证码 的顺序），不先让本人选；
- * 通过后由登录页建立会话上下文，凭据过期或次数用完时回到密码那一步。
+ * 登录第二步：直接给出默认方式（本人首选，否则按 通行密钥 → 身份验证器 → 邮箱验证码 的顺序），不先让本人选；
+ * 通过后由宿主页（第二步页）建立会话上下文；待完成的登录到期或次数用完时交给宿主页处理。
  *
  * 换方式的入口在下方：只有一种备选时直接写明（如"改用恢复码"），两种以上时折叠成"换一种验证方式"，
  * 展开后列出其余方式，恢复码在最后。邮箱验证码在用到时才发：默认就是它，或本人切换过来。
+ *
+ * 通行密钥只给一个按钮，本人点了才调起浏览器（不自动弹出：浏览器要求用户手势，也不该一进来就弹系统对话框）；
+ * 每次点击重新取一份断言选项。没通过、本人取消或这次仪式已失效时就地说明，可以再点一次或换一种方式。
  *
  * 码不对时就地说明（服务端给出的原因，例如同一个码刚用过、要等下一个），清空输入并把焦点放回去；
  * 说明留到本人开始重输。输满 6 位自动提交，同一个码只交一次。
@@ -114,9 +129,10 @@ const METHOD_ICONS: Record<TwoFactorMethod, string> = {
 @Component({
   selector: 'app-two-factor-challenge',
   // prettier-ignore
-  imports: [
+  imports: [FormField,
     NgIcon,
     HlmButton,
+    HlmCheckbox,
     ...HlmFieldImports,
     HlmInput,
     HlmSpinner,
@@ -127,7 +143,7 @@ const METHOD_ICONS: Record<TwoFactorMethod, string> = {
   ],
   providers: [
     provideIcons({
-      lucideArrowLeft,
+      lucideFingerprint,
       lucideKeyRound,
       lucideMail,
       lucideShieldCheck,
@@ -138,33 +154,63 @@ const METHOD_ICONS: Record<TwoFactorMethod, string> = {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TwoFactorChallenge {
+  private readonly verificationRoot =
+    viewChild.required<ElementRef<HTMLElement>>('verificationRoot');
   private readonly accountService = inject(AccountService);
   private readonly document = inject(DOCUMENT);
   private readonly injector = inject(Injector);
   private readonly codeInput = viewChild(OtpCodeInput);
-  //#if (IncludeLocalization)
-  private readonly transloco = inject(TranslocoService);
-  //#else
+  //#if (!IncludeLocalization)
   protected readonly t = englishText(ENGLISH);
   //#endif
 
-  /** 第一步交来的第二步。 */
+  /** 待完成登录的可用方式。 */
   readonly prompt = input.required<TwoFactorPrompt>();
+  /**
+   * 宿主页正在收尾（读当前用户、建立会话上下文或整页离开）。`completed` 不等收尾完成：
+   * 本组件的验证请求一回来就复位，没有这一项的话，按钮会在页面跳走前恢复可点。
+   */
+  readonly finishing = input(false);
   /** 第二步通过，会话已下发。 */
   readonly completed = output<void>();
-  /** 回到密码那一步（用户选择返回，或凭据已失效）。 */
-  readonly cancelled = output<void>();
+  /** 离开第二步（本人选择返回，或这次第二步已经无法继续），带上原因。 */
+  readonly cancelled = output<TwoFactorExit>();
 
   /** 当前用的方式；换了一次第二步时回到它的默认方式。 */
   protected readonly method = linkedSignal(() => this.prompt().defaultMethod);
+  protected readonly rememberDevice = signal(false);
+  protected readonly rememberDeviceDays = computed(() => {
+    const method = this.method();
+    return method === 'authenticator' || method === 'passkey'
+      ? (this.prompt().rememberDeviceDays ?? 0)
+      : 0;
+  });
+  private readonly rememberDeviceInput = computed(() =>
+    this.rememberDeviceDays() > 0 && this.rememberDevice() ? { rememberDevice: true } : {},
+  );
   /** 其余能换的方式，按系统顺序。 */
   protected readonly alternatives = computed(() =>
     this.prompt().methods.filter((method) => method !== this.method()),
   );
   /** 两种以上备选时，"换一种验证方式"列表是否展开。 */
   protected readonly showAlternatives = signal(false);
-  protected readonly value = signal('');
+  private readonly submitForm = injectFormSubmission();
+  private readonly verificationModel = signal({ value: '' });
+  readonly verificationForm = form(this.verificationModel, (path) => {
+    maxLength(path.value, 64);
+    required(path.value);
+    pattern(path.value, /^\d{6}$/, {
+      when: () => this.method() !== 'recoveryCode',
+      error: { kind: 'otpCode' },
+    });
+  });
+  protected readonly value = this.verificationForm.value().value;
+  /** 本组件的验证请求在途。 */
   protected readonly submitting = signal(false);
+  /** 验证请求在途或登录页收尾中：提交入口禁用并显示加载。 */
+  protected readonly busy = computed(
+    () => this.submitting() || this.verificationForm().submitting() || this.finishing(),
+  );
   /** 码被拒或发不出码的原因（服务端已本地化），显示在输入框下方。 */
   protected readonly error = signal<string | null>(null);
   /** 被拒的是码本身（不是方式不能用）。 */
@@ -177,6 +223,11 @@ export class TwoFactorChallenge {
   protected readonly sendingEmail = signal(false);
   protected readonly resend = resendCountdown();
   //#endif
+
+  /** 通行密钥在浏览器这一侧没成（本人取消或认证器失败）：按归类给出说明，不显示浏览器原文。 */
+  protected readonly passkeyFailure = signal<WebAuthnFailure | null>(null);
+  /** 浏览器此刻能不能用通行密钥（不支持或不在安全上下文时按钮不可用，并说明原因）。 */
+  protected readonly passkeySupport = passkeySupport();
 
   protected readonly inputIds = INPUT_IDS;
   protected readonly methodIcons = METHOD_ICONS;
@@ -193,15 +244,6 @@ export class TwoFactorChallenge {
     }
     return this.showReuseHint() ? `${ERROR_ID} ${REUSE_HINT_ID}` : ERROR_ID;
   });
-
-  protected readonly canSubmit = computed(() => {
-    const value = this.value().replace(/\s/g, '');
-    if (this.submitting()) {
-      return false;
-    }
-
-    return this.method() === 'recoveryCode' ? value.length >= 8 : /^\d{6}$/.test(value);
-  });
   //#if (Email)
 
   constructor() {
@@ -214,6 +256,18 @@ export class TwoFactorChallenge {
   }
   //#endif
 
+  /** 展开其余方式：按钮随之换成列表，焦点落到列表第一项，读屏与键盘不会落到页面顶部。 */
+  protected expandAlternatives(): void {
+    this.showAlternatives.set(true);
+    afterNextRender(
+      () =>
+        this.document
+          .querySelector<HTMLElement>('[data-testid="two-factor-methods"] button')
+          ?.focus(),
+      { injector: this.injector },
+    );
+  }
+
   /** 换到另一种方式：清掉输入与说明，收起列表，焦点落到新方式的输入框。 */
   protected selectMethod(method: TwoFactorMethod): void {
     this.method.set(method);
@@ -221,6 +275,7 @@ export class TwoFactorChallenge {
     this.setValue('');
     this.error.set(null);
     this.codeRejected.set(false);
+    this.passkeyFailure.set(null);
     //#if (Email)
     if (method === 'email' && !this.emailSent()) {
       void this.sendEmailCode();
@@ -229,12 +284,8 @@ export class TwoFactorChallenge {
     this.focusInput();
   }
 
-  protected onInput(event: Event): void {
-    this.onValueChange((event.target as HTMLInputElement).value);
-  }
-
   protected onValueChange(value: string): void {
-    this.setValue(value);
+    this.submittedValue = null;
     // 清空不算改动：被拒后由本组件清空，说明要留到本人开始重输
     if (value.length > 0) {
       this.error.set(null);
@@ -252,9 +303,7 @@ export class TwoFactorChallenge {
     this.sendingEmail.set(true);
     this.error.set(null);
     try {
-      const result = await lastValueFrom(
-        this.accountService.sendTwoFactorEmailCode(this.prompt().token),
-      );
+      const result = await lastValueFrom(this.accountService.sendTwoFactorEmailCode());
       this.emailSent.set(true);
       this.resend.start(result.retryAfterSeconds);
     } catch (error) {
@@ -272,60 +321,112 @@ export class TwoFactorChallenge {
   //#endif
 
   protected async submit(): Promise<void> {
-    if (!this.canSubmit() || this.value() === this.submittedValue) {
+    await this.submitForm(
+      this.verificationForm,
+      this.verificationRoot().nativeElement,
+      async () => {
+        if (this.finishing() || this.submitting() || this.value() === this.submittedValue) {
+          return;
+        }
+
+        this.submittedValue = this.value();
+        try {
+          await lastValueFrom(this.accountService.completeTwoFactorLogin(this.loginInput()));
+          this.completed.emit();
+        } catch (error) {
+          const code = error instanceof ApplicationHttpError ? error.code : undefined;
+          // 只有这次第二步已经无法继续（凭据过期、账号锁定或停用）才回到密码那一步
+          if (code !== undefined && SECOND_STEP_ENDED.has(code)) {
+            this.leave(error);
+            return;
+          }
+
+          // 凭据拒绝仍清空重输；其余可定位字段交共同入口，且允许用同一码重试。
+          if (
+            code !== API_ERROR_CODES.twoFactorCodeInvalid &&
+            error instanceof ApplicationHttpError &&
+            error.details.some((item) => item.field && item.detail)
+          ) {
+            this.submittedValue = null;
+            throw error;
+          }
+          this.error.set(applicationErrorMessage(error));
+          if (code === API_ERROR_CODES.twoFactorCodeInvalid) {
+            // 码不对：清空重输
+            this.codeRejected.set(true);
+            this.setValue('');
+            this.focusInput();
+            return;
+          }
+
+          // 方式此刻不能用、邮箱码已失效、网络错误或服务端故障：挑战仍有效，就地说明，同一个码也可以再提交一次
+          this.submittedValue = null;
+          this.focusInput();
+        }
+      },
+      undefined,
+      { code: this.verificationForm.value, recoveryCode: this.verificationForm.value },
+    );
+  }
+
+  /** 用通行密钥完成第二步：本人点击后取断言选项、调起浏览器，再交回断言。 */
+  protected async verifyWithPasskey(): Promise<void> {
+    if (this.busy() || this.passkeySupport !== 'supported') {
       return;
     }
 
     this.submitting.set(true);
-    this.submittedValue = this.value();
+    this.error.set(null);
+    this.passkeyFailure.set(null);
     try {
-      await lastValueFrom(this.accountService.completeTwoFactorLogin(this.loginInput()));
+      const { options } = await lastValueFrom(this.accountService.beginTwoFactorPasskey());
+      const passkey = await getPasskey(options);
+      await lastValueFrom(
+        this.accountService.completeTwoFactorLogin({ passkey, ...this.rememberDeviceInput() }),
+      );
       this.completed.emit();
     } catch (error) {
       const code = error instanceof ApplicationHttpError ? error.code : undefined;
-      if (
-        code === API_ERROR_CODES.twoFactorCodeInvalid ||
-        code === API_ERROR_CODES.twoFactorMethodUnavailable
-      ) {
-        this.error.set(applicationErrorMessage(error));
-        this.codeRejected.set(code === API_ERROR_CODES.twoFactorCodeInvalid);
-        this.setValue('');
-        this.focusInput();
+      if (code !== undefined && SECOND_STEP_ENDED.has(code)) {
+        this.leave(error);
         return;
       }
-      this.leave(error);
+      if (isWebAuthnError(error)) {
+        this.passkeyFailure.set(classifyWebAuthnError(error));
+      } else {
+        // 没通过、这次仪式已失效（再点一次即换一份选项）、方式此刻不能用、网络问题：挑战仍有效，就地说明
+        this.error.set(applicationErrorMessage(error));
+      }
+      this.focusInput();
     } finally {
       this.submitting.set(false);
     }
   }
 
   private loginInput(): TwoFactorLoginInputDto {
-    const token = this.prompt().token;
-    const value = this.value().trim();
+    const value = this.value();
     switch (this.method()) {
       case 'recoveryCode':
-        return { token, recoveryCode: value };
+        return { recoveryCode: value };
       //#if (Email)
       case 'email':
-        return { token, emailCode: value.replace(/\s/g, '') };
+        return { emailCode: value.replace(/\s/g, '') };
       //#endif
       default:
-        return { token, code: value.replace(/\s/g, '') };
+        return { code: value.replace(/\s/g, ''), ...this.rememberDeviceInput() };
     }
   }
 
-  // 凭据过期、次数用完或账号被锁：这一步已经无法继续，回到密码那一步，原因随 toast 带过去
+  // 待完成的登录已到期（含次数用完）或账号被锁：这一步已经无法继续，交给宿主页决定去哪里并提示原因。
+  // 到期可能是另一个标签页已经完成了这次登录，宿主页先确认是否已登录
   private leave(error: unknown): void {
-    //#if (IncludeLocalization)
-    toast.error(this.transloco.translate('account.login.loginFailed'), {
-      description: applicationErrorMessage(error),
+    const expired =
+      error instanceof ApplicationHttpError &&
+      error.code === API_ERROR_CODES.twoFactorChallengeExpired;
+    this.cancelled.emit({
+      reason: expired ? 'expired' : 'ended',
+      message: applicationErrorMessage(error),
     });
-    //#else
-    toast.error(this.t('account.login.loginFailed'), {
-      description: applicationErrorMessage(error),
-    });
-    //#endif
-    this.cancelled.emit();
   }
 
   private setValue(value: string): void {
@@ -349,15 +450,33 @@ export class TwoFactorChallenge {
 
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
-  'account.login.loginFailed': 'Sign-in failed',
   'account.twoFactorLogin.title': 'Two-factor authentication',
   'account.twoFactorLogin.codeHint': 'Enter the 6-digit code from your authenticator app.',
   'account.twoFactorLogin.recoveryHint': 'Enter one of the recovery codes you saved.',
   'account.twoFactorLogin.codeLabel': 'Verification code',
   'account.twoFactorLogin.recoveryLabel': 'Recovery code',
+  'account.twoFactorLogin.rememberDevice':
+    'Skip two-step verification on this device for {{days}} days',
   'account.twoFactorLogin.submit': 'Verify',
-  'account.twoFactorLogin.useRecovery': "Can't use your authenticator? Use a recovery code",
-  'account.twoFactorLogin.useCode': 'Use an authenticator code instead',
+  'account.twoFactorLogin.useRecovery': 'Use a recovery code',
+  'account.twoFactorLogin.useCode': 'Use authenticator app',
+  'account.twoFactorLogin.usePasskey': 'Use a passkey',
+  'account.twoFactorLogin.passkeyHint': 'Use your passkey to finish signing in.',
+  'account.twoFactorLogin.passkeySubmit': 'Use passkey',
+  'account.twoFactorLogin.passkeyCancelled':
+    'The passkey request was cancelled. Try again when ready.',
+  'account.twoFactorLogin.passkeyFailed':
+    "The passkey couldn't be used. Try again, or try another way.",
+  'account.twoFactorLogin.passkeyUnsupported':
+    "This browser can't use passkeys here. Try another way.",
+  'account.twoFactorLogin.otherMethods': 'Try another way',
+  'account.twoFactorLogin.otherMethodsLabel': 'Other verification methods',
+  'account.twoFactorLogin.methods.passkey.name': 'Passkey',
+  'account.twoFactorLogin.methods.passkey.hint': 'Use your fingerprint, face or screen lock',
+  'account.twoFactorLogin.methods.authenticator.name': 'Authenticator app',
+  'account.twoFactorLogin.methods.authenticator.hint': 'Enter the 6-digit code from the app',
+  'account.twoFactorLogin.methods.recoveryCode.name': 'Recovery code',
+  'account.twoFactorLogin.methods.recoveryCode.hint': 'Use one of the codes you saved',
   // 输入框标签的三元式在两种形态下都在：不随邮件能力裁剪
   'account.twoFactorLogin.emailLabel': 'Email verification code',
   //#if (Email)
@@ -366,15 +485,9 @@ const ENGLISH: Record<string, string> = {
   'account.twoFactorLogin.emailSending': 'Sending a code to {{email}}…',
   'account.twoFactorLogin.resend': 'Resend code',
   'account.twoFactorLogin.resendIn': 'Resend in {{seconds}}s',
-  'account.twoFactorLogin.useEmail': 'Use a code sent to your email instead',
-  'account.twoFactorLogin.otherMethods': 'Try another way',
-  'account.twoFactorLogin.otherMethodsLabel': 'Other verification methods',
-  'account.twoFactorLogin.methods.authenticator.name': 'Authenticator app',
-  'account.twoFactorLogin.methods.authenticator.hint': 'Enter the 6-digit code from the app',
+  'account.twoFactorLogin.useEmail': 'Use an email code',
   'account.twoFactorLogin.methods.email.name': 'Email verification code',
   'account.twoFactorLogin.methods.email.hint': 'Send a code to {{email}}',
-  'account.twoFactorLogin.methods.recoveryCode.name': 'Recovery code',
-  'account.twoFactorLogin.methods.recoveryCode.hint': 'Use one of the codes you saved',
   //#endif
   'account.twoFactorLogin.back': 'Back to sign in',
   'common.twoFactorCodeReuseHint': 'If you just used this code, wait for a new one.',

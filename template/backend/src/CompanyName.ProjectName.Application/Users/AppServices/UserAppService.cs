@@ -1,21 +1,30 @@
+#if (TenantWorkspace && !LocalIdentity)
+using CompanyName.ProjectName.Application.Shared;
+#endif
 using Leistd.Data.Querying;
 using Leistd.UnitOfWork.Attributes;
 using CompanyName.ProjectName.Domain.Users.Errors;
 using CompanyName.ProjectName.Application.OperationRecords.Provider;
 using CompanyName.ProjectName.Domain.Users.DomainServices;
 #if (RemoteTokenAuth)
+using CompanyName.ProjectName.Application.Initialization;
+using CompanyName.ProjectName.Application.Settings.Preferences;
+using CompanyName.ProjectName.Domain.Users.Abstractions;
+using Leistd.Auditing.Abstractions;
+using Leistd.Data.Filters;
 using CompanyName.ProjectName.Domain.Users.ValueObjects;
 using Leistd.MultiTenancy.Context;
 #endif
 using Leistd.UnitOfWork;
 #if (LocalIdentity)
+using CompanyName.ProjectName.Domain.Auth.DomainServices;
 using CompanyName.ProjectName.Application.Auth.Events;
 using CompanyName.ProjectName.Application.Auth.Policies;
 using CompanyName.ProjectName.Application.Auth.Sessions;
 using CompanyName.ProjectName.Application.Auth.SecurityAlerts;
 using Leistd.EventBus.Abstractions;
-using Leistd.Lock.Abstractions;
 #endif
+using Leistd.Lock.Abstractions;
 using CompanyName.ProjectName.Application.Permissions.Provider;
 using CompanyName.ProjectName.Application.Roles.Dtos;
 using CompanyName.ProjectName.Application.Users.Avatars;
@@ -42,6 +51,10 @@ using Leistd.Timing;
 #if (LocalIdentity && IncludeNotifications)
 using Leistd.Notifications.Stores;
 #endif
+#if (LocalIdentity && IncludeWebhooks)
+using CompanyName.ProjectName.Application.Webhooks.Provider;
+using Leistd.Webhooks.Publishing;
+#endif
 #if (IncludeLocalization)
 using Microsoft.Extensions.Localization;
 #endif
@@ -58,10 +71,16 @@ internal sealed class UserAppService(
     IUnitOfWorkManager unitOfWorkManager,
 #if (RemoteTokenAuth)
     ICurrentTenant currentTenant,
+    IAccountPreferenceStore preferenceStore,
+    IDataFilter dataFilter,
+    IIdentityAdministrator identityAdministrator,
+    IDistributedLock projectionLock,
+    ResourceAdminBootstrapAppService adminBootstrap,
 #endif
 #if (LocalIdentity)
     UserSortingValidator userSortingValidator,
     UserAccessRevoker accessRevoker,
+    PasskeyDomainService passkeyDomainService,
     ILocalEventBus localEventBus,
     IDistributedLock distributedLock,
     IReauthenticationGuard reauthenticationGuard,
@@ -69,6 +88,9 @@ internal sealed class UserAppService(
     ICurrentUser currentUser,
 #if (LocalIdentity && IncludeNotifications)
     INotificationStore notificationStore,
+#endif
+#if (LocalIdentity && IncludeWebhooks)
+    IWebhookPublisher webhookPublisher,
 #endif
     ILogger<UserAppService> logger,
 #if (IncludeLocalization)
@@ -96,8 +118,12 @@ internal sealed class UserAppService(
 
         if (!string.IsNullOrWhiteSpace(input.Keyword))
         {
-            var keyword = input.Keyword.Trim();
-            userQuery = userQuery.Where(u => u.Username.Contains(keyword) || u.Email.Contains(keyword) || (u.DisplayName != null && u.DisplayName.Contains(keyword)));
+            // 不区分大小写的包含匹配：列转小写可译成 SQL lower()，InMemory 同样可执行
+            var keyword = input.Keyword.Trim().ToLowerInvariant();
+            userQuery = userQuery.Where(u =>
+                u.Username.ToLower().Contains(keyword)
+                || u.Email.ToLower().Contains(keyword)
+                || (u.DisplayName != null && u.DisplayName.ToLower().Contains(keyword)));
         }
 
         if (input.IsActive.HasValue)
@@ -156,16 +182,20 @@ internal sealed class UserAppService(
     {
         var user = currentUser.Id is { } id ? await userRepository.GetWithRolesAsync(id, cancellationToken) : null;
         var local = user is null ? null : await MapToOutputAsync(user, cancellationToken);
+        // 偏好取自 Identity：每次都做条件重验证，切回页签就能看到别处刚改的值；暂时读不到时两项都为 null
+        var preferences = await preferenceStore.GetForCurrentUserAsync(cancellationToken);
         return new CurrentResourceUserOutputDto
         {
             Id = currentUser.Id,
             Username = currentUser.Username ?? "",
             Email = currentUser.Email ?? "",
             DisplayName = currentUser.Name,
-            IsEmailVerified = currentUser.FindClaim(EmailVerifiedClaimType)?.Value == "true",
+            IsEmailVerified = bool.TryParse(currentUser.FindClaim(EmailVerifiedClaimType)?.Value, out var emailVerified) && emailVerified,
             IsSuperAdmin = local?.IsSuperAdmin ?? false,
             Roles = local?.Roles.Select(role => role.Name).ToArray() ?? [],
-            TenantId = currentTenant.Id
+            TenantId = currentTenant.Id,
+            Preferences = preferences?.Preferences,
+            PreferenceOverrides = preferences?.PreferenceOverrides,
         };
     }
 
@@ -177,18 +207,7 @@ internal sealed class UserAppService(
             return null;
         }
 
-        try
-        {
-            return await ProjectCurrentUserAsync(subjectId, cancellationToken);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            // 首次访问的并发：同一个 sub 的两个请求同时插入，输的那个在提交时撞主键。
-            // 前端登录后往往并行发好几个请求，第一次访问正好都在投影；重来一次就会读到赢家写下的行。
-            // 只重试一次，不做退避循环：第二次还失败就不是竞争，是真有问题，交给调用方
-            logger.LogDebug(exception, "Projecting issuer subject {SubjectId} failed once; retrying", subjectId);
-            return await ProjectCurrentUserAsync(subjectId, cancellationToken);
-        }
+        return await ProjectCurrentUserAsync(subjectId, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -206,15 +225,48 @@ internal sealed class UserAppService(
     // 独立工作单元：投影是请求的前置动作，不该被后续业务失败连带回滚——
     // 回滚了下一次请求还要再建一次，而这一行的存在与业务是否成功无关。
     // 状态取自投影读到（或新建）的同一行，提交成功才返回：调用方据此免去再查一次
-    private async Task<UserAccessStatus> ProjectCurrentUserAsync(Guid subjectId, CancellationToken cancellationToken)
+    private async Task<UserAccessStatus?> ProjectCurrentUserAsync(Guid subjectId, CancellationToken cancellationToken)
     {
         using var unitOfWork = unitOfWorkManager.Begin(requiresNew: true);
+        User? existing;
+        using (dataFilter.Disable<ISoftDelete>())
+        {
+            existing = await userRepository.GetByIdAsync(subjectId, cancellationToken);
+        }
+
+        if (existing is { IsDeleted: true })
+        {
+            return null;
+        }
+
+        var grantAdmin = existing is null
+            && await identityAdministrator.IsAdministratorAsync(currentTenant.Id, subjectId, cancellationToken);
+
+        // 与启动初始化及部署授予共用锁，角色首次播种时持锁直到成员和授予提交。
+        await using var lockHandle = grantAdmin
+            ? await projectionLock.LockAsync(SystemInitializer.InitializationLockKey, cancellationToken)
+            : null;
+        using var lockScope = lockHandle is null
+            ? null
+            : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lockHandle.LockLost);
+        cancellationToken = lockScope?.Token ?? cancellationToken;
+
         var user = await userDomainService.EnsureProjectedAsync(
             subjectId,
+            existing,
             currentUser.Username,
             currentUser.Email,
             currentUser.Name,
-            cancellationToken);
+            cancellationToken
+#if (TenantWorkspace)
+            , Guid.TryParse(currentUser.FindClaim(WorkspaceClaimTypes.HomeUserId)?.Value, out var homeId) ? homeId : null
+#endif
+            );
+        if (grantAdmin)
+        {
+            await adminBootstrap.GrantAsync(user, cancellationToken);
+        }
+
         await unitOfWork.CompleteAsync(cancellationToken);
         return user.GetAccessStatus(clock.Now);
     }
@@ -256,6 +308,11 @@ internal sealed class UserAppService(
         await userRepository.UpdateAsync(user, cancellationToken);
 
         logger.LogInformation("User created (ID: {Id})", user.Id);
+#if (IncludeWebhooks)
+
+        // 同一工作单元：建用户回滚则事件与投递一并回滚，提交之后才发出请求。载荷只带 id，接收方凭它回查
+        await webhookPublisher.PublishAsync(WebhookDefinitionProvider.UserCreated, new { userId = user.Id }, cancellationToken);
+#endif
 
         // 跟随本方法的 [UnitOfWork] 边界：建用户回滚，这条记录一并回滚，不留"记了但没发生"的假账
         await operationRecorder.RecordSucceededAsync(
@@ -290,7 +347,7 @@ internal sealed class UserAppService(
         if (IsSensitiveManagementChange(target, input))
         {
             await reauthenticationGuard.EnsureRecentInOwnLockAsync(
-                new ReauthenticationProof(input.Password, input.TwoFactorCode),
+                ReauthenticationProof.Of(input.Password, input.TwoFactorCode, input.Passkey),
                 OperationRecordActions.UserUpdated,
                 cancellationToken);
             confirmed = true;
@@ -313,6 +370,7 @@ internal sealed class UserAppService(
         // 换掉之前的地址与验证状态取自锁内读到的这一行：提醒发给被换掉的地址，不取请求里的任何值
         var previousEmail = user.Email;
         var previousEmailConfirmed = user.EmailConfirmed;
+        var hadEmailFactor = user.EmailTwoFactorEnabled;
 
         // 编辑表单会把读到的头像地址原样送回，那表示"没改"，换回存储的原值再校验。
         await userDomainService.UpdateManagementAsync(
@@ -342,6 +400,15 @@ internal sealed class UserAppService(
             OperationTarget.For(id, user.DisplayName ?? user.Username),
             PermissionConstant.Users.Update,
             cancellationToken);
+        // 撤销放在最后，时序见 UserAccessRevoker
+        if (hadEmailFactor && !user.EmailTwoFactorEnabled)
+        {
+            // 换地址关掉了该用户的邮箱验证码（见 User.UpdateManagement）：少了一种第二步，全部会话退出；
+            // 改的是自己时保留当前这台，与停用、重置两步验证同一口径
+            await accessRevoker.RevokeAllAsync(
+                user.Id, user.Id == currentUser.Id ? currentUser.GetSessionId() : null, cancellationToken);
+        }
+
         await unit.CompleteAsync(cancellationToken);
 
         return await MapToOutputAsync(user, cancellationToken);
@@ -450,7 +517,7 @@ internal sealed class UserAppService(
     public async Task ResetPasswordAsync(Guid id, ResetUserPasswordInputDto input, CancellationToken cancellationToken = default)
     {
         await reauthenticationGuard.EnsureRecentInOwnLockAsync(
-            new ReauthenticationProof(input.CurrentPassword, input.TwoFactorCode),
+            ReauthenticationProof.Of(input.CurrentPassword, input.TwoFactorCode, input.Passkey),
             OperationRecordActions.UserPasswordReset,
             cancellationToken);
 
@@ -528,7 +595,7 @@ internal sealed class UserAppService(
         var actorId = currentUser.Id!.Value;
         EnsureTwoFactorResettable(await GetUserOrThrowAsync(id, cancellationToken), actorId);
         await reauthenticationGuard.EnsureRecentInOwnLockAsync(
-            new ReauthenticationProof(input.Password, input.TwoFactorCode),
+            ReauthenticationProof.Of(input.Password, input.TwoFactorCode, input.Passkey),
             OperationRecordActions.UserTwoFactorReset,
             cancellationToken);
 
@@ -544,7 +611,7 @@ internal sealed class UserAppService(
             return;
         }
 
-        user.ResetSecondFactors();
+        await passkeyDomainService.ResetSecondFactorsAsync(user, cancellationToken);
         await userRepository.UpdateAsync(user, cancellationToken);
 
         await localEventBus.PublishAsync(
@@ -562,6 +629,9 @@ internal sealed class UserAppService(
 
     private static void EnsureTwoFactorResettable(User user, Guid actorId)
     {
+#if (TenantWorkspace)
+        user.EnsureOrdinaryAccount();
+#endif
         if (!user.CanBeManagedBy(actorId))
         {
             throw new BusinessException(UserErrorCodes.SuperAdminOperationForbidden, "The built-in super administrator cannot be operated on by other administrators.");
@@ -592,6 +662,9 @@ internal sealed class UserAppService(
         if (user is null)
             return;
 
+#if (TenantWorkspace)
+        user.EnsureOrdinaryAccount();
+#endif
         logger.LogInformation("Deleting user {Id}", id);
         if (!user.CanBeDeleted())
         {

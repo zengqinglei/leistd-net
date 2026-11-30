@@ -3,6 +3,12 @@
  * `PermissionErrorCodes`）逐字一致；只用于展示的码不收。
  */
 export const API_ERROR_CODES = {
+  //#if (TenantWorkspace)
+  /** 租户用户不能访问其他租户的工作区。 */
+  workspaceForbidden: 'Workspace:Forbidden',
+  /** 工作区或访问资格不可用。 */
+  workspaceUnavailable: 'Workspace:Unavailable',
+  //#endif
   /** 保存权限授予时版本已过期（他人抢先保存）：重新加载，不静默覆盖。 */
   permissionConcurrencyConflict: 'Permission:ConcurrencyConflict',
   //#if (LocalIdentity)
@@ -40,7 +46,21 @@ export const API_ERROR_CODES = {
   /** 账号已停用：登录无法继续。 */
   userDisabled: 'Auth:UserDisabled',
 
-  /** 这种第二步方式此刻不能用（组织关闭、邮箱改为未验证）：就地说明，改用其他方式。 */
+  /** 这种第二步方式此刻不能用（组织关闭、邮箱改为未验证、这次登录只认独立因子）：就地说明，改用其他方式。 */
   twoFactorMethodUnavailable: 'Auth:TwoFactorMethodUnavailable',
+
+  /** 通行密钥断言没通过（签名不对、不是本人的、计数器回退）：就地说明，可以再试一次。 */
+  passkeyVerificationFailed: 'Auth:PasskeyVerificationFailed',
+
+  /** 这次通行密钥仪式已失效（过期或被新的一次取代）：重新取选项再试，不算失败。 */
+  passkeyCeremonyExpired: 'Auth:PasskeyCeremonyExpired',
+
+  /** 部署没有配置通行密钥的依赖方：收起通行密钥的入口。 */
+  passkeyUnavailable: 'Auth:PasskeyUnavailable',
+  //#if (Email)
+
+  /** 第二步的邮箱验证码已失效（没发过、已过期、次数用完）：就地说明，重新获取，不算输错。 */
+  emailCodeExpired: 'Auth:EmailCodeExpired',
+  //#endif
   //#endif
 } as const;

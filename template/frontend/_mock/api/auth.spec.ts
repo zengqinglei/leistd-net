@@ -1,10 +1,10 @@
 //#if (LocalIdentity)
 import { HttpHeaders } from '@angular/common/http';
 
-import { AUTH_API } from './auth';
 //#if (IncludeMultiTenancy)
 import { TENANT_HEADER } from '../../src/app/core/tenancy/tenant-protocol';
 //#endif
+import { toBase64Url } from '../../src/app/core/webauthn/webauthn';
 import { MockException } from '../core/models';
 import { TENANT_SETTING_VALUES } from '../data/settings';
 import { DELETED_USERS, MockUser, USERS } from '../data/user';
@@ -24,6 +24,7 @@ import {
   //#endif
   setMockSessionUserId,
 } from '../utils/current-user';
+import { AUTH_API } from './auth';
 
 type MockHandler = (req: { body: unknown }) => unknown;
 
@@ -240,83 +241,99 @@ describe('mock two-factor sign-in', () => {
     demo.recoveryCodes = [];
   });
 
-  function firstStep(): string {
+  // 待完成的登录由临时 Cookie 表明：Mock 存在 sessionStorage 里，不在响应体里
+  function firstStep(): void {
     const result = sessionLogin({
       headers,
       body: { usernameOrEmail: 'demo', password: demo.password },
     }) as { requiresTwoFactor?: boolean; twoFactorToken?: string };
     expect(result.requiresTwoFactor).toBe(true);
+    expect(result.twoFactorToken).toBeUndefined();
     expect(getMockSessionUserId()).toBeNull();
-    return result.twoFactorToken!;
   }
 
-  it('answers the password step with a challenge instead of a session', () => {
-    expect(firstStep()).toBeTruthy();
+  it('answers the password step with a pending sign-in instead of a session', () => {
+    firstStep();
+
+    const context = (AUTH_API['GET /api/v1/auth/two-factor'] as Handler)({ headers }) as {
+      twoFactorMethods: string[];
+      defaultTwoFactorMethod: string;
+    };
+    expect(context.twoFactorMethods).toEqual(['authenticator', 'recoveryCode']);
+    expect(context.defaultTwoFactorMethod).toBe('authenticator');
   });
 
-  it('rejects a missing token and code with 400 field errors and no business code', () => {
+  // 放弃（换账号、返回登录页）作废待完成的登录，重复调用照样成功
+  it('cancels the pending sign-in idempotently', () => {
+    const cancel = AUTH_API['POST /api/v1/auth/two-factor/cancel'] as Handler;
+    firstStep();
+
+    cancel({ headers });
+    cancel({ headers });
+
+    expect(
+      rejectionOf(() => completeTwoFactor({ headers, body: { code: '123456' } })).error.code,
+    ).toBe('Auth:TwoFactorChallengeExpired');
+  });
+
+  it('rejects a missing code with 400 field errors and no business code', () => {
     const error = rejectionOf(() => completeTwoFactor({ headers, body: {} }));
 
     expect(error.status).toBe(400);
     expect(error.error.code).toBeUndefined();
-    expect(error.error.errors.map((item: { field: string }) => item.field)).toEqual([
-      'token',
-      'code',
-    ]);
+    expect(error.error.errors.map((item: { field: string }) => item.field)).toEqual(['code']);
     expect(getMockSessionUserId()).toBeNull();
   });
 
-  it('rejects an unknown challenge with 401', () => {
-    const error = rejectionOf(() =>
-      completeTwoFactor({ headers, body: { token: 'unknown', code: '123456' } }),
-    );
+  it('rejects a second step without a pending sign-in with 401', () => {
+    const error = rejectionOf(() => completeTwoFactor({ headers, body: { code: '123456' } }));
 
     expect(error.status).toBe(401);
     expect(error.error.code).toBe('Auth:TwoFactorChallengeExpired');
   });
 
   it('rejects a wrong code with 400 and voids the challenge once the attempts run out', () => {
-    const token = firstStep();
+    firstStep();
 
     for (let attempt = 1; attempt < 5; attempt++) {
-      const error = rejectionOf(() =>
-        completeTwoFactor({ headers, body: { token, code: '000000' } }),
-      );
+      const error = rejectionOf(() => completeTwoFactor({ headers, body: { code: '000000' } }));
       expect(error.status).toBe(400);
       expect(error.error.code).toBe('Auth:TwoFactorCodeInvalid');
     }
 
-    expect(
-      rejectionOf(() => completeTwoFactor({ headers, body: { token, code: '000000' } })).status,
-    ).toBe(401);
+    expect(rejectionOf(() => completeTwoFactor({ headers, body: { code: '000000' } })).status).toBe(
+      401,
+    );
     // 用尽之后正确的码也不再被接受：只能回到第一步
-    expect(
-      rejectionOf(() => completeTwoFactor({ headers, body: { token, code: '123456' } })).status,
-    ).toBe(401);
+    expect(rejectionOf(() => completeTwoFactor({ headers, body: { code: '123456' } })).status).toBe(
+      401,
+    );
     expect(getMockSessionUserId()).toBeNull();
   });
 
   it('signs in with the code and accepts each challenge only once', () => {
-    const token = firstStep();
+    firstStep();
 
-    completeTwoFactor({ headers, body: { token, code: '123 456' } });
+    completeTwoFactor({ headers, body: { code: '123 456' } });
 
     expect(getMockSessionUserId()).toBe(demo.id);
     expect(getMockSessionTenantKey()).toBe('host');
-    expect(
-      rejectionOf(() => completeTwoFactor({ headers, body: { token, code: '123456' } })).status,
-    ).toBe(401);
+    expect(rejectionOf(() => completeTwoFactor({ headers, body: { code: '123456' } })).status).toBe(
+      401,
+    );
   });
 
   it('consumes a recovery code so it cannot be used twice', () => {
-    completeTwoFactor({ headers, body: { token: firstStep(), recoveryCode: 'mock-recovery-1' } });
+    firstStep();
+    completeTwoFactor({ headers, body: { recoveryCode: 'mock-recovery-1' } });
 
     expect(getMockSessionUserId()).toBe(demo.id);
     expect(demo.recoveryCodes).toEqual([]);
 
     setMockSessionUserId(null);
+    firstStep();
     const error = rejectionOf(() =>
-      completeTwoFactor({ headers, body: { token: firstStep(), recoveryCode: 'mock-recovery-1' } }),
+      completeTwoFactor({ headers, body: { recoveryCode: 'mock-recovery-1' } }),
     );
     expect(error.status).toBe(400);
     expect(getMockSessionUserId()).toBeNull();
@@ -348,10 +365,11 @@ describe('mock email two-factor', () => {
     demo.recoveryCodes = [];
     demo.emailTwoFactorEnabled = false;
     demo.preferredTwoFactorMethod = undefined;
+    demo.passwordSetByEmailRecovery = false;
+    TENANT_SETTING_VALUES.delete('host:Security.RequireTwoFactor');
   });
 
   function firstStep(): {
-    twoFactorToken?: string;
     twoFactorMethods?: string[];
     defaultTwoFactorMethod?: string;
     maskedEmail?: string;
@@ -361,6 +379,180 @@ describe('mock email two-factor', () => {
       body: { usernameOrEmail: 'demo', password: demo.password },
     }) as ReturnType<typeof firstStep>;
   }
+
+  // 口令经邮件找回：第二步只认独立因子；用身份验证器完成一次后邮箱方式恢复
+  it('offers only independent factors after an email recovery until one is used', () => {
+    demo.passwordSetByEmailRecovery = true;
+    const prompt = firstStep();
+    expect(prompt.twoFactorMethods).toEqual(['authenticator', 'recoveryCode']);
+    expect(rejectionOf(() => sendEmailCode({ headers, body: {} })).error.code).toBe(
+      'Auth:TwoFactorMethodUnavailable',
+    );
+
+    completeTwoFactor({ headers, body: { code: '123456' } });
+    expect(demo.passwordSetByEmailRecovery).toBe(false);
+    expect(firstStep().twoFactorMethods).toContain('email');
+  });
+
+  // 只开了邮箱验证码、这次只认独立因子：一种方式都不剩，拒绝登录而不是退回单步
+  it('refuses rather than signing in when no method is left for this sign-in', () => {
+    demo.twoFactorEnabled = false;
+    demo.recoveryCodes = [];
+    demo.passwordSetByEmailRecovery = true;
+
+    expect(
+      rejectionOf(() =>
+        sessionLogin({ headers, body: { usernameOrEmail: 'demo', password: demo.password } }),
+      ).error.code,
+    ).toBe('Auth:TwoFactorIndependentFactorRequired');
+    expect(getMockSessionUserId()).toBeNull();
+  });
+
+  // 组织要求两步验证时，有身份验证器的人第二步不给邮箱验证码
+  it('does not offer email codes under a requirement to holders of an authenticator', () => {
+    TENANT_SETTING_VALUES.set('host:Security.RequireTwoFactor', 'true');
+
+    expect(firstStep().twoFactorMethods).toEqual(['authenticator', 'recoveryCode']);
+  });
+
+  // 恰好一种：多给一种是校验错误，不按优先级挑
+  it('rejects a second step that presents more than one kind of code', () => {
+    firstStep();
+    const rejected = rejectionOf(() =>
+      completeTwoFactor({
+        headers,
+        body: { code: '123456', recoveryCode: 'mock-recovery-1' },
+      }),
+    );
+
+    expect(rejected.status).toBe(400);
+    expect(demo.recoveryCodes).toEqual(['mock-recovery-1']);
+  });
+
+  // 发送间隔内再发：沿用上一封，回报剩余间隔，重新进入第二步时原来的码照样能用
+  it('reuses the previous sign-in code within the send interval', () => {
+    // 发送间隔记在模块级状态里：时钟拨回过去，用例结束后间隔已过，不挡后面的用例
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 3_600_000);
+    try {
+      demo.preferredTwoFactorMethod = 'email';
+      firstStep();
+      sendEmailCode({ headers, body: {} });
+
+      firstStep();
+      const reused = sendEmailCode({ headers, body: {} }) as {
+        retryAfterSeconds: number;
+      };
+      expect(reused.retryAfterSeconds).toBeGreaterThan(0);
+
+      completeTwoFactor({ headers, body: { emailCode: '123456' } });
+      expect(getMockSessionUserId()).toBe(demo.id);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  // 与后端一致：成功用掉即释放发送间隔，间隔内新的一次登录可以立即发码
+  it('releases the send interval once the sign-in code is used', () => {
+    demo.preferredTwoFactorMethod = 'email';
+    firstStep();
+    sendEmailCode({ headers, body: {} });
+    completeTwoFactor({ headers, body: { emailCode: '123456' } });
+    setMockSessionUserId(null);
+
+    firstStep();
+    const next = sendEmailCode({ headers, body: {} }) as { retryAfterSeconds: number };
+    expect(next.retryAfterSeconds).toBe(60);
+    // 用掉它：发送间隔记在模块级状态里，不留给后面的用例
+    completeTwoFactor({ headers, body: { emailCode: '123456' } });
+  });
+
+  // 外层剩余不足一个码的有效期时，只拒绝真正新发：t=5 首发、t=5.5 仍在发送间隔内，沿用原码、回报真实剩余，期限不变
+  it('reuses the code within the send interval even when too little time is left for a new one', () => {
+    const start = Date.now() - 7_200_000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
+    try {
+      demo.preferredTwoFactorMethod = 'email';
+      firstStep();
+      clock.mockReturnValue(start + 300_000);
+      expect(
+        (sendEmailCode({ headers, body: {} }) as { expiresInSeconds: number }).expiresInSeconds,
+      ).toBe(300);
+
+      clock.mockReturnValue(start + 330_000);
+      const reused = sendEmailCode({ headers, body: {} }) as {
+        expiresInSeconds: number;
+        retryAfterSeconds: number;
+      };
+      expect(reused.expiresInSeconds).toBe(270);
+      expect(reused.retryAfterSeconds).toBe(30);
+
+      clock.mockReturnValue(start + 594_000);
+      completeTwoFactor({ headers, body: { emailCode: '123456' } });
+      expect(getMockSessionUserId()).toBe(demo.id);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  // 刷新页面（Mock 模块重新初始化、内存里的邮件挑战都没了）之后：t=4 发出的码照样能完成，t=6 不再新发
+  it('keeps the sent code usable after the page reloads late in the sign-in', async () => {
+    const start = Date.now() - 7_200_000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
+    try {
+      demo.preferredTwoFactorMethod = 'email';
+      firstStep();
+      clock.mockReturnValue(start + 240_000);
+      sendEmailCode({ headers, body: {} });
+
+      clock.mockReturnValue(start + 360_000);
+      vi.resetModules();
+      const reloaded = await import('./auth');
+      const reloadedUsers = (await import('../data/user')).USERS;
+      // 用户与设置在真实页面里由 provideMock 从 sessionStorage 恢复；这里按同样的结果摆好
+      Object.assign(
+        reloadedUsers.find((u) => u.username === 'demo')!,
+        demo,
+      );
+      (await import('../data/settings')).TENANT_SETTING_VALUES.set(
+        'host:Security.AllowEmailTwoFactor',
+        'true',
+      );
+      const send = reloaded.AUTH_API['POST /api/v1/auth/two-factor/email-code'] as Handler;
+      const complete = reloaded.AUTH_API['POST /api/v1/auth/two-factor'] as Handler;
+
+      expect(rejectionOf(() => send({ headers, body: {} })).error.code).toBe(
+        'Auth:EmailCodeResendTooLate',
+      );
+      complete({ headers, body: { emailCode: '123456' } });
+      expect(getMockSessionUserId()).toBe(demo.id);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  // 换邮箱：邮箱验证码随之关闭，指向它的首选清除
+  it('turns email codes off when the email address changes', () => {
+    const profile = AUTH_API['PUT /api/v1/auth/me'] as Handler;
+    const original = demo.email;
+    demo.preferredTwoFactorMethod = 'email';
+    setMockSessionUserId(demo.id);
+    try {
+      profile({
+        headers,
+        body: {
+          username: demo.username,
+          email: `moved.${original}`,
+          currentPassword: demo.password,
+        },
+      });
+
+      expect(demo.emailTwoFactorEnabled).toBe(false);
+      expect(demo.preferredTwoFactorMethod).toBeUndefined();
+    } finally {
+      demo.email = original;
+      demo.isEmailVerified = true;
+    }
+  });
 
   it('offers the methods in system order with the authenticator as default', () => {
     const prompt = firstStep();
@@ -372,17 +564,16 @@ describe('mock email two-factor', () => {
 
   it('defaults to email when preferred and signs in with the sent code', () => {
     demo.preferredTwoFactorMethod = 'email';
-    const token = firstStep().twoFactorToken!;
+    firstStep();
     expect(firstStep().defaultTwoFactorMethod).toBe('email');
 
-    // 没发过码时邮箱验证码不算数
+    // 没发过码时邮箱验证码不算数：按"已失效"拒绝，不算输错
     expect(
-      rejectionOf(() => completeTwoFactor({ headers, body: { token, emailCode: '123456' } })).error
-        .code,
-    ).toBe('Auth:TwoFactorCodeInvalid');
+      rejectionOf(() => completeTwoFactor({ headers, body: { emailCode: '123456' } })).error.code,
+    ).toBe('Auth:EmailCodeExpired');
 
-    sendEmailCode({ headers, body: { token } });
-    completeTwoFactor({ headers, body: { token, emailCode: '123456' } });
+    sendEmailCode({ headers, body: {} });
+    completeTwoFactor({ headers, body: { emailCode: '123456' } });
     expect(getMockSessionUserId()).toBe(demo.id);
   });
 
@@ -394,9 +585,7 @@ describe('mock email two-factor', () => {
     expect(prompt.twoFactorMethods).toEqual(['email']);
 
     expect(
-      rejectionOf(() =>
-        completeTwoFactor({ headers, body: { token: prompt.twoFactorToken, code: '123456' } }),
-      ).error.code,
+      rejectionOf(() => completeTwoFactor({ headers, body: { code: '123456' } })).error.code,
     ).toBe('Auth:TwoFactorCodeInvalid');
     expect(getMockSessionUserId()).toBeNull();
   });
@@ -430,10 +619,9 @@ describe('mock email two-factor', () => {
     const prompt = firstStep();
 
     expect(prompt.twoFactorMethods).toEqual(['authenticator', 'recoveryCode']);
-    expect(
-      rejectionOf(() => sendEmailCode({ headers, body: { token: prompt.twoFactorToken } })).error
-        .code,
-    ).toBe('Auth:TwoFactorMethodUnavailable');
+    expect(rejectionOf(() => sendEmailCode({ headers, body: {} })).error.code).toBe(
+      'Auth:TwoFactorMethodUnavailable',
+    );
   });
 });
 
@@ -732,6 +920,14 @@ describe('mock registration switch tenancy', () => {
     setMockSessionUserId(null);
   });
 
+  it('reports the home session tenant so shell controls can distinguish tenant users from staff', () => {
+    const me = AUTH_API['GET /api/v1/auth/me'] as Handler;
+    setMockSessionUserId(USERS[0].id);
+    expect(me({})).toMatchObject({ tenantId: null });
+    setMockSessionTenantKey('tenant_acme');
+    expect(me({})).toMatchObject({ tenantId: 'tenant_acme' });
+  });
+
   it('follows the tenant hint for anonymous visitors', () => {
     TENANT_SETTING_VALUES.set('tenant_acme:Registration.Enabled', 'false');
 
@@ -896,4 +1092,393 @@ describe('mock password reset', () => {
   });
 });
 //#endif
+/**
+ * 通行密钥：Mock 只记浏览器交回的凭据 Id，不校验签名；挑战只认最近一次、只用一次，
+ * 凭据只认已登记且（第二步、确认身份时）属于本人的。
+ */
+describe('mock passkeys', () => {
+  const securityConfig = AUTH_API['GET /api/v1/auth/security-config'] as Handler;
+  const status = AUTH_API['GET /api/v1/auth/me/two-factor'] as Handler;
+  const me = AUTH_API['GET /api/v1/auth/me'] as Handler;
+  const beginRegistration = AUTH_API['POST /api/v1/auth/me/two-factor/passkeys/options'] as Handler;
+  const completeRegistration = AUTH_API['POST /api/v1/auth/me/two-factor/passkeys'] as Handler;
+  const rename = AUTH_API['PUT /api/v1/auth/me/two-factor/passkeys/:id/name'] as Handler;
+  const remove = AUTH_API['POST /api/v1/auth/me/two-factor/passkeys/:id/remove'] as Handler;
+  const reauthOptions = AUTH_API[
+    'POST /api/v1/auth/me/reauthentication/passkey-options'
+  ] as Handler;
+  const regenerate = AUTH_API['POST /api/v1/auth/me/two-factor/recovery-codes'] as Handler;
+  const signInOptions = AUTH_API['POST /api/v1/auth/passkey-login/options'] as Handler;
+  const signIn = AUTH_API['POST /api/v1/auth/passkey-login'] as Handler;
+  const sessionLogin = AUTH_API['POST /api/v1/auth/session-login'] as Handler;
+  const twoFactorOptions = AUTH_API['POST /api/v1/auth/two-factor/passkey-options'] as Handler;
+  const completeTwoFactor = AUTH_API['POST /api/v1/auth/two-factor'] as Handler;
+  const profile = AUTH_API['PUT /api/v1/auth/me'] as Handler;
+  const headers = new HttpHeaders();
+  const zihang = USERS.find((u) => u.username === 'zihang')!;
+  const jiayi = USERS.find((u) => u.username === 'jiayi.lin')!;
+  let snapshot: MockUser[];
+
+  beforeEach(() => {
+    snapshot = structuredClone(USERS);
+    setMockSessionUserId(zihang.id);
+  });
+
+  // 原地复原：其他用例组持有的是这些用户对象本身
+  afterEach(() => {
+    setMockSessionUserId(null);
+    USERS.forEach((item, index) => {
+      for (const key of Object.keys(item)) {
+        delete (item as unknown as Record<string, unknown>)[key];
+      }
+      Object.assign(item, snapshot[index]);
+    });
+    TENANT_SETTING_VALUES.delete('host:Security.RequireTwoFactor');
+  });
+
+  function user(id: string): MockUser {
+    return USERS.find((u) => u.id === id)!;
+  }
+
+  function encode(value: string | number[]): string {
+    const bytes =
+      typeof value === 'string' ? new TextEncoder().encode(value) : Uint8Array.from(value);
+    return toBase64Url(bytes);
+  }
+
+  function clientData(type: string, challenge: string): string {
+    return encode(JSON.stringify({ type, challenge, origin: 'http://localhost:4200' }));
+  }
+
+  /** 浏览器 `create()` 交回的凭据：证明对象里只放 Mock 要读的 `authData`（标志位在第 33 字节）。 */
+  function attestation(id: string, challenge: string, flags = 0x05 | 0x08 | 0x10) {
+    const authData = Array.from({ length: 37 }, (_, i) => (i === 32 ? flags : 0));
+    const key = (text: string) => [0x60 + text.length, ...new TextEncoder().encode(text)];
+    const attestationObject = [
+      0xa3,
+      ...key('fmt'),
+      ...key('none'),
+      ...key('attStmt'),
+      0xa0,
+      ...key('authData'),
+      0x58,
+      authData.length,
+      ...authData,
+    ];
+    return {
+      id,
+      rawId: id,
+      type: 'public-key',
+      response: {
+        clientDataJSON: clientData('webauthn.create', challenge),
+        attestationObject: encode(attestationObject),
+        transports: ['internal'],
+      },
+      clientExtensionResults: {},
+    };
+  }
+
+  function assertion(id: string, challenge: string) {
+    return {
+      id,
+      rawId: id,
+      type: 'public-key',
+      response: {
+        clientDataJSON: clientData('webauthn.get', challenge),
+        authenticatorData: encode('auth-data'),
+        signature: encode('signature'),
+        userHandle: null,
+      },
+      clientExtensionResults: {},
+    };
+  }
+
+  function challengeOf(result: unknown): string {
+    return (result as { options: { challenge: string } }).options.challenge;
+  }
+
+  function register(id: string, name = 'macOS · Chrome') {
+    const challenge = challengeOf(beginRegistration({ body: {} }));
+    return completeRegistration({ body: { credential: attestation(id, challenge), name } }) as {
+      passkey: { id: string; isBackupEligible: boolean; isBackedUp: boolean };
+      recoveryCodes: string[];
+    };
+  }
+
+  it('tells the sign-in page that passkeys are available', () => {
+    expect(securityConfig({ headers })).toMatchObject({ passkeysAvailable: true });
+  });
+
+  it('registers the first passkey with recovery codes and reports it everywhere', () => {
+    const options = beginRegistration({ body: {} }) as {
+      options: { excludeCredentials: unknown[]; authenticatorSelection: unknown };
+    };
+    expect(options.options.excludeCredentials).toEqual([]);
+    expect(options.options.authenticatorSelection).toMatchObject({ userVerification: 'required' });
+
+    const result = completeRegistration({
+      body: { credential: attestation('cred-a', challengeOf(options)), name: ' My laptop ' },
+    }) as ReturnType<typeof register>;
+
+    expect(result.recoveryCodes).toHaveLength(10);
+    expect(result.passkey).toMatchObject({ isBackupEligible: true, isBackedUp: true });
+    expect(status({})).toMatchObject({
+      enabled: false,
+      passkeysAvailable: true,
+      recoveryCodesLeft: 10,
+      defaultMethod: 'passkey',
+      passkeys: [expect.objectContaining({ name: 'My laptop', lastUsedTime: null })],
+    });
+    expect(me({})).toMatchObject({ hasPasskeys: true, isTwoFactorEnabled: false });
+
+    // 第二把不再发恢复码，排除列表里有第一把
+    const again = beginRegistration({ body: {} }) as { options: { excludeCredentials: unknown[] } };
+    expect(again.options.excludeCredentials).toEqual([{ type: 'public-key', id: 'cred-a' }]);
+    const second = completeRegistration({
+      body: { credential: attestation('cred-b', challengeOf(again), 0x05), name: 'Key' },
+    }) as ReturnType<typeof register>;
+    expect(second.recoveryCodes).toEqual([]);
+    expect(second.passkey).toMatchObject({ isBackupEligible: false, isBackedUp: false });
+  });
+
+  it('accepts each registration challenge once and rejects a credential already registered', () => {
+    register('cred-a');
+
+    const challenge = challengeOf(beginRegistration({ body: {} }));
+    expect(
+      rejectionOf(() =>
+        completeRegistration({ body: { credential: attestation('cred-a', challenge), name: 'x' } }),
+      ).error.code,
+    ).toBe('Auth:PasskeyAlreadyRegistered');
+    // 挑战已经用掉：同一份选项不能再完成一次
+    expect(
+      rejectionOf(() =>
+        completeRegistration({ body: { credential: attestation('cred-c', challenge), name: 'x' } }),
+      ).error.code,
+    ).toBe('Auth:PasskeyCeremonyExpired');
+
+    // 取了新的选项，交回的却是旧挑战
+    beginRegistration({ body: {} });
+    expect(
+      rejectionOf(() =>
+        completeRegistration({ body: { credential: attestation('cred-c', 'stale'), name: 'x' } }),
+      ).error.code,
+    ).toBe('Auth:PasskeyVerificationFailed');
+  });
+
+  it('asks a stale session to confirm before registering', () => {
+    expireMockSessionAuthentication();
+
+    expect(rejectionOf(() => beginRegistration({ body: {} })).error.code).toBe(
+      'Auth:ReauthenticationRequired',
+    );
+    expect(challengeOf(beginRegistration({ body: { password: zihang.password } }))).toBeTruthy();
+  });
+
+  it('signs in without a password from a registered passkey, once per ceremony', () => {
+    register('cred-a');
+    setMockSessionUserId(null);
+
+    const options = signInOptions({ headers }) as {
+      options: { challenge: string };
+      ceremony: string;
+    };
+    const attempt = (id: string) =>
+      rejectionOf(() =>
+        signIn({
+          headers,
+          body: {
+            ceremony: options.ceremony,
+            credential: assertion(id, options.options.challenge),
+          },
+        }),
+      ).error.code;
+    expect(attempt('nobody')).toBe('Auth:PasskeyVerificationFailed');
+    // 仪式只认一次：用过（哪怕失败）之后同一份选项不能再完成
+    expect(attempt('cred-a')).toBe('Auth:PasskeyCeremonyExpired');
+
+    const fresh = signInOptions({ headers }) as {
+      options: { challenge: string };
+      ceremony: string;
+    };
+    signIn({
+      headers,
+      body: { ceremony: fresh.ceremony, credential: assertion('cred-a', fresh.options.challenge) },
+    });
+
+    expect(getMockSessionUserId()).toBe(zihang.id);
+    expect(user(zihang.id).passkeys![0]!.lastUsedTime).toBeTruthy();
+  });
+
+  it('rejects an unknown credential and a disabled account at passwordless sign-in', () => {
+    register('cred-a');
+    setMockSessionUserId(null);
+
+    let options = signInOptions({ headers }) as {
+      options: { challenge: string };
+      ceremony: string;
+    };
+    expect(
+      rejectionOf(() =>
+        signIn({
+          headers,
+          body: {
+            ceremony: options.ceremony,
+            credential: assertion('unknown', options.options.challenge),
+          },
+        }),
+      ).error.code,
+    ).toBe('Auth:PasskeyVerificationFailed');
+
+    user(zihang.id).isActive = false;
+    options = signInOptions({ headers }) as { options: { challenge: string }; ceremony: string };
+    const error = rejectionOf(() =>
+      signIn({
+        headers,
+        body: {
+          ceremony: options.ceremony,
+          credential: assertion('cred-a', options.options.challenge),
+        },
+      }),
+    );
+    expect(error.status).toBe(401);
+    expect(error.error.code).toBe('Auth:UserDisabled');
+    expect(getMockSessionUserId()).toBeNull();
+  });
+
+  it('offers the passkey first at the second step and accepts only this user’s passkey', () => {
+    register('cred-a');
+    user(zihang.id).twoFactorEnabled = true;
+    setMockSessionUserId(jiayi.id);
+    register('cred-jiayi');
+    setMockSessionUserId(null);
+
+    const first = sessionLogin({
+      headers,
+      body: { usernameOrEmail: 'zihang', password: zihang.password },
+    }) as { twoFactorMethods: string[]; defaultTwoFactorMethod: string };
+    expect(first.twoFactorMethods).toEqual(['passkey', 'authenticator', 'recoveryCode']);
+    expect(first.defaultTwoFactorMethod).toBe('passkey');
+
+    // 还没取过选项：不算猜错
+    expect(
+      rejectionOf(() => completeTwoFactor({ headers, body: { passkey: assertion('cred-a', 'x') } }))
+        .error.code,
+    ).toBe('Auth:PasskeyCeremonyExpired');
+
+    const challenge = challengeOf(twoFactorOptions({ headers, body: {} }));
+    expect(
+      rejectionOf(() =>
+        completeTwoFactor({
+          headers,
+          body: { passkey: assertion('cred-jiayi', challenge) },
+        }),
+      ).error.code,
+    ).toBe('Auth:PasskeyVerificationFailed');
+
+    completeTwoFactor({ headers, body: { passkey: assertion('cred-a', challenge) } });
+    expect(getMockSessionUserId()).toBe(zihang.id);
+  });
+
+  it('rejects a second step that presents a passkey together with a code', () => {
+    register('cred-a');
+    setMockSessionUserId(null);
+    sessionLogin({ headers, body: { usernameOrEmail: 'zihang', password: zihang.password } });
+
+    const error = rejectionOf(() =>
+      completeTwoFactor({
+        headers,
+        body: { code: '123456', passkey: assertion('cred-a', 'x') },
+      }),
+    );
+    expect(error.status).toBe(400);
+    expect(error.error.code).toBeUndefined();
+  });
+
+  it('confirms identity with a passkey for any operation that needs it', () => {
+    register('cred-a');
+    expireMockSessionAuthentication();
+    const change = (passkey: unknown) =>
+      profile({ body: { username: zihang.username, email: 'zihang@new.example.com', passkey } });
+
+    expect(rejectionOf(() => change(assertion('cred-a', 'x'))).error.code).toBe(
+      'Auth:PasskeyCeremonyExpired',
+    );
+    const challenge = challengeOf(reauthOptions({}));
+    expect(rejectionOf(() => change(assertion('cred-other', challenge))).error.code).toBe(
+      'Auth:PasskeyVerificationFailed',
+    );
+
+    change(assertion('cred-a', challengeOf(reauthOptions({}))));
+    expect(user(zihang.id).email).toBe('zihang@new.example.com');
+  });
+
+  it('refuses passkey confirmation to an account without passkeys', () => {
+    expect(rejectionOf(() => reauthOptions({})).error.code).toBe(
+      'Auth:ReauthenticationMethodUnavailable',
+    );
+  });
+
+  it('renames a passkey and validates the name', () => {
+    const { passkey } = register('cred-a');
+
+    expect(rename({ params: { id: passkey.id }, body: { name: 'Work laptop' } })).toMatchObject({
+      name: 'Work laptop',
+    });
+    expect(
+      rejectionOf(() => rename({ params: { id: passkey.id }, body: { name: ' ' } })).status,
+    ).toBe(400);
+    expect(
+      rejectionOf(() => rename({ params: { id: 'missing' }, body: { name: 'x' } })).error.code,
+    ).toBe('Auth:PasskeyNotFound');
+  });
+
+  it('voids the recovery codes and the preference with the last independent factor', () => {
+    const { passkey } = register('cred-a');
+    AUTH_API['PUT /api/v1/auth/me/two-factor/preferred-method']({
+      body: { method: 'passkey' },
+    } as never);
+
+    remove({ params: { id: passkey.id }, body: {} });
+
+    expect(status({})).toMatchObject({ passkeys: [], recoveryCodesLeft: 0, defaultMethod: null });
+    expect(user(zihang.id).preferredTwoFactorMethod).toBeUndefined();
+  });
+
+  // 受限会话（组织要求两步验证、本人还没有独立因子）登记一把通行密钥即解除限制，并拿到恢复码
+  it('lifts a restricted session once the first passkey is registered', () => {
+    TENANT_SETTING_VALUES.set('host:Security.RequireTwoFactor', 'true');
+    expect(me({})).toMatchObject({ twoFactorSetupRequired: true });
+
+    const { recoveryCodes } = register('cred-a');
+
+    expect(recoveryCodes).toHaveLength(10);
+    expect(me({})).toMatchObject({ twoFactorSetupRequired: false, hasPasskeys: true });
+  });
+
+  it('keeps the last passkey where the organization requires two-factor authentication', () => {
+    const { passkey } = register('cred-a');
+    TENANT_SETTING_VALUES.set('host:Security.RequireTwoFactor', 'true');
+
+    const error = rejectionOf(() => remove({ params: { id: passkey.id }, body: {} }));
+
+    expect(error.status).toBe(403);
+    expect(error.error.code).toBe('Auth:TwoFactorRequiredByPolicy');
+    expect(me({})).toMatchObject({ hasPasskeys: true, twoFactorSetupRequired: false });
+  });
+
+  it('regenerates recovery codes with a passkey for an account without an authenticator', () => {
+    register('cred-a');
+    user(zihang.id).recoveryCodes = ['one-left'];
+
+    expect(rejectionOf(() => regenerate({ body: { code: '123456' } })).error.code).toBe(
+      'Auth:TwoFactorCodeInvalid',
+    );
+    const result = regenerate({
+      body: { passkey: assertion('cred-a', challengeOf(reauthOptions({}))) },
+    }) as { recoveryCodes: string[] };
+
+    expect(result.recoveryCodes).toHaveLength(10);
+  });
+});
 //#endif

@@ -228,8 +228,12 @@ $allow = @(
     'OperationCanceledException','TimeoutException','HttpRequestException','ValidationException','String','Boolean','Int32',
     'Assembly','Type','ClaimsPrincipal','ClaimTypes','IServiceProvider','IServiceCollection','IServiceScopeFactory',
     'AddValidation',   # ASP.NET Core Minimal API 内置校验：分页契约的文档要求宿主启用它
+    'AddHealthChecks',   # Microsoft.Extensions.DependencyInjection：宿主显式登记传输健康检查的标准入口
     'JsonHttpResult',   # ASP.NET Core 的结果类型：响应包装文档要说明它不被改写
     'LoggingOptions',   # Microsoft.Extensions.Http.Diagnostics：服务客户端文档给出官方正文日志的入口
+    'IncludeScopes',   # 控制台格式化器与 OpenTelemetry 日志的官方选项：租户与关联标识文档说明作用域何时被采集
+    # 服务客户端文档「第三方接入」给出的官方入口：请求日志脱敏（Http.Diagnostics）、移除默认请求日志（Http）、业务指标（BCL Metrics）
+    'AddExtendedHttpClientLogging','RemoveAllLoggers','IMeterFactory',
     # EF Core
     'DbContext','DbContextOptions','DbContextOptionsBuilder','DbSet','ModelBuilder','EntityEntry','ChangeTracker',
     'EntityState','SaveChangesInterceptor','IEntityTypeConfiguration','IServiceProviderFactory',
@@ -257,6 +261,8 @@ $allow = @(
     'ContentResult','FileResult','StatusCodeResult','ObjectResult',
     # Redis / StackExchange 原语（lock 文档提到底层命令）
     'KeyDelete',
+    # Mapster 官方严格校验配置，不是 Leistd 包装层 API。
+    'RequireExplicitMapping', 'RequireDestinationMemberSource',
     # ASP.NET Core SignalR 连接选项（notifications 文档说明"令牌过期不会自动断连"时引用）
     'CloseOnAuthenticationExpiration',
     # Microsoft.IdentityModel 令牌校验（multi-tenancy 文档说明子域名部署的 issuer 校验链时引用）

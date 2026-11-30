@@ -6,6 +6,9 @@ import { translateObjectSignal, translateSignal } from '@jsverse/transloco';
 
 import { AuthorizationService } from '../../core/services/authorization-service';
 import { LayoutService } from '../../core/services/layout-service';
+//#if (TenantWorkspace)
+import { WorkspaceContextService } from '../../core/services/workspace-context-service';
+//#endif
 import { PERMISSIONS } from '../../shared/constants/permission.constants';
 
 //#if (IncludeLocalization)
@@ -15,6 +18,8 @@ const SIDEBAR_PREFIX = 'layout.sidebar.';
 //#endif
 export interface MenuItem {
   label: string;
+  side?: 'host' | 'tenant' | 'both';
+  hostLabel?: string;
   icon: string;
   route: string;
   /** 所需权限；拥有任意一个即可见。省略表示只要能进入本区就可见。 */
@@ -42,9 +47,13 @@ export class NavigationService {
   private readonly layoutService = inject(LayoutService);
   private readonly authorizationService = inject(AuthorizationService);
   private readonly router = inject(Router);
+  //#if (TenantWorkspace)
+  private readonly workspace = inject(WorkspaceContextService);
+  //#endif
   //#if (IncludeLocalization)
   private readonly workspaceLabel = translateSignal('menu.workspace');
   private readonly platformLabel = translateSignal('menu.platform');
+  private readonly hostPlatformLabel = translateSignal('menu.platformManagement');
   /** 菜单文案都在 `layout.sidebar` 下：整段取成对象，词条到达与语言切换时菜单随之重算。 */
   private readonly sidebarTexts = translateObjectSignal('layout.sidebar');
   //#endif
@@ -53,7 +62,15 @@ export class NavigationService {
   private readonly platformMenuGroups: MenuGroup[] = [
     {
       label: 'layout.sidebar.groupWork',
-      items: [{ label: 'layout.sidebar.dashboard', icon: 'lucideGauge', route: '/platform' }],
+      items: [
+        {
+          label: 'layout.sidebar.dashboard',
+          side: 'both',
+          hostLabel: 'layout.sidebar.platformHome',
+          icon: 'lucideGauge',
+          route: '/platform',
+        },
+      ],
     },
     // 管理侧的业务菜单加在这里（工作之后、身份与访问之前）：管理员先看业务，再管人和系统。
     {
@@ -61,12 +78,16 @@ export class NavigationService {
       items: [
         {
           label: 'layout.sidebar.users',
+          side: 'both',
+          hostLabel: 'layout.sidebar.platformUsers',
           icon: 'lucideUsers',
           route: '/platform/users',
           permissions: [PERMISSIONS.users.default],
         },
         {
           label: 'layout.sidebar.roles',
+          side: 'both',
+          hostLabel: 'layout.sidebar.platformRoles',
           icon: 'lucideShieldCheck',
           route: '/platform/roles',
           permissions: [PERMISSIONS.roles.default],
@@ -75,6 +96,7 @@ export class NavigationService {
         // 宿主侧专属：租户用户的 current 权限里不会出现 App.Tenants，按权限自动裁剪。
         {
           label: 'layout.sidebar.tenants',
+          side: 'host',
           icon: 'lucideBuilding2',
           route: '/platform/tenants',
           permissions: [PERMISSIONS.tenants.default],
@@ -82,16 +104,39 @@ export class NavigationService {
         //#endif
       ],
     },
-    //#if (OpenIddictServer)
+    //#if (OpenIddictServer || IncludeWebhooks || IncludeDistributedEvents)
     {
-      label: 'layout.sidebar.groupDeveloper',
+      label: 'layout.sidebar.groupIntegrations',
       items: [
+        //#if (OpenIddictServer)
         {
           label: 'layout.sidebar.openApplications',
+          side: 'host',
           icon: 'lucideIdCard',
           route: '/platform/open-applications',
           permissions: [PERMISSIONS.openApplications.default],
         },
+        //#endif
+        //#if (IncludeWebhooks)
+        {
+          label: 'layout.sidebar.webhooks',
+          side: 'both',
+          hostLabel: 'layout.sidebar.platformWebhooks',
+          icon: 'lucideWebhook',
+          route: '/platform/webhooks',
+          permissions: [PERMISSIONS.webhooks.default],
+        },
+        //#endif
+        //#if (IncludeDistributedEvents)
+        {
+          label: 'layout.sidebar.distributedEvents',
+          side: 'both',
+          hostLabel: 'layout.sidebar.platformDistributedEvents',
+          icon: 'lucideRadioTower',
+          route: '/platform/distributed-events',
+          permissions: [PERMISSIONS.distributedEvents.default],
+        },
+        //#endif
       ],
     },
     //#endif
@@ -102,6 +147,8 @@ export class NavigationService {
       items: [
         {
           label: 'layout.sidebar.operationRecords',
+          side: 'both',
+          hostLabel: 'layout.sidebar.platformOperationRecords',
           icon: 'lucideDatabase',
           route: '/platform/operation-records',
           permissions: [PERMISSIONS.operationRecords.default],
@@ -115,6 +162,8 @@ export class NavigationService {
       items: [
         {
           label: 'layout.sidebar.systemSettings',
+          side: 'both',
+          hostLabel: 'layout.sidebar.platformSettings',
           icon: 'lucideSettings',
           route: '/platform/settings',
           permissions: [PERMISSIONS.settings.default],
@@ -127,7 +176,12 @@ export class NavigationService {
     {
       label: 'layout.sidebar.groupWork',
       items: [
-        { label: 'layout.sidebar.workbench', icon: 'lucideGauge', route: '/workspace/dashboard' },
+        {
+          label: 'layout.sidebar.workbench',
+          side: 'tenant',
+          icon: 'lucideGauge',
+          route: '/workspace/dashboard',
+        },
       ],
     },
     {
@@ -137,6 +191,7 @@ export class NavigationService {
       items: [
         {
           label: 'layout.sidebar.exampleModule',
+          side: 'tenant',
           icon: 'lucideLayers',
           route: '/workspace/placeholder',
         },
@@ -147,7 +202,15 @@ export class NavigationService {
   private readonly platformMenuGroups: MenuGroup[] = [
     {
       label: 'Work',
-      items: [{ label: 'Dashboard', icon: 'lucideGauge', route: '/platform' }],
+      items: [
+        {
+          label: 'Dashboard',
+          side: 'both',
+          hostLabel: 'Platform home',
+          icon: 'lucideGauge',
+          route: '/platform',
+        },
+      ],
     },
     // 管理侧的业务菜单加在这里（工作之后、身份与访问之前）：管理员先看业务，再管人和系统。
     {
@@ -155,12 +218,16 @@ export class NavigationService {
       items: [
         {
           label: 'User management',
+          side: 'both',
+          hostLabel: 'Platform accounts',
           icon: 'lucideUsers',
           route: '/platform/users',
           permissions: [PERMISSIONS.users.default],
         },
         {
           label: 'Role management',
+          side: 'both',
+          hostLabel: 'Platform roles',
           icon: 'lucideShieldCheck',
           route: '/platform/roles',
           permissions: [PERMISSIONS.roles.default],
@@ -169,6 +236,7 @@ export class NavigationService {
         // 宿主侧专属：租户用户的 current 权限里不会出现 App.Tenants，按权限自动裁剪。
         {
           label: 'Tenant management',
+          side: 'host',
           icon: 'lucideBuilding2',
           route: '/platform/tenants',
           permissions: [PERMISSIONS.tenants.default],
@@ -176,16 +244,39 @@ export class NavigationService {
         //#endif
       ],
     },
-    //#if (OpenIddictServer)
+    //#if (OpenIddictServer || IncludeWebhooks || IncludeDistributedEvents)
     {
-      label: 'Developer',
+      label: 'Integrations',
       items: [
+        //#if (OpenIddictServer)
         {
           label: 'Open applications',
+          side: 'host',
           icon: 'lucideIdCard',
           route: '/platform/open-applications',
           permissions: [PERMISSIONS.openApplications.default],
         },
+        //#endif
+        //#if (IncludeWebhooks)
+        {
+          label: 'Webhooks',
+          side: 'both',
+          hostLabel: 'Platform Webhook',
+          icon: 'lucideWebhook',
+          route: '/platform/webhooks',
+          permissions: [PERMISSIONS.webhooks.default],
+        },
+        //#endif
+        //#if (IncludeDistributedEvents)
+        {
+          label: 'Distributed events',
+          side: 'both',
+          hostLabel: 'Platform distributed events',
+          icon: 'lucideRadioTower',
+          route: '/platform/distributed-events',
+          permissions: [PERMISSIONS.distributedEvents.default],
+        },
+        //#endif
       ],
     },
     //#endif
@@ -196,6 +287,8 @@ export class NavigationService {
       items: [
         {
           label: 'Operation records',
+          side: 'both',
+          hostLabel: 'Platform operation records',
           icon: 'lucideDatabase',
           route: '/platform/operation-records',
           permissions: [PERMISSIONS.operationRecords.default],
@@ -209,6 +302,8 @@ export class NavigationService {
       items: [
         {
           label: 'System settings',
+          side: 'both',
+          hostLabel: 'Platform settings',
           icon: 'lucideSettings',
           route: '/platform/settings',
           permissions: [PERMISSIONS.settings.default],
@@ -220,13 +315,22 @@ export class NavigationService {
   private readonly workspaceMenuGroups: MenuGroup[] = [
     {
       label: 'Work',
-      items: [{ label: 'Workbench', icon: 'lucideGauge', route: '/workspace/dashboard' }],
+      items: [
+        { label: 'Workbench', side: 'tenant', icon: 'lucideGauge', route: '/workspace/dashboard' },
+      ],
     },
     {
       // 模板在这里只放一个示例模块：下游项目把它换成自己的业务入口，
       // 分组本身与判据留着，新入口就不必再重新想一遍该摆哪。
       label: 'Business',
-      items: [{ label: 'Example module', icon: 'lucideLayers', route: '/workspace/placeholder' }],
+      items: [
+        {
+          label: 'Example module',
+          side: 'tenant',
+          icon: 'lucideLayers',
+          route: '/workspace/placeholder',
+        },
+      ],
     },
   ];
   //#endif
@@ -248,14 +352,19 @@ export class NavigationService {
     ];
 
     // 进平台要权限；回工作空间无条件——与头像菜单同一口径。
-    if (this.authorizationService.canAccessPlatform()) {
+    // prettier-ignore
+    if (this.authorizationService.canAccessPlatform()
+      //#if (TenantWorkspace)
+      || (isPlatform && !!this.workspace.current())
+      //#endif
+    ) {
       areas.push({
         route: '/platform',
         icon: 'lucideCog',
         //#if (IncludeLocalization)
-        label: this.platformLabel(),
+        label: this.layoutService.isHostScope() ? this.hostPlatformLabel() : this.platformLabel(),
         //#else
-        label: 'Admin platform',
+        label: this.layoutService.isHostScope() ? 'Platform management' : 'Administration',
         //#endif
         current: isPlatform,
       });
@@ -269,7 +378,11 @@ export class NavigationService {
   );
 
   goToArea(route: string): void {
+    //#if (TenantWorkspace)
+    void this.router.navigateByUrl(this.workspace.path(route));
+    //#else
     void this.router.navigate([route]);
+    //#endif
   }
 
   readonly menuGroups = computed(() => {
@@ -288,9 +401,40 @@ export class NavigationService {
         label: label(group.label),
         items: group.items
           .filter((item) => this.isItemVisible(item))
-          .map((item) => ({ ...item, label: label(item.label) })),
+          .map((item) => ({
+            ...item,
+            label: label(
+              this.layoutService.isHostScope() && item.side === 'both'
+                ? item.hostLabel!
+                : item.label,
+            ),
+            //#if (TenantWorkspace)
+            route: this.workspace.path(item.route),
+            //#endif
+          })),
         //#else
-        items: group.items.filter((item) => this.isItemVisible(item)),
+        //#if (TenantWorkspace)
+        items: group.items
+          .filter((item) => this.isItemVisible(item))
+          .map((item) => ({
+            ...item,
+            label:
+              this.layoutService.isHostScope() && item.side === 'both'
+                ? item.hostLabel!
+                : item.label,
+            route: this.workspace.path(item.route),
+          })),
+        //#else
+        items: group.items
+          .filter((item) => this.isItemVisible(item))
+          .map((item) => ({
+            ...item,
+            label:
+              this.layoutService.isHostScope() && item.side === 'both'
+                ? item.hostLabel!
+                : item.label,
+          })),
+        //#endif
         //#endif
       }))
       .filter((group) => group.items.length > 0);
@@ -298,6 +442,9 @@ export class NavigationService {
 
   /** 菜单可见性只按权限判断；超级管理员旁路已体现在下发的权限集合中。 */
   private isItemVisible(item: MenuItem): boolean {
+    //#if (IncludeMultiTenancy)
+    if (item.side === 'host' && !this.layoutService.isHostScope()) return false;
+    //#endif
     return !item.permissions?.length || this.authorizationService.hasAny(...item.permissions);
   }
 
@@ -312,8 +459,9 @@ export class NavigationService {
     let active = this.activeByRoute.get(item.route);
     if (!active) {
       active = isActive(item.route, this.router, {
-        // 平台落地页是其余平台路由的前缀，只能精确匹配；其余入口连同子页面（如设置面板）都算当前
-        paths: item.route === '/platform' ? 'exact' : 'subset',
+        // 平台落地页是其余平台路由的前缀，只能精确匹配；其余入口连同子页面（如设置面板）都算当前。
+        // 租户工作区的路由带 /w/<名称> 前缀，去掉前缀再判断是否落地页
+        paths: item.route.replace(/^\/w\/[^/]+/, '') === '/platform' ? 'exact' : 'subset',
         queryParams: 'ignored',
         fragment: 'ignored',
         matrixParams: 'ignored',

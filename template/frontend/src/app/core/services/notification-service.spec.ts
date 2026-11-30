@@ -2,9 +2,10 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
+import { NotificationOutputDto } from '../../shared/dtos/notification.dto';
+import { PagedResultDto } from '../../shared/dtos/paged-result.dto';
 import { NOTIFICATION_ICONS, NotificationService } from './notification-service';
 import { SignalRService } from './signalr-service';
-import { NotificationOutputDto } from '../../shared/dtos/notification.dto';
 
 import type { Mock } from 'vitest';
 
@@ -16,6 +17,10 @@ describe('NotificationService', () => {
 
   function notification(id: string, creationTime: string): NotificationOutputDto {
     return { id, title: id, type: 'info', isRead: false, creationTime };
+  }
+
+  function page(...items: NotificationOutputDto[]): PagedResultDto<NotificationOutputDto> {
+    return { totalCount: items.length, items };
   }
 
   beforeEach(() => {
@@ -37,19 +42,56 @@ describe('NotificationService', () => {
 
   afterEach(() => httpMock.verify());
 
-  it('does not open a second connection when initialized twice', async () => {
+  it('shares the history request in flight and across shell remounts', async () => {
     const first = service.init();
-    httpMock.expectOne((req) => req.url === '/api/v1/notifications').flush([]);
+    const second = service.init();
+    httpMock.expectOne((req) => req.url === '/api/v1/notifications').flush(page());
+    await Promise.all([first, second]);
+
+    const remount = service.init();
+    httpMock.expectNone((req) => req.url === '/api/v1/notifications');
+    await remount;
+    expect(signalR.connect).toHaveBeenCalledWith();
+  });
+
+  it('reads the history for a new subject after a successful initialization', async () => {
+    const first = service.init();
+    httpMock.expectOne('/api/v1/notifications?limit=50').flush(page());
     await first;
 
-    const second = service.init();
-    httpMock.expectOne((req) => req.url === '/api/v1/notifications').flush([]);
-    await second;
+    await signalR.reset();
+    const next = service.init();
+    httpMock
+      .expectOne('/api/v1/notifications?limit=50')
+      .flush(page(notification('new-subject', '2026-01-01T00:00:00Z')));
+    await next;
+    expect(service.notifications().map((item) => item.id)).toEqual(['new-subject']);
+  });
+  //#if (TenantWorkspace)
 
-    // 幂等由 SignalRService.connect() 自身保证；这里锁住的是"调用方没有绕过它"，
-    // 例如自己缓存一个 initialized 标志、或改成直接建连接。
-    expect(signalR.connect).toHaveBeenCalledTimes(2);
-    expect(signalR.connect).toHaveBeenCalledWith();
+  it('reads the history again when a workspace switch resets the active list', async () => {
+    const first = service.init();
+    httpMock.expectOne('/api/v1/notifications?limit=50').flush(page());
+    await first;
+
+    await signalR.setWorkspace('acme', true);
+    const next = service.init();
+    httpMock.expectOne('/api/v1/notifications?limit=50').flush(page());
+    await next;
+  });
+  //#endif
+
+  // 后端按 offset/limit 分页、越界返回 400：只传 limit，拿到的是分页结果而不是数组
+  it('requests the newest page by limit and reads its items', async () => {
+    const load = service.loadNotifications();
+    const request = httpMock.expectOne((req) => req.url === '/api/v1/notifications');
+    expect(request.request.params.get('limit')).toBe('50');
+    expect(request.request.params.has('maxCount')).toBe(false);
+
+    request.flush({ totalCount: 3, items: [notification('n-1', '2026-01-01T00:00:00Z')] });
+    await load;
+
+    expect(service.notifications().map((item) => item.id)).toEqual(['n-1']);
   });
 
   it('merges history with pushed notifications, newest first and without duplicates', async () => {
@@ -59,10 +101,12 @@ describe('NotificationService', () => {
     const init = service.init();
     httpMock
       .expectOne((req) => req.url === '/api/v1/notifications')
-      .flush([
-        notification('old', '2026-01-01T00:00:00Z'),
-        notification('pushed', '2026-01-02T00:00:00Z'),
-      ]);
+      .flush(
+        page(
+          notification('old', '2026-01-01T00:00:00Z'),
+          notification('pushed', '2026-01-02T00:00:00Z'),
+        ),
+      );
     await init;
 
     // 推送那条已经在历史里，不能再插一遍——否则铃铛会显示两条一模一样的。
@@ -70,15 +114,13 @@ describe('NotificationService', () => {
   });
 
   it('keeps a stale response out of the new auth subject list on mid-request switch', async () => {
-    vi.spyOn(signalR, 'disconnect').mockResolvedValue();
-
     const init = service.init();
     const request = httpMock.expectOne((req) => req.url === '/api/v1/notifications');
 
     // 响应还没回来就登出/换人登录：reset 递增认证代际并清空列表。
     await signalR.reset();
 
-    request.flush([notification('a-1', '2026-01-01T00:00:00Z')]);
+    request.flush(page(notification('a-1', '2026-01-01T00:00:00Z')));
     await init;
 
     // 旧响应无条件写回共享 signal，就是把上一个用户的历史通知落到下一个人界面上。
@@ -86,14 +128,13 @@ describe('NotificationService', () => {
   });
 
   it('skips the connection from a stale init after a mid-request subject switch', async () => {
-    vi.spyOn(signalR, 'disconnect').mockResolvedValue();
     (signalR.connect as Mock).mockClear();
 
     const init = service.init();
     const request = httpMock.expectOne((req) => req.url === '/api/v1/notifications');
 
     await signalR.reset();
-    request.flush([]);
+    request.flush(page());
     await init;
 
     // 服务端 Cookie 此刻可能仍有效：这一轮 init 建成的连接会把 principal 定在
@@ -102,7 +143,6 @@ describe('NotificationService', () => {
   });
 
   it('keeps a stale write response off the new subject list on a mid-request switch', async () => {
-    vi.spyOn(signalR, 'disconnect').mockResolvedValue();
     signalR.notifications.set([notification('b-1', '2026-02-01T00:00:00Z')]);
 
     const cleared = service.clearAll();
@@ -131,6 +171,11 @@ describe('NotificationService', () => {
     expect(service.notifications().map((item) => item.id)).toEqual(['pushed']);
     // 失败要能被界面看到，否则空列表与"没有通知"无从区分。
     expect(service.loadFailed()).toBe(true);
+
+    const remount = service.init();
+    httpMock.expectOne('/api/v1/notifications?limit=50').flush(page());
+    await remount;
+    expect(service.loadFailed()).toBe(false);
   });
 
   it('clears the failure once a retry succeeds', async () => {
@@ -146,16 +191,18 @@ describe('NotificationService', () => {
     expect(service.loadFailed()).toBe(false);
     httpMock
       .expectOne((req) => req.url === '/api/v1/notifications')
-      .flush([notification('n-1', '2026-01-01T00:00:00Z')]);
+      .flush(page(notification('n-1', '2026-01-01T00:00:00Z')));
     await retry;
 
     expect(service.loadFailed()).toBe(false);
     expect(service.notifications().map((item) => item.id)).toEqual(['n-1']);
+
+    const remount = service.init();
+    httpMock.expectNone('/api/v1/notifications?limit=50');
+    await remount;
   });
 
   it('keeps a stale failure off the new subject on a mid-request switch', async () => {
-    vi.spyOn(signalR, 'disconnect').mockResolvedValue();
-
     const load = service.loadNotifications();
     const request = httpMock.expectOne((req) => req.url === '/api/v1/notifications');
 
@@ -168,19 +215,17 @@ describe('NotificationService', () => {
   });
 
   it("keeps the new subject's loading state when the old subject's request settles late", async () => {
-    vi.spyOn(signalR, 'disconnect').mockResolvedValue();
-
     const loadA = service.loadNotifications();
     await signalR.reset();
     const loadB = service.loadNotifications();
     const [requestA, requestB] = httpMock.match((req) => req.url === '/api/v1/notifications');
 
     // A 的请求在 B 加载途中结束：它的 finally 不能替 B 关掉加载状态。
-    requestA.flush([]);
+    requestA.flush(page());
     await loadA;
     expect(service.loading()).toBe(true);
 
-    requestB.flush([]);
+    requestB.flush(page());
     await loadB;
     expect(service.loading()).toBe(false);
   });

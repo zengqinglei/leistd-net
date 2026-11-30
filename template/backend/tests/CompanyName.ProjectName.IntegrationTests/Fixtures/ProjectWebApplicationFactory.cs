@@ -9,12 +9,20 @@ using Leistd.UnitOfWork;
 #if (RemoteTokenAuth)
 using CompanyName.ProjectName.Api.HealthChecks;
 using CompanyName.ProjectName.Api.HostedServices.Initializer;
+using CompanyName.ProjectName.Infrastructure.Users;
 #endif
+using CompanyName.ProjectName.Api.Options;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+#if (IncludeDistributedEvents)
+using Leistd.EventBus.Distributed;
+using Leistd.EventBus.Distributed.Transport;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+#endif
 #if (!LocalIdentity)
 using System.Security.Claims;
 using System.Text.Encodings.Web;
@@ -23,14 +31,9 @@ using Leistd.MultiTenancy.ConnectionStrings;
 using Leistd.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
-#if (IncludeMultiTenancy)
+using CompanyName.ProjectName.Domain.Users.Abstractions;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-#endif
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-#endif
-#if (!IncludeOperationRecords)
-using Serilog.Core;
 #endif
 
 namespace CompanyName.ProjectName.IntegrationTests.Fixtures;
@@ -90,10 +93,31 @@ public sealed class ProjectWebApplicationFactory : WebApplicationFactory<Program
 #endif
 
     private string? connectionString;
-#if (SpaFrontend)
 
     // 每个宿主一份密钥目录：开发环境以外 Data Protection 要求显式的持久位置，测试给临时目录
     private readonly string dataProtectionKeysPath = Path.Combine(Path.GetTempPath(), $"ProjectTests-keys-{Guid.NewGuid():N}");
+
+#if (IncludeDistributedEvents)
+    private static void UseLoopbackEventTransport(IServiceCollection services)
+    {
+        var rabbit = new ServiceCollection();
+        Leistd.EventBus.RabbitMQ.DependencyInjection.AddRabbitMqEventTransport(rabbit);
+        foreach (var registration in rabbit.Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
+                     || typeof(IDistributedEventTransport).IsAssignableFrom(descriptor.ServiceType)))
+        {
+            foreach (var current in services.Where(descriptor => descriptor.ServiceType == registration.ServiceType
+                         && (descriptor.ServiceType != typeof(IHostedService)
+                             || descriptor.ImplementationType == registration.ImplementationType)).ToArray())
+                services.Remove(current);
+        }
+        services.Configure<HealthCheckServiceOptions>(options =>
+        {
+            foreach (var check in options.Registrations.Where(check => check.Name == "event-bus-rabbitmq").ToArray())
+                options.Registrations.Remove(check);
+        });
+        services.AddLoopbackEventTransport();
+        services.AddHealthChecks().AddLoopbackEventTransport(tags: ["ready"]);
+    }
 #endif
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -109,9 +133,10 @@ public sealed class ProjectWebApplicationFactory : WebApplicationFactory<Program
         connectionString ??= PostgreSqlTestDatabase.CreateDatabase();
         builder.UseSetting("ConnectionStrings:Default", connectionString);
         builder.UseSetting("ConnectionStrings:Redis", "");
-#if (SpaFrontend)
         builder.UseSetting("DataProtection:KeysPath", dataProtectionKeysPath);
-#endif
+        // OpenTelemetry 官方开关：测试宿主默认不注册采集与导出管道（每个宿主各带后台线程与缓冲，宿主一多就放大内存与耗时）。
+        // 只在 Provider 构建前读取，所以也经 UseSetting；遥测自己的用例在派生宿主上设回 false
+        builder.UseSetting(TelemetryExportOptions.SdkDisabledKey, "true");
 #if (OpenIddictServer)
         builder.UseSetting("OAuth:UseDevelopmentCertificates", "true");
 #endif
@@ -125,9 +150,13 @@ public sealed class ProjectWebApplicationFactory : WebApplicationFactory<Program
         // 租户连接以机器身份向 Identity 回源：组合与生产一致（含工作负载身份），
         // 测试宿主里没有 Identity，回源存储换成下面的共享库替身，不会真的换令牌
         builder.UseSetting("Leistd:ServiceClients:Identity:BaseAddress", "https://identity.test/");
+        builder.UseSetting("Leistd:ServiceClients:Identity:Scope", "identity-api");
         builder.UseSetting("Leistd:ServiceAuth:Authority", "https://identity.test/");
         builder.UseSetting("Leistd:ServiceAuth:ClientId", "resource-test-worker");
         builder.UseSetting("Leistd:ServiceAuth:ClientSecret", "resource-test-worker-secret");
+        // 代表用户写偏好的交换目标：启动期校验要求填写；测试宿主里偏好换成下面的内存替身，不会真的交换
+        builder.UseSetting("Leistd:ServiceClients:Identity:TokenExchange:Audience", "identity-api");
+        builder.UseSetting("Leistd:ServiceClients:Identity:TokenExchange:Scope", "identity-api");
 #endif
 
         builder.ConfigureAppConfiguration((_, configuration) =>
@@ -139,6 +168,15 @@ public sealed class ProjectWebApplicationFactory : WebApplicationFactory<Program
                 // 每个宿主都要播种管理员、每次登录都要校验口令；生产工作因子让这两步占去集成测试的大半 CPU。
                 // 哈希格式与默认值的契约由 PasswordHashingTests 按生产默认值验证
                 ["PasswordHash:IterationCount"] = "1000",
+#if (IncludeDistributedEvents)
+                // 保留生产选项校验；传输与托管消费循环由测试替换成回环。
+                ["ConnectionStrings:RabbitMQ"] = "amqp://localhost:5672",
+#endif
+#if (LocalIdentity)
+                // 通行密钥的依赖方：软件认证器按它造响应（SoftwareAuthenticator.Origin）
+                ["Passkeys:RelyingPartyId"] = "localhost",
+                ["Passkeys:Origins:0"] = "https://localhost",
+#endif
 #if (Email)
                 // 固定值即可：测试要的是确定性，不是保密性
                 ["Leistd:Security:VerificationCodes:Key"] = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -152,9 +190,14 @@ public sealed class ProjectWebApplicationFactory : WebApplicationFactory<Program
         // 作用于工厂 → 覆盖所有测试类（Health / Localization / Notifications 等），而非逐类修补。
         builder.ConfigureServices(services =>
         {
+#if (IncludeDistributedEvents)
+            UseLoopbackEventTransport(services);
+#endif
+            // 宿主日志管道上加一个收集提供程序：级别与类别过滤仍取宿主的 Logging 配置，
+            // 断言看到的就是生产配置下会输出的记录（GetFakeLogCollector() 读取）
+            services.AddLogging(logging => logging.AddFakeLogging());
 #if (!IncludeOperationRecords)
             services.AddSingleton<OperationRecordLogCapture>();
-            services.AddSingleton<ILogEventSink>(sp => sp.GetRequiredService<OperationRecordLogCapture>());
 #endif
 #if (RemoteTokenAuth)
             // 测试宿主里没有真实 Identity，启动探针永远探不通。这里直接把门禁置为已开：
@@ -173,6 +216,16 @@ public sealed class ProjectWebApplicationFactory : WebApplicationFactory<Program
             var openedGate = new RemoteIdentityReadinessHealthCheck();
             openedGate.MarkReady();
             services.AddSingleton(openedGate);
+
+            // 其余集成测试把新成员视为普通用户；管理员引导用例按需替换 HTTP 响应。
+            services.AddSingleton<IIdentityAdministratorsApi>(new StubIdentityAdministratorsApi(
+                (_, _, _) => Task.FromResult(StubIdentityAdministratorsApi.Status(false))));
+
+            // 账户偏好归 Identity：测试宿主里没有 Identity，端口换成内存替身（读取器、写入用例与接口照常）。
+            // 回源、缓存与转交的协议行为由单元测试（IdentityAccountPreferenceCacheTests、IdentityAccountPreferencesTests）对假接口钉住
+            services.RemoveAll<IIdentityAccountPreferences>();
+            services.AddSingleton<InMemoryAccountPreferences>();
+            services.AddSingleton<IIdentityAccountPreferences>(sp => sp.GetRequiredService<InMemoryAccountPreferences>());
 
 #if (IncludeMultiTenancy)
             services.RemoveAll<ITenantConnectionConfigurationStore>();
@@ -231,12 +284,10 @@ public sealed class ProjectWebApplicationFactory : WebApplicationFactory<Program
             PostgreSqlTestDatabase.DropDatabase(connectionString);
         }
 
-#if (SpaFrontend)
         if (Directory.Exists(dataProtectionKeysPath))
         {
             Directory.Delete(dataProtectionKeysPath, recursive: true);
         }
-#endif
     }
 
     public HttpClient CreateProjectClient() => CreateProjectClient(this);
@@ -258,19 +309,21 @@ public sealed class ProjectWebApplicationFactory : WebApplicationFactory<Program
     public Task<AuthenticatedSession> LoginAsync(
         string username,
         string password,
-        CancellationToken cancellationToken = default)
-        => LoginAsync(this, username, password, cancellationToken);
+        CancellationToken cancellationToken = default,
+        bool keepSignedIn = false)
+        => LoginAsync(this, username, password, cancellationToken, keepSignedIn);
 
     public static async Task<AuthenticatedSession> LoginAsync(
         WebApplicationFactory<Program> host,
         string username,
         string password,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool keepSignedIn = false)
     {
         var client = CreateProjectClient(host);
         var response = await client.PostAsJsonAsync(
             "/api/v1/auth/session-login",
-            new { UsernameOrEmail = username, Password = password },
+            new { UsernameOrEmail = username, Password = password, KeepSignedIn = keepSignedIn },
             cancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -373,6 +426,7 @@ internal sealed class ResourceTestAuthenticationHandler(
     UrlEncoder encoder) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     public const string SchemeName = "ProjectTests";
+    public const string EmailVerifiedHeader = "X-Project-Test-Email-Verified";
     public const string SubjectHeader = "X-Project-Test-Subject";
     public const string TenantHeader = "X-Project-Test-Tenant";
 
@@ -387,6 +441,12 @@ internal sealed class ResourceTestAuthenticationHandler(
         foreach (var tenant in Request.Headers[TenantHeader])
             claims.Add(new Claim(CustomClaimTypes.TenantId, tenant!));
 
+        if (Request.Headers[EmailVerifiedHeader].SingleOrDefault() is { } verified)
+            claims.Add(new Claim("email_verified", verified));
+#if (TenantWorkspace)
+        foreach (var (header, claim) in new[] { ("X-Project-Test-Home", "home_sub"), ("X-Project-Test-Username", "preferred_username"), ("X-Project-Test-DisplayName", "name") })
+            if (Request.Headers[header].SingleOrDefault() is { } value) claims.Add(new Claim(claim, value));
+#endif
         var identity = new ClaimsIdentity(claims, SchemeName);
         var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName);
         return Task.FromResult(AuthenticateResult.Success(ticket));

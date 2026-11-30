@@ -1,6 +1,113 @@
 # 配置参考
 
-配置键以 `appsettings*.json`、Options 类型与 `deploy/.env.example` 为准；本文写各环境的取值来源、部署环境的必填项和生产边界。
+## 配置键的查找与覆盖
+
+框架键与代码默认值看组件随包文档的 `## 配置项（<配置节路径>）`，定位方法见 [后端说明](../../backend/README.md#leistd-框架-api)。
+模板自身 Options 的可调键见本文按主题列出的用途与默认值，实际环境覆盖以 `appsettings*.json` 为准。
+部署变量与必填项看 `deploy/.env.example`，未列出的调优项沿用推荐默认值。
+
+Compose 清单外的键：非机密写 `backend/src/CompanyName.ProjectName.Api/appsettings.Production.json` 并重新构建镜像；机密或按环境变化的值在 `deploy/docker-compose.yml` 的目标服务 `environment` 加标准键（如 `Section__Key=${VARIABLE}`），使用新变量时同步 `.env.example`。清单内的键已由 Compose 覆盖，改用 Production 档前先删对应 environment 行。
+Kubernetes：非机密放 ConfigMap，机密放 Secret，以 `Section__Key` 环境变量注入；证书文件通过卷挂载。
+
+## 模板可调键
+
+默认值就是推荐值，需要调整时才覆盖；管理界面已有的设置优先在界面调整。
+
+| 配置节与键 | 用途与默认值 |
+| --- | --- |
+| `RequestLogging:Enabled` | 是否记录正常完成的请求，默认 `true`；关闭后 5xx 仍记录，可在系统设置的「运维」面板覆盖（见[日志](#日志)） |
+<!--#if (SpaFrontend)-->
+| `SessionCookie:SameSite` | 浏览器会话策略默认 `Lax`。安全边界见 [浏览器认证](../standards/auth.md#浏览器认证) |
+<!--#if (LocalIdentity)-->
+| `SessionCookie:SessionHours`、`KeepSignedInDays`、`IdleDays`、`RememberDeviceMaxDays` | 默认分别为 24 小时、30 天、7 天、90 天。记住设备默认 30 天。升级时把旧 `ExpireDays` 的租户空闲部署基线迁到 `IdleDays`。 |
+<!--#else-->
+| `SessionCookie:ExpireDays` | 本地票据固定时长默认 30 天。升级时调整已有覆盖值，默认与 Identity 的保持登录绝对上限对齐。 |
+<!--#endif-->
+<!--#endif-->
+<!--#if (IncludeLocalization)-->
+| `DisplayDefaults:Language`、`TimeZone` | 界面语言与展示时区（IANA 名）的部署基线；默认空，浏览器跟随设备，服务端回落请求文化与 UTC；组织与个人可覆盖，非法值启动失败，修改基线需重启各实例 |
+<!--#else-->
+| `DisplayDefaults:TimeZone` | 展示时区（IANA 名）的部署基线；默认空，浏览器跟随设备，服务端回落 UTC；组织与个人可覆盖，非法值启动失败，修改基线需重启各实例 |
+<!--#endif-->
+<!--#if (LocalIdentity)-->
+| `UserRegistration:Enabled`、`CaptchaExpiryMinutes` | 自助注册默认开放，图形验证码默认有效 5 分钟；注册开关可在「注册设置」覆盖 |
+<!--#if (Email)-->
+| `UserRegistration:EnableEmailVerification`、`EmailCodeExpiryMinutes`、`EmailCodeSendIntervalSeconds`、`EmailCodeMaxAttempts` | 邮箱验证默认关闭；验证码有效期 5 分钟，发送间隔 60 秒（不应长于有效期），最多错误 5 次；验证开关在「注册设置」覆盖，开启前先提供摘要密钥（见下文） |
+<!--#endif-->
+| `Passkeys:RelyingPartyName` | 通行密钥显示的站点名称，默认 `MyProject`；域名与来源见下文 |
+<!--#endif-->
+<!--#if (RemoteTokenAuth)-->
+| `Leistd:ServiceClients:Identity:AccountPreferences:FreshFor`、`RetainFor` | 收件人偏好缓存默认新鲜 30 秒、保留 24 小时；保留期须长于新鲜期，当前用户 `/me` 每次条件重验证 |
+<!--#if (ResourceBrowserSession)-->
+| `Authentication:Scope` | 浏览器会话申请的 API scope，未配置时取 `Authentication:Audience` |
+| `SessionCookie:RefreshGracePeriod` | Identity 不可达时沿用本地会话主体的宽限期，默认 1 小时；行为见 [浏览器认证](../standards/auth.md#浏览器认证) |
+<!--#endif-->
+<!--#if (IncludeMultiTenancy)-->
+| `Leistd:MultiTenancy:Routing:MaxStaleness` | Identity 不可达时沿用路由与库清单的陈旧上限，默认 1 小时；行为见 [服务间调用](../standards/service-invocation.md#认证中心暂时不可用) |
+<!--#endif-->
+<!--#endif-->
+<!--#if (OpenIddictServer)-->
+| `OAuth:Issuer` | 对外签发方地址，默认从请求 host 取得；跨服务验证时显式配置 |
+| `OAuth:ClientCredentialsAccessTokenLifetime` | 机器客户端访问令牌寿命，默认 2 小时；用户访问令牌另由 `OAuth:AccessTokenLifetime` 控制 |
+<!--#endif-->
+
+## 日志
+
+代码写 `ILogger`，宿主用 .NET 内置提供程序：控制台输出，启用导出时经 OpenTelemetry 一并推送（见[遥测导出](#遥测导出)）。级别与格式都在 `appsettings.json` 的 `Logging` 节：
+
+- `Logging:LogLevel:Default` 是全局最小级别，系统设置「运维」面板的"最小日志级别"覆盖的就是它，写入即生效，清除回到部署配置；按类别列出的键（如 `Microsoft.EntityFrameworkCore`）不受该设置影响，要单独调整就覆盖对应的 `Logging__LogLevel__<类别>`。
+<!--#if (OpenIddictServer || RemoteTokenAuth)-->
+- `OpenIddict` 类别默认 `Warning`：它的 Information 事件逐个记录协议请求（如令牌请求已发送），只适合排障。临时调回 `Information` 时，参数值已由 OpenIddict 替换为 `[redacted]`，但渲染后的消息带参数名（如 `client_secret`），按"敏感词带值"扫描日志的平台应把 `[redacted]` 视为已掩码。
+<!--#endif-->
+- 控制台默认 `Logging:Console:FormatterName=simple`，作用域按 `键:值` 输出（关联标识 `leistd.correlationId`、租户 `leistd.tenantId`）。日志平台需要结构化输出时只覆盖为 `json`，两种格式共用 `Logging:Console:FormatterOptions`；`simple` 不能删成空值，否则旧的 `IncludeScopes=false` 兼容逻辑会关掉作用域。
+
+请求完成日志用内置 HTTP 日志：每个请求一条 Information 级记录，只含方法、路径（不含查询串）、状态码与耗时，带关联标识与本请求的租户，不记录请求头与正文。边界：
+
+- 开关 `RequestLogging:Enabled` 关闭后，状态码低于 500 的请求不记，5xx 仍记。
+- 模板为 `Microsoft.AspNetCore.HttpLogging` 单列了 `Information`，全局级别调到 `Warning` 不影响请求完成日志；要少记普通请求用上面的开关。
+- 把 `Microsoft.AspNetCore.HttpLogging` 类别调到 `Warning` 或 `None` 会关掉全部请求完成日志，包括 5xx。
+
+路径机密：端点声明 `WithSensitiveRoute()` 后，请求完成日志与追踪的 `url.path` 只记路由模板（见[后端规范 §7](../standards/coding-backend.md#7-异常与日志)）。另需部署侧保证：
+
+- `Microsoft.AspNetCore.Hosting.Diagnostics` 保持 `None`：它的请求作用域会把原始路径带进每条日志。代价是该类别的日志全部关闭，包括 Web 宿主自己的启动异常日志；通用宿主仍以 Error 记录启动失败，异常照常抛出并由运行时输出，启动完成前 OTLP 不发送。
+- 保护只在请求选中带声明的端点时生效：方法不符（如对只收 POST 的地址发 GET）时路由可能选中框架的 405 拒绝端点，它不带声明，原始路径照常记录。网关对这类路径限制请求方法。
+- 生产不开 `Microsoft.AspNetCore.Routing`、`Microsoft.AspNetCore.Mvc` 的 Debug，它们记录原始路径与路由值。
+- 网关、ingress 的访问日志由部署侧对这些路径另行脱敏。
+
+## 遥测导出
+
+Api 采集 ASP.NET Core、HttpClient 与 .NET 运行时的指标和追踪，以及全部 `ILogger` 日志；三路信号经 OTLP（协议固定 `http/protobuf`）推送到同一个基地址，各信号追加 `/v1/logs`、`/v1/metrics`、`/v1/traces`。日志记录带当前追踪的 TraceId/SpanId，可在观测平台里与追踪互跳。DbMigrator 不接遥测。
+
+导出开关、基地址与认证头可在系统设置「运维」面板运行期修改，不需要重启或重新部署，适合定期轮换平台 Key；认证头加密保存、只写不回显。部署配置是兜底：
+
+| 部署配置 | 用途 |
+| --- | --- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | OTLP/HTTP 基地址（如 `http://collector:4318`）；系统未覆盖开关时，配置了它即启用导出 |
+| `OTEL_EXPORTER_OTLP_HEADERS` | 认证头，官方格式 `key1=value1,key2=value2`；系统设置里填写后整组替换它 |
+| `Telemetry:Export:Enabled` | 导出开关的部署值，通常不配，由上面的地址推导 |
+| `OTEL_SDK_DISABLED` | OpenTelemetry 官方开关，`true` 时整体不注册采集与导出（零开销），系统设置里也没有导出项；只在启动时读取，改了要重启 |
+| `OTEL_SERVICE_NAME` | 服务名；不配时取工作负载身份 `Leistd:ServiceAuth:ClientId`，再不配取 Api 程序集名，三路一致 |
+
+- 只支持"一个基地址、按信号追加路径"；各信号地址完全不同的平台经 Collector 接入。`OTEL_EXPORTER_OTLP_PROTOCOL` 与 `OTEL_EXPORTER_OTLP_{LOGS,METRICS,TRACES}_*` 不生效。
+- 确定不导出的部署设 `OTEL_SDK_DISABLED=true`。保留运行期开关时，未启用导出也尽早丢弃：追踪由采样器丢弃（不记录，传播用的上下文照常，日志里仍有 TraceId），日志不交给 OpenTelemetry 的日志提供程序（不排队、不序列化），指标只在内存里聚合、发送前丢弃；控制台日志不受影响。OpenTelemetry 日志提供程序外面包了一层门控，按别名 `Logging:OpenTelemetry:LogLevel` 写的过滤规则照常生效，按其完整类型名写的规则不匹配。宿主启动完成之前的发送尝试就地丢弃（那时系统设置还没加载）。
+- 地址只写基地址，不带凭据（`user:pass@`）、查询串与片段，凭据放认证头；写入不合规时报错不回显原值。
+- 导出被拒（非 2xx）或发不出去时，每路信号记一条 Warning（不含认证头），持续失败不重复记，恢复时记一条 Information。
+- 改设置后本实例的下一次导出即用新值，其他副本按宿主设置的刷新周期跟上。
+- 有 Collector 的部署推荐把平台 Key 配在 Collector，应用只连集群内的 Collector。
+
+Compose 只转发 `backend.environment` 显式列出的变量；需要部署兜底时将上表变量加入该清单，按需要同步 `.env.example`。仅写入 `.env` 不会传入容器。例如在 `backend.environment` 添加：
+
+```yaml
+OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-CompanyName.ProjectName}
+OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+```
+
+排障时，导出已开启的话先在系统设置的运维分组点“测试”：它用当前生效的地址与认证头发一个空的追踪请求，按结果区分未配置、认证被拒、连不上与意外状态。测试区随导出地址一行出现，导出开关关闭或部署设了 `OTEL_SDK_DISABLED=true` 时没有这个按钮，此时从部署变量查起：看三项的当前值，确认容器实际收到部署变量，然后检查地址、Collector 的 HTTP 接收端（默认 4318）、接收管道与服务名称；采集器不可达不会阻止应用启动。
+
+自建 Collector 建议仅集群内可达；托管端点按服务商要求配置认证与网络。进入 Prometheus 可经 Collector 转换或使用其 [OTLP 接收能力](https://prometheus.io/docs/guides/opentelemetry/)。本项目不暴露 `/metrics`；确需拉取时自行采用 [Prometheus ASP.NET Core 导出器](https://github.com/open-telemetry/opentelemetry-dotnet/blob/core-1.20.1/src/OpenTelemetry.Exporter.Prometheus.AspNetCore/README.md)，端点放单独内部端口，网关不转发，预发布包的维护由项目承担；Worker 不使用仅面向开发内循环的 HttpListener 导出器。
+
+健康端点 `/api/health/live`、`/api/health/ready` 不导出服务端 span，也不计入 `http.server.request.duration`；活动请求数与 Kestrel 连接指标不在排除范围内。业务采集命名与 Worker 接入见 [后端规范 §7](../standards/coding-backend.md#7-异常与日志)。
 
 ## 配置与机密的分层
 
@@ -31,21 +138,19 @@
 
 开发环境以外，下列只在单机上成立的回落缺配即启动失败：
 
-<!--#if (SpaFrontend)-->
-- Data Protection 密钥必须落在 Redis 或共享持久目录（`DataProtection:KeysPath`），并随数据一同备份。`KeysPath` 只替代密钥的存储位置，不替代 Redis 承载的分布式缓存与锁。存储位置应只允许本服务访问：Redis 不对外发布端口，跨主机或使用托管 Redis 时设口令并开启 TLS；目录用文件系统权限限制到运行身份。显式指定存储位置后框架不再自动加密密钥，需要静态加密时按官方 `ProtectKeysWith*` 在 `AddMyProjectDataProtection` 里追加。
+- Data Protection 密钥必须落在 Redis 或共享持久目录（`DataProtection:KeysPath`），并随数据一同备份。`KeysPath` 只替代密钥的存储位置，不替代 Redis 承载的分布式缓存与锁。存储位置应只允许本服务访问：Redis 不对外发布端口，跨主机或使用托管 Redis 时设口令并开启 TLS；目录用文件系统权限限制到运行身份。显式指定存储位置后框架不再自动加密密钥，需要静态加密时按官方 `ProtectKeysWith*` 在 `AddMyProjectDataProtection` 里追加。机密设置（如 OTLP 认证头）在所有形态下都用它加密。
+<!--#if (IncludeWebhooks)-->
+- Webhook 订阅的签名密钥用 Data Protection 加密落库：密钥环丢失或各副本不共享时解不开密钥，投递记为失败；只能由管理员轮换密钥并把新密钥交给订阅方。
 <!--#endif-->
 <!--#if (LocalIdentity && IncludeMultiTenancy)-->
 - 控制库用 Data Protection 加密租户连接串，API 与 `DbMigrator` 必须使用同一个密钥环与应用名。
 <!--#endif-->
 <!--#if (SpaFrontend)-->
 - 未配置 `ConnectionStrings:Redis` 不阻止启动：单实例配 `KeysPath` 是合法部署。此时分布式缓存与分布式锁回落到进程内存，启动日志各有一条 Warning；多副本必须配置 Redis，并共享 Data Protection 密钥。
+<!--#elseif (IncludeWebhooks)-->
+- 未配置 `ConnectionStrings:Redis` 不阻止单实例启动（此时须配 `DataProtection:KeysPath`），分布式锁回落到进程内并输出 Warning；纯 API 为机密设置与 Webhook 签名密钥注册 Data Protection，不注册浏览器会话。多副本必须配置 Redis。
 <!--#else-->
-- 未配置 `ConnectionStrings:Redis` 不阻止单实例启动，分布式锁回落到进程内并输出 Warning；纯 API 不注册浏览器会话、Data Protection 或其 `KeysPath` 配置。多副本必须配置 Redis。
-<!--#endif-->
-<!--#if (IncludeLocalization)-->
-- 界面语言与时区的全部署默认值在 `DisplayDefaults`（`Language`、`TimeZone`，后者为 IANA 名）：空为跟随用户设备，各组织可在系统设置里另设、个人可再覆盖。非空值不合法时启动失败并指出键名；它是启动期基线，修改后重启各实例并保持一致。
-<!--#else-->
-- 展示时区的全部署默认值在 `DisplayDefaults:TimeZone`（IANA 名）：空为跟随用户设备，各组织可在系统设置里另设、个人可再覆盖。非空值不合法时启动失败并指出键名；它是启动期基线，修改后重启各实例并保持一致。
+- 未配置 `ConnectionStrings:Redis` 不阻止单实例启动（此时须配 `DataProtection:KeysPath`），分布式锁回落到进程内并输出 Warning；纯 API 为机密设置注册 Data Protection，不注册浏览器会话。多副本必须配置 Redis。
 <!--#endif-->
 - TLS 在网关或 ingress 终结时，所有形态（含 Standalone）都须配置 `ForwardedHeaders:KnownProxies` / `KnownNetworks` 还原原始协议与主机。
 <!--#if (SpaFrontend)-->
@@ -56,11 +161,14 @@
 - TLS 在网关或 ingress 终结时不要打开 `OAuth:DisableHttpsRequirement`：OpenIddict 要求生产环境即使在反向代理后也不关闭传输安全检查，按上一条配置转发头即可。
 <!--#endif-->
 <!--#if (Email)-->
-- 发信基线指向本机邮件捕获器（`localhost:1025`）。部署时覆盖 `Leistd:Email:Smtp` 的 `Host`、`Port`、`EnableSsl`、`DefaultFromAddress`，`Username` 与 `Password` 成对提供或都不提供；compose 以 `SMTP_HOST`、`SMTP_PORT`、`SMTP_FROM_ADDRESS` 为必填，账号口令只填一项时启动失败。
-- 开启注册邮箱验证（`UserRegistration:EnableEmailVerification`，compose 的 `ENABLE_EMAIL_VERIFICATION`）时必须提供 `Leistd:Security:VerificationCodes:Key`（compose 的 `VERIFICATION_CODES_KEY`）：Base64、至少 32 字节，所有实例相同且跨重启不变，可用 `openssl rand -base64 32` 生成。缺失或无效即启动失败并报出键名；关闭时可不提供；非空无效密钥始终在启动时失败，缺失时无法在系统设置里开启。
+- 发信基线指向本机邮件捕获器（`localhost:1025`）。部署时覆盖 `Leistd:Email:Smtp` 的 `Host`、`Port`、`DefaultFromAddress`；`EnableSsl` 默认 `true`，仅 Development 为本机 Mailpit 关闭；`Username` 与 `Password` 成对提供或都不提供；compose 以 `SMTP_HOST`、`SMTP_PORT`、`SMTP_FROM_ADDRESS` 为必填，账号口令只填一项时启动失败。
+- 在「系统设置 → 注册设置」开启邮箱验证前必须提供 `Leistd:Security:VerificationCodes:Key`（compose 的 `VERIFICATION_CODES_KEY`）：Base64、至少 32 字节，所有实例相同且跨重启不变，可用 `openssl rand -base64 32` 生成。缺失时界面开启被拒绝；非空无效密钥始终在启动时失败。若直接配置 `UserRegistration:EnableEmailVerification=true`，缺失密钥也会启动失败并报出键名。
 <!--#endif-->
 <!--#if (ExternalLogin)-->
 - 外部登录提供商（`ExternalAuth:Github`、`ExternalAuth:Google`）默认关闭，`Enabled`（compose 的 `GITHUB_LOGIN_ENABLED`、`GOOGLE_LOGIN_ENABLED`）打开且 `ClientId`、`ClientSecret` 都提供时才生效；缺一项不阻止启动，只是不提供该入口并记警告日志。宿主管理员也可在「系统设置 → 外部登录」运行期覆盖开关与凭据，清除覆盖值即回到这里的部署配置。从只填凭据的旧版本升级时，要显式打开开关才会继续提供入口。提供商后台登记的回调地址是 `https://<站点对外地址>/api/v1/external-auth/{github,google}/signin`，设置页的状态部件按当前请求地址显示。
+<!--#endif-->
+<!--#if (LocalIdentity)-->
+- 通行密钥的依赖方在 `Passkeys`：`RelyingPartyId` 是站点的可注册域名（不含协议与端口），`Origins` 列出浏览器页面的来源（协议 + 域名 + 端口，须落在 RP ID 之下，除环回地址外只收 https）；compose 的 `PASSKEY_RP_ID`、`PASSKEY_ORIGIN`。两项都不填时通行密钥不可用、照常启动；填了却不合法即启动失败并指出键名。登记过的通行密钥绑定 RP ID，部署后改它会让已登记的全部失效；多租户按子域名部署时 RP ID 取共同的父域；配置 `Leistd:MultiTenancy:DomainFormat` 后，每次仪式在静态 `Origins` 上加入当前租户的来源，协议与端口取各配置来源。仅当前租户的子域有效，不接受通配域；多项静态来源可用 `Passkeys__Origins__N` 配置。
 <!--#endif-->
 
 ## 生产边界
@@ -81,7 +189,9 @@
   停用或删除账号、租户之后无法再刷新，所以这两类的窗口可以靠调短 Access Token 有效期来缩短。资源服务改用令牌内省（`UseIntrospection()`）能让**已撤销的令牌**即时失效，所以对停用或删除账号有效；租户停用还要先在停用时撤销该租户的令牌才行。
 <!--#endif-->
 <!--#if (RemoteTokenAuth)-->
-- 跨服务客户端、Issuer、Audience 与机器身份配置见 [服务间调用](../standards/service-invocation.md#identity-与资源服务对接)。
+- Compose 只要求 `IDENTITY_ISSUER`；`IDENTITY_AUTHORITY`、`IDENTITY_BASE_ADDRESS` 留空时沿用它，仅内网地址不同时填写，API 与多租户 DbMigrator 一致。跨服务客户端、Audience 与机器身份配置见 [服务间调用](../standards/service-invocation.md#identity-与资源服务对接)。
+- 初始化新环境时，完成 Identity 与 Resource 的迁移后，Identity 内置管理员首次进入 Resource 即获得同一作用域的 Admin。自定义首位管理员及恢复命令见[后端说明](../../backend/README.md#资源管理员首次授予)。
+- `IDENTITY_API_RESOURCE` 填 Identity 的 `OAuth:Resource`。Compose 用它配置 Resource API 的机器 scope 和 Token Exchange 目标。启用多租户时，DbMigrator 的机器 scope 也使用该值。
 - readiness 是启动门禁：首次成功解析发现文档、精确比对 issuer 并取得非空 JWKS 后锁存成功。
   冷实例在 Identity 不可达时 `/api/health/ready` 返回 503，`/api/health/live` 仍为 200；
   日志指出发现文档或签名密钥依赖（探针请求时健康检查与请求日志各记一条），Identity 恢复后自动重试并进入就绪。
@@ -93,7 +203,7 @@
 <!--#if (ResourceBrowserSession)-->
 - 浏览器使用后端 OIDC 机密客户端与 Cookie 会话，服务端保存并刷新令牌；配置、回调、缓存/密钥与 CSRF 边界见 [浏览器认证](../standards/auth.md#浏览器认证)。
 <!--#endif-->
-- 本服务只验证身份服务签发的令牌，不回去查账号与租户状态。身份服务那边停用账号、撤销会话、停用或删除租户，已签发的 Access Token 在本服务仍然有效，直到过期（有效期由身份服务决定）。各类撤销的完整边界见身份服务的部署文档。改用令牌内省（OpenIddict 验证端的 `UseIntrospection()`）只能让身份服务**已撤销的令牌**即时失效，代价是每个请求多一次往返。
+- 本服务验证 Identity 签发的令牌，首次建成员时向 Identity 查询内置管理员资格。令牌撤销状态按下述窗口收敛。身份服务那边停用账号、撤销会话、停用或删除租户，已签发的 Access Token 在本服务仍然有效，直到过期（有效期由身份服务决定）。各类撤销的完整边界见身份服务的部署文档。改用令牌内省（OpenIddict 验证端的 `UseIntrospection()`）只能让身份服务**已撤销的令牌**即时失效，代价是每个请求多一次往返。
 - 本服务自己禁用成员（用户管理里的禁用）不依赖身份服务，下一个请求即答 403，边界见 [资源服务的成员启停](../standards/auth.md#资源服务的成员启停)。
 <!--#endif-->
 <!--#if (IncludeNotifications && Email)-->
@@ -125,5 +235,11 @@
 <!--#endif-->
   - **用户的最近登录 IP**：是当前状态字段而非历史，随用户记录保留、不单设保留期。删除用户是软删除，**不会**清掉它；合规要求删除时须物理删除用户记录或显式清空该字段。
 <!--#endif-->
-- 模板不内置限流。对外提供登录的服务应在网关或 ASP.NET Core 限流中间件上按来源 IP 限流：
-  应用内的失败登录计数按账号聚合，同一 IP 轮换账号的撞库不会触发它。
+- 模板不内置限流。匿名认证端点（`captcha`、`passkey-login/options`、`session-login` 等）由网关按来源 IP 限流；应用内的失败计数按账号聚合，轮换账号的撞库不会触发它。
+
+<!--#if (IncludeDistributedEvents)-->
+
+## 分布式事件
+
+`ConnectionStrings:RabbitMQ` 为连接 URI，compose 从 `RABBITMQ_CONNECTION_STRING` 注入；broker 初始账号为 `RABBITMQ_USER` 与 `RABBITMQ_PASSWORD`。三者必须一致，配置方式、持久卷和更换传输见 [分布式事件](../standards/distributed-events.md#连接与部署)。readiness 包含传输健康；其他调优项使用组件默认值。
+<!--#endif-->

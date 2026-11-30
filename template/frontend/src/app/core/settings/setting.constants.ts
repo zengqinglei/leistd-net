@@ -5,9 +5,14 @@ export const SETTINGS = {
     language: 'Display.Language',
     //#endif
     timeZone: 'Display.TimeZone',
+    theme: 'Display.Theme',
   },
   logging: {
     minimumLevel: 'Logging.MinimumLevel',
-    requestLevel: 'Logging.RequestLevel',
+  },
+  telemetry: {
+    exportEnabled: 'Telemetry.Export.Enabled',
+    exportEndpoint: 'Telemetry.Export.Endpoint',
+    exportHeaders: 'Telemetry.Export.Headers',
   },
 } as const;

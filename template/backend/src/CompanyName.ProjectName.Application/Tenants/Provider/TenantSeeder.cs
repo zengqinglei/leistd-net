@@ -50,10 +50,16 @@ public class TenantSeeder(
     /// <inheritdoc />
     public async Task ProvisionAsync(TenantProvisioningContext context, CancellationToken cancellationToken = default)
     {
+#if (TenantWorkspace)
+        // 默认租户使用基础入参，只播种角色；人工开通仍可指定普通租户管理员。
+        var input = context.Input as CreateTenantWithAdminInputDto;
+#else
         // 端点按 CreateTenantWithAdminInputDto 绑定请求体；拿到基类说明宿主把端点映射错了类型
         var input = context.Input as CreateTenantWithAdminInputDto
             ?? throw new InvalidOperationException(
                 $"Tenant provisioning needs a {nameof(CreateTenantWithAdminInputDto)}; map the tenant endpoints with that request type.");
+
+#endif
 
         if (currentTenant.Id is not { } tenantId)
         {
@@ -69,8 +75,13 @@ public class TenantSeeder(
 
         var adminRole = await EnsureRolesAsync(cancellationToken);
         await SeedAdminRolePermissionsAsync(adminRole, cancellationToken);
-        var adminUser = await EnsureTenantAdminAsync(input.AdminEmail, input.AdminPassword, cancellationToken);
-        await AssignAdminRoleAsync(adminUser, adminRole, cancellationToken);
+#if (TenantWorkspace)
+        if (input is not null)
+#endif
+        {
+            var adminUser = await EnsureTenantAdminAsync(input.AdminEmail, input.AdminPassword, cancellationToken);
+            await AssignAdminRoleAsync(adminUser, adminRole, cancellationToken);
+        }
 
         logger.LogInformation("Tenant {TenantId} initialized", tenantId);
     }
@@ -142,7 +153,7 @@ public class TenantSeeder(
     private async Task<Role> EnsureRolesAsync(CancellationToken cancellationToken) =>
         (await roleDomainService.EnsureBuiltInRolesAsync("Tenant administrator with all tenant permissions", cancellationToken)).Admin;
 
-    // 只授予租户侧可用的权限；从未写过授予才写，之后按普通角色管理
+    // 只授予租户侧可用的权限；从未写过授予才写，之后新增的权限由 DbMigrator 补齐
     private async Task SeedAdminRolePermissionsAsync(Role adminRole, CancellationToken cancellationToken)
     {
         var granted = await permissionGrantSeeder.SeedAllAsync(
@@ -163,8 +174,8 @@ public class TenantSeeder(
     /// <c>UserDomainService.CreateSuperAdminAsync</c>。租户管理员的权限完全由角色承载：本租户 Admin 角色
     /// 在上一步拿到全部 Tenant 侧权限（含权限管理本身），之后在租户自己的角色页里可查看、可编辑、可撤销，
     /// 撤权即时生效；升级后新增的权限由租户管理员自己授给自己的角色。</para>
-    /// <para>代价是租户可以把自己锁死：管理员被停用、删除、移出 Admin，或 Admin 角色的权限被撤空后，
-    /// 租户内再没有人能把它改回来（宿主的模拟登录进的也是这个账号）。恢复走部署级命令
+    /// <para>代价是租户可以把自己锁死：最后一位管理员被停用、删除、移出 Admin，或 Admin 角色的权限被撤空后，
+    /// 租户内再没有人能把它改回来；模拟登录也不能补回成员关系或权限。恢复走部署级命令
     /// <c>DbMigrator --restore-tenant-admin &lt;tenant-id&gt;</c>，见后端 README。</para>
     /// </remarks>
     private async Task<User> EnsureTenantAdminAsync(string adminEmail, string adminPassword, CancellationToken cancellationToken)

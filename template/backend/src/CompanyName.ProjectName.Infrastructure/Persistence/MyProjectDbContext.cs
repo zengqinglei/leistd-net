@@ -14,11 +14,18 @@ using Leistd.Ddd.Infrastructure.Persistence;
 #if (IncludeNotifications)
 using Leistd.Notifications.EntityFrameworkCore;
 #endif
+#if (IncludeWebhooks)
+using Leistd.Webhooks.EntityFrameworkCore;
+#endif
 using Microsoft.EntityFrameworkCore;
 using CompanyName.ProjectName.Infrastructure.Persistence.EntityConfigurations;
 using Leistd.BackgroundJobs.EntityFrameworkCore;
 using Leistd.BackgroundJobs.EntityFrameworkCore.Entities;
 using Leistd.Authorization.EntityFrameworkCore.Entities;
+
+#if (IncludeDistributedEvents)
+using Leistd.EventBus.EntityFrameworkCore;
+#endif
 
 namespace CompanyName.ProjectName.Infrastructure.Persistence;
 
@@ -34,6 +41,7 @@ public class MyProjectDbContext(
     public DbSet<UserRole> UserRoles { get; set; } = null!;
 #if (LocalIdentity)
     public DbSet<UserSession> UserSessions { get; set; } = null!;
+    public DbSet<UserPasskey> UserPasskeys { get; set; } = null!;
 #endif
 #if (ExternalLogin)
     public DbSet<ExternalLoginConnection> ExternalLoginConnections { get; set; } = null!;
@@ -84,6 +92,13 @@ public class MyProjectDbContext(
 #if (IncludeNotifications)
         // 通知实体配置
         modelBuilder.ConfigureNotifications();
+#endif
+#if (IncludeDistributedEvents)
+        modelBuilder.ConfigureDistributedEventBus();
+#endif
+#if (IncludeWebhooks)
+        // 出站 Webhook 的订阅、事件、投递与尝试
+        modelBuilder.ConfigureWebhooks();
 #endif
     }
 }

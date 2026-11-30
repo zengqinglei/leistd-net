@@ -1,16 +1,23 @@
 //#if (LocalIdentity)
 import { Component, provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { throwError, Observable, of } from 'rxjs';
+import { userEvent } from 'vitest/browser';
 
-import { OpenApplicationEditDialog } from './open-application-edit-dialog';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
 //#endif
 import {
+  renderSubmission,
+  rejectedField,
+} from '../../../../../../core/validation/form-submission.testing';
+import {
   CreateOpenApplicationInputDto,
   OpenApplicationOutputDto,
+  OpenApplicationScopeOutputDto,
   UpdateOpenApplicationInputDto,
 } from '../../../../dtos/open-application.dto';
+import { OpenApplicationEditDialog } from './open-application-edit-dialog';
 
 /**
  * 下拉触发器与选项文案一致：不传 `itemToString` 时触发器显示原始值，只有点开、选中再读触发器
@@ -22,14 +29,36 @@ import {
     <app-open-application-edit-dialog
       [(visible)]="visible"
       [application]="application()"
-      (saved)="saved.push($event)"
+      [saveAction]="saveAction"
+      [editing]="editing()"
+      [loadError]="loadError()"
+      [scopesLoading]="scopesLoading()"
+      [scopesError]="scopesError()"
+      [scopes]="scopes()"
     />
   `,
 })
 class HostComponent {
   readonly visible = signal(true);
+  readonly editing = signal(false);
+  readonly loadError = signal<string | null>(null);
+  readonly scopesLoading = signal(false);
+  readonly scopesError = signal<string | null>(null);
+  readonly scopes = signal<OpenApplicationScopeOutputDto[]>([
+    {
+      name: 'identity-api',
+      displayName: 'Identity API',
+      audience: 'identity-api',
+      machineOnly: false,
+    },
+  ]);
   readonly application = signal<OpenApplicationOutputDto | null>(null);
   readonly saved: (CreateOpenApplicationInputDto | UpdateOpenApplicationInputDto)[] = [];
+  request: Observable<unknown> = of(undefined);
+  readonly saveAction = (dto: CreateOpenApplicationInputDto | UpdateOpenApplicationInputDto) => {
+    this.saved.push(dto);
+    return this.request;
+  };
 }
 
 function registered(sessionBound: boolean | null): OpenApplicationOutputDto {
@@ -78,7 +107,8 @@ describe('OpenApplicationEditDialog', () => {
     const trigger = document.getElementById(triggerId);
     expect(trigger, `${triggerId} should be rendered`).not.toBeNull();
 
-    trigger!.click();
+    await userEvent.click(trigger!);
+    await expect.poll(() => trigger!.getAttribute('aria-expanded')).toBe('true');
     await fixture.whenStable();
 
     const options = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'));
@@ -138,6 +168,42 @@ describe('OpenApplicationEditDialog', () => {
     expect(document.getElementById(describedBy!)?.textContent?.trim()).toBe(description);
   });
 
+  it('suggests the actual BFF callbacks only when their lists are empty', async () => {
+    dialog().applicationForm.homeUrl().value.set('https://orders.test/base/');
+    dialog().suggestCallbacks();
+    expect(dialog().applicationForm.redirectUris().value()).toEqual([
+      'https://orders.test/base/api/v1/auth/signin',
+    ]);
+    expect(dialog().applicationForm.postLogoutRedirectUris().value()).toEqual([
+      'https://orders.test/base/api/v1/auth/signout',
+    ]);
+    dialog().applicationForm.homeUrl().value.set('https://other.test/');
+    dialog().suggestCallbacks();
+    expect(dialog().applicationForm.redirectUris().value()).toEqual([
+      'https://orders.test/base/api/v1/auth/signin',
+    ]);
+    expect(dialog().applicationForm.postLogoutRedirectUris().value()).toEqual([
+      'https://orders.test/base/api/v1/auth/signout',
+    ]);
+  });
+
+  it('requires a valid home URL only when the application is shown in the switcher', async () => {
+    expect(dialog().applicationForm.homeUrl().valid()).toBe(true);
+    dialog().setShowInSwitcher(true);
+    expect(dialog().applicationForm.homeUrl().invalid()).toBe(true);
+    for (const value of ['/relative', 'http://orders.test/', 'https://bad host.test/']) {
+      dialog().applicationForm.homeUrl().value.set(value);
+      expect(dialog().applicationForm.homeUrl().invalid()).toBe(true);
+    }
+    dialog().applicationForm.homeUrl().value.set('https://orders.test/');
+    expect(dialog().applicationForm.homeUrl().valid()).toBe(true);
+    await typeClientId('orders');
+    await dialog().save();
+    expect(fixture.componentInstance.saved).toContainEqual(
+      expect.objectContaining({ homeUrl: 'https://orders.test/', showInSwitcher: true }),
+    );
+  });
+
   it('binds new browser applications to the sign-in session by default', async () => {
     await typeClientId('spa');
     dialog().save();
@@ -185,6 +251,69 @@ describe('OpenApplicationEditDialog', () => {
     ]);
   });
 
+  async function openPermissionOptions(): Promise<void> {
+    const trigger = document.getElementById('application-permissions')!;
+    await userEvent.click(trigger);
+    await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('true');
+    await fixture.whenStable();
+  }
+
+  function permissionOption(name: string): HTMLElement {
+    const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (item) => item.querySelector('.text-muted-foreground')?.textContent?.trim() === name,
+    );
+    expect(option, `Permission option ${name}`).toBeDefined();
+    return option!;
+  }
+
+  it('grants the Identity service scope when creating a client from the service template', async () => {
+    const template = document.getElementById('application-template')!;
+    await userEvent.click(template);
+    await expect.poll(() => template.getAttribute('aria-expanded')).toBe('true');
+    const templates = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'));
+    const service = templates.find((option) => /service/i.test(option.textContent ?? ''));
+    expect(service).toBeDefined();
+    await userEvent.click(service!);
+    await typeClientId('orders-machine');
+
+    await openPermissionOptions();
+    expect(permissionOption('gt:client_credentials').getAttribute('aria-disabled')).toBe('true');
+    await userEvent.click(permissionOption('scp:identity-api'));
+    await dialog().save();
+
+    expect(fixture.componentInstance.saved).toEqual([
+      expect.objectContaining({
+        clientId: 'orders-machine',
+        applicationType: 'service',
+        clientType: 'confidential',
+        permissions: ['ept:token', 'gt:client_credentials', 'scp:identity-api'],
+      }),
+    ]);
+  });
+
+  it('lets an administrator remove a retired scope from a registered service client', async () => {
+    await edit({
+      ...registered(false),
+      applicationType: 'service',
+      permissions: [
+        'ept:token',
+        'gt:client_credentials',
+        'scp:tenant-routing.read',
+        'scp:identity-api',
+      ],
+    });
+
+    await openPermissionOptions();
+    await userEvent.click(permissionOption('scp:tenant-routing.read'));
+    await dialog().save();
+
+    expect(fixture.componentInstance.saved).toEqual([
+      expect.objectContaining({
+        permissions: ['ept:token', 'gt:client_credentials', 'scp:identity-api'],
+      }),
+    ]);
+  });
+
   for (const triggerId of ['application-type', 'application-client-type']) {
     it(`shows the picked option's own label in ${triggerId}`, async () => {
       const { optionText, triggerText } = await selectFirstOtherOption(triggerId);
@@ -193,5 +322,54 @@ describe('OpenApplicationEditDialog', () => {
       expect(triggerText).toBe(optionText);
     });
   }
+
+  it('review R1 keeps failed detail in edit mode and blocks saving until retry', async () => {
+    const retry = vi.fn();
+    dialog().retry.subscribe(retry);
+    fixture.componentInstance.editing.set(true);
+    fixture.componentInstance.loadError.set('Detail unavailable');
+    await fixture.whenStable();
+    expect(document.querySelector('form')).toBeNull();
+    expect(document.body.textContent).toContain('Detail unavailable');
+    await dialog().save();
+    expect(fixture.componentInstance.saved).toEqual([]);
+    document.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
+    expect(retry).toHaveBeenCalledOnce();
+  });
+  it('review R1 shows failed authorization options with retry and blocks saving', async () => {
+    // 首次加载：骨架占住授权选择框的位置，不在正文末尾放裸 spinner；失败也在这个字段里
+    fixture.componentInstance.scopesLoading.set(true);
+    await fixture.whenStable();
+    const field = document
+      .querySelector('label[for="application-permissions"]')!
+      .closest('[hlmField]')!;
+    expect(field.querySelector('[data-testid="application-permissions-loading"]')).not.toBeNull();
+    expect(document.querySelector('[data-dialog-body] hlm-spinner')).toBeNull();
+    fixture.componentInstance.scopesLoading.set(false);
+    fixture.componentInstance.scopesError.set('Options unavailable');
+    await fixture.whenStable();
+    expect(field.querySelector('[role="alert"]')?.textContent).toContain('Options unavailable');
+    expect(
+      document.querySelector<HTMLButtonElement>('hlm-dialog-footer button[type="submit"]')!
+        .disabled,
+    ).toBe(true);
+    await dialog().save();
+    expect(fixture.componentInstance.saved).toEqual([]);
+  });
+
+  it('review R1 normalizes application identifiers and focuses local and server errors', async () => {
+    await renderSubmission(fixture, () => dialog().save());
+    expect(document.activeElement?.id).toBe('application-client-id');
+    dialog().applicationForm.sessionBound().value.set(false);
+    dialog().applicationForm.clientId().value.set('  browser-client  ');
+    dialog().applicationForm.displayName().value.set('  Browser client  ');
+    fixture.componentInstance.request = throwError(() => rejectedField('ClientId'));
+    await renderSubmission(fixture, () => dialog().save());
+    expect(fixture.componentInstance.saved[0]).toMatchObject({
+      clientId: 'browser-client',
+      displayName: 'Browser client',
+    });
+    expect(document.activeElement?.id).toBe('application-client-id');
+  });
 });
 //#endif

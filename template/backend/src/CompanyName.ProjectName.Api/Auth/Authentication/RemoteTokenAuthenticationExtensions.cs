@@ -7,7 +7,10 @@ using CompanyName.ProjectName.Application.Shared;
 using Leistd.ServiceClient.AspNetCore;
 using Leistd.Security.OpenIddict.Validation;
 #if (ResourceBrowserSession)
+using System.Text;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 #endif
 #if (ResourceBrowserSession)
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -63,7 +66,16 @@ internal static class RemoteTokenAuthenticationExtensions
 
         // 下游 Token Exchange 取经过验证的请求令牌：会话取服务端票据里的，Bearer 取验证后的
 #if (ResourceBrowserSession)
+#if (TenantWorkspace)
+        // 本人目录回源直接取 Smart 票据，避免在工作区列表的 Token Exchange 取令牌时重入 Workspace。
+        const string requestTokenScheme = "RequestAccessToken";
+        builder.Services.AddAuthentication().AddPolicyScheme(requestTokenScheme, null, options =>
+            options.ForwardDefaultSelector = context => WorkspaceAuthenticationHandler.IsHomeRequest(context.Request.Path)
+                ? AuthenticationSchemeNames.Smart : AuthenticationSchemeNames.Workspace);
+        builder.Services.AddAuthenticatedUserAccessTokenAccessor(requestTokenScheme);
+#else
         builder.Services.AddAuthenticatedUserAccessTokenAccessor(AuthenticationSchemeNames.Smart);
+#endif
 #else
         builder.Services.AddUserAccessTokenAccessor(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
 #endif
@@ -107,6 +119,13 @@ internal static class RemoteTokenAuthenticationExtensions
             options.Events.OnValidatePrincipal = context => context.HttpContext.RequestServices.GetRequiredService<ResourceSessionRefresher>().ValidateAsync(context);
             options.Events.OnRedirectToLogin = context => { context.Response.StatusCode = 401; return Task.CompletedTask; };
             options.Events.OnRedirectToAccessDenied = context => { context.Response.StatusCode = 403; return Task.CompletedTask; };
+            // 会话由 OIDC 登录签发，存入票据并写出 Cookie 之后才算登录成功。OIDC 处理器在 OnTokenValidated 之后还要校验
+            // nonce 等参数，在那里清除的话，后面失败时也会连带删掉标记
+            options.Events.OnSignedIn = context =>
+            {
+                ResourceSignOutMarker.Clear(context.HttpContext);
+                return Task.CompletedTask;
+            };
         })
         .AddOpenIdConnect(AuthenticationSchemeNames.OpenIdConnect, options =>
         {
@@ -114,6 +133,10 @@ internal static class RemoteTokenAuthenticationExtensions
             options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
             options.SignInScheme = AuthenticationSchemeNames.SessionCookie;
             options.ResponseType = "code";
+            // 与 Identity 的 RequestTokenLifetime 保持一致，为改密码、绑定 MFA 等登录步骤留出时间。
+            options.RemoteAuthenticationTimeout = TimeSpan.FromHours(1);
+            // OIDC 另有 nonce 时限，须覆盖同一笔交互式登录。
+            options.ProtocolValidator.NonceLifetime = options.RemoteAuthenticationTimeout;
             options.SaveTokens = true;
             options.MapInboundClaims = false;
             // 会话主体只由 ValidateAccessTokenAsync 构建（登录在 OnTokenValidated，续期在 ResourceSessionRefresher），
@@ -121,13 +144,34 @@ internal static class RemoteTokenAuthenticationExtensions
             // 对换上的访问令牌主体再跑一遍，删掉 acr、aud、iss、exp 等——只删登录这一条路，首次续期后它们又回来
             options.ClaimActions.Clear();
             options.CallbackPath = "/api/v1/auth/signin";
-            // 授权与退出请求都以自动提交的表单 POST 发往 Identity：id_token_hint 不进地址栏、历史记录与 Referer
-            options.AuthenticationMethod = OpenIdConnectRedirectBehavior.FormPost;
+            // 授权码随 302 回到回调的查询串，浏览器不再渲染一张无样式的自动提交中转页；
+            // 防护靠一次性授权码、机密客户端、PKCE 与官方的 state/correlation/nonce 校验
+            options.ResponseMode = OpenIdConnectResponseMode.Query;
             options.SignedOutCallbackPath = "/api/v1/auth/signout";
+            options.Events.OnRedirectToIdentityProvider = context =>
+            {
+                // 显式退出之后，SSO 可能尚未结束：同一浏览器发起的下一次登录（包括其他标签页因 401 自动发起的）须重新认证
+                if (ResourceSignOutMarker.IsSet(context.HttpContext))
+                    context.ProtocolMessage.Prompt = OpenIdConnectPrompt.Login;
+                return Task.CompletedTask;
+            };
             options.Events.OnRemoteFailure = context =>
             {
+                // ASP.NET Core OIDC 以同一种异常报告这些失败，未提供可区分的错误码。
+                var reason = context.Failure is AuthenticationFailureException
+                {
+                    Message: "OpenIdConnectAuthenticationHandler: message.State is null or empty."
+                        or "Unable to unprotect the message.State."
+                        or "Correlation failed."
+                } ? "expired" : "error";
                 context.HandleResponse();
-                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                context.Response.Redirect("/auth/sign-in-failed?reason=" + reason);
+                return Task.CompletedTask;
+            };
+            options.Events.OnAccessDenied = context =>
+            {
+                context.HandleResponse();
+                context.Response.Redirect("/auth/sign-in-failed?reason=denied");
                 return Task.CompletedTask;
             };
             options.Events.OnTokenValidated = async context =>
@@ -135,12 +179,31 @@ internal static class RemoteTokenAuthenticationExtensions
                 // tenant_id 等资源声明在签发方的访问令牌中，不能假定 ID token 也带这些字段。
                 context.Principal = await ResourceSessionRefresher.ValidateAccessTokenAsync(context.HttpContext,
                     context.TokenEndpointResponse!.AccessToken, context.HttpContext.RequestAborted);
+                context.Properties!.IsPersistent = false;
             };
-            options.Events.OnRedirectToIdentityProviderForSignOut = context =>
+            // 登录挑战用官方默认的 302（参数本可公开）；只有退出以自动提交的表单 POST 发往 Identity，
+            // id_token_hint 不进地址栏、历史记录与 Referer
+            options.Events.OnRedirectToIdentityProviderForSignOut = async context =>
             {
+                var message = context.ProtocolMessage;
                 // 保留 id_token_hint：Identity 据其中的会话标识判断能否免确认退出；client_id 在 hint 缺失时关联退出回调
-                context.ProtocolMessage.ClientId = context.Options.ClientId;
-                return Task.CompletedTask;
+                message.ClientId = context.Options.ClientId;
+                if (string.IsNullOrEmpty(message.IssuerAddress))
+                    throw new InvalidOperationException("Cannot redirect to the end session endpoint, the configuration may be missing or invalid.");
+
+                // 事件先于官方管线封装 state：接管输出就照它的做法，先存下调用方放的 state，再封装，退出回调据此取回最终落点
+                if (!string.IsNullOrEmpty(message.State))
+                    context.Properties.Items[OpenIdConnectDefaults.UserstatePropertiesKey] = message.State;
+                message.State = context.Options.StateDataFormat.Protect(context.Properties);
+                var content = Encoding.UTF8.GetBytes(message.BuildFormPost());
+                var response = context.Response;
+                response.ContentLength = content.Length;
+                response.ContentType = "text/html;charset=UTF-8";
+                response.Headers.CacheControl = "no-cache, no-store";
+                response.Headers.Pragma = "no-cache";
+                response.Headers.Expires = "Thu, 01 Jan 1970 00:00:00 GMT";
+                context.HandleResponse();
+                await response.Body.WriteAsync(content, context.HttpContext.RequestAborted);
             };
         });
         builder.Services.AddOptions<OpenIdConnectOptions>(AuthenticationSchemeNames.OpenIdConnect)

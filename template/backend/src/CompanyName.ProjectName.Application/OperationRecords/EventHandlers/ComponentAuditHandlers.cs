@@ -11,6 +11,18 @@ using Leistd.OperationRecords.Models;
 using Leistd.OperationRecords.Recording;
 using Leistd.Settings.Definitions;
 using Leistd.Settings.Events;
+#if (IncludeWebhooks)
+using CompanyName.ProjectName.Application.Webhooks.Errors;
+using Leistd.Webhooks.Events;
+using Leistd.Webhooks.Management;
+#endif
+
+#if (IncludeDistributedEvents)
+using Leistd.EventBus.Distributed.Events;
+using Leistd.EventBus.Distributed.Stores;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+#endif
 
 namespace CompanyName.ProjectName.Application.OperationRecords.EventHandlers;
 
@@ -28,14 +40,21 @@ internal sealed class SettingChangedAuditHandler(
         => @event.Scope == SettingScopes.User
             ? Task.CompletedTask
             : recorder.RecordSucceededAsync(
-                OperationRecordActions.SettingChanged,
+                // 清除会删掉这一层的值所在的行：写入与清除是两种动作，操作记录分开记
+                @event.IsCleared ? OperationRecordActions.SettingCleared : OperationRecordActions.SettingChanged,
                 OperationTarget.For($"{@event.Scope}/{@event.Name}", @event.Name),
-                // 凭什么：该设置所在分组的管理子权限；未登记分组的只要求父权限
-                definitions.GetOrNull(@event.Name)?.Group is { } group
-                && SettingGroupPermissions.All.TryGetValue(group, out var permission)
-                    ? permission
-                    : PermissionConstant.Settings.Default,
+                SettingAuthorization.For(definitions, @event.Name),
                 cancellationToken);
+}
+
+// 凭什么：该设置所在分组的管理子权限；未登记分组的只要求父权限
+internal static class SettingAuthorization
+{
+    public static string For(ISettingDefinitionManager definitions, string name)
+        => definitions.GetOrNull(name)?.Group is { } group
+           && SettingGroupPermissions.All.TryGetValue(group, out var permission)
+            ? permission
+            : PermissionConstant.Settings.Default;
 }
 
 /// <summary>权限授予整体替换留痕，是整套权限体系里最敏感的写操作之一。</summary>
@@ -108,5 +127,116 @@ internal sealed class TenantConnectionChangedAuditHandler(IOperationRecorder rec
         _ => throw new ArgumentOutOfRangeException(
             nameof(change), change, "This connection change kind has no operation action code yet.")
     };
+}
+#endif
+#if (IncludeWebhooks)
+
+/// <summary>Webhook 订阅的创建、修改、轮换密钥、启停与删除留痕：它们决定业务数据推往哪个外部地址、凭哪把密钥验签。</summary>
+/// <remarks>
+/// <para>管理员的操作按权限记成功。投递链路的自动停用（端点已注销、连续失败）同样改变了订阅状态，照账号锁定的写法记：
+/// 单独的动作码、失败结果、原因码写进失败原因；没有主体，操作人为空，授权依据是投递策略。</para>
+/// <para>自动停用的事件在投递链路的工作单元提交后分发，此时处于订阅所属租户的上下文；失败记录走独立事务，不受投递事务影响。</para>
+/// <para>测试事件与手动重发不改变"谁能收到、凭什么验签"，不记。</para>
+/// <para>目标是订阅标识与名称快照，与端点上补记被拒尝试的标识（路由里的 <c>id</c>）一致。</para>
+/// </remarks>
+internal sealed class WebhookSubscriptionChangedAuditHandler(IOperationRecorder recorder)
+    : IEventHandler<WebhookSubscriptionChangedEvent>
+{
+    /// <inheritdoc />
+    public Task HandleAsync(WebhookSubscriptionChangedEvent @event, CancellationToken cancellationToken = default)
+    {
+        var target = OperationTarget.For(@event.SubscriptionId, @event.SubscriptionName);
+        if (@event.Change == WebhookSubscriptionChangeKind.Disabled && @event.DisabledReason != WebhookDisabledReason.Manual)
+        {
+            return recorder.RecordFailedAsync(
+                OperationRecordActions.WebhookSubscriptionAutoDisabled,
+                target,
+                OperationRecordAuthorizations.WebhookDeliveryPolicy,
+                OperationFailure.FromCode(AutoDisabledReasonCode(@event.DisabledReason)));
+        }
+
+        return recorder.RecordSucceededAsync(
+            ActionFor(@event.Change),
+            target,
+            PermissionConstant.Webhooks.Manage,
+            cancellationToken);
+    }
+
+    // 同样不兜底：组件加了停用原因时要补一个原因码，而不是把它记成别的原因
+    private static string AutoDisabledReasonCode(WebhookDisabledReason? reason) => reason switch
+    {
+        WebhookDisabledReason.EndpointGone => AppWebhookErrorCodes.EndpointGone,
+        WebhookDisabledReason.ConsecutiveFailures => AppWebhookErrorCodes.ConsecutiveFailures,
+        _ => throw new ArgumentOutOfRangeException(
+            nameof(reason), reason, "This automatic disable reason has no operation record reason code yet.")
+    };
+
+    // 不用 _ 兜底成某个已有动作码：组件将来加变更类别时宁可在这里炸，逼人补一个动作码
+    private static string ActionFor(WebhookSubscriptionChangeKind change) => change switch
+    {
+        WebhookSubscriptionChangeKind.Created => OperationRecordActions.WebhookSubscriptionCreated,
+        WebhookSubscriptionChangeKind.Updated => OperationRecordActions.WebhookSubscriptionUpdated,
+        WebhookSubscriptionChangeKind.SecretRotated => OperationRecordActions.WebhookSubscriptionSecretRotated,
+        WebhookSubscriptionChangeKind.Enabled => OperationRecordActions.WebhookSubscriptionEnabled,
+        WebhookSubscriptionChangeKind.Disabled => OperationRecordActions.WebhookSubscriptionDisabled,
+        WebhookSubscriptionChangeKind.Deleted => OperationRecordActions.WebhookSubscriptionDeleted,
+        _ => throw new ArgumentOutOfRangeException(
+            nameof(change), change, "This webhook subscription change kind has no operation action code yet.")
+    };
+}
+#endif
+
+#if (IncludeDistributedEvents)
+/// <summary>逐个已提交批次记录实际恢复数量；完整选择条件通过关联日志保留。</summary>
+internal sealed class DistributedEventManagedAuditHandler(
+    IOperationRecorder recorder, ILogger<DistributedEventManagedAuditHandler> logger)
+    : IEventHandler<DistributedEventManagedEvent>
+{
+    public Task HandleAsync(DistributedEventManagedEvent @event, CancellationToken cancellationToken = default)
+    {
+        var action = @event.Action switch
+        {
+            DistributedEventManagementAction.Redelivered => OperationRecordActions.DistributedEventRedelivered,
+            DistributedEventManagementAction.Replayed => OperationRecordActions.DistributedEventReplayed,
+            DistributedEventManagementAction.Redecoded => OperationRecordActions.DistributedEventRedecoded,
+            DistributedEventManagementAction.RedecodeRequested => OperationRecordActions.DistributedEventRedecodeRequested,
+            DistributedEventManagementAction.Discarded => OperationRecordActions.DistributedEventDiscarded,
+            _ => throw new ArgumentOutOfRangeException(nameof(@event), @event.Action, "Unknown event management action.")
+        };
+        var selection = @event.FilterJson ?? JsonSerializer.Serialize(@event.Ids);
+        logger.LogInformation("Distributed event management {Action}: {AffectedCount} records for tenant {TargetTenantId}; selector {Selection}; batch {BatchId}",
+            action, @event.AffectedCount, @event.TargetTenantId, selection, @event.EventId);
+        return recorder.RecordSucceededAsync(action,
+            OperationTarget.For(@event.EventId, Summarize(@event)),
+            PermissionConstant.DistributedEvents.Manage, cancellationToken);
+    }
+
+    private static string Summarize(DistributedEventManagedEvent @event)
+    {
+        var state = @event.Action switch
+        {
+            DistributedEventManagementAction.Redelivered => "deadLettered",
+            DistributedEventManagementAction.Replayed => "failed/processed",
+            DistributedEventManagementAction.Discarded => "pending/redecodePending",
+            _ => "pending"
+        };
+        var fields = new List<string> { $"count={@event.AffectedCount}", $"status={state}", $"tenant={@event.TargetTenantId?.ToString() ?? "host"}" };
+        if (@event.FilterJson is { } json)
+        {
+            using var document = JsonDocument.Parse(json);
+            var filter = document.RootElement;
+            if (@event.Action == DistributedEventManagementAction.Replayed
+                && filter.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.Number)
+                fields[1] = "status=" + (status.GetInt32() == (int)DistributedEventInboxStatus.Failed ? "failed" : "processed");
+            if (@event.Action == DistributedEventManagementAction.Discarded
+                && filter.TryGetProperty("status", out var rejectionStatus) && rejectionStatus.ValueKind == JsonValueKind.Number)
+                fields[1] = "status=" + (rejectionStatus.GetInt32() == (int)DistributedEventRejectionStatus.Pending ? "pending" : "redecodePending");
+            foreach (var key in new[] { "errorCode", "eventName", "reason", "before" })
+                if (filter.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String)
+                    fields.Add($"{key}={value.GetString()}");
+        }
+        else fields.Add($"selected={@event.Ids?.Count ?? 0}");
+        return string.Join("; ", fields);
+    }
 }
 #endif

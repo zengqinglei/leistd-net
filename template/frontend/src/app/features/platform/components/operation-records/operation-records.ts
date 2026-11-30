@@ -36,43 +36,41 @@ import {
   HlmInputGroupInput,
   HlmInputGroupAddon,
 } from '@spartan-ng/helm/input-group';
+import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
+import { HlmSpinner } from '@spartan-ng/helm/spinner';
 // 导出与刷新按钮上的 hlmTooltip 指令要在作用域内，否则只是无效属性。
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { PaginationState } from '@tanstack/angular-table';
 import { combineLatest, defer, EMPTY, Subject } from 'rxjs';
-import {
-  catchError,
-  debounceTime,
-  distinctUntilChanged,
-  finalize,
-  startWith,
-  switchMap,
-} from 'rxjs/operators';
+import { catchError, debounceTime, finalize, startWith, switchMap } from 'rxjs/operators';
 
-import { OperationRecordTable } from './widgets/operation-record-table/operation-record-table';
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 //#if (IncludeLocalization)
 import { textAt } from '../../../../core/i18n/translation-text';
 //#endif
+import { AccountPreferencesService } from '../../../../core/services/account-preferences-service';
 import { AuthorizationService } from '../../../../core/services/authorization-service';
 import { LayoutService } from '../../../../core/services/layout-service';
-import { SettingContextService } from '../../../../core/settings/setting-context-service';
 import {
   FacetedFilter,
   type FacetedFilterOption,
 } from '../../../../shared/components/faceted-filter/faceted-filter';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
-import { formatAppDate, parseAppCalendarDate } from '../../../../shared/pipes/app-date-pipe';
+import {
+  dateRangeFormatter,
+  dateRangeFromQuery,
+  dateRangeParser,
+  dateRangeToQuery,
+} from '../../../../shared/utils/date-range-query';
 import { saveBlob } from '../../../../shared/utils/download-file';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
-import { paginationFromQuery, tableStateToQuery } from '../../../../shared/utils/table-query-state';
 import {
-  isoToZonedDate,
-  zonedEndOfDayIso,
-  zonedStartOfDayIso,
-} from '../../../../shared/utils/zoned-time';
+  keywordMatchesQuery,
+  paginationFromQuery,
+  tableStateToQuery,
+} from '../../../../shared/utils/table-query-state';
 import {
   ExportOperationRecordsInputDto,
   GetOperationRecordsInputDto,
@@ -81,6 +79,7 @@ import {
   OperationRecordOutputDto,
 } from '../../dtos/operation-record.dto';
 import { OperationRecordService } from '../../services/operation-record-service';
+import { OperationRecordTable } from './widgets/operation-record-table/operation-record-table';
 
 /**
  * 操作记录页。审计表只读，不提供新建、编辑与删除；后端契约不含排序，固定按时间倒序，
@@ -89,6 +88,8 @@ import { OperationRecordService } from '../../services/operation-record-service'
 @Component({
   selector: 'app-operation-records',
   imports: [
+    HlmSkeleton,
+    HlmSpinner,
     NgIcon,
     HlmButton,
     HlmInputGroup,
@@ -156,23 +157,17 @@ export class OperationRecords {
   readonly searchQuery = signal(this.route.snapshot.queryParamMap.get('keyword') ?? '');
 
   // 筛选与列表显示同按展示时区解释时间。
-  private readonly displayTimeZone = inject(SettingContextService).timeZone;
-  private readonly displayLocale = inject(SettingContextService).displayLocale;
+  private readonly displayTimeZone = inject(AccountPreferencesService).timeZone;
+  private readonly displayLocale = inject(AccountPreferencesService).displayLocale;
 
   /** 选中的时间范围，从 URL 回填；起止缺一端即视为未筛选。 */
-  readonly selectedRange = computed<[Date, Date] | undefined>(() => {
-    const params = this.queryParams();
-    const start = params.get('startTime');
-    const end = params.get('endTime');
-    if (!start || !end) {
-      return undefined;
-    }
-
-    const zone = this.displayTimeZone();
-    const from = isoToZonedDate(start, zone);
-    const to = isoToZonedDate(end, zone);
-    return from && to ? [from, to] : undefined;
-  });
+  readonly selectedRange = computed<[Date, Date] | undefined>(() =>
+    dateRangeFromQuery(
+      this.queryParams().get('startTime'),
+      this.queryParams().get('endTime'),
+      this.displayTimeZone(),
+    ),
+  );
 
   /** 服务端下发的筛选项：类别与动作码都不在前端硬编码。 */
   readonly filterOptions = signal<OperationRecordFilterOptionsDto>({ categories: [], actions: [] });
@@ -273,22 +268,38 @@ export class OperationRecords {
     }));
   });
 
+  readonly filtersLoading = signal(false);
+  readonly filtersError = signal<string | null>(null);
+  loadFilterOptions(): void {
+    if (this.filtersLoading()) return;
+    this.filtersLoading.set(true);
+    this.filtersError.set(null);
+    this.service
+      .getFilterOptions()
+      .pipe(
+        finalize(() => this.filtersLoading.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (options) => this.filterOptions.set(options),
+        error: (error) => this.filtersError.set(applicationErrorMessage(error)),
+      });
+  }
+
   constructor() {
     this.searchSubject
-      .pipe(debounceTime(300), distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
-      .subscribe((keyword) => this.updateQuery({ keyword: keyword.trim() || null, page: 1 }, true));
+      .pipe(debounceTime(300), takeUntilDestroyed(this.destroyRef))
+      .subscribe((keyword) => {
+        if (!keywordMatchesQuery(keyword, this.route.snapshot.queryParamMap)) {
+          this.updateQuery({ keyword: keyword.trim() || null, page: 1 }, true);
+        }
+      });
 
     // 搜索框即时值随 URL 回填（前进后退、分享链接）。
     effect(() => this.searchQuery.set(this.queryParams().get('keyword') ?? ''));
 
-    // 筛选项加载一次：动作定义是启动期事实。失败时不提示，下拉为空而列表照常可用。
-    this.service
-      .getFilterOptions()
-      .pipe(
-        catchError(() => EMPTY),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe((options) => this.filterOptions.set(options));
+    // 筛选项加载一次：动作定义是启动期事实。
+    this.loadFilterOptions();
 
     // URL 变化或显式刷新时重新拉取列表。
     combineLatest([this.route.queryParamMap, this.refreshRequests.pipe(startWith(undefined))])
@@ -379,67 +390,14 @@ export class OperationRecords {
     this.updateQuery(tableStateToQuery(pagination, []));
   }
 
-  /**
-   * 输入框里的区间文案，同时交给 `formatDates`（展示态）与 `formatInputDates`（编辑态）；
-   * 两态共用，否则聚焦时文本会当场变成另一种写法。写法与时间列同源（`formatAppDate` 的
-   * `date` 槽位）。写成返回函数的 `computed`：回调传进子组件不丢 `this`，切换语言时换新函数
-   * 触发重渲染。
-   *
-   * 只读本地字段，不再套 `timeZone`：`isoToZonedDate` 返回的本地 `Date` 的年月日已是展示时区
-   * 的日历日，再按时区格式化会折两遍偏移，浏览器时区领先时显示成前一天。缺一端时只渲染已选的一端。
-   */
-  readonly formatRange = computed(() => {
-    const locale = this.displayLocale();
-    // 不传时区：本地字段已是展示时区的日历日（见上）。
-    const day = (date: Date | null) => (date ? formatAppDate(date, 'date', undefined, locale) : '');
-    return (dates: [Date | null, Date | null]): string => {
-      const [from, to] = dates;
-      if (!from && !to) {
-        return '';
-      }
+  /** 区间文案与手输解析：写法与时间列同源，两态共用；写成 `computed` 以便切换语言时换新函数。 */
+  readonly formatRange = computed(() => dateRangeFormatter(this.displayLocale()));
 
-      return `${day(from)} ~ ${day(to)}`.trim();
-    };
-  });
+  readonly parseRangeInput = computed(() => dateRangeParser(this.displayLocale()));
 
-  /**
-   * 解析手输区间，交给 `hlm-date-range-input` 的 `parseDate`。认 {@link formatRange} 的当前
-   * 语言写法与 `YYYY-MM-DD`（见 `parseAppCalendarDate`），构造浏览器本地 `Date`，与
-   * `isoToZonedDate` 约定一致。解析不了返回 `null`：组件清掉区间但保留文本。
-   */
-  readonly parseRangeInput = computed(() => {
-    const locale = this.displayLocale();
-    return (value: string): [Date, Date] | null => {
-      const parts = value
-        .split('~')
-        .map((part) => part.trim())
-        .filter(Boolean);
-      if (parts.length !== 2) {
-        return null;
-      }
-
-      const from = parseAppCalendarDate(parts[0], locale);
-      const to = parseAppCalendarDate(parts[1], locale);
-      return from && to ? [from, to] : null;
-    };
-  });
-
-  /**
-   * 时间范围按展示时区取整天再换算成 UTC 写回 URL。后端是闭区间，终点取 23:59:59.999，
-   * 否则最后一天整天查不到。
-   */
+  /** 时间范围按展示时区取整天再换算成 UTC 写回 URL（后端闭区间，终点取 23:59:59.999）。 */
   onRangeChange(range: [Date, Date] | null): void {
-    if (!range?.[0] || !range[1]) {
-      this.updateQuery({ startTime: null, endTime: null, page: 1 });
-      return;
-    }
-
-    const zone = this.displayTimeZone();
-    this.updateQuery({
-      startTime: zonedStartOfDayIso(range[0], zone),
-      endTime: zonedEndOfDayIso(range[1], zone),
-      page: 1,
-    });
+    this.updateQuery({ ...dateRangeToQuery(range, this.displayTimeZone()), page: 1 });
   }
 
   reloadList() {
@@ -526,6 +484,8 @@ export class OperationRecords {
 
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
+  'app.startup.loading': 'Loading...',
+  'common.retry': 'Retry',
   'operationRecords.filter.searchPlaceholder': 'Search action / target / operator...',
   'operationRecords.filter.category': 'Category',
   'common.clearFilter': 'Clear filter',

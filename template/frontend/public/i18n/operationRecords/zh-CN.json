@@ -24,6 +24,13 @@
     "failed": "被拒绝"
   },
   "actions": {
+    //#if (IncludeDistributedEvents)
+    "distributed-event.redelivered": "重投分布式事件 {{target}}",
+    "distributed-event.replayed": "重放分布式事件 {{target}}",
+    "distributed-event.redecoded": "重新解码拒收事件 {{target}}",
+    "distributed-event.redecode-requested": "转交拒收事件重新解码 {{target}}",
+    "distributed-event.discarded": "丢弃拒收事件 {{target}}",
+    //#endif
     "user.created": "创建了用户 {{target}}",
     "user.updated": "更新了用户 {{target}}",
     "user.deleted": "删除了用户 {{target}}",
@@ -47,6 +54,7 @@
     "tenant.deleted": "删除了租户 {{target}}",
     "tenant.connection-changed": "改动了租户 {{target}} 的数据库连接",
     "setting.changed": "修改了设置 {{target}}",
+    "setting.cleared": "清除了设置 {{target}}",
     "setting.test-email-sent": "发送了测试邮件",
     "operation-records.exported": "导出了操作记录",
     "auth.login.succeeded": "登录了系统",
@@ -64,6 +72,10 @@
     "auth.two-factor.disabled": "停用了两步验证",
     "auth.two-factor.recovery-codes-regenerated": "重新生成了恢复码",
     "auth.two-factor.recovery-code-used": "账号 {{target}} 用恢复码完成了登录",
+    "auth.two-factor.preferred-method-changed": "更改了首选验证方式",
+    "auth.two-factor.passkey-added": "添加了通行密钥",
+    "auth.two-factor.passkey-removed": "删除了通行密钥",
+    "auth.two-factor.passkey-renamed": "重命名了通行密钥",
     "auth.two-factor.email-enabled": "启用了邮箱验证码",
     "auth.two-factor.email-disabled": "停用了邮箱验证码",
     "auth.external-login.linked": "绑定了外部账号 {{target}}",
@@ -79,13 +91,32 @@
     "tenant.connection-removed": "删除了租户 {{target}} 的数据库连接登记",
     "resource.admin-granted": "将 {{target}} 加入管理员角色",
     "resource.admin-restored": "恢复了 {{target}} 的管理员访问",
+    //#if (IncludeWebhooks)
+    "webhook-subscription.created": "创建了 Webhook 订阅 {{target}}",
+    "webhook-subscription.updated": "修改了 Webhook 订阅 {{target}}",
+    "webhook-subscription.deleted": "删除了 Webhook 订阅 {{target}}",
+    "webhook-subscription.secret-rotated": "轮换了 Webhook 订阅 {{target}} 的密钥",
+    "webhook-subscription.enabled": "启用了 Webhook 订阅 {{target}}",
+    "webhook-subscription.disabled": "停用了 Webhook 订阅 {{target}}",
+    "webhook-subscription.auto-disabled": "Webhook 订阅 {{target}} 因投递失败被自动停用",
+    //#endif
     "tenant.admin-restored": "恢复了租户管理员 {{target}}"
   },
   "actionsNoTarget": {
+    //#if (IncludeDistributedEvents)
+    "distributed-event.redelivered": "重投分布式事件",
+    "distributed-event.replayed": "重放分布式事件",
+    "distributed-event.redecoded": "重新解码拒收事件",
+    "distributed-event.redecode-requested": "转交拒收事件重新解码",
+    "distributed-event.discarded": "丢弃拒收事件",
+    //#endif
     "operation-records.exported": "导出了操作记录",
     "setting.test-email-sent": "发送了测试邮件",
     "user.created": "创建用户",
     "role.created": "创建角色",
+    //#if (IncludeWebhooks)
+    "webhook-subscription.created": "创建 Webhook 订阅",
+    //#endif
     "open-application.created": "创建开放应用"
   },
   "table": {

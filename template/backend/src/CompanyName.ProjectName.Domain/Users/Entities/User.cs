@@ -3,7 +3,7 @@ using System.Linq.Expressions;
 using CompanyName.ProjectName.Domain.Auth.Errors;
 #endif
 using Leistd.ExceptionHandling;
-#if (ExternalLogin)
+#if (ExternalLogin || TenantWorkspace)
 using CompanyName.ProjectName.Domain.Users.Errors;
 #endif
 using Leistd.Ddd.Domain.Entities;
@@ -19,6 +19,37 @@ public class User : FullAuditedEntity<Guid>, IAggregateRoot<Guid>, IMultiTenant
 {
     /// <summary>所属租户（null 为宿主用户），由多租户落值拦截器在创建时填充。</summary>
     public Guid? TenantId { get; private set; }
+
+#if (TenantWorkspace)
+    /// <summary>关联账号所对应的宿主本人；为空时是普通账号。</summary>
+    public Guid? HomeUserId { get; private set; }
+
+    /// <summary>在租户内建立没有凭据的关联账号。</summary>
+    public static User CreatePlatformAccount(Guid homeUserId, string username, string? displayName)
+    {
+        return new User(
+#if (!LocalIdentity)
+            Guid.CreateVersion7(),
+#endif
+            "platform." + username, "", displayName: displayName) { HomeUserId = homeUserId };
+    }
+
+    /// <summary>关联账号的凭据与资料归本人管理，访问只能由宿主撤销。</summary>
+    public void EnsureOrdinaryAccount()
+    {
+        if (HomeUserId is not null)
+            throw new BusinessException(UserErrorCodes.PlatformAccountImmutable,
+                "Platform account credentials and profile are managed by the home account.");
+    }
+
+    /// <summary>重新授予时恢复同一条关联账号，保留历史记录。</summary>
+    public void RestorePlatformAccount()
+    {
+        if (HomeUserId is null) throw new InvalidOperationException("Only platform accounts can be restored here.");
+        IsDeleted = false;
+        IsActive = true;
+    }
+#endif
 
     /// <summary>用户名（租户内唯一）。</summary>
     public string Username { get; private set; }
@@ -61,10 +92,24 @@ public class User : FullAuditedEntity<Guid>, IAggregateRoot<Guid>, IMultiTenant
 
     /// <summary>是否已启用身份验证器。</summary>
     /// <remarks>
-    /// 只有它满足组织"必须启用两步验证"的要求，确认身份时出示的验证码也只认它；
+    /// 确认身份时出示的验证码只认它。是否满足组织"必须启用两步验证"看 <see cref="HasIndependentFactor"/>，
     /// 登录是否要第二步还看邮箱方式，见 <see cref="HasSecondFactor"/>。
     /// </remarks>
     public bool TwoFactorEnabled => TwoFactor is not null;
+
+    /// <summary>已登记的通行密钥个数。</summary>
+    /// <remarks>
+    /// 通行密钥是独立的聚合（<c>UserPasskey</c>），这里只记个数：会话校验、找回资格这些逐请求的判定不必联表。
+    /// 只经 <c>PasskeyDomainService</c> 登记、删除时与凭据行同一工作单元增减。
+    /// </remarks>
+    public int PasskeyCount { get; private set; }
+
+    /// <summary>账号的恢复码；还没有独立因子时为 null。</summary>
+    public RecoveryCodeSet? RecoveryCodes { get; private set; }
+
+    /// <summary>有独立因子（身份验证器或至少一把通行密钥）：满足组织"必须启用两步验证"，并持有恢复码。</summary>
+    /// <remarks>独立因子的口径见 <see cref="TwoFactorMethods.IsIndependent"/>；邮箱验证码不算。</remarks>
+    public bool HasIndependentFactor => TwoFactorEnabled || PasskeyCount > 0;
 
     /// <summary>本人开启了邮箱验证码作为登录第二步。</summary>
     /// <remarks>开启不等于可用：还要邮箱已验证、所在组织允许，由应用层按当时的设置判定。</remarks>
@@ -73,8 +118,16 @@ public class User : FullAuditedEntity<Guid>, IAggregateRoot<Guid>, IMultiTenant
     /// <summary>本人指定的首选第二步方式；为 null 时按系统顺序（身份验证器优先）。</summary>
     public TwoFactorMethod? PreferredTwoFactorMethod { get; private set; }
 
-    /// <summary>设置了任意一种第二步方式（身份验证器或邮箱验证码）。</summary>
-    public bool HasSecondFactor => TwoFactorEnabled || EmailTwoFactorEnabled;
+    /// <summary>设置了任意一种第二步方式（身份验证器、通行密钥或邮箱验证码）。</summary>
+    public bool HasSecondFactor => HasIndependentFactor || EmailTwoFactorEnabled;
+
+    /// <summary>当前这一代口令是经邮件找回设置的，此后还没有用独立因子完成过第二步。</summary>
+    /// <remarks>
+    /// 为真时登录第二步只认独立因子（<see cref="TwoFactorMethods.IsIndependent"/>）：设口令用的是邮箱，
+    /// 再认邮箱码就等于只凭邮箱登录。本人或管理员换口令、用独立因子完成一次第二步、或本人在会话里开启一种第二步方式后清除。
+    /// 找回时还没有第二步的账号，找回之后单步登录，再开启邮箱验证码时随之清除，不会被此后的登录挡在门外。
+    /// </remarks>
+    public bool PasswordSetByEmailRecovery { get; private set; }
 
     /// <summary>设有本地口令（外部登录建的账号可以没有）。</summary>
     public bool HasLocalPassword => PasswordHash is not null;
@@ -138,20 +191,34 @@ public class User : FullAuditedEntity<Guid>, IAggregateRoot<Guid>, IMultiTenant
     /// <b>刻意不碰 <see cref="IsActive"/> 与角色</b>：那是本服务自己的授权决定，
     /// 跟着刷新走会把管理员刚做的启停与授权冲掉，而且每个请求冲一次。
     /// </remarks>
-    public void ProjectFromIssuer(string username, string email, string? displayName)
+    public void ProjectFromIssuer(string username, string email, string? displayName
+#if (TenantWorkspace)
+        , Guid? homeUserId = null
+#endif
+        )
     {
         Username = username;
         Email = email;
         DisplayName = displayName;
+#if (TenantWorkspace)
+        HomeUserId = homeUserId;
+#endif
     }
 
 #endif
 #if (LocalIdentity)
     /// <summary>管理员修改资料；启用状态只经 <see cref="Enable"/>/<see cref="Disable"/>，那里才有超管保护。</summary>
-    /// <remarks>邮箱唯一由 <c>UserDomainService.UpdateManagementAsync</c> 判定，因此不对领域层之外开放。</remarks>
+    /// <remarks>
+    /// 邮箱唯一由 <c>UserDomainService.UpdateManagementAsync</c> 判定，因此不对领域层之外开放。
+    /// 换了地址时邮箱验证码随之关闭（见 <see cref="ReleaseEmailFactorIfChanged"/>），即使同时标为已验证。
+    /// </remarks>
     internal void UpdateManagement(string email, string? displayName, string? avatar, bool emailConfirmed)
     {
+#if (TenantWorkspace)
+        EnsureOrdinaryAccount();
+#endif
         AvatarPolicy.EnsureValid(avatar);
+        ReleaseEmailFactorIfChanged(email);
         Email = email;
         DisplayName = displayName;
         Avatar = string.IsNullOrEmpty(avatar) ? null : avatar;
@@ -161,7 +228,10 @@ public class User : FullAuditedEntity<Guid>, IAggregateRoot<Guid>, IMultiTenant
 #endif
 
     /// <summary>本人修改资料。头像另有入口（<see cref="SetAvatar"/>），不随资料表单一起提交。</summary>
-    /// <remarks>换了邮箱即回到"未验证"：验证过的是旧地址，新地址是否属于本人还不知道。</remarks>
+    /// <remarks>
+    /// 换了邮箱即回到"未验证"：验证过的是旧地址，新地址是否属于本人还不知道。
+    /// 本地身份形态下，开着的邮箱验证码随之关闭：它证明的是旧地址。
+    /// </remarks>
     public void UpdateProfile(string username, string email, string? displayName, string? phoneNumber)
     {
 #if (LocalIdentity)
@@ -170,6 +240,10 @@ public class User : FullAuditedEntity<Guid>, IAggregateRoot<Guid>, IMultiTenant
             EmailConfirmed = false;
         }
 
+        ReleaseEmailFactorIfChanged(email);
+#endif
+#if (TenantWorkspace)
+        EnsureOrdinaryAccount();
 #endif
         Username = username;
         Email = email;
@@ -310,13 +384,35 @@ public class User : FullAuditedEntity<Guid>, IAggregateRoot<Guid>, IMultiTenant
 #if (LocalIdentity)
     public void UpdatePasswordHash(string passwordHash)
     {
+#if (TenantWorkspace)
+        EnsureOrdinaryAccount();
+#endif
         PasswordHash = passwordHash;
+        PasswordSetByEmailRecovery = false;
         RotateSecurityStamp();
+    }
+#if (Email)
+
+    /// <summary>设置经邮件找回的口令：此后登录第二步只认独立因子，直到用它完成一次（见 <see cref="PasswordSetByEmailRecovery"/>）。</summary>
+    public void RecoverPasswordHash(string passwordHash)
+    {
+        UpdatePasswordHash(passwordHash);
+        PasswordSetByEmailRecovery = true;
+    }
+#endif
+
+    /// <summary>本人用独立因子完成了第二步：口令不再视为只凭邮箱得来。</summary>
+    public void ConfirmPasswordByIndependentFactor()
+    {
+        PasswordSetByEmailRecovery = false;
     }
 
     /// <summary>升级已验证口令的哈希参数，保留安全版本。</summary>
     public void RehashPassword(string passwordHash)
     {
+#if (TenantWorkspace)
+        EnsureOrdinaryAccount();
+#endif
         ArgumentException.ThrowIfNullOrEmpty(passwordHash);
         PasswordHash = passwordHash;
     }
@@ -326,6 +422,23 @@ public class User : FullAuditedEntity<Guid>, IAggregateRoot<Guid>, IMultiTenant
     public void RotateSecurityStamp()
     {
         SecurityStamp = NewSecurityStamp();
+    }
+
+    // 换了地址：邮箱验证码证明的是旧地址，关掉它、清掉指向它的首选并换安全版本（在途的第二步与发出的码随之作废）。
+    // 不跟着新地址自动恢复：验证新地址不等于本人重新开启了这种第二步，由本人在新地址上重新开启。
+    // 与领域判定"换了邮箱"同一口径：只改大小写不算换地址
+    private void ReleaseEmailFactorIfChanged(string email)
+    {
+        if (!EmailTwoFactorEnabled || string.Equals(Email, email, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        EmailTwoFactorEnabled = false;
+        if (PreferredTwoFactorMethod == TwoFactorMethod.Email)
+        {
+            PreferredTwoFactorMethod = null;
+        }
+
+        RotateSecurityStamp();
     }
 
     /// <summary>安全版本仍是 <paramref name="stamp"/>：签发后凭据没有变过。</summary>
@@ -362,12 +475,20 @@ public class User : FullAuditedEntity<Guid>, IAggregateRoot<Guid>, IMultiTenant
     }
 #if (Email)
 
-    /// <summary>能凭邮箱验证码找回口令：邮箱已验证、账号启用、没有被管理员锁定。</summary>
+    /// <summary>能凭邮箱验证码找回口令：邮箱已验证、账号启用、没有被管理员锁定，且第二步不只有邮箱验证码。</summary>
     /// <remarks>
-    /// 未验证的邮箱没有证明属于本人（可能是填错的地址），把找回码发过去等于把账号交给那个地址的主人。
-    /// 临时锁定不挡找回，找回成功时一并解除；管理员锁定与停用是管理决定，不能靠找回绕过。
+    /// <para>未验证的邮箱没有证明属于本人（可能是填错的地址），把找回码发过去等于把账号交给那个地址的主人。
+    /// 临时锁定不挡找回，找回成功时一并解除；管理员锁定与停用是管理决定，不能靠找回绕过。</para>
+    /// <para>第二步只开了邮箱验证码的账号不能找回：找回后第二步只认独立因子，这类账号没有，只能由管理员重置。</para>
     /// </remarks>
-    public bool CanRecoverPasswordByEmail => EmailConfirmed && IsActive && !Lockout.IsAdministrative;
+    public bool CanRecoverPasswordByEmail => MayReceiveRecoveryMail && !SignsInWithEmailCodeOnly;
+
+    /// <summary>本可以收找回邮件，只因第二步只有邮箱验证码而不能自助找回：给它发一封告知信，请它联系管理员。</summary>
+    public bool NeedsAdministratorToRecoverPassword => MayReceiveRecoveryMail && SignsInWithEmailCodeOnly;
+
+    private bool MayReceiveRecoveryMail => EmailConfirmed && IsActive && !Lockout.IsAdministrative;
+
+    private bool SignsInWithEmailCodeOnly => EmailTwoFactorEnabled && !HasIndependentFactor;
 
     /// <summary>解除登录失败触发的临时锁定并清零失败次数；管理员锁定保留。</summary>
     public void ReleaseTemporaryLockout()
@@ -413,22 +534,88 @@ public class User : FullAuditedEntity<Guid>, IAggregateRoot<Guid>, IMultiTenant
         Lockout = Lockout.ResetFailures();
     }
 
-    /// <summary>剩余可用的恢复码个数；未启用两步验证为 0。</summary>
-    public int RecoveryCodesLeft => TwoFactor?.RecoveryCodesLeft ?? 0;
+    /// <summary>剩余可用的恢复码个数；还没有独立因子时为 0。</summary>
+    public int RecoveryCodesLeft => RecoveryCodes?.Count ?? 0;
 
-    /// <summary>启用两步验证。</summary>
+    /// <summary>这次开启的是第一个独立因子，要随之发放恢复码。</summary>
+    public bool NeedsRecoveryCodes => !HasIndependentFactor;
+
+    /// <summary>启用身份验证器。</summary>
     /// <param name="protectedSecret">已加密的密钥。</param>
-    /// <param name="recoveryCodeHashes">恢复码摘要。</param>
+    /// <param name="recoveryCodeHashes">
+    /// 恢复码摘要：它是第一个独立因子（<see cref="NeedsRecoveryCodes"/>）时必须给，否则必须为 null，已有的恢复码不变。
+    /// </param>
     /// <param name="usedStep">启用时校验通过的那一步，随即记为已用：同一个码不能紧接着再拿去登录。</param>
     /// <exception cref="BusinessException">两步验证已启用（<see cref="AuthErrorCodes.TwoFactorAlreadyEnabled"/>）：重新启用会静默换掉正在使用的密钥。</exception>
-    public void EnableTwoFactor(string protectedSecret, IEnumerable<string> recoveryCodeHashes, long usedStep)
+    public void EnableTwoFactor(string protectedSecret, IEnumerable<string>? recoveryCodeHashes, long usedStep)
     {
+#if (TenantWorkspace)
+        EnsureOrdinaryAccount();
+#endif
         EnsureTwoFactorDisabled();
-        TwoFactor = TwoFactorCredential.Create(protectedSecret, recoveryCodeHashes, usedStep);
+        IssueRecoveryCodesForFirstFactor(recoveryCodeHashes);
+        TwoFactor = TwoFactorCredential.Create(protectedSecret, usedStep);
+        ConfirmPasswordByIndependentFactor();
         RotateSecurityStamp();
     }
 
+    /// <summary>登记了一把通行密钥（凭据行由 <c>PasskeyDomainService</c> 在同一工作单元写入）。</summary>
+    /// <param name="recoveryCodeHashes">恢复码摘要：同 <see cref="EnableTwoFactor"/>。</param>
+    internal void RecordPasskeyRegistered(IEnumerable<string>? recoveryCodeHashes)
+    {
+#if (TenantWorkspace)
+        EnsureOrdinaryAccount();
+#endif
+        IssueRecoveryCodesForFirstFactor(recoveryCodeHashes);
+        PasskeyCount++;
+        ConfirmPasswordByIndependentFactor();
+        RotateSecurityStamp();
+    }
+
+    /// <summary>删除了一把通行密钥：最后一个独立因子去掉时恢复码作废；没有通行密钥了，指向它的首选回到系统顺序。</summary>
+    internal void RecordPasskeyRemoved()
+    {
+        if (PasskeyCount <= 0)
+            throw new InvalidOperationException("The user has no registered passkey to remove.");
+
+        PasskeyCount--;
+        if (PasskeyCount == 0 && PreferredTwoFactorMethod == TwoFactorMethod.Passkey)
+        {
+            PreferredTwoFactorMethod = null;
+        }
+
+        ReleaseRecoveryCodesWithoutIndependentFactor();
+        RotateSecurityStamp();
+    }
+
+    // 第一个独立因子带来恢复码；已有独立因子时恢复码不变，给了新的就是调用方算错了
+    private void IssueRecoveryCodesForFirstFactor(IEnumerable<string>? recoveryCodeHashes)
+    {
+        if (NeedsRecoveryCodes != recoveryCodeHashes is not null)
+        {
+            throw new ArgumentException(
+                NeedsRecoveryCodes
+                    ? "Recovery codes must be issued with the first independent factor."
+                    : "Recovery codes are already issued; they stay as they are.",
+                nameof(recoveryCodeHashes));
+        }
+
+        if (recoveryCodeHashes is not null)
+        {
+            RecoveryCodes = RecoveryCodeSet.Create(recoveryCodeHashes);
+        }
+    }
+
+    private void ReleaseRecoveryCodesWithoutIndependentFactor()
+    {
+        if (!HasIndependentFactor)
+        {
+            RecoveryCodes = null;
+        }
+    }
+
     /// <summary>换绑身份验证器：换成新的密钥与一组新的恢复码，旧验证器与旧恢复码随即作废。</summary>
+    /// <remarks>换绑多半是旧手机不在了，旧恢复码可能随它一起泄露，所以一并换掉。</remarks>
     /// <param name="protectedSecret">已加密的新密钥。</param>
     /// <param name="recoveryCodeHashes">新恢复码摘要。</param>
     /// <param name="usedStep">确认新密钥时校验通过的那一步，随即记为已用。</param>
@@ -436,11 +623,12 @@ public class User : FullAuditedEntity<Guid>, IAggregateRoot<Guid>, IMultiTenant
     public void ReplaceTwoFactor(string protectedSecret, IEnumerable<string> recoveryCodeHashes, long usedStep)
     {
         EnsureTwoFactorEnabled();
-        TwoFactor = TwoFactorCredential.Create(protectedSecret, recoveryCodeHashes, usedStep);
+        TwoFactor = TwoFactorCredential.Create(protectedSecret, usedStep);
+        RecoveryCodes = RecoveryCodeSet.Create(recoveryCodeHashes);
         RotateSecurityStamp();
     }
 
-    /// <summary>停用身份验证器，并清掉密钥与恢复码；首选是它时回到系统顺序。</summary>
+    /// <summary>停用身份验证器并清掉密钥；首选是它时回到系统顺序。没有通行密钥了，恢复码一并作废。</summary>
     public void DisableTwoFactor()
     {
         TwoFactor = null;
@@ -449,13 +637,22 @@ public class User : FullAuditedEntity<Guid>, IAggregateRoot<Guid>, IMultiTenant
             PreferredTwoFactorMethod = null;
         }
 
+        ReleaseRecoveryCodesWithoutIndependentFactor();
         RotateSecurityStamp();
     }
 
-    /// <summary>清掉全部第二步方式（身份验证器、恢复码、邮箱验证码）与首选：管理员或部署命令重置两步验证时用。</summary>
-    public void ResetSecondFactors()
+    /// <summary>
+    /// 清掉全部第二步方式（身份验证器、通行密钥、恢复码、邮箱验证码）与首选：管理员或部署命令重置两步验证时用。
+    /// 通行密钥的凭据行由调用方（<c>PasskeyDomainService</c>）同一工作单元删除。
+    /// </summary>
+    internal void ResetSecondFactors()
     {
+#if (TenantWorkspace)
+        EnsureOrdinaryAccount();
+#endif
         TwoFactor = null;
+        PasskeyCount = 0;
+        RecoveryCodes = null;
         EmailTwoFactorEnabled = false;
         PreferredTwoFactorMethod = null;
         RotateSecurityStamp();
@@ -476,6 +673,8 @@ public class User : FullAuditedEntity<Guid>, IAggregateRoot<Guid>, IMultiTenant
 
         EnsureEmailUsableForTwoFactor();
         EmailTwoFactorEnabled = true;
+        // 开启它的是已在会话里的本人，口令不再视为只凭邮箱得来；否则找回时还没有第二步、之后只开了邮箱的人每次登录都被拒，又不能再找回
+        PasswordSetByEmailRecovery = false;
         RotateSecurityStamp();
     }
 
@@ -505,12 +704,13 @@ public class User : FullAuditedEntity<Guid>, IAggregateRoot<Guid>, IMultiTenant
 #endif
 
     /// <summary>指定首选第二步方式。</summary>
-    /// <remarks>只能是本人已设置的身份验证器或邮箱验证码；恢复码只作备选。不换安全版本：能用哪些方式没有变。</remarks>
+    /// <remarks>只能是本人已设置的通行密钥、身份验证器或邮箱验证码；恢复码只作备选。不换安全版本：能用哪些方式没有变。</remarks>
     /// <exception cref="BusinessException">该方式未设置或不能作首选（<see cref="AuthErrorCodes.TwoFactorMethodUnavailable"/>）。</exception>
     public void SetPreferredTwoFactorMethod(TwoFactorMethod method)
     {
         var configured = method switch
         {
+            TwoFactorMethod.Passkey => PasskeyCount > 0,
             TwoFactorMethod.Authenticator => TwoFactorEnabled,
             TwoFactorMethod.Email => EmailTwoFactorEnabled,
             _ => false
@@ -524,11 +724,15 @@ public class User : FullAuditedEntity<Guid>, IAggregateRoot<Guid>, IMultiTenant
     }
 
     /// <summary>换一组恢复码，旧的全部作废。</summary>
-    /// <exception cref="BusinessException">两步验证未启用（<see cref="AuthErrorCodes.TwoFactorNotEnabled"/>）。</exception>
+    /// <exception cref="BusinessException">还没有独立因子（<see cref="AuthErrorCodes.TwoFactorNotEnabled"/>）：恢复码只随独立因子存在。</exception>
     public void ReplaceRecoveryCodes(IEnumerable<string> recoveryCodeHashes)
     {
-        EnsureTwoFactorEnabled();
-        TwoFactor = TwoFactor!.WithRecoveryCodes(recoveryCodeHashes);
+        if (!HasIndependentFactor)
+        {
+            throw new BusinessException(AuthErrorCodes.TwoFactorNotEnabled, "Two-factor authentication is not turned on.");
+        }
+
+        RecoveryCodes = RecoveryCodeSet.Create(recoveryCodeHashes);
     }
 
     /// <summary>两步验证尚未启用；已启用时以 <see cref="AuthErrorCodes.TwoFactorAlreadyEnabled"/> 拒绝。</summary>
@@ -568,13 +772,13 @@ public class User : FullAuditedEntity<Guid>, IAggregateRoot<Guid>, IMultiTenant
         TwoFactor = TwoFactor!.WithLastUsedStep(step);
     }
 
-    /// <summary>用掉一个恢复码；未启用两步验证或摘要不在剩余列表里时返回 false。</summary>
+    /// <summary>用掉一个恢复码；没有恢复码或摘要不在剩余列表里时返回 false。</summary>
     public bool TryConsumeRecoveryCode(string hash)
     {
-        if (TwoFactor?.ConsumeRecoveryCode(hash) is not { } next)
+        if (RecoveryCodes?.Consume(hash) is not { } next)
             return false;
 
-        TwoFactor = next;
+        RecoveryCodes = next;
         return true;
     }
 

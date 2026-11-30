@@ -6,6 +6,7 @@ import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angul
 //#if (IncludeLocalization)
 import { provideTranslocoScope, TranslocoService } from '@jsverse/transloco';
 //#endif
+import { provideErrorStateMatcher } from '@spartan-ng/brain/forms';
 import { toast } from '@spartan-ng/brain/sonner';
 // prettier-ignore
 import {
@@ -15,14 +16,13 @@ import {
   //#endif
 } from 'rxjs';
 
-import { Login } from './login';
 import { ApplicationHttpError } from '../../../../core/errors/application-http-error';
 import { permissionGuard } from '../../../../core/guards/permission-guard';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing';
 //#endif
 //#if (OpenIddictServer)
-import { ReturnUrlService } from '../../../../core/routing/return-url-service';
+import { FullPageNavigationService } from '../../../../core/routing/full-page-navigation-service';
 //#endif
 import { AuthService } from '../../../../core/services/auth-service';
 import { AuthorizationService } from '../../../../core/services/authorization-service';
@@ -35,6 +35,16 @@ import { StartupService } from '../../../../core/services/startup-service';
 //#if (IncludeMultiTenancy)
 import { TenantContextService } from '../../../../core/services/tenant-context-service';
 //#endif
+//#if (TenantWorkspace)
+import { WorkspaceContextService } from '../../../../core/services/workspace-context-service';
+//#endif
+import { renderSubmission } from '../../../../core/validation/form-submission.testing';
+import { SubmitErrorStateMatcher } from '../../../../core/validation/submit-error-state-matcher';
+import {
+  fakeAssertion,
+  REQUEST_OPTIONS,
+  webAuthnError,
+} from '../../../../core/webauthn/webauthn.testing';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
 //#if (ExternalLogin)
 import { ExternalLoginProvidersOutputDto } from '../../dtos/account.dto';
@@ -42,10 +52,8 @@ import { ExternalLoginProvidersOutputDto } from '../../dtos/account.dto';
 //#if (IncludeMultiTenancy)
 import { TenantByHostOutputDto } from '../../dtos/tenant-by-host.dto';
 //#endif
-//#if (ExternalLogin || IncludeMultiTenancy)
 import { AccountService } from '../../services/account-service';
-//#endif
-import { TwoFactorPrompt } from '../two-factor-challenge/two-factor-challenge';
+import { Login } from './login';
 
 import type { Mock, MockedObject } from 'vitest';
 
@@ -53,13 +61,22 @@ import type { Mock, MockedObject } from 'vitest';
  * 登录提交路径。returnUrl 来自查询串，只接受本地绝对路径（`//host` 与含 `://` 的一律丢弃），
  * 防止登录后被送往外站。
  */
-/** 外部登录回调经导航状态带来的第二步。 */
-const PROMPT: TwoFactorPrompt = {
-  token: 'challenge',
-  methods: ['authenticator', 'recoveryCode'],
-  defaultMethod: 'authenticator',
-  maskedEmail: null,
-};
+//#if (OpenIddictServer)
+
+/** 授权端点送来的原目标：缓存请求的引用与重新认证证明原样带回。 */
+const AUTHORIZE =
+  '/connect/authorize?client_id=resource&request_uri=urn%3Aabc&reauthentication=proof';
+
+/** 按钮处于忙碌态：禁用并显示加载。 */
+function busy(button: Element | null): boolean {
+  return (button as HTMLButtonElement).disabled && button!.querySelector('hlm-spinner') !== null;
+}
+
+/** 等一串微任务（请求回来之后的收尾）落定。 */
+function settle(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve));
+}
+//#endif
 
 describe('Login', () => {
   let fixture: ComponentFixture<Login>;
@@ -74,7 +91,6 @@ describe('Login', () => {
   } | null>;
   let authorization: AuthorizationService;
   let queryParams: Record<string, string>;
-  let navigationState: { twoFactorPrompt: TwoFactorPrompt; returnUrl: string } | undefined;
   //#if (IncludeMultiTenancy)
   // 主机名探测的返回值。默认"域名不表态"，与本机开发一致；租户相关用例逐个覆盖它。
   let byHost: Observable<TenantByHostOutputDto>;
@@ -102,6 +118,7 @@ describe('Login', () => {
     await TestBed.configureTestingModule({
       imports: [Login],
       providers: [
+        provideErrorStateMatcher(SubmitErrorStateMatcher),
         provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
@@ -122,7 +139,16 @@ describe('Login', () => {
     // 登录成功后会建立会话上下文（拉权限 + 拉设置）来决定落地页；不打桩的话这些真实请求
     // 永远等不到响应，用例会以超时失败，而不是报出真正的断言。
     authorization = TestBed.inject(AuthorizationService);
+    //#if (TenantWorkspace)
+    vi.spyOn(TestBed.inject(WorkspaceContextService), 'refresh').mockResolvedValue();
+    //#endif
     vi.spyOn(TestBed.inject(SessionContextService), 'establish').mockResolvedValue();
+    vi.spyOn(TestBed.inject(SessionContextService), 'enter').mockImplementation(
+      async (navigate) => {
+        await TestBed.inject(SessionContextService).establish();
+        return navigate();
+      },
+    );
     vi.spyOn(TestBed.inject(SessionContextService), 'clear');
     //#if (IncludeMultiTenancy)
     // 登录页构造时就会按主机名探测一次租户；不打桩的话它会挂在一个永不返回的请求上，
@@ -140,11 +166,6 @@ describe('Login', () => {
     await TestBed.inject(LanguageService).initialized;
     await TestBed.inject(LanguageService).loadScopes(['account']);
     //#endif
-    if (navigationState) {
-      vi.spyOn(TestBed.inject(Router), 'currentNavigation').mockReturnValue({
-        extras: { state: navigationState },
-      } as never);
-    }
     fixture = TestBed.createComponent(Login);
     component = fixture.componentInstance;
     router = TestBed.inject(Router);
@@ -158,7 +179,7 @@ describe('Login', () => {
     fixture.detectChanges();
     //#if (IncludeLocalization)
     // 登录页初始化时清理旧主体，等待这次退回设备语言后再测试用户切换。
-    await TestBed.inject(LanguageService).resetToDeviceLang();
+    await TestBed.inject(LanguageService).setDeviceLang('en');
     //#endif
   }
 
@@ -169,7 +190,6 @@ describe('Login', () => {
 
   beforeEach(() => {
     queryParams = {};
-    navigationState = undefined;
     //#if (IncludeMultiTenancy)
     byHost = of({ decision: 'undecided' as const });
     localStorage.clear();
@@ -181,6 +201,45 @@ describe('Login', () => {
   //#if (IncludeMultiTenancy)
   afterEach(() => localStorage.clear());
   //#endif
+
+  it('sends the longer session selection only after the checkbox is checked', async () => {
+    await setUp();
+    TestBed.tick();
+    TestBed.inject(HttpTestingController)
+      .match('/api/v1/auth/security-config')
+      .forEach((request) => request.flush({ allowKeepSignedIn: true }));
+    fixture.detectChanges();
+
+    const host = fixture.nativeElement as HTMLElement;
+    const checkbox = host.querySelector<HTMLElement>('button#login-keep-signed-in')!;
+    const forgotLink = host.querySelector('[data-testid="forgot-password"]')!;
+    const checkboxField = checkbox.closest('[data-slot="field"]')!;
+    expect(checkboxField.nextElementSibling).toBe(forgotLink);
+    expect(checkbox.getAttribute('aria-checked')).toBe('false');
+    checkbox.click();
+    fixture.detectChanges();
+    fillValidCredentials();
+    await component.onSubmit();
+
+    expect(authService.login).toHaveBeenCalledWith({
+      usernameOrEmail: 'admin',
+      password: 'Admin@123456',
+      keepSignedIn: true,
+    });
+  });
+
+  it('hides the longer session choice when the tenant disables it', async () => {
+    await setUp();
+    TestBed.tick();
+    TestBed.inject(HttpTestingController)
+      .match('/api/v1/auth/security-config')
+      .forEach((request) => request.flush({ allowKeepSignedIn: false }));
+    fixture.detectChanges();
+
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector('#login-keep-signed-in'),
+    ).toBeNull();
+  });
 
   // 每次进入登录页都取当前注册策略：管理员可能在上次读取之后重新开放了注册
   it('reads the registration policy again each time the page is entered', async () => {
@@ -392,6 +451,24 @@ describe('Login', () => {
   });
 
   //#endif
+  it('waits until login is attempted before showing field errors and clears corrections immediately', async () => {
+    await setUp();
+    const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>(
+      '#usernameOrEmail',
+    )!;
+    input.focus();
+    input.blur();
+    await fixture.whenStable();
+    expect(shownErrors()).toEqual([]);
+    await renderSubmission(fixture, () => component.onSubmit());
+    expect(shownErrors().length).toBeGreaterThan(0);
+    input.value = 'valid_name';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await fixture.whenStable();
+    expect(input.getAttribute('aria-invalid')).not.toBe('true');
+    expect(authService.login).not.toHaveBeenCalled();
+  });
+
   it('does not send a login request when the form is invalid', async () => {
     await setUp();
 
@@ -404,13 +481,59 @@ describe('Login', () => {
   });
 
   // 密码管理器按 autocomplete 取用与保存凭据：缺了它，已保存的账号口令填不进来
-  it('marks the credential fields for password managers', async () => {
+  it('marks the credential fields for password managers and passkey autofill', async () => {
     await setUp();
     const host = fixture.nativeElement as HTMLElement;
 
-    expect(host.querySelector('#usernameOrEmail')?.getAttribute('autocomplete')).toBe('username');
+    expect(host.querySelector('#usernameOrEmail')?.getAttribute('autocomplete')).toBe(
+      'username webauthn',
+    );
     expect(host.querySelector('#password')?.getAttribute('autocomplete')).toBe('current-password');
   });
+
+  it('keeps the login shell visible and does not show success when navigation is cancelled', async () => {
+    await setUp();
+    fillValidCredentials();
+    vi.spyOn(toast, 'success').mockReturnValue('');
+    vi.mocked(router.navigate).mockResolvedValue(false);
+    vi.mocked(router.navigateByUrl).mockResolvedValue(false);
+    await component.onSubmit();
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('app-auth-shell')).not.toBeNull();
+    expect(host.querySelector('[inert], .invisible, [data-auth-transition]')).toBeNull();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(component.isLoading()).toBe(false);
+  });
+
+  it.each(['clear', 'loadUser', 'establish', 'navigate'])(
+    'restores the shell after %s throws',
+    async (step) => {
+      await setUp();
+      fillValidCredentials();
+      vi.spyOn(toast, 'error').mockReturnValue('');
+      const error = new Error('Preparation failed');
+      const session = TestBed.inject(SessionContextService);
+      if (step === 'clear')
+        vi.mocked(session.clear).mockImplementation(() => {
+          throw error;
+        });
+      if (step === 'loadUser') authService.loadUser.mockReturnValue(throwError(() => error));
+      if (step === 'establish') vi.mocked(session.establish).mockRejectedValue(error);
+      if (step === 'navigate') {
+        vi.mocked(router.navigate).mockRejectedValue(error);
+        vi.mocked(router.navigateByUrl).mockRejectedValue(error);
+      }
+      await component.onSubmit();
+      fixture.detectChanges();
+      expect((fixture.nativeElement as HTMLElement).querySelector('[inert]')).toBeNull();
+      expect(
+        (fixture.nativeElement as HTMLElement).querySelector('[data-auth-transition]'),
+      ).toBeNull();
+      expect(component.isLoading()).toBe(false);
+      expect(toast.error).toHaveBeenCalled();
+    },
+  );
 
   it('navigates to a safe local returnUrl after a successful login', async () => {
     queryParams = { returnUrl: '/platform/users' };
@@ -421,33 +544,24 @@ describe('Login', () => {
 
     expect(authService.login).toHaveBeenCalled();
     expect(router.navigateByUrl).toHaveBeenCalledWith('/platform/users');
+    // SPA 内跳转后登录页随路由销毁；导航被守卫取消时人还在这里，按钮不能一直转
+    expect(component.isLoading()).toBe(false);
   });
 
-  it('continues the external return address after completing the second step', async () => {
-    navigationState = { twoFactorPrompt: PROMPT, returnUrl: '/workspace/settings/security' };
+  // 还要第二步：服务端只写了临时 Cookie，第二步在独立页面完成；原目标随之带过去，不读当前用户
+  it('goes to the second step page with the return address when two-factor is required', async () => {
+    queryParams = { returnUrl: '/platform/users?offset=20' };
     await setUp();
-    await (
-      component as unknown as { onTwoFactorCompleted(): Promise<void> }
-    ).onTwoFactorCompleted();
-    expect(router.navigateByUrl).toHaveBeenCalledWith('/workspace/settings/security');
-    expect(TestBed.inject(SessionContextService).establish).toHaveBeenCalled();
-  });
-
-  it('switches to the verification code step when two-factor is enabled, without loading the current user or navigating', async () => {
-    await setUp();
-    authService.login.mockReturnValue(
-      of({ requiresTwoFactor: true, twoFactorToken: 'challenge-token' }) as never,
-    );
+    authService.login.mockReturnValue(of({ requiresTwoFactor: true }) as never);
     fillValidCredentials();
 
     await component.onSubmit();
-    fixture.detectChanges();
 
+    expect(navigatedUrls()).toEqual([
+      '/auth/two-factor?returnUrl=%2Fplatform%2Fusers%3Foffset%3D20',
+    ]);
     expect(authService.loadUser).not.toHaveBeenCalled();
-    expect(router.navigate).not.toHaveBeenCalled();
-    expect(
-      (fixture.nativeElement as HTMLElement).querySelector('[data-testid="two-factor-challenge"]'),
-    ).not.toBeNull();
+    expect(TestBed.inject(SessionContextService).establish).not.toHaveBeenCalled();
   });
 
   it('sends a restricted session (organization requires two-factor) straight to the setup page without establishing session context', async () => {
@@ -468,41 +582,58 @@ describe('Login', () => {
     expect(router.navigate).not.toHaveBeenCalled();
     expect(TestBed.inject(SessionContextService).establish).not.toHaveBeenCalled();
   });
-
-  // 第二步完成后才知道受限：外部登录带来的原目标同样随之带去设置页
-  it('carries the return address from the second step to the setup page of a restricted session', async () => {
-    navigationState = { twoFactorPrompt: PROMPT, returnUrl: '/workspace/settings/security' };
-    await setUp();
-    authService.loadUser.mockImplementation(() => {
-      currentUser.set({ twoFactorSetupRequired: true });
-      return of(undefined) as never;
-    });
-
-    await (
-      component as unknown as { onTwoFactorCompleted(): Promise<void> }
-    ).onTwoFactorCompleted();
-
-    expect(navigatedUrls()).toEqual([
-      '/auth/two-factor-setup?returnUrl=%2Fworkspace%2Fsettings%2Fsecurity',
-    ]);
-  });
   //#if (OpenIddictServer)
 
   // 授权端点把未登录的授权请求送来这里：登录后整页回到它，原样保留缓存请求的引用与证明
   it('returns to an authorization request with a full page load after signing in', async () => {
-    const target =
-      '/connect/authorize?client_id=resource&request_uri=urn%3Aabc&reauthentication=proof';
-    queryParams = { returnUrl: target };
+    queryParams = { returnUrl: AUTHORIZE };
     await setUp();
-    const loadPage = vi
-      .spyOn(TestBed.inject(ReturnUrlService), 'loadPage')
+    const leave = vi
+      .spyOn(TestBed.inject(FullPageNavigationService), 'replace')
       .mockImplementation(() => undefined);
     fillValidCredentials();
 
     await component.onSubmit();
 
-    expect(loadPage).toHaveBeenCalledExactlyOnceWith(target);
+    expect(leave).toHaveBeenCalledExactlyOnceWith(AUTHORIZE);
     expect(router.navigateByUrl).not.toHaveBeenCalled();
+  });
+
+  // 整页离开前不改界面：授权端点会重新校验会话、证明与首绑要求，资源应用启动时自建上下文。
+  // 这里再读当前用户、应用账户偏好或弹成功提示，即将离开的页面会先闪一下；按钮转到页面离开为止
+  it('leaves for an authorization request without changing the page it is leaving', async () => {
+    queryParams = { returnUrl: AUTHORIZE };
+    await setUp();
+    vi.spyOn(TestBed.inject(FullPageNavigationService), 'replace').mockImplementation(
+      () => undefined,
+    );
+    const success = vi.spyOn(toast, 'success').mockImplementation(() => '');
+    fillValidCredentials();
+
+    await component.onSubmit();
+    fixture.detectChanges();
+
+    expect(authService.loadUser).not.toHaveBeenCalled();
+    expect(TestBed.inject(SessionContextService).establish).not.toHaveBeenCalled();
+    expect(success).not.toHaveBeenCalled();
+    expect(
+      busy((fixture.nativeElement as HTMLElement).querySelector('button[type="submit"]')),
+    ).toBe(true);
+  });
+
+  it('restores the form when the full page load cannot start', async () => {
+    queryParams = { returnUrl: AUTHORIZE };
+    await setUp();
+    vi.spyOn(TestBed.inject(FullPageNavigationService), 'replace').mockImplementation(() => {
+      throw new Error('navigation blocked');
+    });
+    const error = vi.spyOn(toast, 'error').mockImplementation(() => '');
+    fillValidCredentials();
+
+    await component.onSubmit();
+
+    expect(error).toHaveBeenCalledOnce();
+    expect(component.isLoading()).toBe(false);
   });
   //#endif
 
@@ -527,8 +658,12 @@ describe('Login', () => {
       await component.onSubmit();
 
       // 登录成功后被送到外站，是钓鱼链接最省事的一种玩法。
+      //#if (TenantWorkspace)
+      expect(navigatedUrls()).toEqual(['/platform']);
+      //#else
       expect(router.navigateByUrl).not.toHaveBeenCalled();
       expect(router.navigate).toHaveBeenCalled();
+      //#endif
     });
   }
 
@@ -702,6 +837,7 @@ describe('Login', () => {
     expect(router.url).toBe('/protected');
   });
 
+  //#if (!TenantWorkspace)
   it('chooses the landing page by permissions rather than by role name or super-admin flag', async () => {
     await setUp();
     fillValidCredentials();
@@ -728,6 +864,7 @@ describe('Login', () => {
     await component.onSubmit();
     expect(router.navigate).toHaveBeenCalledWith(['/platform']);
   });
+  //#endif
   //#if (IncludeMultiTenancy)
   /** 主机名定案的三档结果；宿主定案与域名不表态必须分开，否则宿主域上残留上次记住的租户。 */
   describe('tenant resolution by host name', () => {
@@ -754,6 +891,7 @@ describe('Login', () => {
       await setUp();
 
       expect(TestBed.inject(TenantContextService).current()).toBeNull();
+      expect(localStorage.getItem('app.tenant')).toBeNull();
       expect(component.tenantLocked()).toBe(true);
     });
 
@@ -892,6 +1030,107 @@ describe('Login', () => {
       expect(TestBed.inject(TenantContextService).current()).toBeNull();
     });
 
+    // 记住的应是上次成功进入的租户：选错后凭据被拒，下次打开仍预选原来那个
+    it('remembers a manually selected tenant only after the credentials are accepted', async () => {
+      byHost = of({ decision: 'undecided' as const });
+      rememberTenant();
+      await setUp();
+      component.tenantName.set('acme');
+      await component.onConfirmTenant();
+
+      authService.login.mockReturnValue(throwError(() => new Error('bad credentials')));
+      fillValidCredentials();
+      await component.onSubmit();
+      expect(TestBed.inject(TenantContextService).current()?.key).toBe('acme');
+      expect(localStorage.getItem('app.tenant')).toContain('remembered');
+
+      authService.login.mockReturnValue(of({ requiresTwoFactor: true }) as never);
+      await component.onSubmit();
+      expect(localStorage.getItem('app.tenant')).toContain('acme');
+    });
+
+    it('forgets the remembered tenant once the credentials are accepted on the host', async () => {
+      byHost = of({ decision: 'undecided' as const });
+      rememberTenant();
+      await setUp();
+      component.clearTenant();
+      expect(localStorage.getItem('app.tenant')).toContain('remembered');
+
+      fillValidCredentials();
+      await component.onSubmit();
+
+      expect(localStorage.getItem('app.tenant')).toBeNull();
+    });
+
+    // 口令请求按发起时的租户发出：在途期间不接受改租户，记住的、第二步带的都是它
+    it('keeps the tenant the password was sent under until the response arrives', async () => {
+      byHost = of({ decision: 'undecided' as const });
+      await setUp();
+      const tenantContext = TestBed.inject(TenantContextService);
+      const host = fixture.nativeElement as HTMLElement;
+      component.tenantName.set('acme');
+      await component.onConfirmTenant();
+      let respond!: () => void;
+      authService.login.mockReturnValue(
+        new Observable((subscriber) => {
+          respond = () => {
+            subscriber.next({ requiresTwoFactor: true });
+            subscriber.complete();
+          };
+        }) as never,
+      );
+      fillValidCredentials();
+      const submitted = component.onSubmit();
+      await vi.waitFor(() => expect(authService.login).toHaveBeenCalled());
+      fixture.detectChanges();
+
+      expect(host.querySelector<HTMLButtonElement>('[data-testid="tenant-switch"]')!.disabled).toBe(
+        true,
+      );
+      component.tenantEditing.set(true);
+      fixture.detectChanges();
+      expect(host.querySelector<HTMLInputElement>('#tenantName')!.disabled).toBe(true);
+      component.tenantName.set('other');
+      await component.applyTenantInput();
+      await component.onConfirmTenant();
+      component.clearTenant();
+      expect(tenantContext.current()?.key).toBe('acme');
+
+      respond();
+      await submitted;
+
+      expect(localStorage.getItem('app.tenant')).toContain('acme');
+      expect(router.navigateByUrl).toHaveBeenCalled();
+    });
+
+    // 在途时离开登录页再回来改租户：旧响应不再收尾，不写入新页面的租户、不导航到第二步
+    it('ignores a password response that arrives after the page was left', async () => {
+      byHost = of({ decision: 'undecided' as const });
+      await setUp();
+      component.tenantName.set('acme');
+      await component.onConfirmTenant();
+      let respond!: () => void;
+      authService.login.mockReturnValue(
+        new Observable((subscriber) => {
+          respond = () => {
+            subscriber.next({ requiresTwoFactor: true });
+            subscriber.complete();
+          };
+        }) as never,
+      );
+      fillValidCredentials();
+      const submitted = component.onSubmit();
+      await vi.waitFor(() => expect(authService.login).toHaveBeenCalled());
+
+      fixture.destroy();
+      TestBed.inject(TenantContextService).set('other');
+      respond();
+      await submitted;
+
+      expect(localStorage.getItem('app.tenant')).toBeNull();
+      expect(router.navigateByUrl).not.toHaveBeenCalled();
+    });
+
     // 「切换租户」展开的输入框：填名称切到该租户，留空回到宿主，应用后收起
     it('switches to the typed tenant and back to the host when left empty', async () => {
       byHost = of({ decision: 'undecided' as const });
@@ -1001,4 +1240,393 @@ describe('Login', () => {
     });
   });
   //#endif
+
+  describe('passkey sign-in', () => {
+    let beginPasskeySignIn: Mock;
+    let completePasskeySignIn: Mock;
+
+    async function setUpPasskeys(
+      config: { passkeysAvailable: boolean; allowKeepSignedIn?: boolean } = {
+        passkeysAvailable: true,
+      },
+    ): Promise<void> {
+      await setUp();
+      beginPasskeySignIn = vi
+        .spyOn(TestBed.inject(AccountService), 'beginPasskeySignIn')
+        .mockReturnValue(of({ options: REQUEST_OPTIONS, ceremony: 'ceremony-1' })) as Mock;
+      completePasskeySignIn = vi
+        .spyOn(TestBed.inject(AccountService), 'completePasskeySignIn')
+        .mockReturnValue(of(undefined)) as Mock;
+      TestBed.inject(HttpTestingController)
+        .match('/api/v1/auth/security-config')
+        .forEach((request) => request.flush({ registrationEnabled: true, ...config }));
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+
+    function passkeyButton(): HTMLButtonElement | null {
+      return (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+        '[data-testid="passkey-sign-in"]',
+      );
+    }
+
+    async function clickPasskey(): Promise<void> {
+      passkeyButton()!.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+
+    beforeEach(() => {
+      // 条件式界面默认不可用：按钮用例只看到按钮发起的那一次请求
+      vi.spyOn(PublicKeyCredential, 'isConditionalMediationAvailable').mockResolvedValue(false);
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    /** 取回注册摘要之前，通行密钥入口的占位。 */
+    function passkeyPlaceholder(): HTMLElement | null {
+      return (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        '[data-testid="passkey-sign-in-placeholder"]',
+      );
+    }
+
+    // 摘要回来之前先占住通行密钥入口的位置：回来后换成按钮，下方的外部登录与注册入口不跳动
+    it('reserves the passkey entry until the summary arrives, then swaps in the button', async () => {
+      await setUp();
+      const form = (fixture.nativeElement as HTMLElement).querySelector('form')!;
+
+      expect(passkeyPlaceholder()).not.toBeNull();
+      expect(passkeyButton()).toBeNull();
+      const reserved = form.getBoundingClientRect().height;
+
+      TestBed.inject(HttpTestingController)
+        .match('/api/v1/auth/security-config')
+        .forEach((request) =>
+          request.flush({ registrationEnabled: true, passkeysAvailable: true }),
+        );
+      fixture.detectChanges();
+
+      expect(passkeyPlaceholder()).toBeNull();
+      expect(passkeyButton()).not.toBeNull();
+      expect(form.getBoundingClientRect().height).toBe(reserved);
+    });
+
+    for (const [outcome, respond] of [
+      ['the deployment has no passkeys', { passkeysAvailable: false }],
+      ['the summary cannot be read', null],
+    ] as const) {
+      it(`leaves no placeholder behind when ${outcome}`, async () => {
+        await setUp();
+
+        TestBed.inject(HttpTestingController)
+          .match('/api/v1/auth/security-config')
+          .forEach((request) =>
+            respond
+              ? request.flush({ registrationEnabled: true, ...respond })
+              : request.flush(null, { status: 503, statusText: 'Unavailable' }),
+          );
+        fixture.detectChanges();
+
+        expect(passkeyPlaceholder()).toBeNull();
+        expect(passkeyButton()).toBeNull();
+      });
+    }
+
+    // 浏览器本就用不了通行密钥：入口不会出现，也就不占位
+    it('reserves nothing when the browser cannot use passkeys', async () => {
+      vi.stubGlobal('PublicKeyCredential', undefined);
+      await setUp();
+
+      expect(passkeyPlaceholder()).toBeNull();
+      expect(passkeyButton()).toBeNull();
+    });
+    //#if (OpenIddictServer)
+
+    // 通行密钥登录回到授权端点：按钮转到页面离开为止，不在离开前复位
+    it('keeps the passkey button busy until it leaves for an authorization request', async () => {
+      queryParams = { returnUrl: AUTHORIZE };
+      vi.spyOn(navigator.credentials, 'get').mockResolvedValue(fakeAssertion());
+      await setUpPasskeys();
+      const leave = vi
+        .spyOn(TestBed.inject(FullPageNavigationService), 'replace')
+        .mockImplementation(() => undefined);
+
+      await clickPasskey();
+
+      expect(leave).toHaveBeenCalledExactlyOnceWith(AUTHORIZE);
+      expect(authService.loadUser).not.toHaveBeenCalled();
+      expect(busy(passkeyButton())).toBe(true);
+    });
+
+    it('keeps the form busy after an autofilled passkey leaves for an authorization request', async () => {
+      queryParams = { returnUrl: AUTHORIZE };
+      vi.mocked(PublicKeyCredential.isConditionalMediationAvailable).mockResolvedValue(true);
+      let pick!: (credential: PublicKeyCredential) => void;
+      vi.spyOn(navigator.credentials, 'get').mockImplementation(
+        () => new Promise((resolve) => (pick = resolve)),
+      );
+      await setUpPasskeys();
+      const leave = vi
+        .spyOn(TestBed.inject(FullPageNavigationService), 'replace')
+        .mockImplementation(() => undefined);
+      await fixture.whenStable();
+
+      pick(fakeAssertion('cred-auto'));
+      await settle();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(leave).toHaveBeenCalledExactlyOnceWith(AUTHORIZE);
+      expect(busy(passkeyButton())).toBe(true);
+    });
+    //#endif
+
+    it('offers the passkey button only when the deployment has passkeys', async () => {
+      await setUpPasskeys({ passkeysAvailable: false });
+      expect(passkeyButton()).toBeNull();
+
+      fixture.destroy();
+      TestBed.resetTestingModule();
+      await setUpPasskeys();
+      expect(passkeyButton()).not.toBeNull();
+    });
+
+    it('signs in with the selected passkey and finishes like any other sign-in', async () => {
+      const get = vi.spyOn(navigator.credentials, 'get').mockResolvedValue(fakeAssertion('cred-1'));
+      await setUpPasskeys();
+
+      await clickPasskey();
+
+      expect(beginPasskeySignIn).toHaveBeenCalledTimes(1);
+      expect(get.mock.calls[0]![0]!.mediation).toBeUndefined();
+      expect(completePasskeySignIn).toHaveBeenCalledExactlyOnceWith({
+        ceremony: 'ceremony-1',
+        credential: expect.objectContaining({ id: 'cred-1' }),
+      });
+      expect(authService.loadUser).toHaveBeenCalled();
+      //#if (TenantWorkspace)
+      expect(navigatedUrls()).toEqual(['/platform']);
+      //#else
+      expect(router.navigate).toHaveBeenCalledWith(['/workspace']);
+      //#endif
+    });
+    //#if (IncludeMultiTenancy)
+
+    // 仪式在取选项时绑定租户：交回断言前不接受改租户，记住的是发起时的那个
+    it('keeps the tenant the passkey ceremony began under until sign-in completes', async () => {
+      vi.spyOn(navigator.credentials, 'get').mockResolvedValue(fakeAssertion());
+      await setUpPasskeys();
+      const tenantContext = TestBed.inject(TenantContextService);
+      component.tenantName.set('acme');
+      await component.onConfirmTenant();
+      let respond!: () => void;
+      completePasskeySignIn.mockReturnValue(
+        new Observable<void>((subscriber) => {
+          respond = () => {
+            subscriber.next();
+            subscriber.complete();
+          };
+        }),
+      );
+      passkeyButton()!.click();
+      await vi.waitFor(() => expect(completePasskeySignIn).toHaveBeenCalled());
+      fixture.detectChanges();
+
+      expect(
+        (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+          '[data-testid="tenant-switch"]',
+        )!.disabled,
+      ).toBe(true);
+      component.tenantName.set('other');
+      await component.onConfirmTenant();
+      component.clearTenant();
+      expect(tenantContext.current()?.key).toBe('acme');
+
+      respond();
+      await vi.waitFor(() => expect(authService.loadUser).toHaveBeenCalled());
+
+      expect(localStorage.getItem('app.tenant')).toContain('acme');
+    });
+    //#endif
+
+    it('shows a neutral note when the user cancels and keeps the form usable', async () => {
+      vi.spyOn(navigator.credentials, 'get').mockRejectedValue(webAuthnError('NotAllowedError'));
+      await setUpPasskeys();
+
+      await clickPasskey();
+
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.querySelector('[data-testid="passkey-sign-in-cancelled"]')).not.toBeNull();
+      expect(host.textContent).not.toContain('browser text');
+      expect(completePasskeySignIn).not.toHaveBeenCalled();
+      expect(passkeyButton()!.disabled).toBe(false);
+    });
+
+    it('shows a rejected passkey in place, like rejected credentials', async () => {
+      vi.spyOn(navigator.credentials, 'get').mockResolvedValue(fakeAssertion());
+      await setUpPasskeys();
+      completePasskeySignIn.mockReturnValue(
+        throwError(() =>
+          ApplicationHttpError.from(
+            new HttpErrorResponse({
+              status: 400,
+              error: {
+                status: 400,
+                code: 'Auth:PasskeyVerificationFailed',
+                detail: "The passkey couldn't be verified.",
+              },
+            }),
+            { method: 'POST' },
+          ),
+        ),
+      );
+
+      await clickPasskey();
+
+      expect(
+        (fixture.nativeElement as HTMLElement).querySelector('[data-testid="login-error"]')!
+          .textContent,
+      ).toContain("The passkey couldn't be verified.");
+      expect(authService.loadUser).not.toHaveBeenCalled();
+    });
+
+    it('withdraws the entry when the server reports passkeys unavailable', async () => {
+      await setUpPasskeys();
+      beginPasskeySignIn.mockReturnValue(
+        throwError(() =>
+          ApplicationHttpError.from(
+            new HttpErrorResponse({
+              status: 400,
+              error: { status: 400, code: 'Auth:PasskeyUnavailable', detail: 'Unavailable.' },
+            }),
+            { method: 'POST' },
+          ),
+        ),
+      );
+
+      await clickPasskey();
+
+      expect(passkeyButton()).toBeNull();
+    });
+
+    it('finishes sign-in with a credential picked from autofill', async () => {
+      vi.mocked(PublicKeyCredential.isConditionalMediationAvailable).mockResolvedValue(true);
+      let signal: AbortSignal | undefined;
+      let pick!: (credential: PublicKeyCredential) => void;
+      vi.spyOn(navigator.credentials, 'get').mockImplementation((request) => {
+        signal = request?.signal ?? undefined;
+        return new Promise((resolve) => (pick = resolve));
+      });
+      await setUpPasskeys({ passkeysAvailable: true, allowKeepSignedIn: true });
+      await fixture.whenStable();
+
+      expect(navigator.credentials.get).toHaveBeenCalledWith(
+        expect.objectContaining({ mediation: 'conditional' }),
+      );
+      expect(signal?.aborted).toBe(false);
+
+      (fixture.nativeElement as HTMLElement)
+        .querySelector<HTMLElement>('button#login-keep-signed-in')!
+        .click();
+      fixture.detectChanges();
+      pick(fakeAssertion('cred-auto'));
+      // 选中之后的提交是一串微任务（转换断言、提交、收尾），等它们落定
+      await new Promise((resolve) => setTimeout(resolve));
+      await fixture.whenStable();
+
+      expect(completePasskeySignIn).toHaveBeenCalledExactlyOnceWith({
+        ceremony: 'ceremony-1',
+        keepSignedIn: true,
+        credential: expect.objectContaining({ id: 'cred-auto' }),
+      });
+
+      // This request has completed; pending-request teardown is covered by the renewal case below.
+      fixture.destroy();
+    });
+
+    it('renews autofill before the server ceremony expires and stops renewing on leaving', async () => {
+      vi.mocked(PublicKeyCredential.isConditionalMediationAvailable).mockResolvedValue(true);
+      const signals: AbortSignal[] = [];
+      vi.spyOn(navigator.credentials, 'get').mockImplementation((request) => {
+        signals.push(request!.signal!);
+        return new Promise(() => undefined);
+      });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      await setUpPasskeys();
+      await fixture.whenStable();
+
+      await vi.advanceTimersByTimeAsync(270_000);
+
+      expect(signals[0].aborted).toBe(true);
+      expect(beginPasskeySignIn).toHaveBeenCalledTimes(2);
+      expect(signals[1].aborted).toBe(false);
+      expect(completePasskeySignIn).not.toHaveBeenCalled();
+      fixture.destroy();
+      await vi.advanceTimersByTimeAsync(270_000);
+      expect(signals[1].aborted).toBe(true);
+      expect(beginPasskeySignIn).toHaveBeenCalledTimes(2);
+      vi.useRealTimers();
+    });
+
+    it('aborts the autofill request before the button starts its own', async () => {
+      vi.mocked(PublicKeyCredential.isConditionalMediationAvailable).mockResolvedValue(true);
+      const signals: (AbortSignal | undefined)[] = [];
+      vi.spyOn(navigator.credentials, 'get').mockImplementation((request) => {
+        signals.push(request?.signal ?? undefined);
+        return request?.mediation === 'conditional'
+          ? new Promise(() => undefined)
+          : Promise.resolve(fakeAssertion());
+      });
+      await setUpPasskeys();
+      await fixture.whenStable();
+
+      await clickPasskey();
+
+      expect(signals[0]?.aborted).toBe(true);
+      expect(completePasskeySignIn).toHaveBeenCalledTimes(1);
+    });
+  });
+  //#if (TenantWorkspace)
+
+  it('lands in the last available workspace after login', async () => {
+    await setUp();
+    fillValidCredentials();
+    localStorage.setItem('last-workspace', 'acme');
+    const workspace = TestBed.inject(WorkspaceContextService);
+    vi.mocked(workspace.refresh).mockImplementation(async () => {
+      workspace.workspaces.set([{ name: 'acme', tenantId: 'tenant-1', userId: 'member-1' }]);
+    });
+    await component.onSubmit();
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/w/acme/platform');
+  });
+
+  it('keeps an explicitly remembered host console as the landing after login', async () => {
+    await setUp();
+    fillValidCredentials();
+    localStorage.setItem('last-workspace', '');
+    const workspace = TestBed.inject(WorkspaceContextService);
+    vi.mocked(workspace.refresh).mockImplementation(async () => {
+      workspace.workspaces.set([{ name: 'acme', tenantId: 'tenant-1', userId: 'member-1' }]);
+    });
+    await component.onSubmit();
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/platform');
+  });
+  //#endif
+
+  it('review R1 focuses invalid login fields and trims only the identifier', async () => {
+    await setUp();
+    await renderSubmission(fixture, () => component.onSubmit());
+    const root = fixture.nativeElement as HTMLElement;
+    expect(document.activeElement).toBe(root.querySelector('form input'));
+    component.loginForm.usernameOrEmail().value.set('  alice  ');
+    component.loginForm.password().value.set(' Password with spaces ');
+    authService.login.mockReturnValue(throwError(() => new Error('Sign-in rejected')));
+    await renderSubmission(fixture, () => component.onSubmit());
+    expect(authService.login).toHaveBeenCalledWith({
+      usernameOrEmail: 'alice',
+      password: ' Password with spaces ',
+    });
+  });
 });

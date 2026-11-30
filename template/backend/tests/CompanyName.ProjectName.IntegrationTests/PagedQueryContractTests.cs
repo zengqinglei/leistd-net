@@ -1,13 +1,8 @@
 #if (LocalIdentity)
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Leistd.Data.Paging;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.DependencyInjection;
-using Serilog.Core;
-using Serilog.Events;
 
 namespace CompanyName.ProjectName.IntegrationTests;
 
@@ -61,7 +56,7 @@ public sealed class PagedQueryContractTests(ProjectWebApplicationFactory factory
     [InlineData("/api/v1/users", "lastLogin.Time desc, USERNAME ASC", HttpStatusCode.OK)]
     [InlineData("/api/v1/users", "securityStamp", HttpStatusCode.BadRequest)]
     [InlineData("/api/v1/users", "username, TwoFactor.Secret", HttpStatusCode.BadRequest)]
-    [InlineData("/api/v1/users", "twofactor.recoverycodes", HttpStatusCode.BadRequest)]
+    [InlineData("/api/v1/users", "recoverycodes.hashes", HttpStatusCode.BadRequest)]
     [InlineData("/api/v1/users", "PasswordHash.Substring(0,1)", HttpStatusCode.BadRequest)]
     [InlineData("/api/v1/roles", "displayName desc", HttpStatusCode.OK)]
     [InlineData("/api/v1/roles", "sort asc", HttpStatusCode.OK)]
@@ -125,6 +120,42 @@ public sealed class PagedQueryContractTests(ProjectWebApplicationFactory factory
         Assert.Equal(ascending.AsEnumerable().Reverse(), descending);
     }
 
+    /// <summary>用户与角色的关键字是不区分大小写的包含匹配；每个关键字只能经一列命中，且大小写与存储值不同。</summary>
+    [Fact]
+    public async Task Keyword_matches_users_and_roles_regardless_of_case()
+    {
+        using var superAdmin = await Factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var createdUser = await superAdmin.Client.PostAsJsonAsync("/api/v1/users", new
+        {
+            Username = $"kwuser_{suffix}",
+            Email = $"Kw.Mail.{suffix}@Example.test",
+            DisplayName = $"Keyword Person {suffix}",
+            Password = TestPassword,
+            IsActive = true
+        });
+        Assert.Equal(HttpStatusCode.OK, createdUser.StatusCode);
+        var createdRole = await superAdmin.Client.PostAsJsonAsync("/api/v1/roles", new
+        {
+            name = $"kwrole_{suffix}",
+            displayName = $"Keyword Duty {suffix}",
+            sort = 4243,
+            isDefault = false
+        });
+        Assert.Equal(HttpStatusCode.OK, createdRole.StatusCode);
+
+        string[] userKeywords = [$"KWUSER_{suffix.ToUpperInvariant()}", $"KW.MAIL.{suffix.ToUpperInvariant()}@EXAMPLE", $"keyword PERSON {suffix}"];
+        foreach (var keyword in userKeywords)
+        {
+            Assert.Equal([$"kwuser_{suffix}"], await ReadNamesAsync(superAdmin.Client, "/api/v1/users", keyword, "username"));
+        }
+
+        foreach (var keyword in new[] { $"KWROLE_{suffix.ToUpperInvariant()}", $"keyword DUTY {suffix}" })
+        {
+            Assert.Equal([$"kwrole_{suffix}"], await ReadNamesAsync(superAdmin.Client, "/api/v1/roles", keyword, "name"));
+        }
+    }
+
     /// <summary>省略排序与显式默认排序的并列记录次序一致。</summary>
     [Fact]
     public async Task Omitted_sorting_matches_the_explicit_default()
@@ -172,9 +203,9 @@ public sealed class PagedQueryContractTests(ProjectWebApplicationFactory factory
     [Fact]
     public async Task Unparseable_sorting_leaves_neither_the_expression_nor_an_exception_in_logs()
     {
-        var capture = new LogCapture();
-        using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-            services.AddSingleton<ILogEventSink>(capture)));
+        // 宿主日志管道的全部记录（各类别、生产配置的级别）
+        using var host = Factory.WithWebHostBuilder(_ => { });
+        var capture = host.Services.GetFakeLogCollector();
         using var admin = await ProjectWebApplicationFactory.LoginAsync(
             host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
         var cases = new List<(string Path, string Sorting)>
@@ -195,14 +226,14 @@ public sealed class PagedQueryContractTests(ProjectWebApplicationFactory factory
             await AssertSortingFieldErrorAsync(response, sorting);
         }
 
-        var events = capture.Events;
+        var events = capture.GetSnapshot();
         // 处理器的预期失败日志确实被收到，"日志里没有"才证伪得了
-        Assert.Equal(cases.Count, events.Count(e =>
-            e.Properties.TryGetValue("ExceptionType", out var type) && type is ScalarValue { Value: "ValidationException" }));
+        Assert.Equal(cases.Count, events.Count(e => e.GetStructuredStateValue("ExceptionType") == "ValidationException"));
         Assert.All(events, e =>
         {
             Assert.Null(e.Exception);
-            var rendered = e.RenderMessage() + string.Join("|", e.Properties.Values);
+            var rendered = e.Message + "|" + string.Join("|", (e.StructuredState ?? []).Select(pair => pair.Value))
+                + "|" + string.Join("|", e.Scopes);
             foreach (var (_, sorting) in cases)
                 Assert.DoesNotContain(sorting, rendered, StringComparison.Ordinal);
             Assert.DoesNotContain("No property or field", rendered, StringComparison.Ordinal);
@@ -335,16 +366,15 @@ public sealed class PagedQueryContractTests(ProjectWebApplicationFactory factory
             .ToList();
     }
 
-    // 收集宿主 Serilog 管道的全部事件（各类别、生产配置的级别），不替换日志工厂
-    private sealed class LogCapture : ILogEventSink
+    private static async Task<List<string>> ReadNamesAsync(HttpClient client, string path, string keyword, string property)
     {
-        private readonly ConcurrentQueue<LogEvent> events = new();
+        var response = await client.GetAsync($"{path}?offset=0&limit=50&keyword={Uri.EscapeDataString(keyword)}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        public IReadOnlyCollection<LogEvent> Events => events.ToArray();
-
-        public void Emit(LogEvent logEvent) => events.Enqueue(logEvent);
-
-        public void Clear() => events.Clear();
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return body.RootElement.GetProperty("items").EnumerateArray()
+            .Select(item => item.GetProperty(property).GetString()!)
+            .ToList();
     }
 }
 #endif

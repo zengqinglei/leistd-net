@@ -5,11 +5,12 @@ import { By } from '@angular/platform-browser';
 import { toast } from '@spartan-ng/brain/sonner';
 import { Observable, of, Subject, throwError } from 'rxjs';
 
-import { UserRolesDialog } from './user-roles-dialog';
 import { ApplicationHttpError } from '../../../../../../core/errors/application-http-error';
+import { ConfirmService } from '../../../../../../core/feedback/confirm-service';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
 //#endif
+import { renderSubmission } from '../../../../../../core/validation/form-submission.testing';
 import {
   expectTouchTarget,
   setCoarsePointer,
@@ -21,6 +22,7 @@ import {
   UserManagementOutputDto,
 } from '../../../../dtos/user-management.dto';
 import { UserManagementService } from '../../../../services/user-management-service';
+import { UserRolesDialog } from './user-roles-dialog';
 
 import type { Mock } from 'vitest';
 
@@ -35,7 +37,8 @@ import type { Mock } from 'vitest';
     <app-user-roles-dialog
       [(open)]="open"
       [user]="user()"
-      [availableRoles]="roles"
+      [availableRoles]="availableRoles()"
+      [rolesLoading]="rolesLoading()"
       (saved)="savedCount = savedCount + 1"
     />
   `,
@@ -48,6 +51,8 @@ class HostComponent {
     { id: 'role-auditor', name: 'auditor', displayName: 'Auditor' },
     { id: 'role-viewer', name: 'viewer', displayName: 'Viewer' },
   ];
+  readonly availableRoles = signal(this.roles);
+  readonly rolesLoading = signal(false);
   savedCount = 0;
 }
 
@@ -109,7 +114,7 @@ describe('UserRolesDialog', () => {
 
   afterEach(() => fixture.destroy());
 
-  it('labels every role checkbox with the role name', () => {
+  it('labels every role checkbox with the role name', async () => {
     for (const role of host.roles) {
       const label = document.querySelector(`label[for="role-${role.id}"]`);
       expect(label?.textContent).toContain(role.displayName);
@@ -122,8 +127,6 @@ describe('UserRolesDialog', () => {
     await setCoarsePointer(true);
     onTestFinished(() => setCoarsePointer(false));
     await fixture.whenStable();
-    // 弹窗打开时有缩放动画，量尺寸前等它结束
-    await Promise.all(document.getAnimations().map((animation) => animation.finished));
     const dialog = fixture.debugElement.query(By.directive(UserRolesDialog))
       .componentInstance as UserRolesDialog;
 
@@ -136,7 +139,30 @@ describe('UserRolesDialog', () => {
     expect(dialog.isSelected('role-admin')).toBe(true);
   });
 
-  it('starts from the roles the user already has', () => {
+  // 高度在打开时确定：加载中只有行骨架（不叠加空态、不放裸 spinner），加载完成（含为空）弹窗高度不变
+  it('keeps the dialog height from loading to an empty or filled role list', async () => {
+    host.availableRoles.set([]);
+    host.rolesLoading.set(true);
+    await fixture.whenStable();
+    const content = document.querySelector<HTMLElement>('[data-slot="dialog-content"]')!;
+    const empty = () => content.querySelector('[data-testid="roles-empty"]');
+    const loading = () => content.querySelector('app-list-loading');
+    expect([loading(), empty()].map(Boolean)).toEqual([true, false]);
+    expect(content.querySelector('[data-dialog-body] hlm-spinner')).toBeNull();
+    const height = content.offsetHeight;
+
+    host.rolesLoading.set(false);
+    await fixture.whenStable();
+    expect([loading(), empty()].map(Boolean)).toEqual([false, true]);
+    expect(content.offsetHeight).toBe(height);
+
+    host.availableRoles.set(host.roles);
+    await fixture.whenStable();
+    expect([loading(), empty()].map(Boolean)).toEqual([false, false]);
+    expect(content.offsetHeight).toBe(height);
+  });
+
+  it('starts from the roles the user already has', async () => {
     const dialog = fixture.debugElement.query(By.directive(UserRolesDialog))
       .componentInstance as UserRolesDialog;
 
@@ -184,7 +210,7 @@ describe('UserRolesDialog', () => {
     response.next([]);
     response.complete();
     await fixture.whenStable();
-    expect(saveButton().disabled).toBe(false);
+    await expect.poll(() => saveButton().disabled).toBe(false);
   });
 
   it('shows the server reason, keeps the selection and allows retrying when saving fails', async () => {
@@ -200,10 +226,19 @@ describe('UserRolesDialog', () => {
     saveButton().click();
     await fixture.whenStable();
 
-    expect(toast.error).toHaveBeenCalledExactlyOnceWith('Role does not exist.');
+    //#if (IncludeLocalization)
+    const title = (fixture.debugElement.children[0].componentInstance as UserRolesDialog)[
+      'transloco'
+    ].translate('common.requestError');
+    //#else
+    const title = 'Request error';
+    //#endif
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(title, {
+      description: 'Role does not exist.',
+    });
     expect(toast.success).not.toHaveBeenCalled();
     expect(host.savedCount).toBe(0);
-    expect(saveButton().disabled).toBe(false);
+    await expect.poll(() => saveButton().disabled).toBe(false);
 
     replaceUserRoles.mockReturnValue(of([]));
     saveButton().click();
@@ -235,5 +270,20 @@ describe('UserRolesDialog', () => {
     await fixture.whenStable();
 
     expect(replaceUserRoles).not.toHaveBeenCalled();
+  });
+
+  it('review R1 compares role selections with the initial set before confirming exit', async () => {
+    const confirm = vi.spyOn(TestBed.inject(ConfirmService), 'open').mockResolvedValue(false);
+    const dialog = fixture.debugElement.children[0].componentInstance as UserRolesDialog;
+    expect(dialog.selectionDirty()).toBe(false);
+    await toggle('role-auditor');
+    expect(dialog.selectionDirty()).toBe(true);
+    await renderSubmission(fixture, () =>
+      document.querySelector<HTMLButtonElement>('app-dialog-close button')!.click(),
+    );
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(host.open()).toBe(true);
+    await toggle('role-auditor');
+    expect(dialog.selectionDirty()).toBe(false);
   });
 });

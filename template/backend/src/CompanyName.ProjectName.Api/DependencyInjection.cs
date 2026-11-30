@@ -7,17 +7,18 @@ using CompanyName.ProjectName.Api.Middlewares;
 using CompanyName.ProjectName.Application.Shared;
 #endif
 using Leistd.Security.Claims;
-#if (OpenIddictServer && IncludeMultiTenancy)
-using CompanyName.ProjectName.Application.TenantConnections.Constants;
+#if (OpenIddictServer)
+using CompanyName.ProjectName.Application.Auth.Options;
+using CompanyName.ProjectName.Application.Systems.Constants;
 #endif
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
-#if (OpenIddictServer && IncludeMultiTenancy)
+#if (OpenIddictServer || RemoteTokenAuth)
 using OpenIddict.Abstractions;
 #endif
 using System.Security.Claims;
-#if ((OpenIddictServer && IncludeMultiTenancy) || (RemoteTokenAuth && !ResourceBrowserSession))
+#if (OpenIddictServer || RemoteTokenAuth)
 using OpenIddict.Validation.AspNetCore;
 #endif
 
@@ -59,7 +60,11 @@ public static class DependencyInjection
             // 资源服务按请求选择 Bearer 或 Cookie，默认策略要求自然人、且本服务没有停用这名成员；机器端点另设策略。
             // Hub 握手与每次方法调用也按这条策略判定（HubIdentityOptions.PolicyName 未设置即取默认策略）
             var currentUser = new AuthorizationPolicyBuilder(
+#if (TenantWorkspace)
+                    AuthenticationSchemeNames.Workspace)
+#else
                     AuthenticationSchemeNames.Smart)
+#endif
                 .RequireAuthenticatedUser()
                 .RequireAssertion(context => IsNaturalPerson(context.User, claimTypes))
                 .AddRequirements(new LocalMemberAccessRequirement())
@@ -82,7 +87,9 @@ public static class DependencyInjection
             // 自然人主体可以来自两种方案：Bearer（签发形态）与会话 Cookie
             var humanSchemes = new[]
             {
-#if (OpenIddictServer)
+#if (TenantWorkspace)
+                AuthenticationSchemeNames.Workspace
+#elif (OpenIddictServer)
                 AuthenticationSchemeNames.Smart
 #else
                 AuthenticationSchemeNames.SessionCookie
@@ -102,16 +109,70 @@ public static class DependencyInjection
             // 组件的自用端点（读设置、读自己的权限、通知中心）按名字要这条策略：
             // 组件不套宿主默认策略，要求什么必须写在映射处，见 ApiPolicies.CurrentUser
             options.AddPolicy(ApiPolicies.CurrentUser, currentUser);
-
-#if (OpenIddictServer && IncludeMultiTenancy)
-            AddMachineScopePolicy(options, claimTypes, TenantConnectionPolicies.RuntimeRead, TenantConnectionScopes.RuntimeRead);
-            AddMachineScopePolicy(options, claimTypes, TenantConnectionPolicies.MigrationRead, TenantConnectionScopes.MigrationRead);
-#endif
 #endif
         });
+#if (OpenIddictServer)
+
+        services.AddMachineScopePolicy(ApiPolicies.IdentityMachine,
+            provider => provider.GetRequiredService<IOptions<OAuthResourceOptions>>().Value.Resource);
+        services.AddOptions<AuthorizationOptions>()
+            .Configure<IOptions<ClaimTypeOptions>, IOptions<OAuthResourceOptions>>((options, claims, oauth) =>
+            {
+                var human = options.DefaultPolicy;
+                var resource = oauth.Value.Resource;
+                options.AddPolicy(SystemDirectoryPolicies.Read, policy => policy
+                    .AddAuthenticationSchemes(human.AuthenticationSchemes.ToArray())
+                    .RequireAuthenticatedUser()
+                    .RequireAssertion(context => IsNaturalPerson(context.User, claims.Value) ||
+                        (ClientSubject.IsMachine(claims.Value.FindUserId(context.User)) && HasScope(context.User, resource))));
+            });
+#endif
 
         return services;
     }
+#if (OpenIddictServer || RemoteTokenAuth)
+
+    /// <summary>登记一条只对<b>机器主体</b>开放、并要求指定 scope 的授权策略。</summary>
+    /// <remarks>
+    /// 只接受 Bearer 认证的 <c>client:&lt;client_id&gt;</c> 主体，且令牌的 <c>scope</c> 含 <paramref name="requiredScope"/>；
+    /// 用户令牌（含 Token Exchange 令牌）、会话 Cookie 与超管 claim 都不能通过。服务级 scope 与按能力细分的 scope 都用它登记，
+    /// 端点以 <c>[Authorize(Policy = ...)]</c> 引用；机器访问通过停用调用方客户端或撤销 scope 收回。
+    /// </remarks>
+    /// <param name="services">服务集合。</param>
+    /// <param name="policyName">策略名。</param>
+    /// <param name="requiredScope">调用方令牌必须带的 scope。</param>
+    public static IServiceCollection AddMachineScopePolicy(
+        this IServiceCollection services,
+        string policyName,
+        string requiredScope)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(requiredScope);
+        return services.AddMachineScopePolicy(policyName, _ => requiredScope);
+    }
+
+    private static IServiceCollection AddMachineScopePolicy(
+        this IServiceCollection services,
+        string policyName,
+        Func<IServiceProvider, string> resolveScope)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(policyName);
+
+        services.AddOptions<AuthorizationOptions>()
+            .Configure<IOptions<ClaimTypeOptions>, IServiceProvider>((options, claimTypeOptions, provider) =>
+            {
+                var claimTypes = claimTypeOptions.Value;
+                var requiredScope = resolveScope(provider);
+                options.AddPolicy(policyName, policy => policy
+                    .AddAuthenticationSchemes(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)
+                    .RequireAuthenticatedUser()
+                    .RequireAssertion(context =>
+                        ClientSubject.IsMachine(claimTypes.FindUserId(context.User)) &&
+                        HasScope(context.User, requiredScope)));
+            });
+
+        return services;
+    }
+#endif
 
     // 与 ICurrentUser.Id 同一口径：主体标识（按 ClaimTypeOptions.UserIds 读取）是用户 Id 才是自然人
     private static bool IsNaturalPerson(ClaimsPrincipal user, ClaimTypeOptions claimTypes) =>
@@ -121,27 +182,8 @@ public static class DependencyInjection
 #endif
         ;
 
-#if (OpenIddictServer && IncludeMultiTenancy)
-    /// <summary>注册一条只对<b>机器主体</b>开放的内部控制面策略。</summary>
-    /// <remarks>
-    /// 策略只接受 Bearer 认证的 <c>client:&lt;client_id&gt;</c> 机器主体，并要求对应 scope；
-    /// Runtime 与 Migration scope 彼此独立。超管 claim 和会话 Cookie 均不能旁路该边界，
-    /// 机器访问通过停用 Open Application 或撤销 scope 收回。
-    /// </remarks>
-    private static void AddMachineScopePolicy(
-        AuthorizationOptions options,
-        ClaimTypeOptions claimTypes,
-        string policyName,
-        string requiredScope)
-    {
-        options.AddPolicy(policyName, policy => policy
-            .AddAuthenticationSchemes(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)
-            .RequireAuthenticatedUser()
-            .RequireAssertion(context =>
-                ClientSubject.IsMachine(claimTypes.FindUserId(context.User)) &&
-                HasScope(context.User, requiredScope)));
-    }
-
+#if (OpenIddictServer || RemoteTokenAuth)
+    // scope claim 是空格分隔的多值
     private static bool HasScope(ClaimsPrincipal principal, string requiredScope) =>
         principal.Claims.Any(claim =>
             claim.Type == OpenIddictConstants.Claims.Scope &&

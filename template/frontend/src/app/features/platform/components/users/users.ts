@@ -39,21 +39,20 @@ import { HlmKbdImports } from '@spartan-ng/helm/kbd';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { PaginationState, RowSelectionState, SortingState } from '@tanstack/angular-table';
-import { firstValueFrom, combineLatest, defer, EMPTY, Observable, Subject } from 'rxjs';
-import {
-  catchError,
-  debounceTime,
-  distinctUntilChanged,
-  finalize,
-  startWith,
-  switchMap,
-} from 'rxjs/operators';
+//#if (LocalIdentity)
+import { tap, of, combineLatest, defer, EMPTY, Subject } from 'rxjs';
+//#else
+import { tap, combineLatest, defer, EMPTY, Subject } from 'rxjs';
+//#endif
+import { catchError, debounceTime, finalize, startWith, switchMap } from 'rxjs/operators';
 
 //#if (LocalIdentity)
 import {
   ReauthenticateDialog,
   ReauthenticationProof,
 } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
+//#endif
+//#if (LocalIdentity)
 import { injectReauthentication } from '../../../../core/components/reauthenticate-dialog/reauthentication';
 //#endif
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
@@ -66,6 +65,7 @@ import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
 import {
+  keywordMatchesQuery,
   paginationFromQuery,
   sortingFromQuery,
   tableStateToQuery,
@@ -158,6 +158,7 @@ const DEFAULT_USER_SORTING: SortingState = [{ id: 'creationTime', desc: true }];
 export class Users {
   readonly resettingTwoFactorId = signal<string | null>(null);
 
+  // 仅防确认流程重入，不驱动行内禁用或 spinner。
   readonly activationId = signal<string | null>(null);
   readonly deletingId = signal<string | null>(null);
   readonly unlockingId = signal<string | null>(null);
@@ -197,11 +198,9 @@ export class Users {
 
   editDialogVisible = signal(false);
   editDialogLoading = signal(false);
-  editDialogSaving = signal(false);
   selectedUser = signal<UserManagementOutputDto | null>(null);
   //#if (LocalIdentity)
   resetPasswordDialogVisible = signal(false);
-  resetPasswordSaving = signal(false);
   resettingUserId = signal<string | null>(null);
   /**
    * 改邮箱或标为已验证、重置口令、重置两步验证而管理员的会话不够新时，确认的是管理员本人：
@@ -322,18 +321,37 @@ export class Users {
     this.authorizationService.reload().subscribe({ error: () => undefined });
   }
 
+  readonly rolesLoading = signal(false);
+  readonly rolesError = signal<string | null>(null);
+  loadRoleOptions(): void {
+    if (this.rolesLoading()) return;
+    this.rolesLoading.set(true);
+    this.rolesError.set(null);
+    this.roleService
+      .getOptions()
+      .pipe(
+        finalize(() => this.rolesLoading.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (roles) => this.availableRoles.set(roles),
+        error: (error) => this.rolesError.set(applicationErrorMessage(error)),
+      });
+  }
+
   constructor() {
     // 角色选项端点要求 ManageRoles；无该权限时不请求，避免制造必然 403 的噪声。
     if (this.authorizationService.has(PERMISSIONS.users.manageRoles)) {
-      this.roleService.getOptions().subscribe({
-        next: (roles) => this.availableRoles.set(roles),
-        error: () => this.availableRoles.set([]),
-      });
+      this.loadRoleOptions();
     }
 
     this.searchSubject
-      .pipe(debounceTime(300), distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
-      .subscribe((keyword) => this.updateQuery({ keyword: keyword.trim() || null, page: 1 }, true));
+      .pipe(debounceTime(300), takeUntilDestroyed(this.destroyRef))
+      .subscribe((keyword) => {
+        if (!keywordMatchesQuery(keyword, this.route.snapshot.queryParamMap)) {
+          this.updateQuery({ keyword: keyword.trim() || null, page: 1 }, true);
+        }
+      });
 
     // 选择只在当前页内有效：翻页、筛选、排序（都写在 URL 上）时清空。
     this.route.queryParamMap
@@ -422,7 +440,16 @@ export class Users {
   }
 
   //#if (LocalIdentity)
+  readonly editingUserId = signal<string | null>(null);
+  readonly editDialogError = signal<string | null>(null);
+  retryUserDetail(): void {
+    const id = this.editingUserId();
+    if (id) this.openEditDialog(id);
+  }
+
   openAddDialog() {
+    this.editingUserId.set(null);
+    this.editDialogError.set(null);
     this.selectedUser.set(null);
     this.editDialogVisible.set(true);
   }
@@ -430,6 +457,8 @@ export class Users {
   //#endif
   //#if (LocalIdentity)
   openEditDialog(id: string) {
+    this.editingUserId.set(id);
+    this.editDialogError.set(null);
     this.selectedUser.set(null);
     this.editDialogVisible.set(true);
     this.editDialogLoading.set(true);
@@ -442,30 +471,29 @@ export class Users {
       )
       .subscribe({
         next: (user) => this.selectedUser.set(user),
-        error: (error) => this.showRequestError(error),
+        error: (error) => this.editDialogError.set(applicationErrorMessage(error)),
       });
   }
 
   //#endif
   //#if (LocalIdentity)
-  handleSave(data: CreateUserInputDto | UpdateUserInputDto, proof?: ReauthenticationProof) {
-    this.editDialogSaving.set(true);
+  // 改邮箱或标为已验证而管理员的会话不够新：先确认身份再重试。
+  readonly handleSave = (data: CreateUserInputDto | UpdateUserInputDto) => {
+    this.reauthAction.set('update');
     const selected = this.selectedUser();
-    const request = selected
-      ? this.service.updateUser(selected.id, {
-          ...(data as UpdateUserInputDto),
-          password: proof?.password,
-          twoFactorCode: proof?.twoFactorCode,
-        })
-      : this.service.createUser(data as CreateUserInputDto);
-
-    request
+    return this.reauth
+      .execute((proof) => {
+        return selected
+          ? this.service.updateUser(selected.id, {
+              ...(data as UpdateUserInputDto),
+              password: proof?.password,
+              twoFactorCode: proof?.twoFactorCode,
+              passkey: proof?.passkey,
+            })
+          : this.service.createUser(data as CreateUserInputDto);
+      })
       .pipe(
-        finalize(() => this.editDialogSaving.set(false)),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe({
-        next: () => {
+        tap(() => {
           this.reauth.complete();
           //#if (IncludeLocalization)
           toast.success(this.transloco.translate('common.success'), {
@@ -480,14 +508,9 @@ export class Users {
           //#endif
           this.editDialogVisible.set(false);
           this.reloadList();
-        },
-        // 改邮箱或标为已验证而管理员的会话不够新：先确认身份再重试
-        error: (error) =>
-          this.handleReauthenticationError('update', error, proof, (next) =>
-            this.handleSave(data, next),
-          ),
-      });
-  }
+        }),
+      );
+  };
 
   //#endif
   async handleToggleActive(user: UserManagementOutputDto) {
@@ -496,6 +519,9 @@ export class Users {
 
     try {
       const confirmed = await this.confirmService.open({
+        owner: this.destroyRef,
+        action: () =>
+          user.isActive ? this.service.disableUser(user.id) : this.service.enableUser(user.id),
         //#if (IncludeLocalization)
         message: this.transloco.translate(
           user.isActive ? 'users.confirm.disableMessage' : 'users.confirm.enableMessage',
@@ -517,28 +543,18 @@ export class Users {
         return;
       }
 
-      const request = user.isActive
-        ? this.service.disableUser(user.id)
-        : this.service.enableUser(user.id);
-
-      try {
-        await firstValueFrom(request);
-
-        //#if (IncludeLocalization)
-        toast.success(this.transloco.translate('common.success'), {
-          description: this.transloco.translate(
-            user.isActive ? 'users.toast.disabled' : 'users.toast.enabled',
-          ),
-        });
-        //#else
-        toast.success('Success', {
-          description: user.isActive ? 'User disabled' : 'User enabled',
-        });
-        //#endif
-        this.reloadList();
-      } catch (error: unknown) {
-        this.showRequestError(error);
-      }
+      //#if (IncludeLocalization)
+      toast.success(this.transloco.translate('common.success'), {
+        description: this.transloco.translate(
+          user.isActive ? 'users.toast.disabled' : 'users.toast.enabled',
+        ),
+      });
+      //#else
+      toast.success('Success', {
+        description: user.isActive ? 'User disabled' : 'User enabled',
+      });
+      //#endif
+      this.reloadList();
     } finally {
       this.activationId.set(null);
     }
@@ -564,6 +580,8 @@ export class Users {
       }
 
       const confirmed = await this.confirmService.open({
+        owner: this.destroyRef,
+        action: () => this.service.deleteUser(user.id),
         //#if (IncludeLocalization)
         message: this.transloco.translate('users.confirm.deleteMessage', { name: user.username }),
         header: this.transloco.translate('users.confirm.deleteHeader'),
@@ -579,20 +597,14 @@ export class Users {
         return;
       }
 
-      try {
-        await firstValueFrom(this.service.deleteUser(user.id));
-
-        //#if (IncludeLocalization)
-        toast.success(this.transloco.translate('common.success'), {
-          description: this.transloco.translate('users.toast.deleted'),
-        });
-        //#else
-        toast.success('Success', { description: 'User deleted' });
-        //#endif
-        this.reloadList();
-      } catch (error: unknown) {
-        this.showRequestError(error);
-      }
+      //#if (IncludeLocalization)
+      toast.success(this.transloco.translate('common.success'), {
+        description: this.transloco.translate('users.toast.deleted'),
+      });
+      //#else
+      toast.success('Success', { description: 'User deleted' });
+      //#endif
+      this.reloadList();
     } finally {
       this.deletingId.set(null);
     }
@@ -605,6 +617,8 @@ export class Users {
 
     try {
       const confirmed = await this.confirmService.open({
+        owner: this.destroyRef,
+        action: () => this.service.unlockUser(user.id),
         //#if (IncludeLocalization)
         message: this.transloco.translate('users.confirm.unlockMessage', { name: user.username }),
         header: this.transloco.translate('users.confirm.unlockHeader'),
@@ -619,20 +633,14 @@ export class Users {
         return;
       }
 
-      try {
-        await firstValueFrom(this.service.unlockUser(user.id));
-
-        //#if (IncludeLocalization)
-        toast.success(this.transloco.translate('common.success'), {
-          description: this.transloco.translate('users.toast.unlocked'),
-        });
-        //#else
-        toast.success('Success', { description: 'User unlocked' });
-        //#endif
-        this.reloadList();
-      } catch (error: unknown) {
-        this.showRequestError(error);
-      }
+      //#if (IncludeLocalization)
+      toast.success(this.transloco.translate('common.success'), {
+        description: this.transloco.translate('users.toast.unlocked'),
+      });
+      //#else
+      toast.success('Success', { description: 'User unlocked' });
+      //#endif
+      this.reloadList();
     } finally {
       this.unlockingId.set(null);
     }
@@ -692,7 +700,11 @@ export class Users {
 
   private resetTwoFactor(user: UserManagementOutputDto, proof?: ReauthenticationProof) {
     this.service
-      .resetTwoFactor(user.id, { password: proof?.password, twoFactorCode: proof?.twoFactorCode })
+      .resetTwoFactor(user.id, {
+        password: proof?.password,
+        twoFactorCode: proof?.twoFactorCode,
+        passkey: proof?.passkey,
+      })
       .pipe(
         finalize(() => {
           if (!this.reauth.visible()) this.resettingTwoFactorId.set(null);
@@ -722,25 +734,25 @@ export class Users {
     this.resetPasswordDialogVisible.set(true);
   }
 
-  handleResetPassword(data: ResetUserPasswordInputDto, proof?: ReauthenticationProof) {
+  // 重置口令总要管理员的会话刚认证过：不够新时先确认身份再重试。
+  readonly handleResetPassword = (data: ResetUserPasswordInputDto) => {
+    this.reauthAction.set('resetPassword');
     const id = this.resettingUserId();
     if (!id) {
-      return;
+      return of(undefined);
     }
 
-    this.resetPasswordSaving.set(true);
-    this.service
-      .resetPassword(id, {
-        ...data,
-        currentPassword: proof?.password,
-        twoFactorCode: proof?.twoFactorCode,
-      })
-      .pipe(
-        finalize(() => this.resetPasswordSaving.set(false)),
-        takeUntilDestroyed(this.destroyRef),
+    return this.reauth
+      .execute((proof) =>
+        this.service.resetPassword(id, {
+          ...data,
+          currentPassword: proof?.password,
+          twoFactorCode: proof?.twoFactorCode,
+          passkey: proof?.passkey,
+        }),
       )
-      .subscribe({
-        next: () => {
+      .pipe(
+        tap(() => {
           this.reauth.complete();
           //#if (IncludeLocalization)
           toast.success(this.transloco.translate('common.success'), {
@@ -751,14 +763,9 @@ export class Users {
           //#endif
           this.resetPasswordDialogVisible.set(false);
           this.resettingUserId.set(null);
-        },
-        // 重置口令总要管理员的会话刚认证过：不够新时先确认身份再重试
-        error: (error) =>
-          this.handleReauthenticationError('resetPassword', error, proof, (next) =>
-            this.handleResetPassword(data, next),
-          ),
-      });
-  }
+        }),
+      );
+  };
 
   //#endif
   private queryFromParams(params: ParamMap): GetUsersInputDto {
@@ -816,12 +823,23 @@ export class Users {
   async batchSetActive(active: boolean): Promise<void> {
     if (this.batchBusy()) return;
     this.batchBusy.set(true);
-    let submitted = false;
+    // 确认与重试始终针对打开时的选择，后台刷新不能悄悄改变写入目标。
+    const ids = this.selectedIds();
+    let result!: BatchOperationOutputDto;
     try {
-      const count = this.selectedIds().length;
       const confirmed = await this.confirmService.open({
+        owner: this.destroyRef,
+        action: () =>
+          (active
+            ? this.service.batchEnableUsers({ ids })
+            : this.service.batchDisableUsers({ ids })
+          ).pipe(
+            tap((value) => {
+              result = value;
+            }),
+          ),
         message: this.text(active ? 'users.batch.enableMessage' : 'users.batch.disableMessage', {
-          count,
+          count: ids.length,
         }),
         header: this.text(active ? 'users.batch.enableHeader' : 'users.batch.disableHeader'),
         //#if (IncludeLocalization)
@@ -830,15 +848,9 @@ export class Users {
         //#endif
         variant: active ? undefined : 'destructive',
       });
-      if (confirmed) {
-        const ids = this.selectedIds();
-        submitted = true;
-        this.runBatch(
-          active ? this.service.batchEnableUsers({ ids }) : this.service.batchDisableUsers({ ids }),
-        );
-      }
+      if (confirmed) this.completeBatch(result);
     } finally {
-      if (!submitted) this.batchBusy.set(false);
+      this.batchBusy.set(false);
     }
   }
   //#if (LocalIdentity)
@@ -846,55 +858,51 @@ export class Users {
   async batchUnlock(): Promise<void> {
     if (this.batchBusy()) return;
     this.batchBusy.set(true);
-    let submitted = false;
+    const ids = this.selectedIds();
+    let result!: BatchOperationOutputDto;
     try {
       const confirmed = await this.confirmService.open({
-        message: this.text('users.batch.unlockMessage', { count: this.selectedIds().length }),
+        owner: this.destroyRef,
+        action: () =>
+          this.service.batchUnlockUsers({ ids }).pipe(
+            tap((value) => {
+              result = value;
+            }),
+          ),
+        message: this.text('users.batch.unlockMessage', { count: ids.length }),
         header: this.text('users.batch.unlockHeader'),
         //#if (IncludeLocalization)
         confirmText: this.text('common.ok'),
         cancelText: this.text('common.cancel'),
         //#endif
       });
-      if (confirmed) {
-        submitted = true;
-        this.runBatch(this.service.batchUnlockUsers({ ids: this.selectedIds() }));
-      }
+      if (confirmed) this.completeBatch(result);
     } finally {
-      if (!submitted) this.batchBusy.set(false);
+      this.batchBusy.set(false);
     }
   }
   //#endif
 
-  batchAssignRoles(roleIds: string[]): void {
-    if (this.batchBusy()) return;
-    this.runBatch(
-      this.service
-        .batchAssignUserRoles({ ids: this.selectedIds(), roleIds })
-        .pipe(takeUntilDestroyed(this.destroyRef)),
-      () => {
+  readonly batchAssignRoles = (roleIds: string[]) =>
+    this.service.batchAssignUserRoles({ ids: this.selectedIds(), roleIds }).pipe(
+      tap((result) => {
+        this.reportBatch(result);
+        this.clearSelection();
+        this.reloadList();
         this.batchRolesVisible.set(false);
-        // 角色变化会改变有效权限，选中的可能包括自己
+        // 角色变化会改变有效权限，选中的可能包括自己。
         this.authorizationService.reload().subscribe({ error: () => undefined });
-      },
+      }),
     );
-  }
 
   /**
    * 执行一次批量操作并汇总逐条结果：全部成功给成功提示；有失败时列出失败的用户与原因（说明来自
    * 服务端，已本地化）。完成后清空选择并刷新当前页；整批被拒（如角色不存在）时保留选择以便重试。
    */
-  private runBatch(request: Observable<BatchOperationOutputDto>, onDone?: () => void): void {
-    this.batchBusy.set(true);
-    request.pipe(finalize(() => this.batchBusy.set(false))).subscribe({
-      next: (result) => {
-        this.reportBatch(result);
-        this.rowSelection.set({});
-        onDone?.();
-        this.reloadList();
-      },
-      error: (error) => this.showRequestError(error),
-    });
+  private completeBatch(result: BatchOperationOutputDto): void {
+    this.reportBatch(result);
+    this.rowSelection.set({});
+    this.reloadList();
   }
 
   private reportBatch(result: BatchOperationOutputDto): void {
@@ -948,6 +956,7 @@ function serializeBoolean(value: boolean | null | undefined): string | null {
 
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
+  'common.retry': 'Retry',
   'users.filter.searchPlaceholder': 'Search username / email / display name...',
   'users.table.colStatus': 'Status',
   'common.clearFilter': 'Clear filter',

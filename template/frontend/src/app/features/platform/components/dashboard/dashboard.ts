@@ -1,4 +1,3 @@
-// prettier-ignore
 import {
   ChangeDetectionStrategy,
   Component,
@@ -15,7 +14,6 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoDirective, translateSignal } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-// prettier-ignore
 import {
   lucideArrowDownRight,
   lucideArrowUpRight,
@@ -40,23 +38,72 @@ import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 //#if (IncludeOperationRecords && LocalIdentity)
 import { HLM_CHART_THEME, HlmChartImports, hlmChartTooltip } from '@spartan-ng/helm/chart';
-//#else
-import { HLM_CHART_THEME, HlmChartImports } from '@spartan-ng/helm/chart';
+//#endif
+//#if (!(IncludeOperationRecords && LocalIdentity))
+import { HlmChartImports } from '@spartan-ng/helm/chart';
 //#endif
 import { HlmDatePickerTrigger, HlmDateRangePicker } from '@spartan-ng/helm/date-picker';
+import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmToggleGroupImports } from '@spartan-ng/helm/toggle-group';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 //#if (IncludeOperationRecords && LocalIdentity)
 import { areaY, defineChart, lineY } from '@tanstack/charts';
+//#endif
+//#if (IncludeOperationRecords && LocalIdentity)
 import { scaleLinear } from '@tanstack/charts/scales/linear';
+//#endif
+//#if (IncludeOperationRecords && LocalIdentity)
 import { scalePoint } from '@tanstack/charts/scales/point';
-//#else
-import { areaY, defineChart, lineY } from '@tanstack/charts';
-import { scaleLinear } from '@tanstack/charts/scales/linear';
 //#endif
 import { Subject, catchError, interval, of, switchMap } from 'rxjs';
 
+import { AccountPreferencesService } from '../../../../core/services/account-preferences-service';
+import { AuthService } from '../../../../core/services/auth-service';
+import { AuthorizationService } from '../../../../core/services/authorization-service';
+import { LayoutService } from '../../../../core/services/layout-service';
+//#if (IncludeOperationRecords)
+import { RelativeTimeLabel } from '../../../../shared/components/relative-time-label/relative-time-label';
+//#endif
+import { StatPanel } from '../../../../shared/components/stat-panel/stat-panel';
+import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
+//#if (IncludeOperationRecords)
+import { StatusDot } from '../../../../shared/directives/status-dot';
+//#endif
+import { formatAppDate } from '../../../../shared/pipes/app-date-pipe';
+import { AppNumber, formatAppNumber } from '../../../../shared/pipes/app-number-pipe';
+//#if (IncludeOperationRecords && LocalIdentity)
+import { evenCategoryTicks } from '../../../../shared/utils/category-ticks';
+//#endif
+//#if (!IncludeLocalization)
+import { englishText } from '../../../../shared/utils/english-text';
+//#endif
+//#if (IncludeOperationRecords && LocalIdentity)
+import { firstDayOfWeek } from '../../../../shared/utils/locale-week';
+//#endif
+import { changeOf, sparklineOf } from '../../../../shared/utils/stat-trend';
+import { resolveDisplayTimeZone, zonedCalendarDate } from '../../../../shared/utils/zoned-time';
+//#if (IncludeOperationRecords)
+import { OperationRecordOutputDto } from '../../dtos/operation-record.dto';
+//#endif
+import {
+  PlatformStatisticsOutputDto,
+  StatisticValueDto,
+  StatisticsQuery,
+} from '../../dtos/platform-statistics.dto';
+//#if (IncludeOperationRecords)
+import { OperationRecordService } from '../../services/operation-record-service';
+//#endif
+import { PlatformStatisticsService } from '../../services/platform-statistics-service';
+//#if (IncludeOperationRecords)
+import { OperationRecordDetail } from '../operation-records/widgets/operation-record-detail/operation-record-detail';
+//#endif
+//#if (IncludeOperationRecords)
+import { operationRecordActor } from '../operation-records/widgets/operation-record-detail/operation-record-texts';
+//#endif
+//#if (IncludeOperationRecords)
+import { injectOperationActionSentence } from '../operation-records/widgets/operation-record-table/operation-action-sentence';
+//#endif
 // prettier-ignore
 import {
   CalendarRange,
@@ -77,47 +124,6 @@ import {
   rangeDays,
   toCalendarDate,
 } from './dashboard-calendar';
-import { AuthService } from '../../../../core/services/auth-service';
-import { AuthorizationService } from '../../../../core/services/authorization-service';
-import { LayoutService } from '../../../../core/services/layout-service';
-import { SettingContextService } from '../../../../core/settings/setting-context-service';
-//#if (IncludeOperationRecords)
-import { RelativeTimeLabel } from '../../../../shared/components/relative-time-label/relative-time-label';
-//#endif
-import { StatPanel } from '../../../../shared/components/stat-panel/stat-panel';
-import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
-//#if (IncludeOperationRecords)
-import { StatusDot } from '../../../../shared/directives/status-dot';
-//#endif
-import { formatAppDate } from '../../../../shared/pipes/app-date-pipe';
-import { AppNumber, formatAppNumber } from '../../../../shared/pipes/app-number-pipe';
-//#if (IncludeOperationRecords && LocalIdentity)
-import { evenCategoryTicks } from '../../../../shared/utils/category-ticks';
-//#endif
-//#if (!IncludeLocalization)
-import { englishText } from '../../../../shared/utils/english-text';
-//#endif
-//#if (IncludeOperationRecords && LocalIdentity)
-import { firstDayOfWeek } from '../../../../shared/utils/locale-week';
-//#endif
-import { resolveDisplayTimeZone, zonedCalendarDate } from '../../../../shared/utils/zoned-time';
-//#if (IncludeOperationRecords)
-import { OperationRecordOutputDto } from '../../dtos/operation-record.dto';
-//#endif
-import {
-  PlatformStatisticsOutputDto,
-  StatisticValueDto,
-  StatisticsQuery,
-} from '../../dtos/platform-statistics.dto';
-//#if (IncludeOperationRecords)
-import { OperationRecordService } from '../../services/operation-record-service';
-//#endif
-import { PlatformStatisticsService } from '../../services/platform-statistics-service';
-//#if (IncludeOperationRecords)
-import { OperationRecordDetail } from '../operation-records/widgets/operation-record-detail/operation-record-detail';
-import { operationRecordActor } from '../operation-records/widgets/operation-record-detail/operation-record-texts';
-import { injectOperationActionSentence } from '../operation-records/widgets/operation-record-table/operation-action-sentence';
-//#endif
 
 type KpiId = 'totalUsers' | 'newUsers' | 'activeUsers' | 'failedLoginAlerts';
 
@@ -211,6 +217,7 @@ const AVATAR_CLASSES = [
   standalone: true,
   // prettier-ignore
   imports: [
+    ...HlmEmptyImports,
     RouterLink,
     NgIcon,
     HlmBadge,
@@ -243,11 +250,11 @@ const AVATAR_CLASSES = [
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Dashboard {
-  private readonly layoutService = inject(LayoutService);
+  readonly layoutService = inject(LayoutService);
   private readonly authService = inject(AuthService);
   private readonly authorization = inject(AuthorizationService);
   private readonly statisticsService = inject(PlatformStatisticsService);
-  private readonly settingContext = inject(SettingContextService);
+  private readonly accountPreferences = inject(AccountPreferencesService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
@@ -255,7 +262,7 @@ export class Dashboard {
   private readonly operationRecordService = inject(OperationRecordService);
   private readonly actionSentence = injectOperationActionSentence();
   //#endif
-  protected readonly displayLocale = this.settingContext.displayLocale;
+  protected readonly displayLocale = this.accountPreferences.displayLocale;
   //#if (!IncludeLocalization)
   protected readonly t = englishText(ENGLISH);
   //#endif
@@ -265,7 +272,7 @@ export class Dashboard {
   );
 
   /** 实际生效的展示时区，与 `appDate` 同一判定；统计请求带它，服务端按它切区间。 */
-  readonly timeZone = computed(() => resolveDisplayTimeZone(this.settingContext.timeZone()));
+  readonly timeZone = computed(() => resolveDisplayTimeZone(this.accountPreferences.timeZone()));
 
   /** 分钟级时钟：「今天」的判定与相对时间随它更新。 */
   readonly now = signal(Date.now());
@@ -403,7 +410,7 @@ export class Dashboard {
                 metric.value >= COMPACT_FROM
                   ? formatAppNumber(metric.value, 'integer', locale)
                   : null,
-              change: changeOf(metric),
+              change: changeOf(metric.value, metric.previous),
               higherIsWorse,
               sparkline: sparklineOf(
                 metric.series,
@@ -594,7 +601,12 @@ export class Dashboard {
             },
           ],
           marks: [
-            areaY(succeededRows, { x: 'key', y: 'count', fill: 'url(#dashboard-trend-fill)' }),
+            areaY(succeededRows, {
+              x: 'key',
+              y1: 0,
+              y2: 'count',
+              fill: 'url(#dashboard-trend-fill)',
+            }),
             lineY(succeededRows, {
               x: 'key',
               y: 'count',
@@ -668,7 +680,7 @@ export class Dashboard {
   /** 趋势头部的环比，与指标卡同一规则：取整，上一区间为 0 时不比较。 */
   readonly trendChange = computed(() => {
     const succeeded = this.statistics()?.succeededLogins;
-    return succeeded ? changeOf(succeeded) : null;
+    return succeeded ? changeOf(succeeded.value, succeeded.previous) : null;
   });
 
   /** 有登录趋势时「需要关注」占右侧一栏，没有时占满整行。 */
@@ -944,50 +956,6 @@ export class Dashboard {
       queryParamsHandling: 'merge',
     });
   }
-}
-
-/**
- * 与上一区间相比的变化率（比例，0.29 表示 +29%），按整数百分比取整：显示与徽章配色用同一个值，
- * 不会出现"0%"却标成上升。上一区间没有值或为 0 时不比较。
- */
-function changeOf(metric: StatisticValueDto): number | null {
-  if (metric.previous == null || metric.previous === 0) {
-    return null;
-  }
-  return Math.round(((metric.value - metric.previous) / metric.previous) * 100) / 100;
-}
-
-/** 指标卡里的迷你趋势：去掉坐标轴与网格，只留面积与线；不到两个点画不出趋势。 */
-function sparklineOf(series: number[] | null | undefined, color: string) {
-  if (!series || series.length < 2) {
-    return null;
-  }
-  const rows = series.map((value, index) => ({ index, value }));
-  // 纵轴取序列自身的最小、最大值，不从 0 起：存量这类大数的小起伏才看得出。不变的序列上下各留一格，
-  // 画在中线上——贴底的线会被读成"降到了 0"。有起伏时面积的底边取纵轴下限，否则默认从 0 填到绘图区外
-  const flat = Math.min(...series) === Math.max(...series);
-  const low = Math.min(...series) - (flat ? 1 : 0);
-  const high = Math.max(...series) + (flat ? 1 : 0);
-  return {
-    definition: defineChart({
-      guides: false,
-      margin: 2,
-      // 不变的序列只画线：面积会在中线下铺出一条色带，像是一块数值
-      marks: [
-        ...(flat
-          ? []
-          : [areaY(rows, { x: 'index', y: 'value', y1: low, fill: color, fillOpacity: 0.12 })]),
-        lineY(rows, { x: 'index', y: 'value', stroke: color, strokeWidth: 1.75 }),
-      ],
-      scales: {
-        x: { scale: scaleLinear },
-        y: { scale: scaleLinear().domain([low, high]) },
-      },
-      theme: HLM_CHART_THEME,
-    }),
-    ariaLabel: '',
-    height: 34,
-  };
 }
 //#if (IncludeOperationRecords)
 

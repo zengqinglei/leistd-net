@@ -148,6 +148,10 @@ public class OperationActionDefinitionProvider : IOperationActionDefinitionProvi
             OperationRecordActions.SettingChanged,
             OperationRecordCategories.Configuration,
             OperationVisibility.Tenant);
+        context.Add(
+            OperationRecordActions.SettingCleared,
+            OperationRecordCategories.Configuration,
+            OperationVisibility.Tenant);
 #if (LocalIdentity && Email)
         // 只有宿主能发测试邮件；租户里的尝试被拒后记在租户层，租户管理员看得见自己人试过。
         context.Add(
@@ -156,6 +160,47 @@ public class OperationActionDefinitionProvider : IOperationActionDefinitionProvi
             OperationVisibility.Tenant);
 #endif
 
+#if (IncludeDistributedEvents)
+        foreach (var action in new[]
+        {
+            OperationRecordActions.DistributedEventRedelivered,
+            OperationRecordActions.DistributedEventReplayed,
+            OperationRecordActions.DistributedEventRedecoded,
+            OperationRecordActions.DistributedEventRedecodeRequested,
+            OperationRecordActions.DistributedEventDiscarded,
+        })
+            context.Add(action, OperationRecordCategories.Data, OperationVisibility.Tenant, OperationSeverity.Notice);
+#endif
+#if (IncludeWebhooks)
+        // Webhook 订阅：决定业务数据推往哪个外部地址、用哪把密钥签名，归"配置"类。订阅带 TenantId，
+        // 可见性取租户级；宿主的订阅由写入时的租户上下文（null）落到宿主侧。
+        // 新建、修改、删除与轮换密钥改变"谁能收到、凭什么验签"，与启停一样要能单独筛出来
+        foreach (var webhookAction in new[]
+                 {
+                     OperationRecordActions.WebhookSubscriptionCreated,
+                     OperationRecordActions.WebhookSubscriptionUpdated,
+                     OperationRecordActions.WebhookSubscriptionDeleted,
+                     OperationRecordActions.WebhookSubscriptionSecretRotated,
+                     OperationRecordActions.WebhookSubscriptionEnabled,
+                     OperationRecordActions.WebhookSubscriptionDisabled
+                 })
+        {
+            context.Add(
+                webhookAction,
+                OperationRecordCategories.Configuration,
+                OperationVisibility.Tenant,
+                OperationSeverity.Notice);
+        }
+
+        // 自动停用：与账号锁定同一口径，系统因连续失败改变了对象状态。租户管理员要看得到"哪个订阅被停了、为什么"，
+        // 才知道该去修端点再启用
+        context.Add(
+            OperationRecordActions.WebhookSubscriptionAutoDisabled,
+            OperationRecordCategories.Configuration,
+            OperationVisibility.Tenant,
+            OperationSeverity.Notice);
+
+#endif
         // 导出审计日志本身是安全事件：谁把历史带走了必须留痕。
         // 可见性取租户级——导出的是该租户自己的记录，租户管理员有权知道谁导走了。
         context.Add(
@@ -272,6 +317,25 @@ public class OperationActionDefinitionProvider : IOperationActionDefinitionProvi
             OperationRecordCategories.Authentication,
             OperationVisibility.Tenant,
             OperationSeverity.Notice);
+        // 登录方式的增减：多一把通行密钥等于多开一扇门
+        context.Add(
+            OperationRecordActions.AuthTwoFactorPasskeyAdded,
+            OperationRecordCategories.Authentication,
+            OperationVisibility.Actor,
+            OperationSeverity.Notice);
+        context.Add(
+            OperationRecordActions.AuthTwoFactorPasskeyRemoved,
+            OperationRecordCategories.Authentication,
+            OperationVisibility.Actor,
+            OperationSeverity.Notice);
+        context.Add(
+            OperationRecordActions.AuthTwoFactorPasskeyRenamed,
+            OperationRecordCategories.Authentication,
+            OperationVisibility.Actor);
+        context.Add(
+            OperationRecordActions.AuthTwoFactorPreferredMethodChanged,
+            OperationRecordCategories.Authentication,
+            OperationVisibility.Actor);
 #if (Email)
         context.Add(
             OperationRecordActions.AuthTwoFactorEmailEnabled,

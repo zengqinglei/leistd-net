@@ -8,9 +8,16 @@
 // 只在 Mock 中存在的端点：上面的整页跳转在 Mock 下的替身。
 // - `POST /api/v1/auth/login`：模拟登录，直接建立 Mock 会话。
 //#endif
+//#if (OpenIddictServer || RemoteTokenAuth)
+export * from './api/system';
+//#endif
 //#if (LocalIdentity)
 export * from './api/auth';
 //#endif
+//#if (TenantWorkspace)
+export * from './api/workspace';
+//#endif
+export * from './api/account-preferences';
 export * from './api/user';
 export * from './api/authorization';
 export * from './api/setting';
@@ -26,6 +33,12 @@ export * from './api/open-application';
 //#endif
 //#if (IncludeNotifications)
 export * from './api/notification';
+//#endif
+//#if (IncludeWebhooks)
+export * from './api/webhook';
+//#endif
+//#if (IncludeDistributedEvents)
+export * from './api/distributed-event';
 //#endif
 // 确保本文件在任意条件下都是一个有效模块（无认证模块时无 mock API 导出）。
 export {};

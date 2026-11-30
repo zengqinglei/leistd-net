@@ -9,8 +9,12 @@ using CompanyName.ProjectName.Application.Auth.EmailVerification;
 using Leistd.Security.OneTimeCodes.VerificationCodes;
 using Microsoft.Extensions.Options;
 #endif
+using CompanyName.ProjectName.Domain.Auth.Entities;
+using Leistd.Ddd.Domain.Repositories;
 using CompanyName.ProjectName.Domain.Users.Errors;
 using CompanyName.ProjectName.Application.Auth.TwoFactor;
+using CompanyName.ProjectName.Application.Auth.Passkeys;
+using CompanyName.ProjectName.Domain.Auth.Passkeys;
 using Leistd.UnitOfWork;
 using Leistd.UnitOfWork.Attributes;
 using CompanyName.ProjectName.Application.OperationRecords.Provider;
@@ -36,6 +40,7 @@ using CompanyName.ProjectName.Domain.Users.ValueObjects;
 using CompanyName.ProjectName.Domain.Users.Policies;
 using CompanyName.ProjectName.Application.Auth.SecurityAlerts;
 using CompanyName.ProjectName.Application.Auth.Sessions;
+using CompanyName.ProjectName.Application.Settings.Preferences;
 using CompanyName.ProjectName.Domain.Auth.DomainServices;
 using Leistd.MultiTenancy.Context;
 using Leistd.Timing;
@@ -55,8 +60,14 @@ internal sealed class AuthAppService(
     ICaptchaVerifier captchaVerifier,
 #if (Email)
     EmailChallengeStore emailChallengeStore,
-    TwoFactorCodeMailComposer twoFactorMail,
+#endif
     TwoFactorMethodResolver twoFactorMethods,
+    PasskeyAssertionVerifier passkeyVerifier,
+    PasskeyCeremonyStore passkeyCeremonies,
+    IRepository<UserPasskey, Guid> passkeyRepository,
+    IPasskeyProtocol passkeyProtocol,
+#if (Email && ExternalLogin)
+    IRepository<ExternalLoginConnection, Guid> externalLoginConnectionRepository,
 #endif
     SessionIssuer sessionIssuer,
     UserSessionDomainService userSessionDomainService,
@@ -66,6 +77,7 @@ internal sealed class AuthAppService(
     IDistributedCache distributedCache,
     IObjectMapper objectMapper,
     IUserRegistrationPolicyProvider registrationPolicy,
+    ILoginSecurityPolicyProvider loginSecurityPolicy,
 #if (Email)
     IOptions<VerificationCodeOptions> verificationCodeOptions,
 #endif
@@ -76,11 +88,13 @@ internal sealed class AuthAppService(
     IClock clock,
     IDistributedLock distributedLock,
     IUnitOfWorkManager unitOfWorkManager,
+    IAccountPreferenceStore preferenceStore,
     ILogger<AuthAppService> logger) : BaseAppService(), IAuthAppService
 {
     public async Task<SessionLoginResult> AuthenticateSessionAsync(
         LoginInputDto input,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        RememberedDevice? rememberedDevice = null)
     {
         var now = clock.Now;
         var result = await userDomainService.ValidateCredentialsAsync(
@@ -148,7 +162,8 @@ internal sealed class AuthAppService(
             throw new BusinessException(AuthErrorCodes.InvalidCredentials, "The username or password is incorrect.");
         }
 
-        var outcome = await sessionIssuer.StartAsync(user, cancellationToken: cancellationToken);
+        var outcome = await sessionIssuer.StartAsync(user, SignInFirstStep.Password(user),
+            cancellationToken: cancellationToken, keepSignedIn: input.KeepSignedIn, rememberedDevice: rememberedDevice);
         if (result.PasswordRehashNeeded)
         {
             userDomainService.RehashPassword(user, input.Password);
@@ -171,11 +186,13 @@ internal sealed class AuthAppService(
     /// <para>输错计入账号的登录失败次数：第二步的 10⁶ 空间只靠单个挑战的尝试上限挡不住——
     /// 知道密码的人可以反复走第一步领新挑战。</para>
     /// </remarks>
-    public async Task<ClaimsPrincipal> CompleteTwoFactorLoginAsync(
+    public async Task<(ClaimsPrincipal Principal, RememberedDevice? Device, int RememberDeviceDays)> CompleteTwoFactorLoginAsync(
+        string? challengeToken,
         TwoFactorLoginInputDto input,
         CancellationToken cancellationToken = default)
     {
-        var challenge = await twoFactorChallengeStore.GetAsync(input.Token, cancellationToken);
+        var token = challengeToken ?? throw TwoFactorChallengeExpired();
+        var challenge = await twoFactorChallengeStore.GetAsync(token, cancellationToken);
         if (challenge is null || challenge.TenantId != currentTenant.Id)
         {
             throw TwoFactorChallengeExpired();
@@ -189,7 +206,7 @@ internal sealed class AuthAppService(
             UserCredentialLock.Key(challenge.UserId), cancellationToken);
         using var lockScope = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, userLock.LockLost);
         cancellationToken = lockScope.Token;
-        challenge = await twoFactorChallengeStore.GetAsync(input.Token, cancellationToken);
+        challenge = await twoFactorChallengeStore.GetAsync(token, cancellationToken);
         var user = challenge is not null
             ? await userRepository.GetByIdAsync(challenge.UserId, cancellationToken)
             : null;
@@ -202,7 +219,7 @@ internal sealed class AuthAppService(
         // 这个挑战凭的是旧凭据，作废。撤销会话挡不住它——挑战不是会话
         if (!user.HasSecurityStamp(challenge.SecurityStamp))
         {
-            await twoFactorChallengeStore.RemoveAsync(input.Token, cancellationToken);
+            await twoFactorChallengeStore.RemoveAsync(token, cancellationToken);
             throw TwoFactorChallengeExpired();
         }
 
@@ -213,52 +230,76 @@ internal sealed class AuthAppService(
         }
         catch
         {
-            await twoFactorChallengeStore.RemoveAsync(input.Token, cancellationToken);
+            await twoFactorChallengeStore.RemoveAsync(token, cancellationToken);
             throw;
         }
 
         bool verified;
-        var usedRecoveryCode = false;
-        // 入参 DTO 已保证至少有一种；给了多种时依次以恢复码、邮箱验证码为准
+        TwoFactorMethod usedMethod;
+        // 入参 DTO 已保证恰好一种
         if (!string.IsNullOrWhiteSpace(input.RecoveryCode))
         {
-            verified = usedRecoveryCode = twoFactorDomainService.UseRecoveryCode(user, input.RecoveryCode);
+            usedMethod = TwoFactorMethod.RecoveryCode;
+            verified = twoFactorDomainService.UseRecoveryCode(user, input.RecoveryCode);
+        }
+        else if (input.Passkey is { } assertion)
+        {
+            usedMethod = TwoFactorMethod.Passkey;
+            verified = await VerifyPasskeyStepAsync(user, challenge, assertion.GetRawText(), cancellationToken);
         }
 #if (Email)
         else if (!string.IsNullOrWhiteSpace(input.EmailCode))
         {
+            usedMethod = TwoFactorMethod.Email;
             verified = await VerifyEmailCodeAsync(user, challenge, input.EmailCode, cancellationToken);
         }
 #endif
         else
         {
+            usedMethod = TwoFactorMethod.Authenticator;
             verified = twoFactorDomainService.VerifyCode(user, input.Code!, now);
         }
 
         if (!verified)
         {
-            // 与口令登录、再认证同一份计数实现：独立工作单元提交，不随下面的抛出回滚
-            var counted = await accessFailureCounter.CountAsync(user.Id, cancellationToken);
-            if (counted is { LockoutTriggered: true, User: { } lockedUser })
+            if (usedMethod == TwoFactorMethod.Passkey)
             {
-                await twoFactorChallengeStore.RemoveAsync(input.Token, cancellationToken);
-                await RecordLockedOutAsync(lockedUser, cancellationToken);
-                throw SessionIssuer.LockedOut(lockedUser, now);
+                await RecordPasskeyLoginFailedAsync(user);
+            }
+            else
+            {
+                // 与口令登录、再认证同一份计数实现：独立工作单元提交，不随下面的抛出回滚
+                var counted = await accessFailureCounter.CountAsync(user.Id, cancellationToken);
+                if (counted is { LockoutTriggered: true, User: { } lockedUser })
+                {
+                    await twoFactorChallengeStore.RemoveAsync(token, cancellationToken);
+                    await RecordLockedOutAsync(lockedUser, cancellationToken);
+                    throw SessionIssuer.LockedOut(lockedUser, now);
+                }
             }
 
-            if (!await twoFactorChallengeStore.RecordFailureAsync(input.Token, challenge, cancellationToken))
+            if (!await twoFactorChallengeStore.RecordFailureAsync(token, challenge, cancellationToken))
             {
                 throw TwoFactorChallengeExpired();
             }
 
-            throw new BusinessException(AuthErrorCodes.TwoFactorCodeInvalid, "The verification code is incorrect.");
+            throw usedMethod == TwoFactorMethod.Passkey
+                ? PasskeyAppService.VerificationFailed()
+                : new BusinessException(AuthErrorCodes.TwoFactorCodeInvalid, "The verification code is incorrect.");
         }
 
-        await twoFactorChallengeStore.RemoveAsync(input.Token, cancellationToken);
+        await twoFactorChallengeStore.RemoveAsync(token, cancellationToken);
+#if (Email)
+        if (usedMethod.IsIndependent())
+        {
+            await ConfirmFirstStepAsync(user, challenge, cancellationToken);
+        }
+
+#endif
         // 用掉的步与恢复码必须落库，否则同一个码还能再用一次
         await userRepository.UpdateAsync(user, cancellationToken);
 
-        if (usedRecoveryCode)
+        if (usedMethod == TwoFactorMethod.RecoveryCode)
         {
             await operationRecorder.RecordSucceededAsync(
                 OperationRecordActions.AuthTwoFactorRecoveryCodeUsed,
@@ -268,7 +309,13 @@ internal sealed class AuthAppService(
         }
 
         await RecordLoginSucceededAsync(user, cancellationToken);
-        return await sessionIssuer.SignInAsync(user, cancellationToken: cancellationToken);
+        var principal = await sessionIssuer.SignInAsync(user, cancellationToken: cancellationToken,
+            keepSignedIn: challenge.KeepSignedIn);
+        var days = input.RememberDevice && usedMethod is (TwoFactorMethod.Authenticator or TwoFactorMethod.Passkey)
+            ? (await loginSecurityPolicy.GetAsync(cancellationToken)).RememberDeviceDays
+            : 0;
+        var device = days > 0 ? new RememberedDevice(user.Id, user.TenantId, user.SecurityStamp, now) : null;
+        return (principal, device, days);
     }
 
 #if (Email)
@@ -279,10 +326,11 @@ internal sealed class AuthAppService(
     /// 锁定中的账号、凭据已变的挑战都不发；这种方式此刻不能用时以 <see cref="AuthErrorCodes.TwoFactorMethodUnavailable"/> 拒绝。</para>
     /// </remarks>
     public async Task<TwoFactorEmailCodeOutputDto> SendTwoFactorEmailCodeAsync(
-        TwoFactorEmailCodeInputDto input,
+        string? challengeToken,
         CancellationToken cancellationToken = default)
     {
-        var challenge = await twoFactorChallengeStore.GetAsync(input.Token, cancellationToken);
+        var token = challengeToken ?? throw TwoFactorChallengeExpired();
+        var challenge = await twoFactorChallengeStore.GetAsync(token, cancellationToken);
         if (challenge is null || challenge.TenantId != currentTenant.Id)
         {
             throw TwoFactorChallengeExpired();
@@ -292,7 +340,7 @@ internal sealed class AuthAppService(
             UserCredentialLock.Key(challenge.UserId), cancellationToken);
         using var lockScope = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, userLock.LockLost);
         cancellationToken = lockScope.Token;
-        challenge = await twoFactorChallengeStore.GetAsync(input.Token, cancellationToken);
+        challenge = await twoFactorChallengeStore.GetAsync(token, cancellationToken);
         var user = challenge is not null
             ? await userRepository.GetByIdAsync(challenge.UserId, cancellationToken)
             : null;
@@ -303,53 +351,267 @@ internal sealed class AuthAppService(
 
         var now = clock.Now;
         SessionIssuer.EnsureAllowed(user, now);
-        if (!(await twoFactorMethods.ResolveAsync(user, cancellationToken)).Allows(TwoFactorMethod.Email))
+        if (!(await twoFactorMethods.ResolveForSignInAsync(user, challenge.FirstFactorViaEmail, cancellationToken)).Allows(TwoFactorMethod.Email))
         {
             throw TwoFactorMethodUnavailable();
         }
 
-        var recipient = new EmailCodeRecipient(user.Id, user.Email, user.SecurityStamp);
+        // 邮件写明"N 分钟内有效"：只有待完成的登录还剩至少 N 时才真正新发——发码存储在发送间隔锁内先判复用，
+        // 真要新发才看这一条；不足时以 Auth:EmailCodeResendTooLate 拒绝，不计数、不结束这次登录，已发的码与其他方式照常可用
         var issued = await emailChallengeStore.IssueTwoFactorSignInAsync(
-            recipient, twoFactorMail.ForSignIn(recipient), cancellationToken);
-        await twoFactorChallengeStore.AttachEmailChallengeAsync(input.Token, challenge, issued.ChallengeId, cancellationToken);
-
-        // 码比这次第二步活得久时，以第二步的剩余时间为准：第二步过期后码也用不上
-        var remaining = (int)Math.Max(0, (challenge.ExpiresAt - now).TotalSeconds);
+            new EmailCodeRecipient(user.Id, user.Email, user.SecurityStamp), challenge.ExpiresAt, cancellationToken);
+        await twoFactorChallengeStore.AttachEmailChallengeAsync(token, challenge, issued.ChallengeId, cancellationToken);
         return new TwoFactorEmailCodeOutputDto
         {
-            ExpiresInSeconds = Math.Min(issued.ExpiresInSeconds, remaining),
+            ExpiresInSeconds = issued.ExpiresInSeconds,
             RetryAfterSeconds = issued.RetryAfterSeconds
         };
     }
 
-    // 方式此刻不能用（组织关了、邮箱改为未验证）不算猜错，不计入失败次数；码只认本次第二步最近发出的那一个
+    // 方式此刻不能用（组织关了、邮箱改为未验证、这次来路只认独立因子）不算猜错，不计入失败次数。
+    // 码只认本次第二步最近发出的那一个；没有仍有效的邮件挑战（没发过、已过期、次数用完）时也不计数，提示重新获取
     private async Task<bool> VerifyEmailCodeAsync(
         User user,
         TwoFactorChallenge challenge,
         string code,
         CancellationToken cancellationToken)
     {
-        if (!(await twoFactorMethods.ResolveAsync(user, cancellationToken)).Allows(TwoFactorMethod.Email))
+        if (!(await twoFactorMethods.ResolveForSignInAsync(user, challenge.FirstFactorViaEmail, cancellationToken)).Allows(TwoFactorMethod.Email))
         {
             throw TwoFactorMethodUnavailable();
         }
 
-        if (challenge.EmailChallengeId is not { } emailChallengeId)
+        var result = challenge.EmailChallengeId is { } emailChallengeId
+            ? await emailChallengeStore.ValidateTwoFactorSignInAsync(
+                user.Email,
+                new EmailVerificationInputDto { ChallengeId = emailChallengeId, Code = code.Trim() },
+                cancellationToken)
+            : EmailCodeCheck.Expired;
+        if (result.Outcome == EmailCodeOutcome.Expired)
         {
-            return false;
+            throw new BusinessException(AuthErrorCodes.EmailCodeExpired, "The email verification code has expired. Send a new one.");
         }
 
-        var proof = await emailChallengeStore.ValidateTwoFactorSignInAsync(
-            user.Email,
-            new EmailVerificationInputDto { ChallengeId = emailChallengeId, Code = code.Trim() },
-            cancellationToken);
-        return proof is not null && proof.UserId == user.Id && user.HasSecurityStamp(proof.SecurityStamp);
+        return result.Proof is { } proof && proof.UserId == user.Id && user.HasSecurityStamp(proof.SecurityStamp);
+    }
+
+    // 用独立因子完成了第二步：第一步经邮箱得来的那一项（邮件找回的口令、按邮箱关联的外部连接）不再只凭邮箱
+    private async Task ConfirmFirstStepAsync(User user, TwoFactorChallenge challenge, CancellationToken cancellationToken)
+    {
+        if (!challenge.FirstFactorViaEmail)
+            return;
+
+#if (ExternalLogin)
+        if (challenge.ExternalConnectionId is { } connectionId)
+        {
+            if (await externalLoginConnectionRepository.GetByIdAsync(connectionId, cancellationToken) is { } connection)
+            {
+                connection.ConfirmByIndependentFactor();
+                await externalLoginConnectionRepository.UpdateAsync(connection, cancellationToken);
+            }
+
+            return;
+        }
+
+#endif
+        user.ConfirmPasswordByIndependentFactor();
+    }
+
+#endif
+    /// <summary>登录第二步：给出用通行密钥验证的断言选项，只列本人登记的那几把。</summary>
+    /// <remarks>
+    /// 与发邮箱验证码同在本人的凭据锁内：挑战里记下的仪式状态与输错次数不能被并发的校验覆盖。
+    /// 再取一次即换一份选项，之前给的随之不再被认；这种方式此刻不能用时以 <see cref="AuthErrorCodes.TwoFactorMethodUnavailable"/> 拒绝。
+    /// </remarks>
+    public async Task<PasskeyOptionsOutputDto> BeginTwoFactorPasskeyAsync(
+        string? challengeToken,
+        CancellationToken cancellationToken = default)
+    {
+        var token = challengeToken ?? throw TwoFactorChallengeExpired();
+        var challenge = await twoFactorChallengeStore.GetAsync(token, cancellationToken);
+        if (challenge is null || challenge.TenantId != currentTenant.Id)
+        {
+            throw TwoFactorChallengeExpired();
+        }
+
+        await using var userLock = await distributedLock.LockAsync(
+            UserCredentialLock.Key(challenge.UserId), cancellationToken);
+        using var lockScope = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, userLock.LockLost);
+        cancellationToken = lockScope.Token;
+        challenge = await twoFactorChallengeStore.GetAsync(token, cancellationToken);
+        var user = challenge is not null
+            ? await userRepository.GetByIdAsync(challenge.UserId, cancellationToken)
+            : null;
+        if (challenge is null || user is null || !user.HasSecurityStamp(challenge.SecurityStamp))
+        {
+            throw TwoFactorChallengeExpired();
+        }
+
+        SessionIssuer.EnsureAllowed(user, clock.Now);
+        if (!(await twoFactorMethods.ResolveForSignInAsync(user, challenge.FirstFactorViaEmail, cancellationToken)).Allows(TwoFactorMethod.Passkey))
+        {
+            throw TwoFactorMethodUnavailable();
+        }
+
+        var ceremony = passkeyVerifier.Begin(await passkeyRepository.GetListAsync(p => p.UserId == user.Id, cancellationToken));
+        await twoFactorChallengeStore.AttachPasskeyStateAsync(token, challenge, ceremony.State, cancellationToken);
+        return PasskeyAppService.OptionsOutput(ceremony.Options);
+    }
+
+    /// <summary>读出一次待完成的登录，在它自己的租户里核对；挑战已过期、不存在或已失效时返回 null。</summary>
+    /// <remarks>
+    /// 失效指凭据已变（安全版本不同）、账号已删除或此刻一种第二步方式都用不了，此时一并作废挑战。
+    /// 授权端点的整页导航不带前端的租户上下文，所以按挑战记录的租户读用户，而不是按请求解析出的租户。
+    /// </remarks>
+    public async Task<TwoFactorPrompt?> FindTwoFactorLoginAsync(
+        string? challengeToken,
+        CancellationToken cancellationToken = default)
+    {
+        if (challengeToken is null ||
+            await twoFactorChallengeStore.GetAsync(challengeToken, cancellationToken) is not { } challenge)
+        {
+            return null;
+        }
+
+        using var tenantScope = currentTenant.Change(challenge.TenantId);
+        var user = await userRepository.GetByIdAsync(challenge.UserId, cancellationToken);
+        var methods = user is not null && user.HasSecurityStamp(challenge.SecurityStamp)
+            ? await twoFactorMethods.ResolveForSignInAsync(user, challenge.FirstFactorViaEmail, cancellationToken)
+            : null;
+        if (methods?.DefaultMethod is not { } defaultMethod)
+        {
+            await twoFactorChallengeStore.RemoveAsync(challengeToken, cancellationToken);
+            return null;
+        }
+
+        return new TwoFactorPrompt(
+            challengeToken, methods.Methods, defaultMethod, methods.MaskedEmail,
+            challenge.TenantId, challenge.IssuedAt, challenge.ExpiresAt);
+    }
+
+    /// <summary>登录第二步的上下文：本人此刻能用的方式与打码邮箱；没有当前租户下有效的待完成登录时以 <c>Auth:TwoFactorChallengeExpired</c> 拒绝。</summary>
+    public async Task<TwoFactorLoginOutputDto> GetTwoFactorLoginAsync(
+        string? challengeToken,
+        CancellationToken cancellationToken = default)
+    {
+        // 与提交第二步同一租户判定：别的租户下的待完成登录在这里完成不了
+        if (await FindTwoFactorLoginAsync(challengeToken, cancellationToken) is not { } prompt ||
+            prompt.TenantId != currentTenant.Id)
+        {
+            throw TwoFactorChallengeExpired();
+        }
+
+        return new TwoFactorLoginOutputDto
+        {
+            RememberDeviceDays = (await loginSecurityPolicy.GetAsync(cancellationToken)).RememberDeviceDays,
+            TwoFactorMethods = prompt.Methods,
+            DefaultTwoFactorMethod = prompt.DefaultMethod,
+            MaskedEmail = prompt.MaskedEmail
+        };
+    }
+
+    /// <summary>放弃待完成的登录（换账号、返回登录页）：作废挑战。幂等。</summary>
+    public async Task CancelTwoFactorLoginAsync(string? challengeToken, CancellationToken cancellationToken = default)
+    {
+        if (challengeToken is not null)
+        {
+            await twoFactorChallengeStore.RemoveAsync(challengeToken, cancellationToken);
+        }
+    }
+
+    /// <summary>免口令登录：给出让浏览器列出本站可发现凭据的断言选项，与一个仪式凭据。</summary>
+    /// <remarks>租户在这一刻定案：仪式绑定当前租户，完成时换了租户就不认。部署没配依赖方时以 <see cref="AuthErrorCodes.PasskeyUnavailable"/> 拒绝。</remarks>
+    public async Task<PasskeyOptionsOutputDto> BeginPasskeySignInAsync(CancellationToken cancellationToken = default)
+    {
+        if (!passkeyProtocol.IsAvailable)
+        {
+            throw new BusinessException(
+                AuthErrorCodes.PasskeyUnavailable,
+                "Passkeys aren't available on this site right now. Contact your administrator.");
+        }
+
+        var ceremony = passkeyVerifier.Begin([]);
+        var token = await passkeyCeremonies.SaveSignInAsync(ceremony.State, currentTenant.Id, cancellationToken);
+        return PasskeyAppService.OptionsOutput(ceremony.Options, token);
+    }
+
+    /// <summary>免口令登录：校验浏览器交回的断言，通过即签发会话，不再要求第二步。</summary>
+    /// <remarks>
+    /// <para>通行密钥要求用户验证（生物识别或 PIN），一次就具备"持有 + 本人"：满足组织"要求两步验证"，也不看口令是不是经邮件找回的。</para>
+    /// <para>断言失败不计入账号失败与锁定，认出账号时保留失败记录与日志。
+    /// 在本人的凭据锁内判定账号状态、校验并登记会话。</para>
+    /// </remarks>
+    public async Task<ClaimsPrincipal> CompletePasskeySignInAsync(
+        PasskeySignInInputDto input,
+        CancellationToken cancellationToken = default)
+    {
+        var state = await passkeyCeremonies.TakeSignInAsync(input.Ceremony, currentTenant.Id, cancellationToken)
+            ?? throw PasskeyAppService.CeremonyExpired();
+        var response = input.Credential!.Value.GetRawText();
+        var located = await passkeyVerifier.FindAsync(response, cancellationToken)
+            ?? throw PasskeyAppService.VerificationFailed();
+
+        await using var held = await distributedLock.LockAsync(UserCredentialLock.Key(located.UserId), cancellationToken);
+        using var lockScope = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, held.LockLost);
+        cancellationToken = lockScope.Token;
+        using var unit = unitOfWorkManager.Begin(requiresNew: true);
+
+        var user = await userRepository.GetByIdAsync(located.UserId, cancellationToken);
+        var passkey = await passkeyVerifier.FindAsync(response, cancellationToken);
+        if (user is null || passkey is null || passkey.UserId != user.Id)
+        {
+            throw PasskeyAppService.VerificationFailed();
+        }
+
+        var now = clock.Now;
+        SessionIssuer.EnsureAllowed(user, now);
+        if (!await passkeyVerifier.VerifyAsync(passkey, state, response, cancellationToken))
+        {
+            await RecordPasskeyLoginFailedAsync(user);
+            throw PasskeyAppService.VerificationFailed();
+        }
+
+        // 用独立因子证明了是本人：此前经邮件找回的口令不再只凭邮箱
+        user.ConfirmPasswordByIndependentFactor();
+        await userRepository.UpdateAsync(user, cancellationToken);
+        await RecordLoginSucceededAsync(user, cancellationToken);
+        var principal = await sessionIssuer.SignInAsync(user, cancellationToken: cancellationToken, keepSignedIn: input.KeepSignedIn);
+        await unit.CompleteAsync(cancellationToken);
+        return principal;
+    }
+
+    // 方式不可用或还没取选项直接拒绝；校验失败只占用第二步挑战次数。
+    private async Task<bool> VerifyPasskeyStepAsync(
+        User user,
+        TwoFactorChallenge challenge,
+        string response,
+        CancellationToken cancellationToken)
+    {
+        if (!(await twoFactorMethods.ResolveForSignInAsync(user, challenge.FirstFactorViaEmail, cancellationToken)).Allows(TwoFactorMethod.Passkey))
+        {
+            throw TwoFactorMethodUnavailable();
+        }
+
+        if (challenge.PasskeyState is not { } state)
+        {
+            throw PasskeyAppService.CeremonyExpired();
+        }
+
+        var passkey = await passkeyVerifier.FindAsync(response, cancellationToken);
+        return passkey is not null && passkey.UserId == user.Id &&
+            await passkeyVerifier.VerifyAsync(passkey, state, response, cancellationToken);
     }
 
     private static BusinessException TwoFactorMethodUnavailable() =>
         new(AuthErrorCodes.TwoFactorMethodUnavailable, "This verification method isn't available for your account.");
 
-#endif
+    private Task RecordPasskeyLoginFailedAsync(User user) =>
+        operationRecorder.RecordFailedAsync(
+            OperationRecordActions.AuthLoginFailed,
+            OperationTarget.For(user.Id, user.DisplayName ?? user.Username),
+            OperationRecordAuthorizations.CredentialsPresented,
+            OperationFailure.FromCode(AuthErrorCodes.PasskeyVerificationFailed));
+
     // 登录成功的"什么人"由目标承载：SignInAsync 只往响应里种 Cookie，
     // 本次请求的主体仍是匿名，操作人字段为空是诚实的。
     private Task RecordLoginSucceededAsync(User user, CancellationToken cancellationToken) =>
@@ -428,7 +690,9 @@ internal sealed class AuthAppService(
 
         return new SecurityConfigOutputDto
         {
+            AllowKeepSignedIn = (await loginSecurityPolicy.GetAsync(cancellationToken)).Sessions.AllowKeepSignedIn,
             RegistrationEnabled = policy.Enabled,
+            PasskeysAvailable = passkeyProtocol.IsAvailable,
 #if (Email)
             EnableEmailVerification = policy.EnableEmailVerification,
             EmailVerificationAvailable = verificationCodeOptions.Value.IsKeyUsable
@@ -524,8 +788,14 @@ internal sealed class AuthAppService(
     public async Task<UserOutputDto> GetCurrentUserAsync(CancellationToken cancellationToken = default)
     {
         var output = await ToOutputAsync(await GetCurrentUserEntityAsync(cancellationToken), cancellationToken);
-        // 与服务端拦截读同一份判定（本请求的会话校验结果），界面与接口对受限与否不会各说各的
-        return output with { TwoFactorSetupRequired = currentSession.TwoFactorSetupRequired };
+        var preferences = await preferenceStore.GetForCurrentUserAsync(cancellationToken);
+        return output with
+        {
+            // 与服务端拦截读同一份判定（本请求的会话校验结果），界面与接口对受限与否不会各说各的
+            TwoFactorSetupRequired = currentSession.TwoFactorSetupRequired,
+            Preferences = preferences?.Preferences,
+            PreferenceOverrides = preferences?.PreferenceOverrides,
+        };
     }
 
     /// <summary>更新个人信息。</summary>
@@ -551,7 +821,7 @@ internal sealed class AuthAppService(
         if (emailChanged)
         {
             await reauthenticationGuard.EnsureRecentAsync(
-                new ReauthenticationProof(input.CurrentPassword, input.TwoFactorCode),
+                ReauthenticationProof.Of(input.CurrentPassword, input.TwoFactorCode, input.Passkey),
                 OperationRecordActions.AuthEmailChanged,
                 cancellationToken);
         }
@@ -562,6 +832,7 @@ internal sealed class AuthAppService(
         // 换掉之前的地址与验证状态取自库里的这一行：提醒发给被换掉的地址，不取请求里的任何值
         var previousEmail = user.Email;
         var previousEmailConfirmed = user.EmailConfirmed;
+        var hadEmailFactor = user.EmailTwoFactorEnabled;
 
         await userDomainService.UpdateProfileAsync(
             user,
@@ -572,6 +843,12 @@ internal sealed class AuthAppService(
             cancellationToken);
 
         await userRepository.UpdateAsync(user, cancellationToken);
+        if (hadEmailFactor && !user.EmailTwoFactorEnabled)
+        {
+            // 换地址关掉了邮箱验证码（见 User.UpdateProfile）：少了一种第二步，其他会话是在旧地址收码的前提下建立的
+            await userSessionDomainService.RevokeAllAsync(user.Id, currentUser.GetSessionId(), cancellationToken);
+        }
+
         if (emailChanged)
         {
             await localEventBus.PublishAsync(
@@ -667,7 +944,7 @@ internal sealed class AuthAppService(
         (await GetCurrentUserEntityAsync(cancellationToken)).EnsureLocalPasswordNotSet();
 
         await reauthenticationGuard.EnsureRecentAsync(
-            new ReauthenticationProof(null, input.TwoFactorCode),
+            ReauthenticationProof.Of(null, input.TwoFactorCode, input.Passkey),
             OperationRecordActions.AuthPasswordSet,
             cancellationToken);
 

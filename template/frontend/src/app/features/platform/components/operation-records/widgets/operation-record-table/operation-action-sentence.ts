@@ -18,14 +18,23 @@ export interface ActionSentence {
  * 该场景不生成词条文件，不内联就只能显示裸动作码（`scripts/check-operation-action-i18n.py` 核对两者）。
  */
 const ACTION_SENTENCES: Record<string, (target: string) => string> = {
+  //#if (IncludeDistributedEvents)
+  'distributed-event.redelivered': (t) => `Redelivered distributed events ${t}`,
+  'distributed-event.replayed': (t) => `Replayed distributed events ${t}`,
+  'distributed-event.redecoded': (t) => `Re-decoded rejected events ${t}`,
+  'distributed-event.redecode-requested': (t) => `Requested re-decode of rejected events ${t}`,
+  'distributed-event.discarded': (t) => `Discarded rejected events ${t}`,
+  //#endif
   'user.created': (t) => `Created user ${t}`,
   'user.updated': (t) => `Updated user ${t}`,
   'user.deleted': (t) => `Deleted user ${t}`,
   'user.enabled': (t) => `Enabled user ${t}`,
   'user.disabled': (t) => `Disabled user ${t}`,
+  //#if (LocalIdentity)
   'user.password-reset': (t) => `Reset the password of user ${t}`,
   'user.unlocked': (t) => `Unlocked user ${t}`,
   'user.two-factor-reset': (t) => `Reset two-factor authentication for user ${t}`,
+  //#endif
   'user.roles-replaced': (t) => `Changed roles for user ${t}`,
   'role.created': (t) => `Created role ${t}`,
   'role.updated': (t) => `Updated role ${t}`,
@@ -52,8 +61,12 @@ const ACTION_SENTENCES: Record<string, (target: string) => string> = {
   'tenant.admin-restored': (t) => `Restored tenant administrator ${t}`,
   //#endif
   'setting.changed': (t) => `Changed setting ${t}`,
+  'setting.cleared': (t) => `Cleared setting ${t}`,
+  //#if (LocalIdentity && Email)
   'setting.test-email-sent': () => 'Sent a test email',
+  //#endif
   'operation-records.exported': () => 'Exported operation records',
+  //#if (LocalIdentity)
   'auth.login.succeeded': () => 'Signed in',
   'auth.login.failed': (t) => `Failed to sign in (${t})`,
   'auth.locked-out': (t) => `Account ${t} was locked after repeated failed sign-ins`,
@@ -63,7 +76,9 @@ const ACTION_SENTENCES: Record<string, (target: string) => string> = {
   //#endif
   'auth.avatar.changed': () => 'Changed their avatar',
   'auth.email.changed': () => 'Changed their email address',
+  //#if (Email)
   'auth.email.verified': () => 'Verified their email address',
+  //#endif
   'auth.session.revoked': (t) => `Signed out a device (${t})`,
   'auth.sessions.others-revoked': () => 'Signed out all other devices',
   'auth.two-factor.enabled': () => 'Turned on two-factor authentication',
@@ -71,6 +86,10 @@ const ACTION_SENTENCES: Record<string, (target: string) => string> = {
   'auth.two-factor.disabled': () => 'Turned off two-factor authentication',
   'auth.two-factor.recovery-codes-regenerated': () => 'Regenerated recovery codes',
   'auth.two-factor.recovery-code-used': (t) => `Account ${t} signed in with a recovery code`,
+  'auth.two-factor.preferred-method-changed': () => 'Changed the preferred verification method',
+  'auth.two-factor.passkey-added': () => 'Added a passkey',
+  'auth.two-factor.passkey-removed': () => 'Removed a passkey',
+  'auth.two-factor.passkey-renamed': () => 'Renamed a passkey',
   //#if (Email)
   'auth.two-factor.email-enabled': () => 'Turned on email verification codes',
   'auth.two-factor.email-disabled': () => 'Turned off email verification codes',
@@ -85,17 +104,42 @@ const ACTION_SENTENCES: Record<string, (target: string) => string> = {
   'impersonation.ended': () => 'Ended impersonation',
   'tenant.impersonation-started': (t) => `Signed in as the administrator of tenant ${t}`,
   'tenant.impersonation-ended': (t) => `Ended impersonation of tenant ${t}`,
+  //#endif
+  //#if (OpenIddictServer)
   'auth.token.issued': () => 'Issued an access token',
+  //#endif
+  //#if (IncludeWebhooks)
+  'webhook-subscription.created': (t) => `Created webhook subscription ${t}`,
+  'webhook-subscription.updated': (t) => `Updated webhook subscription ${t}`,
+  'webhook-subscription.deleted': (t) => `Deleted webhook subscription ${t}`,
+  'webhook-subscription.secret-rotated': (t) => `Rotated the secret of webhook subscription ${t}`,
+  'webhook-subscription.enabled': (t) => `Enabled webhook subscription ${t}`,
+  'webhook-subscription.disabled': (t) => `Disabled webhook subscription ${t}`,
+  'webhook-subscription.auto-disabled': (t) =>
+    `Webhook subscription ${t} was disabled automatically after failed deliveries`,
+  //#endif
 };
 
 /** 无目标时的变体（目标记为 `-`）：创建类端点在授权阶段被拒，以及本来就不带目标的动作。 */
 const ACTION_SENTENCES_NO_TARGET: Record<string, string> = {
+  //#if (IncludeDistributedEvents)
+  'distributed-event.redelivered': 'Redelivered distributed events',
+  'distributed-event.replayed': 'Replayed distributed events',
+  'distributed-event.redecoded': 'Re-decoded rejected events',
+  'distributed-event.redecode-requested': 'Requested re-decode of rejected events',
+  'distributed-event.discarded': 'Discarded rejected events',
+  //#endif
   'user.created': 'Created a user',
   'role.created': 'Created a role',
   //#if (OpenIddictServer)
   'open-application.created': 'Created an open application',
   //#endif
+  //#if (LocalIdentity && Email)
   'setting.test-email-sent': 'Sent a test email',
+  //#endif
+  //#if (IncludeWebhooks)
+  'webhook-subscription.created': 'Created a webhook subscription',
+  //#endif
 };
 //#endif
 

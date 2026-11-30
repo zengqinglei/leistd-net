@@ -1,3 +1,18 @@
+import { MockException } from '../core/models';
+//#if (Impersonation)
+import { MockRole, ROLES } from '../data/authorization';
+//#endif
+import { MockTenant, TENANTS } from '../data/tenant';
+//#if (Impersonation)
+import { MockUser, USERS } from '../data/user';
+import {
+  getMockImpersonator,
+  getMockSessionTenantKey,
+  getMockSessionUserId,
+  setMockSessionTenantKey,
+  setMockSessionUserId,
+} from '../utils/current-user';
+//#endif
 import {
   createTenant,
   deleteTenant,
@@ -9,17 +24,6 @@ import {
   TENANT_API,
   updateTenant,
 } from './tenant';
-import { MockException } from '../core/models';
-import { MockTenant, TENANTS } from '../data/tenant';
-//#if (Impersonation)
-import {
-  getMockImpersonator,
-  getMockSessionTenantKey,
-  getMockSessionUserId,
-  setMockSessionTenantKey,
-  setMockSessionUserId,
-} from '../utils/current-user';
-//#endif
 
 /**
  * Mock 与真实后端的契约对齐：Mock 是 `useMock` 模式下的后端，契约加了字段而 Mock 没跟上时，
@@ -124,32 +128,32 @@ describe('tenant mock', () => {
   it('lists a registered connection, starting at version 1', () => {
     const created = create();
 
-    const connection = setTenantConnection(created.id, 'crm', {
+    const connection = setTenantConnection(created.id, 'billing', {
       expectedVersion: null,
       connectionString: 'Host=db;Database=probe;Password=probe-secret',
     });
 
-    expect(connection).toEqual({ tenantId: created.id, name: 'crm', version: 1 });
+    expect(connection).toEqual({ tenantId: created.id, name: 'billing', version: 1 });
     expect(getTenantConnections(created.id)).toEqual([
-      { tenantId: created.id, name: 'crm', version: 1 },
+      { tenantId: created.id, name: 'billing', version: 1 },
     ]);
   });
 
-  // 名字归一化为小写：填 Crm 与 crm 命中同一条，不会变成看着两条、写进去一条。
+  // 名字归一化为小写：填 Billing 与 billing 命中同一条，不会变成看着两条、写进去一条。
   it('normalizes connection names to lowercase', () => {
     const created = create();
 
     expect(
-      setTenantConnection(created.id, 'Crm', {
+      setTenantConnection(created.id, 'Billing', {
         expectedVersion: null,
         connectionString: 'Host=db;Password=probe-secret',
       }).name,
-    ).toBe('crm');
+    ).toBe('billing');
 
     // 同一个名字再首次登记一次，预期"这条不存在"已经落空
     expectStatus(
       () =>
-        setTenantConnection(created.id, 'crm', {
+        setTenantConnection(created.id, 'billing', {
           expectedVersion: null,
           connectionString: 'Host=db;Password=probe-secret',
         }),
@@ -159,14 +163,14 @@ describe('tenant mock', () => {
 
   it('rejects an update on a version mismatch', () => {
     const created = create();
-    setTenantConnection(created.id, 'crm', {
+    setTenantConnection(created.id, 'billing', {
       expectedVersion: null,
       connectionString: 'Host=db;Password=probe-secret',
     });
 
     expectStatus(
       () =>
-        setTenantConnection(created.id, 'crm', {
+        setTenantConnection(created.id, 'billing', {
           expectedVersion: 99,
           connectionString: 'Host=db;Password=probe-secret',
         }),
@@ -187,15 +191,15 @@ describe('tenant mock', () => {
 
   it('empties the list after deletion and does not delete on a version mismatch', () => {
     const created = create();
-    const connection = setTenantConnection(created.id, 'crm', {
+    const connection = setTenantConnection(created.id, 'billing', {
       expectedVersion: null,
       connectionString: 'Host=db;Password=probe-secret',
     });
 
-    expectStatus(() => removeTenantConnection(created.id, 'crm', '99'), 409);
+    expectStatus(() => removeTenantConnection(created.id, 'billing', '99'), 409);
     expect(getTenantConnections(created.id).length).toBe(1);
 
-    removeTenantConnection(created.id, 'crm', String(connection.version));
+    removeTenantConnection(created.id, 'billing', String(connection.version));
 
     expect(getTenantConnections(created.id)).toEqual([]);
   });
@@ -204,7 +208,7 @@ describe('tenant mock', () => {
   it('keeps connection strings out of the mock data and every response', () => {
     const created = create();
 
-    const connection = setTenantConnection(created.id, 'crm', {
+    const connection = setTenantConnection(created.id, 'billing', {
       expectedVersion: null,
       connectionString: 'Host=db;Database=probe;Password=probe-secret',
     });
@@ -223,7 +227,10 @@ describe('tenant mock', () => {
       adminPassword: 'MockTenant!Adm1n',
       connections: [
         { name: 'default', connectionString: 'Host=db;Database=probe;Password=probe-secret' },
-        { name: 'CRM', connectionString: 'Host=db;Database=probe-crm;Password=probe-secret' },
+        {
+          name: 'BILLING',
+          connectionString: 'Host=db;Database=probe-billing;Password=probe-secret',
+        },
       ],
     });
 
@@ -232,7 +239,7 @@ describe('tenant mock', () => {
       getTenantConnections(created.id)
         .map((connection) => connection.name)
         .sort(),
-    ).toEqual(['crm', 'default']);
+    ).toEqual(['billing', 'default']);
     // 连接串既不回显，也不落进 Mock 的内部数据——存了迟早有人把它读出来
     expect(JSON.stringify(getTenantConnections(created.id))).not.toContain('probe-secret');
     expect(JSON.stringify(created)).not.toContain('probe-secret');
@@ -249,8 +256,8 @@ describe('tenant mock', () => {
           adminEmail: 'probe@example.test',
           adminPassword: 'MockTenant!Adm1n',
           connections: [
-            { name: 'crm', connectionString: 'Host=a' },
-            { name: 'CRM', connectionString: 'Host=b' },
+            { name: 'billing', connectionString: 'Host=a' },
+            { name: 'BILLING', connectionString: 'Host=b' },
           ],
         }),
       400,
@@ -268,7 +275,19 @@ describe('tenant impersonation mock', () => {
     params: { id: string };
   }) => unknown;
 
-  afterEach(() => setMockSessionUserId(null));
+  let users: MockUser[];
+  let roles: MockRole[];
+
+  beforeEach(() => {
+    users = USERS.map((user) => ({ ...user, roles: [...user.roles] }));
+    roles = ROLES.map((role) => ({ ...role }));
+  });
+
+  afterEach(() => {
+    setMockSessionUserId(null);
+    USERS.splice(0, USERS.length, ...users);
+    ROLES.splice(0, ROLES.length, ...roles);
+  });
 
   function errorOf(action: () => unknown): MockException {
     try {
@@ -332,5 +351,70 @@ describe('tenant impersonation mock', () => {
     expect(nested.status).toBe(409);
     expect(nested.error.code).toBe('Tenant:AlreadyImpersonating');
   });
+
+  it('finds a renamed administrator by its built-in Admin role', () => {
+    signIn('user_admin');
+    USERS.find((user) => user.id === 'user_admin')!.username = 'renamed_admin';
+
+    impersonate({ params: { id: 'tenant_acme' } });
+
+    expect(getMockSessionUserId()).toBe('user_admin');
+    expect(getMockSessionTenantKey()).toBe('tenant_acme');
+  });
+
+  it('selects the earliest active Admin member and skips the same-name nonmember', () => {
+    signIn('user_admin');
+    const caller = USERS.find((user) => user.id === 'user_admin')!;
+    caller.roles = [];
+    const candidates: MockUser[] = [
+      {
+        ...caller,
+        id: 'disabled',
+        username: 'disabled',
+        roles: ['Admin'],
+        isActive: false,
+        creationTime: '2020-01-01T00:00:00Z',
+      },
+      {
+        ...caller,
+        id: 'newer',
+        username: 'newer',
+        roles: ['Admin'],
+        creationTime: '2022-01-01T00:00:00Z',
+      },
+      {
+        ...caller,
+        id: 'earlier',
+        username: 'earlier',
+        roles: ['Admin'],
+        creationTime: '2021-01-01T00:00:00Z',
+      },
+    ];
+    USERS.push(...candidates);
+
+    impersonate({ params: { id: 'tenant_acme' } });
+
+    expect(getMockSessionUserId()).toBe('earlier');
+  });
+
+  it.each(['no-members', 'nonstatic-role'])(
+    'rejects %s and preserves the host session',
+    (reason) => {
+      signIn('user_admin');
+      if (reason === 'no-members') {
+        for (const user of USERS) user.roles = [];
+      } else {
+        ROLES.find((role) => role.name === 'Admin')!.isStatic = false;
+      }
+
+      const error = errorOf(() => impersonate({ params: { id: 'tenant_acme' } }));
+
+      expect(error.status).toBe(409);
+      expect(error.error.code).toBe('Tenant:AdministratorNotFound');
+      expect(getMockSessionUserId()).toBe('user_admin');
+      expect(getMockSessionTenantKey()).toBe('host');
+      expect(getMockImpersonator()).toBeNull();
+    },
+  );
 });
 //#endif

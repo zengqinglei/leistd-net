@@ -2,6 +2,9 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+//#if (IncludeLocalization)
+import { By } from '@angular/platform-browser';
+//#endif
 // prettier-ignore
 import {
   provideRouter,
@@ -19,13 +22,13 @@ import { toast } from '@spartan-ng/brain/sonner';
 import { Observable, of, throwError } from 'rxjs';
 //#endif
 
-import { WorkspaceDashboard } from './workspace-dashboard';
 //#if (IncludeLocalization)
 import enTexts from '../../../../../../public/i18n/en.json';
 import enWorkspace from '../../../../../../public/i18n/workspace/en.json';
 import { pseudoCatalog } from '../../../../core/i18n/pseudo-locale.testing';
 import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing';
 //#endif
+import { AccountPreferencesService } from '../../../../core/services/account-preferences-service';
 //#if (IncludeNotifications)
 import { AuthService } from '../../../../core/services/auth-service';
 //#endif
@@ -37,8 +40,10 @@ import { NotificationService } from '../../../../core/services/notification-serv
 import { SignalRService } from '../../../../core/services/signalr-service';
 //#endif
 import { StartupService } from '../../../../core/services/startup-service';
-import { SettingContextService } from '../../../../core/settings/setting-context-service';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
+//#if (IncludeLocalization)
+import { TruncatedTooltip } from '../../../../shared/directives/truncated-tooltip';
+//#endif
 //#if (LocalIdentity)
 import {
   TwoFactorStatusOutputDto,
@@ -55,6 +60,7 @@ import { parkPointer } from '../../../../shared/utils/pointer.testing';
 //#if (LocalIdentity)
 import { WorkbenchService } from '../../services/workbench-service';
 //#endif
+import { WorkspaceDashboard } from './workspace-dashboard';
 
 /** 工作台：常用动作与快捷入口按状态和权限出现，安全检查不把「未取回」当成「未开启」，加载失败可重试。 */
 describe('WorkspaceDashboard', () => {
@@ -90,7 +96,7 @@ describe('WorkspaceDashboard', () => {
       versionToken: 'r1',
     });
     // 先建好设置上下文（连带语言服务），否则首帧渲染途中创建它会让结构指令重入。
-    TestBed.inject(SettingContextService);
+    TestBed.inject(AccountPreferencesService);
     fixture = TestBed.createComponent(WorkspaceDashboard);
     fixture.detectChanges();
     await fixture.whenStable();
@@ -99,7 +105,14 @@ describe('WorkspaceDashboard', () => {
 
   //#if (LocalIdentity)
   beforeEach(() => {
-    twoFactor = () => of({ enabled: false, recoveryCodesLeft: 0, requiredByPolicy: false });
+    twoFactor = () =>
+      of({
+        enabled: false,
+        passkeys: [],
+        passkeysAvailable: true,
+        recoveryCodesLeft: 0,
+        requiredByPolicy: false,
+      });
     sessions = () => of([]);
   });
 
@@ -330,27 +343,54 @@ describe('WorkspaceDashboard', () => {
     fixture.destroy();
     TestBed.resetTestingModule();
     const withAccess = await setup([PERMISSIONS.users.default]);
-    expect(withAccess.shortcuts().map((link) => link.route)).toContain('/platform');
+    const administration = withAccess.shortcuts().find((link) => link.route === '/platform');
+    expect(administration).toBeDefined();
+    //#if (IncludeLocalization)
+    //#if (IncludeMultiTenancy)
+    expect(administration!.label).toBe('menu.platformManagement');
+    //#else
+    expect(administration!.label).toBe('menu.platform');
+    //#endif
+    //#else
+    //#if (IncludeMultiTenancy)
+    expect(administration!.label).toBe('Platform management');
+    //#else
+    expect(administration!.label).toBe('Administration');
+    //#endif
+    //#endif
   });
   //#if (IncludeLocalization)
 
-  /** 聚焦一张卡片后有没有出现提示；失焦后收起。延时由假时钟推进到期，"没出现"即未启用。 */
-  async function focusTooltip(card: HTMLElement): Promise<string | null> {
-    const tooltip = () => document.querySelector<HTMLElement>('[role="tooltip"]');
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
-    let text: string | null;
-    try {
-      card.focus();
-      await vi.advanceTimersByTimeAsync(0);
-      await fixture.whenStable();
-      text = tooltip()?.textContent?.trim() ?? null;
-      card.blur();
-      await vi.advanceTimersByTimeAsync(0);
-    } finally {
-      vi.useRealTimers();
+  /**
+   * 截断的卡片标签聚焦时给出全文、失焦收起（真实计时器）；放得下的断言提示指令判定为未启用，
+   * 不靠等一段时间没看到提示。
+   */
+  async function expectCardTooltip(card: HTMLElement, text: string, truncated: boolean) {
+    const directive = fixture.debugElement
+      .queryAll(By.directive(TruncatedTooltip))
+      .find((element) => element.nativeElement === card)!
+      .injector.get(TruncatedTooltip);
+    expect(directive.truncated(), text).toBe(truncated);
+    if (!truncated) {
+      return;
     }
+    const tooltip = () => document.querySelector<HTMLElement>('[role="tooltip"]');
+    // 先处理滚动再聚焦。聚焦引起的滚动事件可能在提示打开后才派发，Spartan 会在滚动时收起提示。
+    const { scrollX, scrollY } = window;
+    const onScroll = vi.fn();
+    window.addEventListener('scroll', onScroll, { once: true });
+    try {
+      card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      if (window.scrollX !== scrollX || window.scrollY !== scrollY) {
+        await expect.poll(() => onScroll.mock.calls.length).toBe(1);
+      }
+    } finally {
+      window.removeEventListener('scroll', onScroll);
+    }
+    card.focus({ preventScroll: true });
+    await expect.poll(() => tooltip()?.textContent?.trim()).toBe(text);
+    card.blur();
     await expect.poll(() => tooltip()).toBeNull();
-    return text;
   }
 
   // 伪语言按标签容量放宽文案（frontend-i18n.md §5）：卡片收到最小宽度 13rem 时标签仍单行、不撑出卡片，
@@ -384,7 +424,7 @@ describe('WorkspaceDashboard', () => {
       expect(label.getBoundingClientRect().height, text).toBeLessThan(lineHeight * 1.5);
       expect(card.scrollWidth, text).toBeLessThanOrEqual(card.clientWidth);
       const truncated = label.scrollWidth > label.clientWidth;
-      expect(await focusTooltip(card), text).toBe(truncated ? text : null);
+      await expectCardTooltip(card, text, truncated);
     }
     //#if (LocalIdentity)
     // 受压确实发生：最长的英文标签（Account & security）按容量放宽后，在最小宽度的卡片里放不下
@@ -404,7 +444,14 @@ describe('WorkspaceDashboard', () => {
 
     fixture.destroy();
     TestBed.resetTestingModule();
-    twoFactor = () => of({ enabled: true, recoveryCodesLeft: 8, requiredByPolicy: false });
+    twoFactor = () =>
+      of({
+        enabled: true,
+        passkeys: [],
+        passkeysAvailable: true,
+        recoveryCodesLeft: 8,
+        requiredByPolicy: false,
+      });
     const enabled = await setup();
     expect(enabled.quickActions().map((action) => action.icon)).not.toContain('lucideLock');
   });
@@ -412,7 +459,14 @@ describe('WorkspaceDashboard', () => {
 
   // 不含邮件时没有邮箱验证能力：安全检查不把它算作未完成，也不给去不了的修复入口
   it('evaluates only two-factor when the project has no email', async () => {
-    twoFactor = () => of({ enabled: true, recoveryCodesLeft: 8, requiredByPolicy: false });
+    twoFactor = () =>
+      of({
+        enabled: true,
+        passkeys: [],
+        passkeysAvailable: true,
+        recoveryCodesLeft: 8,
+        requiredByPolicy: false,
+      });
     const dashboard = await setup();
 
     expect(dashboard.securityPassed()).toBe(true);
@@ -432,7 +486,14 @@ describe('WorkspaceDashboard', () => {
   });
 
   it('shows how many security checks pass', async () => {
-    twoFactor = () => of({ enabled: true, recoveryCodesLeft: 8, requiredByPolicy: false });
+    twoFactor = () =>
+      of({
+        enabled: true,
+        passkeys: [],
+        passkeysAvailable: true,
+        recoveryCodesLeft: 8,
+        requiredByPolicy: false,
+      });
     const dashboard = await setup();
 
     // 测试用户的邮箱未验证：有邮件能力时两项里通过一项，没有时只评价两步验证

@@ -15,7 +15,9 @@ using Leistd.Security.Claims;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
@@ -158,20 +160,25 @@ public sealed class TenantOidcFlowTests(ProjectWebApplicationFactory factory)
     }
 
     /// <summary>配置的访问令牌寿命落到实际签发的令牌上；交换令牌不长于源令牌，源令牌比 120 秒上限先到期时取源令牌的到期时刻。</summary>
-    [Fact]
-    public async Task Configured_access_token_lifetime_applies_and_bounds_exchanged_tokens()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(750)]
+    public async Task Configured_access_token_lifetime_applies_and_bounds_exchanged_tokens(int milliseconds)
     {
+        var clock = new FakeTimeProvider(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()).AddMilliseconds(milliseconds));
+        var resource = $"lifetime-probe-api-{milliseconds}";
         using var host = Factory.WithWebHostBuilder(builder =>
         {
+            builder.ConfigureTestServices(services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock)));
             builder.UseSetting("OAuth:AccessTokenLifetime", "00:01:30");
-            builder.UseSetting("OAuth:ApiResources:0:Name", "lifetime-probe-api");
+            builder.UseSetting("OAuth:ApiResources:0:Name", resource);
             builder.UseSetting("OAuth:ApiResources:0:Scope", "lifetime-probe.read");
             builder.UseSetting("OAuth:ApiResources:1:Name", "https://api.example.test/billing");
             builder.UseSetting("OAuth:ApiResources:1:Scope", "billing.read");
         });
         using var admin = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
         var presenter = await CreateClientAsync(admin.Client, "lifetime-probe.read");
-        var exchanger = await CreateExchangeClientAsync(admin.Client, "lifetime-probe-api");
+        var exchanger = await CreateExchangeClientAsync(admin.Client, resource);
         var source = await AuthorizeAndExchangeAsync(host, admin, presenter.ClientId, presenter.ClientSecret, "lifetime-probe.read");
         Assert.Equal(90, Lifetime(source.AccessToken));
 
@@ -261,26 +268,28 @@ public sealed class TenantOidcFlowTests(ProjectWebApplicationFactory factory)
         }
 
         var now = DateTimeOffset.UtcNow;
-        var cases = new (string Name, string Subject, (string Id, string Secret) Caller, Action<Dictionary<string, string>>? Change, string? Error)[]
+        // 每项都断言错误码：invalid_grant 只留给"本人凭据不再被接受"（调用方据此要求重新登录），
+        // 调用方与目标的配置问题（原生验证或控制器的目标约束）都答其他码
+        var cases = new (string Name, string Subject, (string Id, string Secret) Caller, Action<Dictionary<string, string>>? Change, string Error)[]
         {
-            ("unknown-audience", source, exchanger, form => form["audience"] = "unknown-api", null),
-            ("source-resource-as-target", source, exchanger, form => { form["audience"] = ExchangeSource; form["scope"] = ExchangeSourceScope; }, null),
-            ("scope-of-another-resource", source, exchanger, form => form["scope"] = ExchangeSourceScope, null),
-            ("refresh-token-requested", source, exchanger, form => form["requested_token_type"] = "urn:ietf:params:oauth:token-type:refresh_token", null),
-            ("id-token-requested", source, exchanger, form => form["requested_token_type"] = "urn:ietf:params:oauth:token-type:id_token", null),
-            ("id-token-subject", source, exchanger, form => form["subject_token_type"] = "urn:ietf:params:oauth:token-type:id_token", null),
-            ("actor-token", source, exchanger, form => { form["actor_token"] = source; form["actor_token_type"] = AccessTokenType; }, null),
+            ("unknown-audience", source, exchanger, form => form["audience"] = "unknown-api", OpenIddictConstants.Errors.InvalidTarget),
+            ("source-resource-as-target", source, exchanger, form => { form["audience"] = ExchangeSource; form["scope"] = ExchangeSourceScope; }, OpenIddictConstants.Errors.InvalidRequest),
+            ("scope-of-another-resource", source, exchanger, form => form["scope"] = ExchangeSourceScope, OpenIddictConstants.Errors.InvalidTarget),
+            ("refresh-token-requested", source, exchanger, form => form["requested_token_type"] = "urn:ietf:params:oauth:token-type:refresh_token", OpenIddictConstants.Errors.InvalidRequest),
+            ("id-token-requested", source, exchanger, form => form["requested_token_type"] = "urn:ietf:params:oauth:token-type:id_token", OpenIddictConstants.Errors.InvalidRequest),
+            ("id-token-subject", source, exchanger, form => form["subject_token_type"] = "urn:ietf:params:oauth:token-type:id_token", OpenIddictConstants.Errors.InvalidRequest),
+            ("actor-token", source, exchanger, form => { form["actor_token"] = source; form["actor_token_type"] = AccessTokenType; }, OpenIddictConstants.Errors.InvalidRequest),
             ("unregistered-resource", source, exchanger, form => form["resource"] = "https://billing.example.com/", OpenIddictConstants.Errors.InvalidTarget),
-            ("caller-without-exchange-permission", source, withoutExchange, null, null),
-            ("caller-does-not-own-the-subject-audience", targetAudience, exchanger, null, null),
+            ("caller-without-exchange-permission", source, withoutExchange, null, OpenIddictConstants.Errors.UnauthorizedClient),
+            ("caller-does-not-own-the-subject-audience", targetAudience, exchanger, null, OpenIddictConstants.Errors.UnauthorizedClient),
             ("already-exchanged-subject", Resign(host, source, claims =>
-                claims["act"] = new JsonObject { ["sub"] = ClientSubject.Format("previous-api") }), exchanger, null, null),
+                claims["act"] = new JsonObject { ["sub"] = ClientSubject.Format("previous-api") }), exchanger, null, OpenIddictConstants.Errors.InvalidGrant),
             ("machine-subject", Resign(host, source, claims =>
             {
                 claims["sub"] = ClientSubject.Format("orders-machine");
                 claims["user_id"] = ClientSubject.Format("orders-machine");
                 claims["org_id"] = tenantId.ToString();
-            }), exchanger, null, null),
+            }), exchanger, null, OpenIddictConstants.Errors.InvalidGrant),
             // 带着令牌登记时有效期以登记为准（OpenIddict 从库里恢复），所以去掉登记，只看令牌自己的 exp
             ("expired-subject", Resign(host, source, claims =>
             {
@@ -288,18 +297,15 @@ public sealed class TenantOidcFlowTests(ProjectWebApplicationFactory factory)
                 claims["iat"] = now.AddMinutes(-20).ToUnixTimeSeconds();
                 claims["nbf"] = now.AddMinutes(-20).ToUnixTimeSeconds();
                 claims["exp"] = now.AddMinutes(-10).ToUnixTimeSeconds();
-            }), exchanger, null, null),
-            ("user-not-in-the-claimed-tenant", Resign(host, source, claims => claims["org_id"] = tenantId.ToString()), exchanger, null, null),
+            }), exchanger, null, OpenIddictConstants.Errors.InvalidGrant),
+            ("user-not-in-the-claimed-tenant", Resign(host, source, claims => claims["org_id"] = tenantId.ToString()), exchanger, null, OpenIddictConstants.Errors.InvalidGrant),
         };
         foreach (var (name, subject, caller, change, error) in cases)
         {
             var (status, body) = await ExchangeAsync(host, caller, subject, change);
             Assert.True(status == HttpStatusCode.BadRequest, $"{name}: {(int)status} {body}");
-            if (error is not null)
-            {
-                using var json = JsonDocument.Parse(body);
-                Assert.Equal(error, json.RootElement.GetProperty("error").GetString());
-            }
+            using var json = JsonDocument.Parse(body);
+            Assert.True(error == json.RootElement.GetProperty("error").GetString(), $"{name}: {body}");
         }
     }
 
@@ -458,19 +464,18 @@ public sealed class TenantOidcFlowTests(ProjectWebApplicationFactory factory)
 
         using var hostAdmin = await ProjectWebApplicationFactory.LoginAsync(
             host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
-        using var machine = await CreateMachineClientAsync(host, hostAdmin.Client, "tenant-routing.read");
+        using var machine = await CreateMachineClientAsync(host, hostAdmin.Client, ApiScope);
         var databases = await machine.GetAsync("/api/v1/tenant-connections/databases?name=Default");
         Assert.NotEqual(HttpStatusCode.Unauthorized, databases.StatusCode);
         Assert.NotEqual(HttpStatusCode.Forbidden, databases.StatusCode);
     }
 
-    /// <summary>迁移清单的线上形状：健康租户的连接与取不出连接的租户一起下发，只有迁移身份读得到。</summary>
+    /// <summary>迁移清单的线上形状：健康租户的连接与取不出连接的租户一起下发。</summary>
     /// <remarks>
-    /// 失败租户若在线上丢了，Resource 的迁移作业会以为一切正常，那个库就停在旧结构上；
-    /// 只持有读路由权限的常驻服务则绝不能拿到这份带全部明文连接串的清单。
+    /// 失败租户若在线上丢了，Resource 的迁移作业会以为一切正常，那个库就停在旧结构上。
     /// </remarks>
     [Fact]
-    public async Task The_migration_list_carries_failed_tenants_and_only_the_migration_identity_reads_it()
+    public async Task The_migration_list_carries_failed_tenants_and_the_scoped_machine_reads_it()
     {
         // 独立宿主：登记的连接会进入同库其他用例的逐库清单
         using var isolated = new ProjectWebApplicationFactory();
@@ -488,7 +493,7 @@ public sealed class TenantOidcFlowTests(ProjectWebApplicationFactory factory)
 
         using var hostAdmin = await ProjectWebApplicationFactory.LoginAsync(
             isolated, "admin", ProjectWebApplicationFactory.TestAdminPassword);
-        using var migration = await CreateMachineClientAsync(isolated, hostAdmin.Client, "tenant-migration.read");
+        using var migration = await CreateMachineClientAsync(isolated, hostAdmin.Client, ApiScope);
         using var response = await migration.GetAsync("/api/v1/tenant-connections/migration?name=Default");
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
         var list = await response.Content.ReadFromJsonAsync<TenantMigrationConnectionListOutputDto>();
@@ -497,10 +502,6 @@ public sealed class TenantOidcFlowTests(ProjectWebApplicationFactory factory)
         var failure = Assert.Single(list.FailedTenants);
         Assert.Equal(broken, failure.TenantId);
         Assert.DoesNotContain("billing-secret", failure.Reason);
-
-        using var routing = await CreateMachineClientAsync(isolated, hostAdmin.Client, "tenant-routing.read");
-        using var denied = await routing.GetAsync("/api/v1/tenant-connections/migration?name=Default");
-        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
     }
 
     private async Task RunTenantFlowAsync(WebApplicationFactory<Program> host)

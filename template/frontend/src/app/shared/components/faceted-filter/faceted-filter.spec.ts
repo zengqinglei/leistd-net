@@ -1,5 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { page, userEvent } from 'vitest/browser';
 
+import { expectTouchTarget, setCoarsePointer } from '../../utils/coarse-pointer.testing';
 import { FacetedFilter, FacetedFilterOption } from './faceted-filter';
 
 describe('FacetedFilter', () => {
@@ -40,6 +42,50 @@ describe('FacetedFilter', () => {
 
   afterEach(() => {
     document.querySelectorAll('.cdk-overlay-container').forEach((el) => (el.innerHTML = ''));
+  });
+
+  it.each([
+    { value: 'missing', label: 'missing' },
+    { value: false, label: 'false' },
+  ])('keeps an absent selected value visible and clearable: $label', async ({ value, label }) => {
+    const fixture = createFilter({ value });
+    expect(fixture.componentInstance.hasSelection()).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain(label);
+    const cleared = vi.fn();
+    fixture.componentInstance.valueChange.subscribe(cleared);
+    await page.getByRole('button', { name: 'Clear filter', exact: true }).click();
+    expect(cleared).toHaveBeenCalledWith(null);
+  });
+
+  it('keeps absent multiple values visible and clears them together', () => {
+    const fixture = createFilter({ multiple: true, values: ['missing'] });
+    expect(fixture.componentInstance.selectedOptions()).toEqual([
+      { value: 'missing', label: 'missing' },
+    ]);
+    expect(fixture.componentInstance.hasSelection()).toBe(true);
+    const cleared = vi.fn();
+    fixture.componentInstance.valuesChange.subscribe(cleared);
+    fixture.componentInstance.clear();
+    expect(cleared).toHaveBeenCalledWith([]);
+  });
+
+  it('preserves option labels for stringified non-string multiple values', () => {
+    const option: FacetedFilterOption = { value: false, label: 'Disabled' };
+    const fixture = createFilter({ multiple: true, values: ['false'], options: [option] });
+    expect(fixture.componentInstance.selectedOptions()).toEqual([option]);
+    expect(fixture.nativeElement.textContent).toContain('Disabled');
+    expect(optionBy('Disabled')?.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('gives the clear command a visible keyboard focus outside the listbox', async () => {
+    createFilter({ value: 'admin' });
+    const clear = page.getByRole('button', { name: 'Clear filter', exact: true });
+    await page.getByRole('combobox').click();
+    await userEvent.tab();
+    await expect.element(clear).toHaveFocus();
+    const element = clear.element() as HTMLElement;
+    expect(listbox()!.contains(element)).toBe(false);
+    expect(getComputedStyle(element).boxShadow).not.toBe('none');
   });
 
   it('declares a multi-selectable listbox owned by the search combobox', () => {
@@ -206,9 +252,7 @@ describe('FacetedFilter', () => {
   // 已选项是分类标签：用中性变体，主色留给主操作
   it('shows the selection on the trigger as neutral badges in both modes', () => {
     const badges = (fixture: ComponentFixture<FacetedFilter>) =>
-      Array.from(
-        (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('[data-slot="badge"]'),
-      ).map((b) => [b.textContent?.trim(), b.getAttribute('data-variant')]);
+      visibleBadges(fixture).map((b) => [b.textContent?.trim(), b.getAttribute('data-variant')]);
 
     const multi = createFilter({ multiple: true, values: ['admin', 'member', 'guest'] });
     expect(badges(multi)).toEqual([
@@ -233,5 +277,84 @@ describe('FacetedFilter', () => {
     } finally {
       document.documentElement.classList.remove('dark');
     }
+  });
+
+  const visibleBadges = (fixture: ComponentFixture<FacetedFilter>) =>
+    Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('[data-slot="badge"]'),
+    ).filter((b) => b.checkVisibility());
+
+  // 与 shadcn data-table 一致：窄屏放不下 2 枚 Badge，只显示已选数量
+  it('shows only the selection count below the lg breakpoint', async () => {
+    onTestFinished(() => page.viewport(1280, 800));
+    const fixture = createFilter({ multiple: true, values: ['admin', 'member', 'guest'] });
+
+    await page.viewport(390, 844);
+    expect(visibleBadges(fixture).map((b) => b.textContent?.trim())).toEqual(['3']);
+
+    await page.viewport(1280, 800);
+    expect(visibleBadges(fixture).map((b) => b.textContent?.trim())).toEqual([
+      'Administrator',
+      'Member',
+      '+1',
+    ]);
+  });
+
+  // 长标签与长选项在按钮里截断，按钮不超出容器
+  it('truncates a long label and selection inside the button instead of overflowing', () => {
+    const long = 'Authorized integration administrators of the platform';
+    const fixture = TestBed.createComponent(FacetedFilter);
+    fixture.componentRef.setInput('label', long);
+    fixture.componentRef.setInput('options', [{ value: 'x', label: long }]);
+    fixture.componentRef.setInput('value', 'x');
+    const host = fixture.nativeElement as HTMLElement;
+    const container = document.createElement('div');
+    container.style.width = '240px';
+    container.style.display = 'flex';
+    document.body.append(container);
+    onTestFinished(() => container.remove());
+    container.append(host);
+    fixture.detectChanges();
+
+    const button = host.querySelector<HTMLElement>('button')!;
+    expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(
+      container.getBoundingClientRect().right + 0.5,
+    );
+    for (const text of host.querySelectorAll<HTMLElement>('.truncate')) {
+      expect(text.scrollWidth, text.textContent ?? '').toBeGreaterThan(text.clientWidth);
+    }
+  });
+
+  // 面板里的选项没有别的全文入口：长选项折行，图标不被挤压
+  it('wraps a long option in the panel instead of truncating it', () => {
+    const long = 'Operations, logging and data retention administrator';
+    createFilter({ options: [{ value: 'ops', label: long, icon: 'lucideCheck' }] });
+
+    const option = optionBy(long)!;
+    const label = Array.from(option.querySelectorAll('span')).find((s) => s.textContent === long)!;
+    expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+    expect(label.getBoundingClientRect().height).toBeGreaterThan(
+      parseFloat(getComputedStyle(label).lineHeight),
+    );
+    const icon = option.querySelectorAll('ng-icon')[1] as HTMLElement;
+    expect(icon.getBoundingClientRect().width).toBeCloseTo(icon.getBoundingClientRect().height, 1);
+  });
+
+  describe('under a coarse pointer', () => {
+    afterEach(async () => {
+      await setCoarsePointer(false);
+    });
+
+    // 清除按钮是 Spartan 按钮，尺寸由 coarse-pointer.spec 的共享代表覆盖；这里只量组件自己补的目标
+    it('gives the search box and options 44px targets', async () => {
+      await setCoarsePointer(true);
+      createFilter({ multiple: true, values: ['admin'] });
+
+      const group = search()!.closest<HTMLElement>('hlm-input-group')!;
+      expect(group.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+      // 输入框撑满框内高度（减去上下边框），点在框里任一高度都落在输入框上
+      expect(search()!.getBoundingClientRect().height).toBeGreaterThanOrEqual(42);
+      expectTouchTarget(optionBy('Member')!);
+    });
   });
 });

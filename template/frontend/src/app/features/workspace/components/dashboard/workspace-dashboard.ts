@@ -1,4 +1,3 @@
-// prettier-ignore
 import {
   ChangeDetectionStrategy,
   Component,
@@ -27,7 +26,6 @@ import {
 } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-// prettier-ignore
 import {
   lucideActivity,
   lucideBell,
@@ -51,6 +49,7 @@ import { toast } from '@spartan-ng/brain/sonner';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
+import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmKbdImports } from '@spartan-ng/helm/kbd';
 //#if (LocalIdentity || IncludeNotifications)
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
@@ -61,6 +60,7 @@ import { interval } from 'rxjs';
 //#if (IncludeNotifications)
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 //#endif
+import { AccountPreferencesService } from '../../../../core/services/account-preferences-service';
 import { AuthService } from '../../../../core/services/auth-service';
 import { AuthorizationService } from '../../../../core/services/authorization-service';
 import { CommandPaletteService } from '../../../../core/services/command-palette-service';
@@ -71,7 +71,9 @@ import {
   NotificationService,
 } from '../../../../core/services/notification-service';
 //#endif
-import { SettingContextService } from '../../../../core/settings/setting-context-service';
+//#if (TenantWorkspace && IncludeNotifications)
+import { WorkspaceContextService } from '../../../../core/services/workspace-context-service';
+//#endif
 //#if (IncludeNotifications)
 import { NotificationItem } from '../../../../shared/components/notification-item/notification-item';
 //#endif
@@ -90,6 +92,8 @@ import {
 //#endif
 //#if (IncludeNotifications)
 import { NotificationOutputDto } from '../../../../shared/dtos/notification.dto';
+//#endif
+//#if (IncludeNotifications)
 import { AppNumber } from '../../../../shared/pipes/app-number-pipe';
 //#endif
 //#if (!IncludeLocalization)
@@ -127,6 +131,7 @@ const DEVICE_ICONS: Record<DeviceKind, string> = {
   standalone: true,
   // prettier-ignore
   imports: [
+    ...HlmEmptyImports,
     RouterLink,
     NgIcon,
     HlmBadge,
@@ -163,15 +168,28 @@ const DEVICE_ICONS: Record<DeviceKind, string> = {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class WorkspaceDashboard {
-  private readonly layoutService = inject(LayoutService);
+  readonly layoutService = inject(LayoutService);
   private readonly authService = inject(AuthService);
+  //#if (TenantWorkspace && IncludeNotifications)
+  private readonly workspace = inject(WorkspaceContextService);
+  //#endif
+  //#if (IncludeNotifications)
+  private actorId(): string | undefined {
+    //#if (TenantWorkspace)
+    return this.workspace.actorId();
+    //#else
+    return this.authService.currentUser()?.id;
+    //#endif
+  }
+  //#endif
+
   private readonly authorization = inject(AuthorizationService);
-  private readonly settingContext = inject(SettingContextService);
+  private readonly accountPreferences = inject(AccountPreferencesService);
   protected readonly commandPalette = inject(CommandPaletteService);
-  protected readonly displayLocale = this.settingContext.displayLocale;
+  protected readonly displayLocale = this.accountPreferences.displayLocale;
   /** 实际生效的展示时区：设置里的时区当前运行时用不了时回落到浏览器时区。 */
   protected readonly timeZone = computed(() =>
-    resolveDisplayTimeZone(this.settingContext.timeZone()),
+    resolveDisplayTimeZone(this.accountPreferences.timeZone()),
   );
   /** 分钟级时钟：问候语与"多久以前"随它更新，组件销毁时停止。 */
   readonly now = signal(Date.now());
@@ -223,7 +241,8 @@ export class WorkspaceDashboard {
       //#if (Email)
       emailVerified: this.authService.currentUser()?.isEmailVerified === true,
       //#endif
-      twoFactorEnabled: status?.enabled ?? null,
+      // 有独立因子（身份验证器或通行密钥）即算开启，与组织"要求两步验证"同一判定
+      twoFactorEnabled: status ? status.enabled || status.passkeys.length > 0 : null,
     };
   });
 
@@ -297,13 +316,13 @@ export class WorkspaceDashboard {
    */
   private async markNotificationRead(notification: NotificationOutputDto): Promise<boolean> {
     if (notification.isRead) return true;
-    const userId = this.authService.currentUser()?.id;
+    const userId = this.actorId();
     try {
       await this.notificationService.markAsRead(notification.id);
     } catch (error: unknown) {
-      if (this.authService.currentUser()?.id === userId) this.showRequestError(error);
+      if (this.actorId() === userId) this.showRequestError(error);
     }
-    return this.authService.currentUser()?.id === userId;
+    return this.actorId() === userId;
   }
 
   /** 最近通知：与顶栏铃铛同一份共享状态，这里只取前四条。 */
@@ -340,7 +359,7 @@ export class WorkspaceDashboard {
   readonly quickActions = computed<WorkbenchLink[]>(() => {
     const actions: WorkbenchLink[] = [];
     //#if (LocalIdentity)
-    if (this.twoFactor()?.enabled === false) {
+    if (this.securityChecks().twoFactorEnabled === false) {
       actions.push({
         //#if (IncludeLocalization)
         label: 'workspace.dashboard.actions.enableTwoFactor',
@@ -411,9 +430,9 @@ export class WorkspaceDashboard {
     if (this.authorization.canAccessPlatform()) {
       links.push({
         //#if (IncludeLocalization)
-        label: 'workspace.dashboard.shortcuts.platform',
+        label: this.layoutService.managementAreaKey(),
         //#else
-        label: 'Admin platform',
+        label: this.layoutService.isHostScope() ? 'Platform management' : 'Administration',
         //#endif
         icon: 'lucideCog',
         route: '/platform',

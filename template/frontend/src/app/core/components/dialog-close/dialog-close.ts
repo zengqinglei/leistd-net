@@ -1,0 +1,100 @@
+import { DialogRef } from '@angular/cdk/dialog';
+import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+//#if (IncludeLocalization)
+import { TranslocoService } from '@jsverse/transloco';
+//#endif
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideX } from '@ng-icons/lucide';
+import { HlmButton } from '@spartan-ng/helm/button';
+import { injectHlmA11yLabels } from '@spartan-ng/helm/utils';
+
+import { ConfirmService } from '../../feedback/confirm-service';
+
+/**
+ * 业务弹窗与抽屉的退出入口；根须静态 disableClose、禁外点并隐藏 Helm 内置关闭按钮。
+ * Brain 在 disableClose 时丢弃遮罩点击，这里经 CDK `DialogRef.backdropClick` 把它转给 `requestClose()`。
+ */
+@Component({
+  selector: 'app-dialog-close',
+  exportAs: 'appDialogClose',
+  // 宿主不生成布局盒：内部按钮仍以 DialogContent 定位，与 Helm 关闭按钮一致，也不额外产生 gap。
+  host: { class: 'contents' },
+  imports: [HlmButton, NgIcon],
+  providers: [provideIcons({ lucideX })],
+  template: `
+    <button
+      hlmBtn
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      class="absolute end-4 top-4"
+      [disabled]="busy()"
+      (click)="requestClose()"
+    >
+      <span class="sr-only">{{ a11y.close() }}</span>
+      <ng-icon name="lucideX" />
+    </button>
+  `,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class DialogClose {
+  readonly dirty = input(false);
+  readonly busy = input(false);
+  /** 要求明确作答的对话框（如确认身份）设为 false，遮罩点击不作为退出。 */
+  readonly closeOnBackdrop = input(true);
+  readonly dismissed = output<void>();
+  protected readonly a11y = injectHlmA11yLabels();
+  private readonly confirm = inject(ConfirmService);
+  //#if (IncludeLocalization)
+  private readonly transloco = inject(TranslocoService);
+  //#endif
+  private confirming = false;
+
+  constructor() {
+    // CDK 在弹窗内容的注入器里提供 DialogRef；放在弹窗外（如单测宿主）时没有遮罩可订阅。
+    // 有遮罩时点击只落在最上层遮罩上，嵌套弹窗只有最上层收到 backdropClick。
+    inject(DialogRef, { optional: true })
+      ?.backdropClick.pipe(takeUntilDestroyed())
+      .subscribe(() => {
+        if (this.closeOnBackdrop()) void this.requestClose();
+      });
+  }
+
+  async requestClose(
+    event?: Event,
+    action: () => void = () => this.dismissed.emit(),
+  ): Promise<void> {
+    if (
+      event?.defaultPrevented ||
+      (event instanceof KeyboardEvent && (event.isComposing || event.keyCode === 229))
+    )
+      return;
+    if (this.busy() || this.confirming) return;
+    event?.preventDefault();
+    // 原 Esc 不能再到全局浮层分派器，否则它会关闭刚打开的放弃确认框。
+    event?.stopPropagation();
+    if (!this.dirty()) {
+      action();
+      return;
+    }
+    this.confirming = true;
+    // 标记覆盖整个确认阶段，连续 Esc/点击不能叠出多个确认框。
+    try {
+      const discard = await this.confirm.open({
+        //#if (IncludeLocalization)
+        message: this.transloco.translate('common.unsavedChanges'),
+        confirmText: this.transloco.translate('common.discardChanges'),
+        cancelText: this.transloco.translate('common.continueEditing'),
+        //#else
+        message: 'Discard your unsaved changes?',
+        confirmText: 'Discard changes',
+        cancelText: 'Continue editing',
+        //#endif
+      });
+      if (discard && !this.busy()) action();
+    } finally {
+      this.confirming = false;
+    }
+  }
+}

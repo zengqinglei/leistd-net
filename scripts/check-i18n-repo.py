@@ -7,6 +7,7 @@
      `Resources/en.json` 与 `zh-CN.json` 里都有该码的句子——宿主资源里的同名键不算，那是覆盖，不是随包译文。
      错误码文件不限于 `*ErrorCodes.cs`：`Errors/` 目录下的文件与任何 `*Codes.cs`（如 `OperationFailureCodes`）都算；
      完全没有资源目录的包同样要报，而不是因为"没有资源可比"被跳过。
+     已登记的持久消息原因清单中，小写协议值不属于业务错误码；同文件的 Owner:Name 仍检查。
   3. 宿主资源不复制组件译文：同名键会覆盖组件自带的句子，组件改文案时旧句子被静默钉死。
   4. 不启用多语言时组件内联的英文表（ENGLISH / ENGLISH_VALIDATION）与英文词条逐键相同，覆盖模板用到的键，
      校验提示表覆盖全部 `validation.*`。两个分支只在模板源码里同时存在，生成项目里无从比对。
@@ -27,6 +28,9 @@ _spec = importlib.util.spec_from_file_location('check_i18n', REPO / 'template/sc
 project = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(project)
 
+# 组件包随包分发的默认译文只有这两种；项目加语言时在宿主资源里补，不改组件包。
+FRAMEWORK_LOCALES = ('en', 'zh-CN')
+
 # 宿主确要改写组件文案的键，逐条写明原因。
 HOST_OVERRIDE_ALLOWED = {
     # 补充模板自带的迁移入口（ConnectionStrings:MigrationTarget、DbMigrator --apply）：组件不知道宿主用什么迁移工具
@@ -35,7 +39,15 @@ HOST_OVERRIDE_ALLOWED = {
     'Tenant:DedicatedDatabaseUnreachable',
 }
 FRAMEWORK_CODE = re.compile(r'[A-Z][A-Za-z0-9]*:[A-Z][A-Za-z0-9]*')
-ENTRY = re.compile(r'''(?:['"])?([\w.]+)(?:['"])?:\s*('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")\s*,''')
+# 这四份清单记录持久消息的失败／恢复原因，值可由传输提供，不是 BusinessException 本地化键。
+# 只排除已知清单内的小写协议值；同文件新增 Owner:Name 业务码仍须提供随包译文。
+PROTOCOL_CATALOGS = {
+    f'event-bus/Leistd.EventBus.Distributed/Errors/{name}.cs'
+    for name in ('DistributedEventInboxFailureCodes', 'DistributedEventOutboxFailureCodes',
+                 'DistributedEventRecoverySkipReasons', 'DistributedEventRejectionReasons')
+}
+PROTOCOL_REASON = re.compile(r'[a-z]+(?:-[a-z]+)*')
+ENTRY = re.compile(r'''(?:['"])?([\w.-]+)(?:['"])?:\s*('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")\s*,''')
 
 
 def framework_error_codes(components):
@@ -43,7 +55,9 @@ def framework_error_codes(components):
     return [(path, m[1], m[2])
             for path in project.source_files(components, {'.cs'})
             if path.name.endswith('Codes.cs') or 'Errors' in path.relative_to(components).parts[:-1]
-            for m in project.CONSTANT.finditer(project.without_doc_comments(path.read_text(encoding='utf-8')))]
+            for m in project.CONSTANT.finditer(project.without_doc_comments(path.read_text(encoding='utf-8')))
+            if not (path.relative_to(components).as_posix() in PROTOCOL_CATALOGS
+                    and PROTOCOL_REASON.fullmatch(m[2]))]
 
 
 def owning_package(path, components):
@@ -60,7 +74,7 @@ def check_framework(repo):
     errors = []
     components = repo / 'framework/components'
     resource_dirs = sorted(d for d in components.rglob('Resources')
-                           if d.is_dir() and all((d / f'{lang}.json').is_file() for lang in project.LOCALES)
+                           if d.is_dir() and all((d / f'{lang}.json').is_file() for lang in FRAMEWORK_LOCALES)
                            and not {'bin', 'obj'} & set(d.relative_to(components).parts))
     if not resource_dirs:
         return ['framework: no component resource directory found; the enumeration is probably wrong']
@@ -81,7 +95,7 @@ def check_framework(repo):
         if package is None:
             errors.append(f'{name}: error code file is not inside a package (no *.csproj above it)')
             continue
-        for lang in project.LOCALES:
+        for lang in FRAMEWORK_LOCALES:
             resource = package / 'Resources' / f'{lang}.json'
             if resource not in package_texts:
                 package_texts[resource] = project.read_resource(resource, lang)[0] if resource.is_file() else None
@@ -93,10 +107,12 @@ def check_framework(repo):
                 errors.append(f'{name}: error code {code} has no resource entry in {shown}')
 
     host_dir = next(template_src.glob('*.Api/Resources'), None)
-    host_texts = project.compare_resource_pair('host', host_dir)[0] if host_dir else None
+    locales, problems = project.declared_locales(repo / 'template')
+    errors += problems
+    host_texts = project.compare_resources('host', host_dir, locales)[0] if host_dir and locales else None
     for directory in resource_dirs:
         label = f'framework {directory.parent.name}'
-        texts, problems = project.compare_resource_pair(label, directory)
+        texts, problems = project.compare_resources(label, directory, FRAMEWORK_LOCALES, label)
         errors += problems
         if texts is None:
             continue
@@ -107,7 +123,10 @@ def check_framework(repo):
 
 
 def check_english_tables(frontend):
-    en, _, errors = project.load_frontend_catalog(frontend)
+    locales, errors = project.declared_locales(frontend.parent)
+    if errors:
+        return []  # 清单问题由分发脚本报告，这里不重复
+    en, _, errors = project.load_frontend_catalog(frontend, locales)
     if errors:
         return []  # 词条本身的问题由分发脚本报告，这里不重复
     errors = []
@@ -171,17 +190,26 @@ def self_test():
     host_en = 'template/backend/src/Demo.Api/Resources/en.json'
     host_zh = 'template/backend/src/Demo.Api/Resources/zh-CN.json'
     component_zh = f'{component}/Resources/zh-CN.json'
+    protocol_package = 'framework/components/event-bus/Leistd.EventBus.Distributed'
+    protocol_file = f'{protocol_package}/Errors/DistributedEventRecoverySkipReasons.cs'
+
+    def protocol_catalog(value):
+        return lambda root: [
+            write(f'{protocol_package}/Leistd.EventBus.Distributed.csproj', '<Project />')(root),
+            write(protocol_file, f'public static class DistributedEventRecoverySkipReasons {{ public const string Reason = "{value}"; }}')(root),
+        ]
     def host_copies(key):
         def apply(root):
             edit(host_en, '"User:NotFound"', f'"{key}": "x",\n    "User:NotFound"')(root)
-            edit(host_zh, '"User:NotFound"', f'"{key}": "x", "User:NotFound"')(root)
-            for lang in ('en', 'zh-CN'):
-                edit(f'{component}/Resources/{lang}.json', '"texts": {', f'"texts": {{"{key}": "y", ')(root)
+            edit(host_zh, '"User:NotFound"', f'"{key}": "甲", "User:NotFound"')(root)
+            for lang, text in (('en', 'y'), ('zh-CN', '乙')):
+                edit(f'{component}/Resources/{lang}.json', '"texts": {', f'"texts": {{"{key}": "{text}", ')(root)
         return apply
 
     valid = [
         ('fixture as written', lambda root: None),
         ('allow-listed host override', host_copies('Tenant:DedicatedDatabaseMissing')),
+        ('protocol reason is not a localized business code', protocol_catalog('invalid-state')),
     ]
     cases = [
         ('no component resources', lambda root: shutil.rmtree(root / f'{component}/Resources'), 'no component resource directory found'),
@@ -189,6 +217,8 @@ def self_test():
         ('framework placeholders', edit(component_zh, '{Name}', '{Key}'), 'placeholders differ for Setting:Undefined'),
         ('framework culture', edit(component_zh, '"culture": "zh-CN"', '"culture": "zh"'), 'does not match file name zh-CN'),
         ('framework code format', edit(f'{component}/Errors/SettingErrorCodes.cs', '"Setting:Undefined"', '"setting.undefined"'), 'must look like Owner:Name'),
+        ('business code in protocol catalog still needs resources', protocol_catalog('DistributedEvents:Missing'), 'error code DistributedEvents:Missing needs a sentence in its own package'),
+        ('invalid protocol value is not exempt', protocol_catalog('invalid.state'), 'must look like Owner:Name'),
         ('framework code collides with template', edit(f'{component}/Errors/SettingErrorCodes.cs', 'public const string Undefined', 'public const string NotFound = "User:NotFound";\n    public const string Undefined'), 'duplicate error code User:NotFound'),
         ('framework code without resource', edit(f'{component}/Errors/SettingErrorCodes.cs', 'public const string Undefined', 'public const string Locked = "Setting:Locked";\n    public const string Undefined'), 'error code Setting:Locked has no resource entry'),
         ('host copies component key', host_copies('Setting:Copied'), 'host resources copy Setting:Copied'),
@@ -200,7 +230,10 @@ def self_test():
         ('host entry does not count', lambda root: [write(f'{component}/Errors/SettingFailureCodes.cs', 'public static class SettingFailureCodes { public const string Locked = "Setting:Locked"; }')(root), edit(host_en, '"User:NotFound"', '"Setting:Locked": "x",\n    "User:NotFound"')(root), edit(host_zh, '"User:NotFound"', '"Setting:Locked": "x", "User:NotFound"')(root)], 'error code Setting:Locked has no resource entry'),
         ('English value', edit(page, "'Users'", "'Wrong'"), 'English table differs for users.title'),
         ('English coverage', edit(page, "  'title': 'Users',\n", ''), 'English table missing title'),
-        ('validation table coverage', lambda root: [write(f'template/frontend/public/i18n/{lang}.json', json.dumps({'validation': {'required': 'Required', 'email': 'Invalid email'}, 'common': {'save': 'Save'}}))(root) for lang in project.LOCALES], 'validation table missing validation.email'),
+        ('validation table coverage', lambda root: [write(f'template/frontend/public/i18n/{lang}.json', json.dumps(texts))(root) for lang, texts in (
+            ('en', {'validation': {'required': 'Required', 'email': 'Invalid email'}, 'common': {'save': 'Save'}}),
+            ('zh-CN', {'validation': {'required': '必填', 'email': '邮箱格式不正确'}, 'common': {'save': '保存'}}))],
+         'validation table missing validation.email'),
         ('validation table', write('template/frontend/src/util.ts', ''), 'missing ENGLISH_VALIDATION table'),
     ]
     failures = []

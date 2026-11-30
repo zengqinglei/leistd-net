@@ -1,9 +1,12 @@
 // prettier-ignore
 import {
+  viewChild,
+  ElementRef,
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
+  isDevMode,
   //#if (IncludeLocalization)
   inject,
   //#endif
@@ -26,10 +29,17 @@ import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSelectImports } from '@spartan-ng/helm/select';
 import { HlmSeparator } from '@spartan-ng/helm/separator';
+import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmSwitch } from '@spartan-ng/helm/switch';
+import { firstValueFrom, Observable } from 'rxjs';
 
+import { DialogClose } from '../../../../../../core/components/dialog-close/dialog-close';
+import { injectFormSubmission } from '../../../../../../core/validation/form-submission';
+import { isSubmittedInvalid } from '../../../../../../core/validation/submit-error-state-matcher';
 import { DialogLoading } from '../../../../../../shared/components/dialog-loading/dialog-loading';
+import { DialogFocus } from '../../../../../../shared/directives/dialog-focus';
+import { ImeGuard } from '../../../../../../shared/directives/ime-guard';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
@@ -48,6 +58,8 @@ type OpenApplicationTemplate = 'web' | 'desktop' | 'service';
 interface OpenApplicationEditFormModel {
   clientId: string;
   displayName: string;
+  homeUrl: string;
+  showInSwitcher: boolean;
   applicationType: OpenApplicationType;
   clientType: OpenApplicationClientType;
   redirectUris: string[];
@@ -57,6 +69,8 @@ interface OpenApplicationEditFormModel {
   /** `null`：登记早于该设置，保存前须明确选择。 */
   sessionBound: boolean | null;
 }
+
+const serviceTemplatePermissions = ['ept:token', 'gt:client_credentials'];
 
 const authorizationCodePermissions = [
   'ept:authorization',
@@ -75,11 +89,15 @@ const authorizationCodePermissions = [
 @Component({
   selector: 'app-open-application-edit-dialog',
   imports: [
+    DialogFocus,
+    ImeGuard,
+    DialogClose,
     FormField,
     NgIcon,
     HlmBadge,
     HlmButton,
     HlmInput,
+    HlmSkeleton,
     HlmSpinner,
     HlmSeparator,
     HlmSwitch,
@@ -97,18 +115,33 @@ const authorizationCodePermissions = [
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class OpenApplicationEditDialog {
+  private readonly applicationFormRoot =
+    viewChild.required<ElementRef<HTMLElement>>('applicationFormRoot');
+  private readonly submitForm = injectFormSubmission();
+  readonly sessionBoundInvalid = computed(() =>
+    isSubmittedInvalid(this.applicationForm.sessionBound),
+  );
+  readonly saving = computed(() => this.applicationForm().submitting());
   //#if (IncludeLocalization)
   private readonly transloco = inject(TranslocoService);
   //#else
   protected readonly t = englishText(ENGLISH);
   //#endif
   readonly visible = model(false);
+  readonly scopesLoading = input(false);
+  readonly scopesError = input<string | null>(null);
+  readonly reloadScopes = output<void>();
   readonly loading = input(false);
-  readonly saving = input(false);
+  readonly editing = input(false);
+  readonly loadError = input<string | null>(null);
+  readonly retry = output<void>();
   readonly application = input<OpenApplicationOutputDto | null>(null);
   /** 可授予的 scope，由父页面从服务端取得：服务端能签发哪些 scope（含配置的下游 API）只有它知道。 */
   readonly scopes = input<OpenApplicationScopeOutputDto[]>([]);
-  readonly saved = output<CreateOpenApplicationInputDto | UpdateOpenApplicationInputDto>();
+  readonly saveAction =
+    input.required<
+      (dto: CreateOpenApplicationInputDto | UpdateOpenApplicationInputDto) => Observable<unknown>
+    >();
 
   // 标准 scope 用本地译名，其余（本服务与下游 API、机器 scope）用服务端给的展示名
   private readonly scopeOptions = computed(() =>
@@ -122,14 +155,23 @@ export class OpenApplicationEditDialog {
   protected readonly formModel = signal<OpenApplicationEditFormModel>(this.createEmptyModel());
   selectedTemplate = signal<OpenApplicationTemplate | null>(null);
 
-  isEditMode = computed(() => !!this.application());
+  isEditMode = computed(() => this.editing() || !!this.application());
   isTemplateLocked = computed(() => !!this.selectedTemplate() && !this.isEditMode());
   isConfidentialClient = computed(() => this.formModel().clientType === 'confidential');
   isServiceType = computed(() => this.formModel().applicationType === 'service');
+  readonly isServiceTemplate = computed(
+    () => this.isTemplateLocked() && this.selectedTemplate() === 'service',
+  );
 
   readonly applicationForm = form(this.formModel, (path) => {
     required(path.clientId, { when: () => !this.isEditMode() });
     disabled(path.clientId, { when: () => this.isEditMode() });
+    validate(path.homeUrl, (ctx) => {
+      const value = ctx.value();
+      return (!value && !ctx.valueOf(path.showInSwitcher)) || this.validHomeUrl(value)
+        ? null
+        : { kind: 'uri' };
+    });
     // 跨字段：Native / Public 客户端必须启用 PKCE。
     validate(path.requirements, (ctx) => {
       const requirements = ctx.value();
@@ -345,6 +387,30 @@ export class OpenApplicationEditDialog {
   }));
   //#endif
 
+  readonly availablePermissions = computed(() => {
+    const options = this.permissionOptions();
+    if (this.isServiceTemplate()) {
+      return options.filter(
+        (option) =>
+          option.value.startsWith('scp:') || serviceTemplatePermissions.includes(option.value),
+      );
+    }
+
+    // 目录已移除的 scope 仍可能出现在存量应用中。只有仍被选中的旧 scope 才能出现在编辑列表里。
+    const retiredScopes = this.formModel().permissions.filter(
+      (permission) =>
+        permission.startsWith('scp:') && !options.some((option) => option.value === permission),
+    );
+    return [
+      ...options,
+      ...retiredScopes.map((value) => ({
+        label: value.slice('scp:'.length),
+        value,
+        group: 'Scopes',
+      })),
+    ];
+  });
+
   /**
    * Select 触发器上的文本：不传 `itemToString` 会显示原始值（如 `native`）。写成箭头函数属性，
    * 传给 input 的引用须稳定。
@@ -366,9 +432,12 @@ export class OpenApplicationEditDialog {
         return;
       }
       if (application) {
+        this.applicationForm().reset();
         this.formModel.set({
           clientId: application.clientId,
           displayName: application.displayName ?? '',
+          homeUrl: application.homeUrl ?? '',
+          showInSwitcher: application.showInSwitcher ?? false,
           applicationType: application.applicationType,
           clientType: application.clientType,
           redirectUris: [...application.redirectUris],
@@ -379,6 +448,7 @@ export class OpenApplicationEditDialog {
           sessionBound: application.sessionBound,
         });
       } else {
+        this.applicationForm().reset();
         this.formModel.set(this.createEmptyModel());
       }
     });
@@ -388,6 +458,8 @@ export class OpenApplicationEditDialog {
     return {
       clientId: '',
       displayName: '',
+      homeUrl: '',
+      showInSwitcher: false,
       applicationType: 'web',
       clientType: 'public',
       redirectUris: [],
@@ -400,6 +472,7 @@ export class OpenApplicationEditDialog {
   }
 
   applyTemplate(template: OpenApplicationTemplate | null | undefined) {
+    this.applicationForm().markAsDirty();
     if (!template) {
       this.selectedTemplate.set(null);
       return;
@@ -416,6 +489,7 @@ export class OpenApplicationEditDialog {
         displayName: model.displayName || 'My Desktop App',
         //#endif
         applicationType: 'native',
+        showInSwitcher: false,
         clientType: 'public',
         redirectUris: ['my-desktop-app://oauth/callback'],
         postLogoutRedirectUris: ['my-desktop-app://oauth/logout-callback'],
@@ -431,10 +505,11 @@ export class OpenApplicationEditDialog {
       this.formModel.update((model) => ({
         ...model,
         applicationType: 'service',
+        showInSwitcher: false,
         clientType: 'confidential',
         redirectUris: [],
         postLogoutRedirectUris: [],
-        permissions: ['ept:token', 'gt:client_credentials'],
+        permissions: [...serviceTemplatePermissions],
         requirements: [],
         sessionBound: false,
       }));
@@ -451,21 +526,68 @@ export class OpenApplicationEditDialog {
     }));
   }
 
+  private validHomeUrl(value: string): boolean {
+    if (!/^https?:\/\//i.test(value) || value.length > 2048 || /\s/.test(value)) return false;
+    try {
+      const url = new URL(value);
+      return (
+        url.protocol === 'https:' ||
+        (isDevMode() &&
+          url.protocol === 'http:' &&
+          (url.hostname === 'localhost' ||
+            url.hostname === '[::1]' ||
+            /^127(?:\.\d{1,3}){3}$/.test(url.hostname)))
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  /** 建议值只补空列表；管理员登记或修改过的回调始终保留。 */
+  suggestCallbacks(): void {
+    const model = this.formModel();
+    if (model.applicationType !== 'web' || !this.validHomeUrl(model.homeUrl)) return;
+    const home = new URL(model.homeUrl);
+    home.search = '';
+    home.hash = '';
+    const base = home.href.replace(/\/$/, '');
+    this.formModel.update((value) => ({
+      ...value,
+      redirectUris: value.redirectUris.length ? value.redirectUris : [`${base}/api/v1/auth/signin`],
+      postLogoutRedirectUris: value.postLogoutRedirectUris.length
+        ? value.postLogoutRedirectUris
+        : [`${base}/api/v1/auth/signout`],
+    }));
+  }
+
+  setShowInSwitcher(checked: boolean): void {
+    this.applicationForm().markAsDirty();
+    this.formModel.update((value) => ({ ...value, showInSwitcher: checked }));
+    this.applicationForm.homeUrl().markAsTouched();
+  }
+
   // hlm-switch 为 CVA（checked 非 ModelSignal），Signal Forms 的 [formField] 不适配；
   // 直接以 [checked]/(checkedChange) 回写模型信号。
   setSessionBound(checked: boolean): void {
+    this.applicationForm().markAsDirty();
     this.formModel.update((model) => ({ ...model, sessionBound: checked }));
     this.applicationForm.sessionBound().markAsTouched();
   }
 
   onApplicationTypeChange(value: OpenApplicationType | null | undefined) {
+    this.applicationForm().markAsDirty();
     if (!value) {
       return;
     }
-    this.formModel.update((model) => ({ ...model, applicationType: value }));
+    this.formModel.update((model) => ({
+      ...model,
+      applicationType: value,
+      showInSwitcher: value === 'web' && model.showInSwitcher,
+    }));
   }
 
   onClientTypeSelect(clientType: OpenApplicationClientType | null | undefined) {
+    this.applicationForm().markAsDirty();
     if (!clientType) {
       return;
     }
@@ -480,6 +602,7 @@ export class OpenApplicationEditDialog {
   }
 
   addRedirectUri(uri: string) {
+    this.applicationForm().markAsDirty();
     this.formModel.update((model) => ({
       ...model,
       redirectUris: model.redirectUris.includes(uri)
@@ -489,6 +612,7 @@ export class OpenApplicationEditDialog {
   }
 
   addPostLogoutRedirectUri(uri: string) {
+    this.applicationForm().markAsDirty();
     this.formModel.update((model) => ({
       ...model,
       postLogoutRedirectUris: model.postLogoutRedirectUris.includes(uri)
@@ -498,6 +622,7 @@ export class OpenApplicationEditDialog {
   }
 
   removeRedirectUri(uri: string) {
+    this.applicationForm().markAsDirty();
     this.formModel.update((model) => ({
       ...model,
       redirectUris: model.redirectUris.filter((item) => item !== uri),
@@ -505,6 +630,7 @@ export class OpenApplicationEditDialog {
   }
 
   removePostLogoutRedirectUri(uri: string) {
+    this.applicationForm().markAsDirty();
     this.formModel.update((model) => ({
       ...model,
       postLogoutRedirectUris: model.postLogoutRedirectUris.filter((item) => item !== uri),
@@ -525,40 +651,58 @@ export class OpenApplicationEditDialog {
     this.selectedTemplate.set(null);
   }
 
-  save() {
-    if (this.applicationForm().invalid()) {
-      this.applicationForm().markAsTouched();
-      return;
-    }
+  async save(): Promise<void> {
+    if (this.loading() || this.loadError() || this.scopesLoading() || this.scopesError()) return;
+    this.formModel.update((value) => ({
+      ...value,
+      clientId: value.clientId.trim(),
+      displayName: value.displayName.trim(),
+    }));
+    await this.submitForm(
+      this.applicationForm,
+      this.applicationFormRoot().nativeElement,
+      async () => {
+        const model = this.formModel();
+        // 校验已保证非服务类型时有值；机器客户端没有用户会话，固定为否
+        const sessionBound =
+          model.applicationType === 'service' ? false : model.sessionBound === true;
+        if (this.isEditMode()) {
+          await firstValueFrom(
+            this.saveAction()({
+              displayName: model.displayName,
+              homeUrl: model.homeUrl,
+              showInSwitcher: model.applicationType === 'web' && model.showInSwitcher,
+              applicationType: model.applicationType,
+              clientType: model.clientType,
+              redirectUris: model.redirectUris,
+              postLogoutRedirectUris: model.postLogoutRedirectUris,
+              permissions: model.permissions,
+              requirements: model.requirements,
+              sessionBound,
+            }),
+            { defaultValue: undefined },
+          );
+          return;
+        }
 
-    const model = this.formModel();
-    // 校验已保证非服务类型时有值；机器客户端没有用户会话，固定为否
-    const sessionBound = model.applicationType === 'service' ? false : model.sessionBound === true;
-    if (this.isEditMode()) {
-      this.saved.emit({
-        displayName: model.displayName,
-        applicationType: model.applicationType,
-        clientType: model.clientType,
-        redirectUris: model.redirectUris,
-        postLogoutRedirectUris: model.postLogoutRedirectUris,
-        permissions: model.permissions,
-        requirements: model.requirements,
-        sessionBound,
-      });
-      return;
-    }
-
-    this.saved.emit({
-      clientId: model.clientId.trim(),
-      displayName: model.displayName,
-      applicationType: model.applicationType,
-      clientType: model.clientType,
-      redirectUris: model.redirectUris,
-      postLogoutRedirectUris: model.postLogoutRedirectUris,
-      permissions: model.permissions,
-      requirements: model.requirements,
-      sessionBound,
-    });
+        await firstValueFrom(
+          this.saveAction()({
+            clientId: model.clientId.trim(),
+            displayName: model.displayName,
+            homeUrl: model.homeUrl,
+            showInSwitcher: model.applicationType === 'web' && model.showInSwitcher,
+            applicationType: model.applicationType,
+            clientType: model.clientType,
+            redirectUris: model.redirectUris,
+            postLogoutRedirectUris: model.postLogoutRedirectUris,
+            permissions: model.permissions,
+            requirements: model.requirements,
+            sessionBound,
+          }),
+          { defaultValue: undefined },
+        );
+      },
+    );
   }
 
   private ensurePkce(requirements: string[]) {
@@ -569,12 +713,20 @@ export class OpenApplicationEditDialog {
 
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
+  'app.startup.loading': 'Loading...',
+  'common.retry': 'Retry',
   'openApp.dialog.editHeader': 'Edit open application',
   'openApp.dialog.createHeader': 'New open application',
   'openApp.dialog.description': "Configure the client's identity, type, and OAuth capabilities.",
   'openApp.dialog.loading': 'Loading open application...',
   'openApp.field.template': 'Application template',
   'openApp.field.templatePlaceholder': 'Select a template to quickly fill in',
+  'openApp.field.homeUrl': 'Home URL',
+  'openApp.homeUrl.hint':
+    'Absolute HTTPS URL. Development allows HTTP loopback addresses. Empty callback lists are prefilled as suggestions.',
+  'openApp.homeUrl.invalid':
+    'Enter an absolute HTTPS URL (HTTP loopback is allowed in development).',
+  'openApp.field.showInSwitcher': 'Show in system switcher',
   'openApp.field.displayName': 'Application name',
   'openApp.field.displayNamePlaceholder': 'e.g. My Desktop App',
   'openApp.field.clientId': 'Client ID',

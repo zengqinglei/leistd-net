@@ -1,3 +1,7 @@
+#if (TenantWorkspace && RemoteTokenAuth)
+using CompanyName.ProjectName.Domain.Tenants.Abstractions;
+using CompanyName.ProjectName.Infrastructure.Workspaces;
+#endif
 using Leistd.Authorization.EntityFrameworkCore;
 #if (IncludeOperationRecords)
 using Leistd.OperationRecords.EntityFrameworkCore;
@@ -28,14 +32,29 @@ using Role = CompanyName.ProjectName.Domain.Users.Entities.Role;
 using Leistd.MultiTenancy;
 #if (RemoteTokenAuth && IncludeMultiTenancy)
 using Leistd.MultiTenancy.ServiceClient;
+#endif
+#if (RemoteTokenAuth)
+using CompanyName.ProjectName.Domain.Users.Abstractions;
+using CompanyName.ProjectName.Infrastructure.AccountPreferences;
+using CompanyName.ProjectName.Infrastructure.Systems;
+using CompanyName.ProjectName.Infrastructure.Users;
+using CompanyName.ProjectName.Domain.Systems.Abstractions;
 using Leistd.ServiceClient.OAuth;
 using Leistd.ServiceClient.OAuth.Options;
+using Leistd.ServiceClient.Refit;
+using Microsoft.Extensions.Http.Resilience;
+#endif
+#if (RemoteTokenAuth && !LocalIdentity)
+using Microsoft.Extensions.Options;
 #endif
 #if (LocalIdentity && IncludeMultiTenancy)
 using CompanyName.ProjectName.Infrastructure.TenantConnections.Provider;
 #endif
 #if (IncludeNotifications)
 using Leistd.Notifications.EntityFrameworkCore;
+#endif
+#if (IncludeWebhooks)
+using Leistd.Webhooks.EntityFrameworkCore;
 #endif
 
 #if (LocalIdentity)
@@ -45,6 +64,9 @@ using CompanyName.ProjectName.Domain.Shared.Security.PasswordHash;
 using Leistd.Security.OneTimeCodes;
 #endif
 #if (LocalIdentity)
+using CompanyName.ProjectName.Domain.Auth.Passkeys;
+using CompanyName.ProjectName.Infrastructure.Auth.Passkeys;
+using Microsoft.Extensions.Options;
 using CompanyName.ProjectName.Infrastructure.Shared.Security.PasswordHash;
 using Microsoft.AspNetCore.Identity;
 #endif
@@ -60,6 +82,10 @@ using StackExchange.Redis;
 using Leistd.Auditing.EntityFrameworkCore.Interceptors;
 #endif
 using Leistd.Data.Connections;
+
+#if (IncludeDistributedEvents)
+using Leistd.EventBus.EntityFrameworkCore;
+#endif
 
 namespace CompanyName.ProjectName.Infrastructure;
 
@@ -80,6 +106,10 @@ public static class DependencyInjection
 
         services.AddSingleton<InfrastructureRegistrationMarker>();
         services.AddPersistenceServices(configuration);
+#if (RemoteTokenAuth)
+        // 账户偏好只在 API 里用到，迁移作业不注册：它没有用户请求，也不该被偏好客户端的启动校验拦住
+        AddIdentityAccountPreferences(services, configuration);
+#endif
 
 #if (LocalIdentity && IncludeMultiTenancy)
         // 开通失败的数据库错误翻译：SQLSTATE 表是 PostgreSQL 方言，属本项目的技术适配。
@@ -91,6 +121,17 @@ public static class DependencyInjection
         services.AddNotificationsEfCore<MyProjectDbContext>();
         // 旧通知的保留期清理（默认开启：已读 90 天、未读 365 天，配置节 Leistd:Notifications:Retention）
         services.AddNotificationRetention<MyProjectDbContext>();
+#endif
+#if (IncludeDistributedEvents)
+        services.AddDistributedEventBusEfCore<MyProjectDbContext>();
+        services.AddDistributedEventRetention<MyProjectDbContext>();
+#endif
+#if (IncludeWebhooks)
+        // 出站 Webhook：发布器与订阅存储、提交后立即投递与兜底扫描（集群任务 webhooks.dispatch）、投递统计。
+        // 签名密钥用 Data Protection 加密落库，各副本须共享密钥环
+        services.AddWebhooksEfCore<MyProjectDbContext>();
+        // 事件、投递与尝试记录的保留期清理（默认开启、保留 62 天，配置节 Leistd:Webhooks:Retention）
+        services.AddWebhookRetention<MyProjectDbContext>();
 #endif
         services.AddPermissionAuthorizationEfCore<MyProjectDbContext>();
         services.AddSettingsEfCore<MyProjectDbContext>();
@@ -114,6 +155,10 @@ public static class DependencyInjection
             .ValidateOnStart();
         services.TryAddTransient<IPasswordHasher<object>, PasswordHasher<object>>();
         services.TryAddTransient<IPasswordHasher, IdentityPasswordHasher>();
+        // 通行密钥的依赖方是部署值：不配时功能不可用、照常启动；配了就在启动期校验 RP ID 与来源对得上
+        services.AddOptions<PasskeyOptions>().BindConfiguration(PasskeyOptions.SectionName).ValidateOnStart();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<PasskeyOptions>, PasskeyOptionsValidator>());
+        services.TryAddSingleton<IPasskeyProtocol, Fido2PasskeyProtocol>();
 #endif
 #if (Email)
         services.AddVerificationCodeDigest();
@@ -203,7 +248,7 @@ public static class DependencyInjection
         // 远端存储由框架提供，回源 Identity 经 MapTenantConnections 暴露的机器端点（配置节 Leistd:ServiceClients:Identity）。
         services.AddRemoteTenantConnectionResolution();
         var identityClient = services.AddRemoteTenantConnectionStore("Identity");
-        if (configuration.GetSection(ServiceAuthenticationOptions.SectionName).Exists())
+        if (HasServiceAuthentication(configuration))
         {
             services.AddServiceAuthentication();
             identityClient.AddClientCredentials();
@@ -223,14 +268,27 @@ public static class DependencyInjection
             // 控制面不继承 BaseDbContext，必须显式挂载修改和删除审计拦截器。
             options.AddInterceptors(sp.GetRequiredService<AuditSaveChangesInterceptor>());
 
-            options.UseNpgsql(RequireConnection(configuration.GetControlPlaneConnectionString()), npgsql =>
+            var creationContext = DbContextCreationContext.Current;
+            void ConfigureNpgsql(NpgsqlDbContextOptionsBuilder npgsql) =>
                 npgsql.MigrationsHistoryTable(
-                    DatabaseSchema.ControlMigrationsHistoryTable, DatabaseSchema.Name));
+                    DatabaseSchema.ControlMigrationsHistoryTable, DatabaseSchema.Name);
+
+            if (creationContext?.ExistingConnection is NpgsqlConnection existingConnection)
+            {
+                options.UseNpgsql(existingConnection, ConfigureNpgsql);
+            }
+            else
+            {
+                options.UseNpgsql(
+                    RequireConnection(creationContext?.ConnectionString
+                        ?? configuration.GetControlPlaneConnectionString()),
+                    ConfigureNpgsql);
+            }
         });
 #endif
 
 #if (OpenIddictServer)
-        // OIDC 与控制面同库同 schema，但使用独立迁移历史。
+        // OIDC 与控制面同库同 schema，使用独立迁移历史；EF 存储直接注入，不经 Provider 加入工作单元事务。
         // 动态注入的 OIDC 实体不在快照中，因此只在此处抑制模型差异警告。
         services.AddDbContext<OpenIddictDbContext>(options =>
         {
@@ -288,7 +346,11 @@ public static class DependencyInjection
             .AddRepository<Role, EfCoreRoleRepository>());
 #if (LocalIdentity && IncludeMultiTenancy)
         // 控制面上下文的租户注册表经自己的 Store 访问，不需要仓储。
+#if (TenantWorkspace)
+        services.AddDddDbContext<IdentityControlDbContext>(options => options.AddDefaultRepositories());
+#else
         services.AddDddDbContext<IdentityControlDbContext>();
+#endif
 #endif
 #if (OpenIddictServer)
         // OpenIddict 自有实体不是 Leistd 实体，只登记。
@@ -302,4 +364,71 @@ public static class DependencyInjection
     private sealed class InfrastructureRegistrationMarker;
 
     private sealed class PersistenceRegistrationMarker;
+#if (RemoteTokenAuth)
+
+    private static bool HasServiceAuthentication(IConfiguration configuration)
+        => configuration.GetSection(ServiceAuthenticationOptions.SectionName).Exists();
+
+    /// <summary>账户偏好归 Identity：读用本服务的机器身份（给收件人产出文本时没有用户令牌），写用 Token Exchange 代表本人。</summary>
+    /// <remarks>
+    /// 两个命名客户端共用 <c>Leistd:ServiceClients:Identity</c> 的地址：读取的 scope 与租户回源同节，
+    /// 写入的 Audience 与 Scope 在其下的 <c>TokenExchange</c>。每个命名客户端只挂一种认证。
+    /// 两个都挂标准弹性管道，取得超时与熔断；写入关掉重试，不重放 PATCH，失败时前端提示未能确认保存，由下次读取对齐。
+    /// </remarks>
+    private static void AddIdentityAccountPreferences(IServiceCollection services, IConfiguration configuration)
+    {
+        const string identitySection = "Leistd:ServiceClients:Identity";
+
+        services.AddOptions<AccountPreferencesClientOptions>()
+            .BindConfiguration(AccountPreferencesClientOptions.SectionName)
+            .ValidateOnStart();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<AccountPreferencesClientOptions>, AccountPreferencesClientOptionsValidator>());
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<IdentityAccountPreferenceCache>();
+        services.TryAddTransient<IIdentityAccountPreferences, IdentityAccountPreferences>();
+
+        var read = services.AddRefitServiceClient<IIdentityAccountPreferencesReadApi, IdentityAccountPreferencesReadClientOptions>(
+            "IdentityAccountPreferences", configSectionPath: identitySection);
+        var write = services.AddRefitServiceClient<IIdentityAccountPreferencesWriteApi, IdentityAccountPreferencesWriteClientOptions>(
+            "IdentityAccountPreferencesUser", configSectionPath: identitySection);
+        // 先挂、在外层：时限要包住 Token Exchange 取令牌，Identity 卡在签发阶段也按超时结束
+        write.AddStandardResilienceHandler(options => options.Retry.DisableForUnsafeHttpMethods());
+        // 工作负载身份与租户回源共用一份（重复注册幂等）；测试宿主不配置时不挂认证处理器
+        if (HasServiceAuthentication(configuration))
+        {
+            services.AddServiceAuthentication();
+            read.AddClientCredentials(configSectionPath: identitySection);
+            write.AddTokenExchange(configSectionPath: $"{identitySection}:TokenExchange");
+        }
+
+        read.AddStandardResilienceHandler();
+        services.AddHybridCache();
+        services.TryAddTransient<IIdentitySystemDirectory, IdentitySystemDirectory>();
+        var systems = services.AddRefitServiceClient<IIdentitySystemsApi, IdentitySystemsClientOptions>(
+            "IdentitySystems", configSectionPath: identitySection);
+        if (HasServiceAuthentication(configuration)) systems.AddClientCredentials(configSectionPath: identitySection);
+        systems.AddStandardResilienceHandler();
+        services.TryAddTransient<IIdentityAdministrator, IdentityAdministrator>();
+        var administrators = services.AddRefitServiceClient<IIdentityAdministratorsApi, IdentityAdministratorsClientOptions>(
+            "IdentityAdministrators", configSectionPath: identitySection);
+        // 超时包含取机器令牌的时间，查询失败后由下次访问重新投影。
+        administrators.AddStandardResilienceHandler(options => options.Retry.ShouldHandle = _ => ValueTask.FromResult(false));
+        if (HasServiceAuthentication(configuration)) administrators.AddClientCredentials(configSectionPath: identitySection);
+#if (TenantWorkspace)
+        services.TryAddTransient<IIdentityWorkspaceDirectory,
+            IdentityWorkspaceDirectory>();
+        var workspace = services.AddRefitServiceClient<IIdentityWorkspacesApi,
+            IdentityWorkspacesClientOptions>("IdentityWorkspaces", configSectionPath: identitySection);
+        var tenant = services.AddRefitServiceClient<IWorkspaceTenantApi,
+            WorkspaceTenantsClientOptions>("WorkspaceTenants", configSectionPath: identitySection);
+        workspace.AddStandardResilienceHandler();
+        if (HasServiceAuthentication(configuration))
+        {
+            workspace.AddTokenExchange(configSectionPath: $"{identitySection}:TokenExchange");
+            tenant.AddClientCredentials(configSectionPath: identitySection);
+        }
+        tenant.AddStandardResilienceHandler();
+#endif
+    }
+#endif
 }

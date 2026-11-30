@@ -4,13 +4,18 @@
 <ng-container>
 <!--#endif-->
   <div class="flex flex-col gap-4">
-    <div
+    <app-table-loading
       class="@container rounded-xl border border-border overflow-hidden"
+      #loadingState="appTableLoading"
+      [loading]="loading()"
+      [hasRows]="users().length > 0"
+      [columns]="table.getVisibleLeafColumns().length"
+      [rowHeight]="53"
       [appTableFit]="tableViewport()"
       [appTableFitContent]="users()"
     >
       @defer {
-        <div hlmTableContainer class="w-full overflow-x-auto">
+        <div hlmTableContainer class="w-full overflow-x-auto" [attr.aria-busy]="loading()">
           <table hlmTable class="w-full">
             <thead hlmTHead class="bg-muted sticky top-0 z-10">
               @for (headerGroup of table.getHeaderGroups(); track headerGroup.id) {
@@ -39,13 +44,17 @@
                         @default {
                           <!-- 表头与展开详情取同一份列标签；能排序的列由排序按钮承载标签 -->
                           @if (header.column.getCanSort()) {
+                            <!-- ghost sm 的起始 padding 为 2.5 spacing，另有 1px 透明边框；一并抵消，与单元格对齐。 -->
                             <button
+                              hlmBtn
+                              variant="ghost"
+                              size="sm"
                               type="button"
-                              class="flex items-center gap-1 whitespace-nowrap hover:text-foreground transition-colors pointer-coarse:min-h-11"
+                              class="-ms-[calc(--spacing(2.5)+1px)]"
                               (click)="toggleSort(header.column.id)"
                             >
                               {{ t(columnLabelKeys[header.column.id]) }}
-                              <ng-icon [name]="sortIcon(header.column.id)" class="text-sm" />
+                              <ng-icon [name]="sortIcon(header.column.id)" />
                             </button>
                           } @else {
                             <span class="whitespace-nowrap">{{
@@ -60,18 +69,9 @@
               }
             </thead>
 
-            <tbody hlmTBody>
-              @if (loading()) {
-                <tr hlmTr>
-                  <td
-                    hlmTd
-                    [attr.colspan]="table.getVisibleLeafColumns().length"
-                    class="h-32 text-center"
-                  >
-                    <hlm-spinner class="mx-auto" />
-                    <span class="sr-only">Loading</span>
-                  </td>
-                </tr>
+            <tbody hlmTBody appTableLoadingBody>
+              @if (loadingState.initialLoading()) {
+                <ng-container [ngTemplateOutlet]="loadingState.skeleton() ?? null" />
               } @else {
                 @for (row of table.getRowModel().rows; track row.original.id) {
                   <tr
@@ -130,9 +130,22 @@
                                 }}</span>
                               </hlm-avatar>
                               <div class="min-w-0 flex flex-col">
-                                <span class="text-foreground text-sm font-medium truncate">
-                                  {{ row.original.displayName || row.original.username }}
-                                </span>
+                                <!--#if (TenantWorkspace)-->
+                                <div class="flex min-w-0 items-center gap-1.5">
+                                  <span class="text-foreground text-sm font-medium truncate">{{
+                                    row.original.displayName || row.original.username
+                                  }}</span>
+                                  @if (row.original.homeUserId) {
+                                    <span hlmBadge variant="secondary" class="shrink-0">{{
+                                      t('users.platformBadge')
+                                    }}</span>
+                                  }
+                                </div>
+                                <!--#else-->
+                                <span class="text-foreground text-sm font-medium truncate">{{
+                                  row.original.displayName || row.original.username
+                                }}</span>
+                                <!--#endif-->
                                 <span class="text-xs text-muted-foreground truncate">{{
                                   row.original.username
                                 }}</span>
@@ -141,10 +154,10 @@
                           }
                           @case ('actions') {
                             <!-- 操作列（7 项 > 3）：桌面端显示 2 个高频操作 + … 溢出菜单；<sm 全部收进菜单省列宽。
-                               规则见 docs/standards/frontend-lists.md §2。 -->
+                             规则见 docs/standards/frontend-lists.md §2。 -->
                             <div class="flex items-center justify-end gap-0.5">
                               <!-- 内置超管行（他人查看）：行内按钮置灰。禁用按钮收不到悬停与焦点，
-                                 原因提示挂在外层（Spartan 官方做法），外层此时可聚焦供键盘查看；读屏经 aria-describedby 读到。 -->
+                               原因提示挂在外层（Spartan 官方做法），外层此时可聚焦供键盘查看；读屏经 aria-describedby 读到。 -->
                               @if (isOtherSuperAdmin(row.original)) {
                                 <span
                                   [id]="'user-super-admin-inline-' + row.original.id"
@@ -154,7 +167,7 @@
                                 >
                               }
                               <!--#if (LocalIdentity)-->
-                              @if (canUpdate()) {
+                              @if (canUpdate() && !isPlatformAccount(row.original)) {
                                 <span
                                   class="hidden sm:inline-flex"
                                   [hlmTooltip]="t('users.tooltip.superAdminNoManage')"
@@ -209,12 +222,7 @@
                               @if (hasRowActions()) {
                                 <!-- 菜单里只剩行内按钮的窄屏副本时，桌面端不显示触发器，免得点开为空。 -->
                                 <button
-                                  [disabled]="
-                                    deletingId() === row.original.id ||
-                                    activationId() === row.original.id ||
-                                    unlockingId() === row.original.id ||
-                                    resettingTwoFactorId() === row.original.id
-                                  "
+                                  [disabled]="resettingTwoFactorId() === row.original.id"
                                   hlmBtn
                                   variant="ghost"
                                   size="icon-sm"
@@ -224,12 +232,7 @@
                                   [attr.aria-label]="t('common.actions')"
                                   [hlmDropdownMenuTrigger]="rowMenu"
                                 >
-                                  @if (
-                                    deletingId() === row.original.id ||
-                                    activationId() === row.original.id ||
-                                    unlockingId() === row.original.id ||
-                                    resettingTwoFactorId() === row.original.id
-                                  ) {
+                                  @if (resettingTwoFactorId() === row.original.id) {
                                     <hlm-spinner class="text-base" />
                                   } @else {
                                     <ng-icon name="lucideEllipsis" />
@@ -250,7 +253,7 @@
                                   }
                                   <hlm-dropdown-menu-group>
                                     <!--#if (LocalIdentity)-->
-                                    @if (canUpdate()) {
+                                    @if (canUpdate() && !isPlatformAccount(row.original)) {
                                       <button
                                         hlmDropdownMenuItem
                                         class="sm:hidden"
@@ -277,7 +280,7 @@
                                     }
                                     <!--#if (LocalIdentity)-->
                                     <!-- 重置密码走 Users.Update 策略，与编辑同权限裁剪，避免制造必然 403 的入口。 -->
-                                    @if (canUpdate()) {
+                                    @if (canUpdate() && !isPlatformAccount(row.original)) {
                                       <button
                                         hlmDropdownMenuItem
                                         [disabled]="isOtherSuperAdmin(row.original)"
@@ -288,22 +291,26 @@
                                         {{ t('users.tooltip.resetPassword') }}
                                       </button>
                                     }
-                                    @if (canUpdate() && row.original.isLockedOut) {
+                                    @if (
+                                      canUpdate() &&
+                                      !isPlatformAccount(row.original) &&
+                                      row.original.isLockedOut
+                                    ) {
                                       <button
-                                        [disabled]="unlockingId() !== null"
                                         hlmDropdownMenuItem
                                         data-testid="user-unlock"
                                         (click)="unlock.emit(row.original)"
                                       >
-                                        @if (unlockingId() === row.original.id) {
-                                          <hlm-spinner class="text-base" data-icon="inline-start" />
-                                        } @else {
-                                          <ng-icon name="lucideLockOpen" />
-                                        }
+                                        <ng-icon name="lucideLockOpen" />
+
                                         {{ t('users.tooltip.unlock') }}
                                       </button>
                                     }
-                                    @if (canUpdate() && row.original.isTwoFactorEnabled) {
+                                    @if (
+                                      canUpdate() &&
+                                      !isPlatformAccount(row.original) &&
+                                      row.original.isTwoFactorEnabled
+                                    ) {
                                       <!-- 本人行：会绕过个人设置里停用要的口令与验证码和组织的强制策略，服务端同样拒绝；置灰并就地说明 -->
                                       <button
                                         hlmDropdownMenuItem
@@ -343,9 +350,7 @@
                                       <button
                                         hlmDropdownMenuItem
                                         [disabled]="
-                                          activationId() !== null ||
-                                          isSuperAdmin(row.original) ||
-                                          isSelf(row.original)
+                                          isSuperAdmin(row.original) || isSelf(row.original)
                                         "
                                         [attr.aria-describedby]="
                                           isSelf(row.original)
@@ -354,17 +359,14 @@
                                         "
                                         (click)="toggleActive.emit(row.original)"
                                       >
-                                        @if (activationId() === row.original.id) {
-                                          <hlm-spinner class="text-base" data-icon="inline-start" />
-                                        } @else {
-                                          <ng-icon
-                                            [name]="
-                                              row.original.isActive
-                                                ? 'lucideBan'
-                                                : 'lucideCircleCheck'
-                                            "
-                                          />
-                                        }
+                                        <ng-icon
+                                          [name]="
+                                            row.original.isActive
+                                              ? 'lucideBan'
+                                              : 'lucideCircleCheck'
+                                          "
+                                        />
+
                                         {{
                                           row.original.isActive
                                             ? t('users.tooltip.disable')
@@ -382,15 +384,13 @@
                                       }
                                     }
                                   </hlm-dropdown-menu-group>
-                                  @if (canDelete()) {
+                                  @if (canDelete() && !isPlatformAccount(row.original)) {
                                     <hlm-dropdown-menu-separator />
                                     <button
                                       hlmDropdownMenuItem
                                       variant="destructive"
                                       [disabled]="
-                                        deletingId() !== null ||
-                                        isSuperAdmin(row.original) ||
-                                        isSelf(row.original)
+                                        isSuperAdmin(row.original) || isSelf(row.original)
                                       "
                                       [attr.aria-describedby]="
                                         isSelf(row.original)
@@ -399,11 +399,8 @@
                                       "
                                       (click)="delete.emit(row.original)"
                                     >
-                                      @if (deletingId() === row.original.id) {
-                                        <hlm-spinner class="text-base" data-icon="inline-start" />
-                                      } @else {
-                                        <ng-icon name="lucideTrash2" />
-                                      }
+                                      <ng-icon name="lucideTrash2" />
+
                                       {{ t('common.delete') }}
                                     </button>
                                     @if (isSelf(row.original)) {
@@ -416,6 +413,13 @@
                                       </p>
                                     }
                                   }
+                                  <!--#if (TenantWorkspace)-->
+                                  @if (row.original.homeUserId) {
+                                    <p class="px-1.5 pb-1 text-xs text-muted-foreground">
+                                      {{ t('users.platformReason') }}
+                                    </p>
+                                  }
+                                  <!--#endif-->
                                 </hlm-dropdown-menu>
                               </ng-template>
                             </div>
@@ -466,9 +470,18 @@
                           @if (foldLevel() === 'mobile') {
                             <dt class="text-muted-foreground">{{ t('users.table.colUser') }}</dt>
                             <dd class="min-w-0" data-testid="user-detail-identity">
-                              <span class="block font-medium wrap-anywhere">{{
-                                row.original.displayName || row.original.username
-                              }}</span>
+                              <div class="flex min-w-0 items-center gap-1.5">
+                                <span class="font-medium wrap-anywhere">{{
+                                  row.original.displayName || row.original.username
+                                }}</span>
+                                <!--#if (TenantWorkspace)-->
+                                @if (row.original.homeUserId) {
+                                  <span hlmBadge variant="secondary" class="shrink-0">{{
+                                    t('users.platformBadge')
+                                  }}</span>
+                                }
+                                <!--#endif-->
+                              </div>
                               <span class="text-muted-foreground block text-xs wrap-anywhere">{{
                                 row.original.username
                               }}</span>
@@ -498,44 +511,49 @@
                       [attr.colspan]="table.getVisibleLeafColumns().length"
                       class="!p-0 !border-0"
                     >
-                      <div
-                        class="flex h-64 flex-col items-center justify-center gap-2 text-muted-foreground"
-                      >
-                        <!-- 加载失败与"暂无数据"分开表达：说出原因并给重试，不让人误以为确实没有数据。 -->
-                        @if (loadError(); as error) {
-                          <ng-icon name="lucideCircleAlert" class="text-5xl opacity-30" />
-                          <p class="text-base font-medium" role="alert">
-                            {{ t('common.loadFailed') }}
-                          </p>
-                          <p class="text-sm opacity-70">{{ error }}</p>
-                          <button
-                            hlmBtn
-                            variant="outline"
-                            data-testid="table-retry"
-                            (click)="retry.emit()"
-                          >
-                            {{ t('common.retry') }}
-                          </button>
-                        } @else {
-                          <ng-icon
-                            [name]="filtered() ? 'lucideSearchX' : 'lucideUsers'"
-                            class="text-5xl opacity-30"
-                          />
-                          @if (filtered()) {
-                            <p class="text-base font-medium">
-                              {{ t('users.table.emptyFilteredTitle') }}
+                      <div hlmEmpty class="min-h-64">
+                        <div hlmEmptyHeader>
+                          <!-- 加载失败与"暂无数据"分开表达：说出原因并给重试，不让人误以为确实没有数据。 -->
+                          @if (loadError(); as error) {
+                            <div hlmEmptyMedia variant="icon">
+                              <ng-icon name="lucideCircleAlert" />
+                            </div>
+                            <p hlmEmptyTitle role="alert">
+                              {{ t('common.loadFailed') }}
                             </p>
-                            <p class="text-sm opacity-70">
-                              {{ t('users.table.emptyFilteredHint') }}
-                            </p>
+                            <p hlmEmptyDescription>{{ error }}</p>
                           } @else {
-                            <p class="text-base font-medium">
-                              {{ t('users.table.emptyTitle') }}
-                            </p>
-                            <p class="text-sm opacity-70">
-                              {{ t('users.table.emptyHint') }}
-                            </p>
+                            <div hlmEmptyMedia variant="icon">
+                              <ng-icon [name]="filtered() ? 'lucideSearchX' : 'lucideUsers'" />
+                            </div>
+                            @if (filtered()) {
+                              <p hlmEmptyTitle>
+                                {{ t('users.table.emptyFilteredTitle') }}
+                              </p>
+                              <p hlmEmptyDescription>
+                                {{ t('users.table.emptyFilteredHint') }}
+                              </p>
+                            } @else {
+                              <p hlmEmptyTitle>
+                                {{ t('users.table.emptyTitle') }}
+                              </p>
+                              <p hlmEmptyDescription>
+                                {{ t('users.table.emptyHint') }}
+                              </p>
+                            }
                           }
+                        </div>
+                        @if (loadError()) {
+                          <div hlmEmptyContent>
+                            <button
+                              hlmBtn
+                              variant="outline"
+                              data-testid="table-retry"
+                              (click)="retry.emit()"
+                            >
+                              {{ t('common.retry') }}
+                            </button>
+                          </div>
                         }
                       </div>
                     </td>
@@ -552,7 +570,7 @@
               <span
                 class="text-sm"
                 [class]="mode === 'detail' ? 'block wrap-anywhere' : 'whitespace-nowrap'"
-                >{{ user.email }}</span
+                >{{ user.email || '-' }}</span
               >
             }
             @case ('roles') {
@@ -623,14 +641,11 @@
                 }
                 <!--#if (LocalIdentity)-->
                 @if (user.isLockedOut) {
-                  <span
-                    hlmBadge
-                    appStatusDot
-                    variant="destructive"
-                    tabindex="0"
-                    class="outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  <app-status-badge
                     data-testid="user-locked"
-                    [hlmTooltip]="
+                    variant="destructive"
+                    [label]="t('users.status.locked')"
+                    [reason]="
                       user.lockoutEnd
                         ? t('users.status.lockedUntil', {
                             time:
@@ -639,8 +654,7 @@
                           })
                         : t('users.status.lockedIndefinitely')
                     "
-                    >{{ t('users.status.locked') }}</span
-                  >
+                  />
                 }
                 <!-- 邮箱只标例外：已验证是常态不占列宽，未验证才提醒；窄容器里状态列只留主状态 -->
                 @if (!user.isEmailVerified) {
@@ -653,7 +667,7 @@
             }
             <!--#if (LocalIdentity)-->
             @case ('lastLoginTime') {
-              @if (!user.lastLoginTime) {
+              @if (!user.lastLoginTime || isPlatformAccount(user)) {
                 <span class="text-xs text-muted-foreground">-</span>
               } @else if (mode === 'detail') {
                 <span class="text-muted-foreground">{{
@@ -696,7 +710,7 @@
           }
         </ng-template>
       }
-    </div>
+    </app-table-loading>
 
     <!-- 分页栏独立于表格卡片，置于其下方。 -->
     @if (totalCount() > 0) {

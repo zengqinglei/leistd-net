@@ -91,6 +91,10 @@ public static class OperationRecordActions
     /// <summary>设置变更。作用域（宿主／租户／用户）随目标标识带出。</summary>
     public const string SettingChanged = "setting.changed";
 
+    /// <summary>清除了某一层的设置值，读取回落到下一层。作用域随目标标识带出。</summary>
+    /// <remarks>清除会删掉这一层的值所在的行，与写入是两种动作，操作记录分开记。</remarks>
+    public const string SettingCleared = "setting.cleared";
+
 #if (LocalIdentity && Email)
     /// <summary>用当前发信参数发送了一封测试邮件。</summary>
     /// <remarks>
@@ -112,6 +116,47 @@ public static class OperationRecordActions
 
     /// <summary>重置开放应用的密钥：旧密钥立即失效。</summary>
     public const string OpenApplicationSecretReset = "open-application.secret-reset";
+
+#endif
+#if (IncludeDistributedEvents)
+    /// <summary>重投死信。</summary>
+    public const string DistributedEventRedelivered = "distributed-event.redelivered";
+
+    /// <summary>重放收件箱。</summary>
+    public const string DistributedEventReplayed = "distributed-event.replayed";
+
+    /// <summary>重新解码拒收。</summary>
+    public const string DistributedEventRedecoded = "distributed-event.redecoded";
+
+    /// <summary>转交拒收重新解码。</summary>
+    public const string DistributedEventRedecodeRequested = "distributed-event.redecode-requested";
+
+    /// <summary>丢弃拒收。</summary>
+    public const string DistributedEventDiscarded = "distributed-event.discarded";
+
+#endif
+#if (IncludeWebhooks)
+    /// <summary>新建 Webhook 订阅：外部地址从此开始收到所订阅的事件。</summary>
+    public const string WebhookSubscriptionCreated = "webhook-subscription.created";
+
+    /// <summary>修改 Webhook 订阅（名称、推送地址、事件类型、请求头）：改地址即改变数据发往哪里。</summary>
+    public const string WebhookSubscriptionUpdated = "webhook-subscription.updated";
+
+    /// <summary>删除 Webhook 订阅，连同它的投递记录。</summary>
+    public const string WebhookSubscriptionDeleted = "webhook-subscription.deleted";
+
+    /// <summary>轮换 Webhook 订阅的签名密钥：旧密钥在过渡期后失效。</summary>
+    public const string WebhookSubscriptionSecretRotated = "webhook-subscription.secret-rotated";
+
+    /// <summary>启用 Webhook 订阅。</summary>
+    public const string WebhookSubscriptionEnabled = "webhook-subscription.enabled";
+
+    /// <summary>手动停用 Webhook 订阅：待投递的记录随之失败，停用期间的事件不补发。</summary>
+    public const string WebhookSubscriptionDisabled = "webhook-subscription.disabled";
+
+    /// <summary>投递链路自动停用了 Webhook 订阅（端点回 410 已注销，或连续失败超过时限），没有人工操作者。</summary>
+    /// <remarks>与账号锁定（<c>auth.locked-out</c>）同一写法：系统因失败改变了对象状态，按失败结果记，原因写在失败原因里。</remarks>
+    public const string WebhookSubscriptionAutoDisabled = "webhook-subscription.auto-disabled";
 
 #endif
     /// <summary>导出操作记录。<b>导出审计日志这件事本身要被审计</b>——谁把历史带走了是安全事件。</summary>
@@ -174,6 +219,18 @@ public static class OperationRecordActions
     /// <summary>用恢复码完成了登录第二步。</summary>
     /// <remarks>值得单独留痕：恢复码是手机不在身边时的后门，被别人用掉时本人和管理员都该看得到。</remarks>
     public const string AuthTwoFactorRecoveryCodeUsed = "auth.two-factor.recovery-code-used";
+
+    /// <summary>用户添加了一把通行密钥。</summary>
+    public const string AuthTwoFactorPasskeyAdded = "auth.two-factor.passkey-added";
+
+    /// <summary>用户删除了一把通行密钥。</summary>
+    public const string AuthTwoFactorPasskeyRemoved = "auth.two-factor.passkey-removed";
+
+    /// <summary>用户给一把通行密钥改了名。</summary>
+    public const string AuthTwoFactorPasskeyRenamed = "auth.two-factor.passkey-renamed";
+
+    /// <summary>用户指定了首选第二步方式。</summary>
+    public const string AuthTwoFactorPreferredMethodChanged = "auth.two-factor.preferred-method-changed";
 #if (Email)
 
     /// <summary>用户开启了邮箱验证码作为登录第二步。</summary>
@@ -251,6 +308,11 @@ public static class OperationRecordAuthorizations
 #if (RemoteTokenAuth || LocalIdentity)
     /// <summary>持有数据库部署权限的命令行作业（DbMigrator 的管理员引导、恢复与两步验证重置）。</summary>
     public const string DeploymentBootstrap = "DeploymentBootstrap";
+
+#if (RemoteTokenAuth)
+    /// <summary>Identity 确认的内置管理员资格。</summary>
+    public const string IdentityAdministrator = "IdentityAdministrator";
+#endif
 #endif
 #if (LocalIdentity)
 
@@ -269,5 +331,11 @@ public static class OperationRecordAuthorizations
     /// <summary>出示了发到账号已验证邮箱的验证码（忘记口令），此刻同样还没有主体。</summary>
     public const string EmailCodePresented = "EmailCodePresented";
 #endif
+#endif
+#if (IncludeWebhooks)
+
+    /// <summary>投递策略：端点回 410 即停用、连续失败超过 <c>Leistd:Webhooks:AutoDisableAfter</c> 即停用。</summary>
+    /// <remarks>自动停用由投递链路触发，没有主体，凭的是这条策略而不是哪个权限。</remarks>
+    public const string WebhookDeliveryPolicy = "WebhookDeliveryPolicy";
 #endif
 }

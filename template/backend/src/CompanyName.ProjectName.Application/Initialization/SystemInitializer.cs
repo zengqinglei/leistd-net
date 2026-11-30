@@ -1,4 +1,14 @@
 using CompanyName.ProjectName.Domain.Users.DomainServices;
+#if (LocalIdentity && IncludeMultiTenancy)
+using CompanyName.ProjectName.Application.Tenants.Options;
+using CompanyName.ProjectName.Application.Tenants.Dtos;
+using Leistd.MultiTenancy.Management;
+using Leistd.MultiTenancy.Management.Dtos;
+#if (TenantWorkspace)
+using CompanyName.ProjectName.Application.Tenants.AppServices;
+using Leistd.UnitOfWork;
+#endif
+#endif
 #if (LocalIdentity)
 #if (OpenIddictServer)
 using CompanyName.ProjectName.Application.Auth.OAuth;
@@ -43,6 +53,14 @@ public class SystemInitializer(
 #endif
 #if (LocalIdentity)
     IOptions<DefaultAdminOptions> adminOptions,
+#endif
+#if (LocalIdentity && IncludeMultiTenancy)
+    IOptions<DefaultTenantOptions> defaultTenantOptions,
+    ITenantManagementService tenantManagement,
+#if (TenantWorkspace)
+    ITenantStaffAppService tenantStaff,
+    IUnitOfWorkManager unitOfWorkManager,
+#endif
 #endif
     IDistributedLock distributedLock,
     ILogger<SystemInitializer> logger) : ISystemInitializer
@@ -92,6 +110,9 @@ public class SystemInitializer(
 
         var adminUser = await InitializeDefaultAdminAsync(cancellationToken);
         await AssignAdminRoleAsync(adminUser, adminRole, cancellationToken);
+#if (IncludeMultiTenancy)
+        await InitializeDefaultTenantAsync(adminUser, cancellationToken);
+#endif
 
 #if (OpenIddictServer)
         await InitializeOpenIddictAsync(cancellationToken);
@@ -109,6 +130,36 @@ public class SystemInitializer(
         roleDomainService.EnsureBuiltInRolesAsync("System administrator with all permissions", cancellationToken);
 
 #if (LocalIdentity)
+#if (IncludeMultiTenancy)
+    private async Task InitializeDefaultTenantAsync(User adminUser, CancellationToken cancellationToken)
+    {
+        var options = defaultTenantOptions.Value;
+        if (string.IsNullOrWhiteSpace(options.Name) || (await tenantManagement.GetPagedAsync(
+                new GetTenantPagedInputDto { Limit = 1 }, cancellationToken)).TotalCount > 0) return;
+        var tenant = await tenantManagement.CreateAsync(
+#if (TenantWorkspace)
+            new CreateTenantInputDto
+#else
+            new CreateTenantWithAdminInputDto
+#endif
+        {
+            Name = options.Name, DisplayName = options.DisplayName,
+#if (!TenantWorkspace)
+            AdminEmail = adminOptions.Value.Email,
+            AdminPassword = adminOptions.Value.Password ?? throw new InvalidOperationException("DefaultAdmin:Password is required to seed the default tenant administrator.")
+#endif
+        }, cancellationToken);
+#if (TenantWorkspace)
+        Guid roleId;
+        using (currentTenant.Change(tenant.Id, tenant.Name))
+        using (unitOfWorkManager.Begin(requiresNew: true))
+            roleId = (await roleDomainService.FindBuiltInAdminAsync(cancellationToken))!.Id;
+        await tenantStaff.GrantAsync(tenant.Id, new GrantTenantStaffInputDto
+        { HomeUserId = adminUser.Id, RoleIds = [roleId] }, cancellationToken);
+#endif
+    }
+#endif
+
     private async Task<User> InitializeDefaultAdminAsync(CancellationToken cancellationToken)
     {
         var options = adminOptions.Value;
@@ -170,8 +221,8 @@ public class SystemInitializer(
     /// <summary>在 Admin 角色尚未有过任何授予写入时，把宿主侧可用的全部权限授予它。</summary>
     /// <remarks>
     /// 授权版本为 0 表示从未写入授予，可覆盖角色已创建但播种中断的状态。
-    /// 首次播种后 Admin 按普通角色管理：权限可撤销，启动过程不会自动补回缺失权限。
-    /// 新增权限由管理员显式授予；宿主超级管理员负责避免权限管理被锁死。
+    /// 之后的版本新增的权限由 DbMigrator 每次施加迁移后补齐（Admin 只增不减，细分权限用自定义角色）；
+    /// 启动过程只做首次播种。
     /// </remarks>
     private async Task SeedAdminRolePermissionsAsync(Role adminRole, CancellationToken cancellationToken)
     {
@@ -184,7 +235,7 @@ public class SystemInitializer(
         if (granted is { } count)
         {
             logger.LogInformation(
-                "Seeded permission grants for role {RoleName}: {Count} item(s) (the role can be edited and revoked afterwards; grants are not auto-replenished)",
+                "Seeded permission grants for role {RoleName}: {Count} item(s); DbMigrator tops up permissions added later",
                 adminRole.Name,
                 count);
         }

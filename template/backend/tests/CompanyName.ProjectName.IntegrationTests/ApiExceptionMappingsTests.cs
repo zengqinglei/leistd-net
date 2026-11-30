@@ -10,12 +10,19 @@ using CompanyName.ProjectName.Domain.Auth.Errors;
 using CompanyName.ProjectName.Application.OpenApplications.Errors;
 #endif
 using Leistd.Authorization.Errors;
+using Leistd.ExceptionHandling;
 using Leistd.ExceptionHandling.Options;
 using Leistd.MultiTenancy.Errors;
 using Leistd.OperationRecords.Errors;
 using Leistd.Settings.Errors;
+#if (IncludeDistributedEvents)
+using Leistd.EventBus.Distributed.Errors;
+#endif
 #if (IncludeNotifications)
 using Leistd.Notifications.Errors;
+#endif
+#if (IncludeWebhooks)
+using Leistd.Webhooks.Errors;
 #endif
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -71,12 +78,19 @@ public sealed class ApiExceptionMappingsTests(ProjectWebApplicationFactory facto
 #if (LocalIdentity)
     [InlineData(AuthErrorCodes.InvalidCredentials, StatusCodes.Status401Unauthorized)]
     [InlineData(AuthErrorCodes.TwoFactorRequiredByPolicy, StatusCodes.Status403Forbidden)]
+    [InlineData(AuthErrorCodes.PasskeyNotFound, StatusCodes.Status404NotFound)]
+    [InlineData(AuthErrorCodes.PasskeyAlreadyRegistered, StatusCodes.Status409Conflict)]
 #endif
     [InlineData(SettingErrorCodes.IdentityCannotOperate, StatusCodes.Status403Forbidden)]
 #if (IncludeNotifications)
     [InlineData(NotificationErrorCodes.IdentityCannotOperate, StatusCodes.Status403Forbidden)]
 #endif
+    [InlineData(AuthenticationRequiredException.ErrorCode, StatusCodes.Status401Unauthorized)]
     [InlineData(PermissionErrorCodes.SubjectNotFound, StatusCodes.Status404NotFound)]
+#if (IncludeDistributedEvents)
+    [InlineData(DistributedEventErrorCodes.RecordNotFound, StatusCodes.Status404NotFound)]
+    [InlineData(DistributedEventErrorCodes.HostOnly, StatusCodes.Status403Forbidden)]
+#endif
 #if (IncludeMultiTenancy)
     [InlineData(MultiTenancyErrorCodes.NotFound, StatusCodes.Status404NotFound)]
 #endif
@@ -95,8 +109,16 @@ public sealed class ApiExceptionMappingsTests(ProjectWebApplicationFactory facto
     [InlineData(AppSettingErrorCodes.EmailVerificationKeyMissing, StatusCodes.Status409Conflict)]
     [InlineData(AuthErrorCodes.EmailCodeSendTooFrequent, StatusCodes.Status429TooManyRequests)]
     [InlineData(AuthErrorCodes.EmailVerificationUnavailable, StatusCodes.Status503ServiceUnavailable)]
-    [InlineData(AppSettingErrorCodes.TestEmailFailed, StatusCodes.Status503ServiceUnavailable)]
+    [InlineData(AppSettingErrorCodes.TestEmailFailed, StatusCodes.Status422UnprocessableEntity)]
+    [InlineData(AppSettingErrorCodes.TestEmailUnreachable, StatusCodes.Status422UnprocessableEntity)]
+    [InlineData(AppSettingErrorCodes.TestEmailAuthRejected, StatusCodes.Status422UnprocessableEntity)]
+    [InlineData(AppSettingErrorCodes.TestEmailRejected, StatusCodes.Status422UnprocessableEntity)]
 #endif
+    [InlineData(AppSettingErrorCodes.TelemetryExportNotConfigured, StatusCodes.Status422UnprocessableEntity)]
+    [InlineData(AppSettingErrorCodes.TelemetryExportUnavailable, StatusCodes.Status422UnprocessableEntity)]
+    [InlineData(AppSettingErrorCodes.TelemetryExportAuthRejected, StatusCodes.Status422UnprocessableEntity)]
+    [InlineData(AppSettingErrorCodes.TelemetryExportUnreachable, StatusCodes.Status422UnprocessableEntity)]
+    [InlineData(AppSettingErrorCodes.TelemetryExportUnexpectedStatus, StatusCodes.Status422UnprocessableEntity)]
     public void Stable_error_codes_keep_their_declared_http_semantics(string code, int expectedStatusCode)
     {
         Assert.Equal(expectedStatusCode, ComposedOptions().CodeStatusMappings[code]);
@@ -123,9 +145,16 @@ public sealed class ApiExceptionMappingsTests(ProjectWebApplicationFactory facto
 #if (OpenIddictServer)
             typeof(OpenAppErrorCodes),
 #endif
+            typeof(AuthenticationRequiredException),
             typeof(PermissionErrorCodes), typeof(MultiTenancyErrorCodes), typeof(SettingErrorCodes), typeof(OperationFailureCodes),
+#if (IncludeDistributedEvents)
+            typeof(DistributedEventErrorCodes),
+#endif
 #if (IncludeNotifications)
             typeof(NotificationErrorCodes),
+#endif
+#if (IncludeWebhooks)
+            typeof(WebhookErrorCodes),
 #endif
         };
         var codes = codeTypes

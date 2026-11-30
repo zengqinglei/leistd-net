@@ -114,14 +114,16 @@ using (currentTenant.Change(tenantId))
 
 ### 隔离数据库之外的标识
 
-缓存键、分布式锁键这类数据库之外的标识要自己带租户段：
+租户级查询结果可注入 `Leistd.MultiTenancy.Caching.TenantHybridCache`。宿主调用 `AddMultiTenancy()` 和 `AddHybridCache()` 后，向租户缓存传业务键和标签即可。租户分区为 `{租户 Id:N}:`，宿主分区为 `host:`。回源回调恢复调用时的租户 Id 与名称，其他影响结果的维度应写入键并经 `state` 传入。按标签失效只影响当前分区，传入全局通配符 `*` 会抛出 `NotSupportedException`。
+
+分布式锁键、幂等键及其他租户外部标识，用 `ScopeKey` 加租户段：
 
 ```csharp
 // 产出 "{租户 Id:N}:catalog:category:{id:N}"
-var cacheKey = currentTenant.ScopeKey($"catalog:category:{id:N}");
+var lockKey = currentTenant.ScopeKey($"catalog:category:{id:N}");
 ```
 
-拿到的键直接交给缓存、[分布式锁](./lock.md)或幂等存储。`ScopeKey` 产出 `{租户 Id:N}:{key}`，宿主视角为 `host:{key}`；
+拿到的键直接交给[分布式锁](./lock.md)或幂等存储。`ScopeKey` 产出 `{租户 Id:N}:{key}`，宿主视角为 `host:{key}`；
 它是 `Leistd.MultiTenancy.Extensions` 命名空间下的 `this ICurrentTenant` 扩展。租户注册表、租户连接配置这类判断租户本身的数据不加租户段。
 
 ### 解析与校验
@@ -146,7 +148,7 @@ var cacheKey = currentTenant.ScopeKey($"catalog:category:{id:N}");
 | 匿名请求提示 | `MultiTenancyOptions.HeaderName`（默认 `X-Tenant`）、`QueryStringParameterName`（默认 `tenant`） | 不可信，只对匿名请求生效，启用校验时须指向存在且启用的租户 |
 | Token Exchange | Token Exchange JWT 的租户 claim | 身份服务确认用户所属租户，资源端从同一主体解析 |
 
-`ICurrentTenant.Change` 在切换租户的同时打开日志作用域，键为 `TenantLogKeys.TenantId`（`leistd.tenantId`），切回宿主时值为 `null`：HTTP 解析、Hub 与后台任务的环境上下文、逐库作业等所有切换入口的日志都能按同一个键过滤。
+`ICurrentTenant.Change` 在切换租户的同时打开日志作用域，键为 `TenantLogKeys.TenantId`（`leistd.tenantId`），切回宿主时值为 `null`：HTTP 解析、Hub 与后台任务的环境上下文、逐库作业等所有切换入口的日志都能按同一个键过滤。日志提供程序打开 `IncludeScopes` 后按键值采集（JSON 控制台、OpenTelemetry 为结构化属性）；内置 Simple 控制台格式打印为 `leistd.tenantId:租户 Id`，宿主为 `leistd.tenantId:`。
 
 未解析出租户表示宿主上下文。启用校验时的响应按请求是否已认证分两档：
 
@@ -213,7 +215,7 @@ app.MapGroup("/api/v1/tenants").MapTenantManagement<CreateTenantWithAdminInputDt
 3. 在新租户上下文与新工作单元里调用 `ITenantProvisioner.ProvisionAsync`；
 4. 启用。
 
-多服务部署在创建时一次给出多条连接（`default`、`crm`……），不要建完租户再逐条补登记。`connections` 传空数组或 `null` 表示不分库；
+多服务部署在创建时一次给出多条连接（`default`、`billing`……），不要建完租户再逐条补登记。`connections` 传空数组或 `null` 表示不分库；
 数组里有 `null` 元素返回 400，重名返回带 `TenantConnection:NameDuplicated` 的 400。
 
 任一步失败按 `PurgeAsync` → 逐条删连接登记 → 删租户补偿，每步独立作用域、独立令牌、各自记录失败。
@@ -230,7 +232,7 @@ app.MapGroup("/api/v1/tenants").MapTenantManagement<CreateTenantWithAdminInputDt
 删除幂等：租户不存在或已删除（含并发删除先完成）时 `DELETE /{id}` 返回 204，不发事件；并发冲突（`TenantConcurrencyConflictException`）、存储故障照常失败。
 幂等只在用例层，`ITenantManager.DeleteAsync` 仍对不存在的租户抛 `TenantNotFoundException`。
 
-`GET /` 接收 `offset`、`limit`、`keyword` 与 `isActive`（`true` / `false` 按启用状态筛选，省略不过滤，无法解析的值回 400），按创建时间倒序、同刻按 Id 倒序分页，不提供排序参数；`GetTenantPagedInputDto` 继承的 `PageRequest.Sorting` 不生效。只要数量时取结果的 `TotalCount`，它按同一组筛选计算，与分页无关。
+`GET /` 接收 `offset`、`limit`、`keyword`（名称或显示名，不区分大小写的包含匹配）与 `isActive`（`true` / `false` 按启用状态筛选，省略不过滤，无法解析的值回 400），按创建时间倒序、同刻按 Id 倒序分页，不提供排序参数；`GetTenantPagedInputDto` 继承的 `PageRequest.Sorting` 不生效。只要数量时取结果的 `TotalCount`，它按同一组筛选计算，与分页无关。
 
 租户名须是单个 DNS 标签：匹配 `TenantConfiguration.NamePattern`（`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`），最长 `TenantConfiguration.MaxNameLength`（63）个字符；
 未配置 `DomainFormat` 也照样校验。`ITenantManager` 在创建与改名时校验（名称逐字不变时不校验，更新入参按存储容量 `MaxStoredNameLength`（64）接受原名），
@@ -260,7 +262,7 @@ app.MapGroup("/api/v1/tenants").MapTenantManagement<CreateTenantWithAdminInputDt
 | 登记了这个名字 | 该行的连接串 | 每个服务仍使用固定 schema + `TenantId` |
 | 只登记了默认名 | 默认名那一行（一租户一库，各服务不同 schema） | 同上 |
 
-连接串运行时与迁移共用，因此它需要 DDL 权限。名字归一化为小写后须匹配 `TenantConnectionConfiguration.NamePattern`（`^[a-z0-9-]{1,64}$`），管理员填 `Crm` 与 `crm` 命中同一行；连接串最长 `TenantConnectionConfiguration.MaxConnectionStringLength`（2048）个字符。
+连接串运行时与迁移共用，因此它需要 DDL 权限。名字归一化为小写后须匹配 `TenantConnectionConfiguration.NamePattern`（`^[a-z0-9-]{1,64}$`），管理员填 `Billing` 与 `billing` 命中同一行；连接串最长 `TenantConnectionConfiguration.MaxConnectionStringLength`（2048）个字符。
 
 ```csharp
 // 一租户一库、各服务不同 schema：只登记默认名这一条，所有服务都回落到它
@@ -271,10 +273,10 @@ await connectionManager.SetAsync(
     expectedVersion);
 
 // 某个服务单独用另一个库：再给它登记一条
-await connectionManager.SetAsync(tenantId, "crm", "Host=db-tenant-a-crm;...", expectedVersion: null);
+await connectionManager.SetAsync(tenantId, "billing", "Host=db-tenant-a-billing;...", expectedVersion: null);
 
 // 改回"用服务自己的库"就是删掉这一行，而不是提交空连接串
-await connectionManager.RemoveAsync(tenantId, "crm", expectedVersion);
+await connectionManager.RemoveAsync(tenantId, "billing", expectedVersion);
 ```
 
 连接串加密存储：写入时用 ASP.NET Core Data Protection（`IDataProtectionProvider` + 固定 purpose）加密，读取时解密。表 `TenantConnectionRecord` 的主键是 `(TenantId, Name)`，连接列只有密文 `ProtectedConnectionString`（非空，最长 4096）。数据库、备份和只读账号里看不到明文。`TenantConnectionConfiguration` 携带明文 `ConnectionString`，它与 `TenantConnectionLookupResult`、记录实体的 `ToString` 都不输出连接串；校验与解密失败的异常消息也不回显它。
@@ -338,7 +340,7 @@ IHttpClientBuilder controlPlane = builder.Services.AddRemoteTenantConnectionStor
 | 命中默认名的登记 | 默认名那一行的连接串 |
 | 登记过连接、却缺这个名字且无默认名 | 抛 `InvalidOperationException`，**不回落本服务的库** |
 | 租户不存在或已删除 | 抛 `TenantNotFoundException`（带 `Tenant:NotFound` 错误码） |
-| 本地解析时解密失败 | 抛 `InvalidOperationException`，不回落 |
+| 本地解析时解密失败 | 记事件 4301，抛 `TenantConnectionStringDecryptionException`（继承 `InvalidOperationException`），不回落 |
 | 连接名不合法（不匹配 `NamePattern`，来自 `[ConnectionStringName]` 的编程错误） | 抛 `ArgumentException` |
 
 分库租户缺这个服务的连接且没有默认名可回落时失败关闭，不连到本服务的库。宿主连接的 `ConnectionStrings:Default` 回落是有意的：上下文改名后部署仍只需配置 `ConnectionStrings__Default`。
@@ -349,8 +351,8 @@ IHttpClientBuilder controlPlane = builder.Services.AddRemoteTenantConnectionStor
 - 多个宿主时，把路由注册放进它们共用的组合方法；
 - 需要硬保证时，在业务 `DbContext` 里加守卫。
 
-- **本地解析**：控制库连接名解析为 `ConnectionStrings:{名称}`，未配置时回落 `Default`；租户配置从"未删除租户"入口查询，已软删或无配置的租户抛 `TenantNotFoundException`。控制库上下文直接注入、不经 `IDbContextProvider`。
-- **远端解析**：结果按 `Leistd:MultiTenancy:Routing:CacheLifetime` 缓存；同租户并发请求合并为一次回源；响应的 `TenantId` 与请求不一致时抛 `InvalidOperationException`，校验在使用连接串和写缓存之前。
+- **本地解析**：控制库连接名解析为 `ConnectionStrings:{名称}`，未配置时回落 `Default`；租户配置从"未删除租户"入口查询，已软删或无配置的租户抛 `TenantNotFoundException`。连接路由查询在独立异步作用域直接取得控制库上下文并释放，不经 `IDbContextProvider`，不占用调用方工作单元的实例；无租户和控制库连接名不创建查询上下文。租户管理与存储仍经 Provider 参与工作单元。
+- **远端解析**：结果按 `Leistd:MultiTenancy:Routing:CacheLifetime` 缓存；同租户并发请求合并为一次回源；连接失败、超时、408/429/5xx 时可在新鲜期后沿用最后确认的路由最多 `MaxStaleness`（默认 1 小时），每键 30 秒重试一次并记 Warning；明确拒绝立即丢弃旧值；响应的 `TenantId` 与请求不一致时抛 `InvalidOperationException`，校验在使用连接串和写缓存之前。
 - **迁移目标**：两种注册都附带 `ITenantMigrationTargetProvider`，按连接名枚举独立物理库，同一连接串只出现一次（代表租户取标识最小者）；
   一条连接都没登记的租户不出现（随宿主库迁移）。结果带明文连接串，只给迁移作业（`MigrationReadPolicy`）。
   取不出连接的租户列进 `TenantMigrationTargetSet.FailedTenants`，不挡住其他库；迁移作业须迁完其余库后报出它们并以失败结束。
@@ -364,7 +366,7 @@ IHttpClientBuilder controlPlane = builder.Services.AddRemoteTenantConnectionStor
   `IgnoreQueryFilters()` 只放开同一个库里的租户，独立库要逐个进入：`ICurrentTenant.Change(database.TenantId)` → `Begin(requiresNew: true)` → 经 `IDbContextProvider` 取上下文
   （直接注入的 `DbContext` 不跟随租户路由）。`ITenantDatabaseRunner.ForEachDatabaseAsync` 封装了切租户与逐库失败隔离。
   与宿主连接配置相同的登记并入宿主库；指纹判的是连接配置而非物理库，逐库逻辑须能重复执行。
-  远端形态的库目录按连接名与 `activeOnly` 在进程内缓存 `DatabaseDirectoryCacheLifetime`（默认 30 秒），同键并发回源合并，回源失败不缓存，过期后重新回源。
+  远端形态的库目录按连接名与 `activeOnly` 在进程内缓存 `DatabaseDirectoryCacheLifetime`（默认 30 秒），同键并发回源合并；不可达时在新鲜期后最多 `MaxStaleness` 内沿用旧清单（含原 `FailedTenants`），每键 30 秒重试并记 Warning。无可用旧清单或超过上限则整轮失败，不仅处理宿主库。
   新增、停用或改路由的库最多晚一个周期出现在清单里，`activeOnly: true` 的作业可能晚一个周期才发现变化；`FailedTenants` 随清单一起缓存，同一周期内保持原样。
   进库用的连接仍走路由缓存（`Routing:CacheLifetime`），缩短本期限不会让路由变更更快生效。本地形态直接读控制库，不缓存。
 
@@ -378,7 +380,10 @@ IHttpClientBuilder controlPlane = builder.Services.AddRemoteTenantConnectionStor
 }
 ```
 
-`CacheLifetime` 默认 10 分钟，同时决定改租户路由前的排空等待：`max(Access Token 有效期, CacheLifetime)`。
+`CacheLifetime` 默认 10 分钟，`MaxStaleness` 默认 1 小时（0 表示不接受陈旧状态，大于等于 0、不超过 1 小时）。路由最长沿用 `CacheLifetime + MaxStaleness`，库清单最长沿用 `DatabaseDirectoryCacheLifetime + MaxStaleness`；连接串仅在进程内。
+路由与库清单有可用旧值时，单次回源最多等待 1 秒；超过预算先返回旧值并按键节流 30 秒，原回源继续更新缓存。收到明确拒绝即清旧值，之后不得回落；没有旧值或已超硬截止时仍等待正常回源结果。每个调用方可单独取消等待，共享回源继续受客户端与弹性管道时限约束。该预算不等于整条跨服务请求的耗时上限。
+
+改路由前仍等待 `max(Access Token 有效期, CacheLifetime)`，并确认承载该租户的各实例在变更开始后成功回源过；检索不到旧值 Warning 不足为据。依据租户不存在/退役删除业务数据时须权威结果；本地保留期清理可以用旧清单。
 
 固定在控制库的 DbContext 声明专属连接名，与 `ControlPlaneConnectionStringName` 一致：
 
@@ -395,7 +400,8 @@ public sealed class IdentityControlDbContext : DbContext;
 | --- | --- |
 | `Leistd.MultiTenancy.Tenancy.IMultiTenant` | 通过 `Guid? TenantId` 声明数据归属；`null` 表示宿主 |
 | `Leistd.MultiTenancy.Context.ICurrentTenant` | 读取或临时切换租户上下文 |
-| `CurrentTenantKeyExtensions.ScopeKey(currentTenant, key)` | 把缓存键、锁键等租户外部标识限定到当前租户；`this ICurrentTenant` 扩展 |
+| `Leistd.MultiTenancy.Caching.TenantHybridCache` | 隔离租户缓存键与标签，回源时恢复租户 |
+| `CurrentTenantKeyExtensions.ScopeKey(currentTenant, key)` | 把锁键、幂等键等外部标识限定到当前租户 |
 | `Leistd.MultiTenancy.Stores.ITenantStore` | 按 Id 或归一化名称查找租户 |
 | `Leistd.MultiTenancy.Stores.ITenantManager` | 创建、修改、启停、软删除和分页查询租户；`GetPagedAsync(keyword, isActive, PageRequest, ct)` 只查未删除的租户，`isActive` 为 `null` 不按状态过滤，返回 `PagedResult<TenantConfiguration>` |
 | `ITenantManagementService` | 租户管理用例：`GetPagedAsync`、`GetAsync`、`CreateAsync`（登记→开通→启用与补偿）、`UpdateAsync`、`SetActivationAsync`、`DeleteAsync`；Management 包注册。不提供按名字查询 |
@@ -406,6 +412,8 @@ public sealed class IdentityControlDbContext : DbContext;
 | `ITenantConnectionManagementService` | 连接管理用例：`GetListAsync`、`GetRuntimeAsync`、`GetMigrationListAsync`、`GetDatabaseListAsync`、`SetAsync`、`RemoveAsync`；Management 包注册 |
 | `ITenantConnectionDirectory` | 列出租户已登记的连接名与版本；租户不存在返回 `null`，不分库返回空列表 |
 | `MultiTenancyErrorCodes` | 组件错误码，默认中英译文随包分发 |
+| `TenantConnectionStringDecryptionException` | 租户连接串用当前密钥环解不开：`TenantId`、`ConnectionName`、`Purpose`、`KeyId`（密文头读不出时为 `null`），内层为原始 `CryptographicException`；按调用点降级时捕获它 |
+| `MultiTenancyLogEvents` | 日志事件号常量，见注意事项的排障表 |
 | `TenantConfiguration.NamePattern` / `MaxNameLength` | 租户名规则（单个 DNS 标签，≤63）；前端表单可直接复用这个模式 |
 | 默认 HTTP 状态 | 组件默认状态：租户停用（`Tenant:NotActive`）→ 403，不存在（`Tenant:NotFound`）→ 404；租户版本冲突（`Tenant:ConcurrencyConflict`）、重名（`Tenant:DuplicateName`）、连接版本冲突（`TenantConnection:VersionConflict`）与租户未停用时修改连接（`TenantConnection:ChangeRequiresInactiveTenant`）→ 409。其余（如 `Tenant:NameInvalid`、`TenantConnection:NameInvalid`）按业务异常默认 400。由 `AddMultiTenancyCore()` 自动登记；宿主 `MapCode` 可覆盖 |
 | `MapTenantManagement<TCreateInput>(configure)` / `MapTenantConnections(configure)` | AspNetCore 包：租户管理与连接端点；策略名必填，端点名前缀 `TenantManagementEndpoints.NamePrefix`；只有 `by-host` 匿名，它跑宿主配置的解析链，与真实请求给出同一个答案 |
@@ -414,10 +422,10 @@ public sealed class IdentityControlDbContext : DbContext;
 | `ITenantConnectionConfigurationManager` | `SetAsync(tenantId, name, connectionString, expectedVersion, ct)` 登记或更新一条；`RemoveAsync(tenantId, name, expectedVersion, ct)` 删除一条（该名字随即回落到服务自己的配置）。会改变数据落点的写入要求租户已停用，判据见上文表格 |
 | `AddTenantManagement()` | Management 包：注册 `ITenantManagementService`、`ITenantConnectionManagementService` 与开通错误翻译的默认实现（不翻译），并调用 `AddMultiTenancyCore()`；存储契约与工作单元由调用方先就位 |
 | `AddLocalTenantConnectionResolution<TControlDbContext>(configure)` | EF 包：注册本地连接解析与本地迁移目标，并调用 `AddMultiTenancyCore()`；`LocalTenantConnectionOptions.ControlPlaneConnectionStringName` 必填且不能是 `Default` |
-| `AddRemoteTenantConnectionResolution(configSectionPath?)` | Core 包：注册远端连接解析、`HybridCache`（只用进程内一级，并发回源合并为一次，连接串不进分布式缓存）与远端迁移目标，并调用 `AddMultiTenancyCore()`；绑定 `configSectionPath`（默认 `Leistd:MultiTenancy:Routing`），校验消息按实际路径报键，重复调用换用另一配置节时抛出 |
+| `AddRemoteTenantConnectionResolution(configSectionPath?)` | Core 包：注册远端连接解析、`IMemoryCache`（连接串留在本进程，同键并发回源合并为一次）与远端迁移目标，并调用 `AddMultiTenancyCore()`；绑定 `configSectionPath`（默认 `Leistd:MultiTenancy:Routing`），校验消息按实际路径报键，重复调用换用另一配置节时抛出 |
 | `ITenantConnectionConfigurationStore` | 按名字读连接：`FindAsync(tenantId, name, ct)` 返回 `TenantConnectionLookupResult`（租户不存在或已删除时为 `null`），“精确名 → 默认名”的回落由实现完成；`GetListAsync(name, ct)` 供迁移作业枚举，返回 `TenantMigrationConnectionListResult(Connections, FailedTenants)`。EF 包提供控制库实现，ServiceClient 包提供远端实现，一次只按名字返回一条 |
 | `TenantConnectionLookupResult` | `HasAnyConnection` 区分"不分库"与"缺这个名字"；`Connection` 是命中的那一条 |
-| `TenantRouteCacheOptions` | `CacheLifetime`（默认 10 分钟，不超过 `MaximumCacheLifetime` 1 小时） |
+| `TenantRouteCacheOptions` | `CacheLifetime`（默认 10 分钟，不超过 `MaximumCacheLifetime` 1 小时）；`MaxStaleness`（默认 1 小时，0–1 小时） |
 | `RemoteTenantConnectionClientOptions` | ServiceClient 包：`RoutePrefix`（默认 `/api/v1/tenant-connections`）；`DatabaseDirectoryCacheLifetime`（远端库目录缓存，默认 30 秒，大于 0、不超过 1 小时，越界启动失败并报键名） |
 | `ITenantMigrationTargetProvider` | `GetDedicatedTargetsAsync(name, ct)` 返回 `TenantMigrationTargetSet(Targets, FailedTenants)`：按连接名枚举的独立物理库 `TenantMigrationTarget(TenantId, ConnectionString)`，每个库一条，`Fingerprint` 为连接串的 SHA-256；取不出连接的租户为 `TenantDatabaseFailure(TenantId, Reason)`，`Reason` 不含连接串 |
 | `ITenantDatabaseDirectory` | 控制库侧的库目录：按连接名回 `TenantDatabaseListResult(Databases, FailedTenants)`，不含连接串。EF 实现随 `AddMultiTenancyEfCore` 注册（它读的就是控制库），ServiceClient 包以远端存储实现它并加短时缓存；自定义存储的宿主要自己注册，`AddTenantManagement` 少了它解析不出连接管理用例 |
@@ -454,11 +462,21 @@ public sealed class IdentityControlDbContext : DbContext;
 - 认证端必须向租户用户签发单一、有效的租户 claim（类型见 `ClaimTypeOptions.TenantId`，签发与读取两端同一配置）；漏写会将 Resource 请求当作宿主上下文。
 - `IgnoreQueryFilters()` 与 raw SQL 会绕过租户隔离。合法的跨租户操作使用 `IDataFilter.Disable<IMultiTenant>()` 显式表达。
 - 租户实体的唯一索引需分别覆盖 `TenantId IS NULL` 的宿主行和 `TenantId IS NOT NULL` 的租户行；单一 `(TenantId, X)` 索引无法限制多个 NULL。
-- 承载租户业务数据的外部标识（缓存 key、锁 key 等）必须用 `ScopeKey` 带租户作用域；控制面标识（租户注册表、租户连接配置）保持全局。
+- 承载租户业务数据的外部标识要带租户段。租户缓存自动加段，锁键等标识用 `ScopeKey`。租户注册表、租户连接配置等控制面标识保持全局。
 - 超级管理员只可旁路功能权限，不可旁路租户数据隔离。
 - 多服务系统的租户注册表应归 Identity 所有，Resource 在令牌有效期内信任经验证的 claim。租户停用或删除在 Identity 立即生效，在 Resource 要等已签发的 Access Token 过期。
   要即时生效，需在停用时撤销该租户已签发的令牌并让 Resource 做令牌内省，框架不内置；只开内省不够，内省不查租户状态。
 - `EfCoreTenantStore` 默认不缓存，使启停和删除在提交后立即生效。自行加缓存时必须显式承担撤销延迟。
+
+### 排障
+
+多租户组件的日志事件号段为 4300–4399，常量在 `MultiTenancyLogEvents`；框架内各组件号段不重叠，告警按事件号匹配即可。
+
+| 编号 | 事件名 | 级别 | 结构化上下文 | 含义与处置 |
+| --- | --- | --- | --- | --- |
+| 4301 | TenantConnectionStringUnprotectFailed | Error | Purpose、TenantId、ConnectionName、KeyId | 租户连接串解不开。配置存储、迁移清单、库目录与本地解析共用这一个解密点，宿主配置了日志时每次失败记一条；事件的结构化字段不含密文、明文与连接串，内层异常照原样记录。`KeyId` 是从未经验证的密文头读出的标识。为空：头部读不出，库里的值不是 Data Protection 密文或头部被截断，需要重新登记这条连接。有值时分三种情况：本进程的密钥环里没有这把密钥或应用名与写入方不一致，核对并修正宿主的密钥环与应用名配置；这把密钥已被吊销，按宿主的密钥处置流程处理（吊销的密钥默认不再用于解密）；密钥可用仍解不开，结合内层异常判断，确认是头部之后的内容损坏后重新登记 |
+
+迁移清单与库目录里这类租户单独列为失败，原因即异常消息（含密钥标识）。本进程用的是哪张证书、哪个密钥环属于宿主自己的配置，在宿主启动时记一次，排查时与 `KeyId` 对照。
 
 ## 相关
 

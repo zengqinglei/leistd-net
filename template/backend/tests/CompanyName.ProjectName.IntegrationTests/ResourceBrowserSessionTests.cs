@@ -34,11 +34,240 @@ using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
 using System.Text.RegularExpressions;
 
+#if (TenantWorkspace)
+using CompanyName.ProjectName.Infrastructure.Users;
+using Leistd.ExceptionHandling;
+using Leistd.MultiTenancy.Stores;
+using Microsoft.Extensions.Http;
+using Microsoft.Extensions.Time.Testing;
+using OpenIddict.Client;
+using OpenIddict.Client.SystemNetHttp;
+#endif
+
 namespace CompanyName.ProjectName.IntegrationTests;
 
 /// <summary>真实官方 OIDC/Cookie 处理器，只替换签发方的 HTTP 后端。</summary>
 public sealed class ResourceBrowserSessionTests
 {
+    private const string SignedOutCookieName = "__Host-Http-CompanyName.ProjectName.SignedOut";
+
+#if (TenantWorkspace)
+    [Theory]
+    [InlineData(120)]
+    [InlineData(600)]
+    public async Task Workspace_cache_expires_at_the_token_expiry_or_four_minutes_and_isolates_tickets(int lifetime)
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        using var issuer = new Issuer { WorkspaceLifetime = lifetime, WorkspaceClock = clock };
+        using var host = WorkspaceHost(factory, issuer, clock);
+        var cookie = await LoginAsync(host, issuer);
+        async Task<string?> TokenAsync(string session, string workspace = "acme")
+        {
+            using var browser = Client(host, session);
+            browser.DefaultRequestHeaders.Add("X-Workspace", workspace);
+            using var response = await browser.GetAsync(AccessTokenProbe.Path);
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+            return await response.Content.ReadAsStringAsync();
+        }
+        var first = await TokenAsync(cookie);
+        Assert.Equal(first, await TokenAsync(cookie));
+        Assert.Equal(1, issuer.WorkspaceExchanges);
+        var otherCookie = await LoginAsync(host, issuer);
+        Assert.NotEqual(first, await TokenAsync(otherCookie));
+        Assert.Equal(2, issuer.WorkspaceExchanges);
+        clock.Advance(TimeSpan.FromSeconds(Math.Min(lifetime, 240) + 1));
+        Assert.NotEqual(first, await TokenAsync(cookie));
+        Assert.Equal(3, issuer.WorkspaceExchanges);
+        using var homeBrowser = Client(host, cookie);
+        homeBrowser.DefaultRequestHeaders.Add("X-Workspace", "unavailable");
+        using var list = await homeBrowser.GetAsync("/api/v1/auth/me/workspaces");
+        Assert.True(list.IsSuccessStatusCode, await list.Content.ReadAsStringAsync());
+        using var document = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
+        Assert.Equal(issuer.WorkspaceMemberId, Assert.Single(document.RootElement.EnumerateArray()).GetProperty("userId").GetString());
+        Assert.Equal(3, issuer.WorkspaceExchanges);
+        using var rejected = await homeBrowser.GetAsync("/api/v1/users");
+        Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
+        using var me = await homeBrowser.GetAsync("/api/v1/auth/me");
+        Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+    }
+
+    // 本人凭据不再被接受（会话结束、账号停用）答 401 与固定码，前端整页重新登录；没有这个工作区仍是 403
+    [Theory]
+    [InlineData("invalid_grant", HttpStatusCode.Unauthorized)]
+    [InlineData("invalid_target", HttpStatusCode.Forbidden)]
+    public async Task A_rejected_workspace_exchange_requires_authentication_only_when_the_user_grant_is_invalid(string error, HttpStatusCode expected)
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer { WorkspaceExchangeError = error };
+        using var host = WorkspaceHost(factory, issuer, TimeProvider.System);
+        var cookie = await LoginAsync(host, issuer);
+        using var browser = Client(host, cookie);
+        browser.DefaultRequestHeaders.Add("X-Workspace", "acme");
+
+        // 走业务端点：认证在全局异常处理之内执行，与真实请求同一路径
+        using var response = await browser.GetAsync("/api/v1/users?offset=0&limit=10");
+
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal(1, issuer.WorkspaceExchanges);
+        if (expected == HttpStatusCode.Unauthorized)
+        {
+            using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.Equal(AuthenticationRequiredException.ErrorCode, problem.RootElement.GetProperty("code").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task The_workspace_linked_account_is_bootstrapped_from_its_own_administrator_status()
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        var queried = new List<(string Tenant, Guid Subject)>();
+        using var host = WorkspaceHost(factory, issuer, TimeProvider.System).WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+                services.AddSingleton<IIdentityAdministratorsApi>(new StubIdentityAdministratorsApi((tenant, id, _) =>
+                {
+                    queried.Add((tenant, id));
+                    return Task.FromResult(StubIdentityAdministratorsApi.Status(tenant == issuer.WorkspaceTenantId.ToString()
+                        && id.ToString() == issuer.WorkspaceMemberId));
+                }))));
+        var cookie = await LoginAsync(host, issuer);
+        using var browser = Client(host, cookie);
+        browser.DefaultRequestHeaders.Add("X-Workspace", "acme");
+
+        using var response = await browser.GetAsync("/api/v1/users?offset=0&limit=10");
+
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        Assert.Contains((issuer.WorkspaceTenantId.ToString(), Guid.Parse(issuer.WorkspaceMemberId)), queried);
+    }
+
+    [Fact]
+    public async Task Oidc_login_as_another_user_does_not_reuse_the_previous_workspace_subject()
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = WorkspaceHost(factory, issuer, TimeProvider.System);
+        using var browser = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true
+        });
+        async Task SignInAsync()
+        {
+            using var challenge = await browser.GetAsync("/api/v1/auth/login?returnUrl=/workspace");
+            var query = AuthorizationRequest(challenge);
+            issuer.Nonce = query["nonce"];
+            using var callback = await browser.GetAsync(SignInCallback(query["state"]));
+            Assert.Equal(HttpStatusCode.Found, callback.StatusCode);
+            ProjectWebApplicationFactory.AssertSessionCookieContract(callback);
+        }
+        async Task<JsonWebToken> WorkspaceTokenAsync()
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, AccessTokenProbe.Path);
+            request.Headers.Add("X-Workspace", "acme");
+            using var response = await browser.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return new JsonWebToken(await response.Content.ReadAsStringAsync());
+        }
+        await SignInAsync();
+        var oldSubject = issuer.Subject;
+        var oldMember = issuer.WorkspaceMemberId;
+        var first = await WorkspaceTokenAsync();
+        Assert.Equal(oldMember, first.Subject);
+        Assert.Equal(oldSubject, first.GetClaim("home_sub").Value);
+        issuer.Subject = Guid.NewGuid().ToString();
+        issuer.Username = "oidc-user-b";
+        issuer.Email = "user-b@example.test";
+        issuer.WorkspaceMemberId = Guid.NewGuid().ToString();
+
+        await SignInAsync();
+        var second = await WorkspaceTokenAsync();
+
+        Assert.Equal(issuer.WorkspaceMemberId, second.Subject);
+        Assert.Equal(issuer.Subject, second.GetClaim("home_sub").Value);
+        Assert.NotEqual(oldMember, second.Subject);
+        Assert.Equal(2, issuer.WorkspaceExchanges);
+        using var me = JsonDocument.Parse(await browser.GetStringAsync("/api/v1/auth/me"));
+        Assert.Equal(issuer.Subject, me.RootElement.GetProperty("id").GetString());
+    }
+
+    [Theory]
+    [InlineData("subject", null)]
+    [InlineData("subject", "")]
+    [InlineData("ticket", null)]
+    [InlineData("ticket", "")]
+    public async Task Workspace_tokens_are_not_cached_without_a_subject_or_ticket_key(string missing, string? value)
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = WorkspaceHost(factory, issuer, TimeProvider.System).WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.Configure<CookieAuthenticationOptions>(
+                AuthenticationSchemeNames.SessionCookie, options =>
+                {
+                    var validate = options.Events.OnValidatePrincipal;
+                    options.Events.OnValidatePrincipal = async context =>
+                    {
+                        await validate(context);
+                        if (missing == "ticket")
+                            context.Properties.Items[DistributedTicketStore.TicketKeyProperty] = value;
+                        else
+                        {
+                            var identity = (ClaimsIdentity)context.Principal!.Identity!;
+                            foreach (var claim in identity.FindAll("sub").ToArray()) identity.RemoveClaim(claim);
+                            if (value is not null) identity.AddClaim(new Claim("sub", value));
+                        }
+                    };
+                })));
+        var cookie = await LoginAsync(host, issuer);
+        using var browser = Client(host, cookie);
+        browser.DefaultRequestHeaders.Add("X-Workspace", "acme");
+
+        using var first = await browser.GetAsync(AccessTokenProbe.Path);
+        using var second = await browser.GetAsync(AccessTokenProbe.Path);
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.Equal(2, issuer.WorkspaceExchanges);
+        Assert.NotEqual(await first.Content.ReadAsStringAsync(), await second.Content.ReadAsStringAsync());
+    }
+
+    private static WebApplicationFactory<Program> WorkspaceHost(ProjectWebApplicationFactory factory, Issuer issuer, TimeProvider clock) =>
+        Host(factory, issuer).WithWebHostBuilder(builder => builder
+            .UseSetting("Authentication:Issuer", Issuer.Address)
+            .UseSetting("Leistd:ServiceAuth:Authority", Issuer.Address)
+            .UseSetting("Leistd:ServiceAuth:ClientId", "resource-owner")
+            .UseSetting("Leistd:ServiceAuth:ClientSecret", "ResourceOwner!Secret1")
+            .UseSetting("Leistd:ServiceClients:Identity:BaseAddress", Issuer.Address)
+            .UseSetting("Leistd:ServiceClients:Identity:Scope", "identity-api")
+            .UseSetting("Leistd:ServiceClients:Identity:TokenExchange:Audience", "identity-api")
+            .UseSetting("Leistd:ServiceClients:Identity:TokenExchange:Scope", "identity-api")
+            .ConfigureTestServices(services =>
+            {
+                services.AddSingleton(clock);
+                services.AddSingleton<IHttpMessageHandlerBuilderFilter>(new WorkspaceTransport(issuer));
+                services.Configure<OpenIddictClientOptions>(options =>
+                {
+                    foreach (var registration in options.Registrations)
+                    {
+                        registration.Configuration = new OpenIddictConfiguration { Issuer = new Uri(Issuer.Address), TokenEndpoint = new Uri(Issuer.Address + "token") };
+                        registration.Configuration.GrantTypesSupported.Add("urn:ietf:params:oauth:grant-type:token-exchange");
+                        registration.Configuration.GrantTypesSupported.Add("client_credentials");
+                        registration.Configuration.TokenEndpointAuthMethodsSupported.Add("client_secret_post");
+                    }
+                });
+            }));
+
+    private sealed class WorkspaceTransport(HttpMessageHandler issuer) : IHttpMessageHandlerBuilderFilter
+    {
+        public Action<HttpMessageHandlerBuilder> Configure(Action<HttpMessageHandlerBuilder> next) => builder =>
+        {
+            next(builder);
+            if (builder.Name!.StartsWith(typeof(OpenIddictClientSystemNetHttpOptions).Assembly.GetName().Name!, StringComparison.Ordinal) ||
+                builder.Name is "IdentityWorkspaces" or "WorkspaceTenants")
+                builder.PrimaryHandler = issuer;
+        };
+    }
+#endif
+
 #if (!IncludeMultiTenancy)
     [Theory]
     [InlineData("tenant")]
@@ -211,6 +440,131 @@ public sealed class ResourceBrowserSessionTests
     }
 
     [Fact]
+    public async Task A_late_cookie_response_preserves_rotated_tokens_and_the_next_refresh()
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = Host(factory, issuer);
+        var cookie = await LoginAsync(host, issuer);
+        var options = host.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(AuthenticationSchemeNames.SessionCookie);
+        var key = options.TicketDataFormat.Unprotect(cookie.Split('=', 2)[1])!.Principal.Claims.Single().Value;
+        var ticket = (await options.SessionStore!.RetrieveAsync(key))!;
+        ticket.Properties.IssuedUtc = TimeProvider.System.GetUtcNow().AddDays(-4);
+        ticket.Properties.ExpiresUtc = TimeProvider.System.GetUtcNow().AddDays(3);
+        await options.SessionStore.RenewAsync(key, ticket);
+        using var browser = Client(host, cookie);
+        var probe = host.Services.GetRequiredService<AccessTokenProbe>();
+        var earlier = browser.GetAsync(AccessTokenProbe.Path + "?wait=true");
+        await probe.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        try
+        {
+            ticket = (await options.SessionStore.RetrieveAsync(key))!;
+            ticket.Properties.UpdateTokenValue("expires_at", TimeProvider.System.GetUtcNow().AddSeconds(-1).ToString("o"));
+            await options.SessionStore.RenewAsync(key, ticket);
+            Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/api/v1/auth/me")).StatusCode);
+            var rotated = (await options.SessionStore.RetrieveAsync(key))!.Properties.GetTokenValue("access_token");
+            probe.Continue.SetResult();
+            Assert.Equal(HttpStatusCode.OK, (await earlier).StatusCode);
+            var final = (await options.SessionStore.RetrieveAsync(key))!;
+            Assert.Equal(rotated, final.Properties.GetTokenValue("access_token"));
+            Assert.Equal("refresh-2", final.Properties.GetTokenValue("refresh_token"));
+            final.Properties.UpdateTokenValue("expires_at", TimeProvider.System.GetUtcNow().AddSeconds(-1).ToString("o"));
+            await options.SessionStore.RenewAsync(key, final);
+            Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/api/v1/auth/me")).StatusCode);
+            Assert.Equal("refresh-2", issuer.LastRefreshToken);
+        }
+        finally { probe.Continue.TrySetResult(); }
+    }
+
+    [Theory]
+    [InlineData(1, 503, "temporarily_unavailable", 200)]
+    [InlineData(71, 503, "temporarily_unavailable", 401)]
+    [InlineData(71, 200, null, 200)]
+    [InlineData(1, 400, "temporarily_unavailable", 200)]
+    [InlineData(1, 400, "server_error", 200)]
+    [InlineData(1, 503, "invalid_client", 401)]
+    [InlineData(1, 400, "invalid_grant", 401)]
+    [InlineData(1, 400, "unauthorized_client", 401)]
+    [InlineData(1, 429, null, 200)]
+    [InlineData(1, 408, null, 200)]
+    [InlineData(1, 502, null, 200)]
+    public async Task Refresh_grace_limits_only_unavailable_identity_and_retries_are_throttled(int minutesExpired, int issuerStatus, string? oauthError, int expected)
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = Host(factory, issuer);
+        var cookie = await LoginAsync(host, issuer);
+        var options = host.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(AuthenticationSchemeNames.SessionCookie);
+        var key = options.TicketDataFormat.Unprotect(cookie.Split('=', 2)[1])!.Principal.Claims.Single().Value;
+        var ticket = (await options.SessionStore!.RetrieveAsync(key))!;
+        ticket.Properties.UpdateTokenValue("expires_at", TimeProvider.System.GetUtcNow().AddMinutes(-minutesExpired).ToString("o"));
+        await options.SessionStore.RenewAsync(key, ticket);
+        issuer.RefreshStatus = (HttpStatusCode)issuerStatus;
+        issuer.RefreshError = oauthError;
+        using var browser = Client(host, cookie);
+        Assert.Equal((HttpStatusCode)expected, (await browser.GetAsync("/api/v1/auth/me")).StatusCode);
+        if (expected == 200)
+        {
+            Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/api/v1/auth/me")).StatusCode);
+            Assert.Equal(1, issuer.RefreshCount);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Only_the_remote_timeout_uses_grace_while_request_cancellation_keeps_retry_state_clear(bool cancelRequest)
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = Host(factory, issuer);
+        var cookie = await LoginAsync(host, issuer);
+        var options = host.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(AuthenticationSchemeNames.SessionCookie);
+        var key = options.TicketDataFormat.Unprotect(cookie.Split('=', 2)[1])!.Principal.Claims.Single().Value;
+        var ticket = (await options.SessionStore!.RetrieveAsync(key))!;
+        ticket.Properties.UpdateTokenValue("expires_at", TimeProvider.System.GetUtcNow().AddSeconds(-1).ToString("o"));
+        await options.SessionStore.RenewAsync(key, ticket);
+        issuer.RefreshStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        issuer.ContinueRefresh = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var cancellation = new CancellationTokenSource();
+        using var browser = Client(host, cookie);
+        var response = browser.GetAsync("/api/v1/auth/me", cancellation.Token);
+        await issuer.RefreshStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        if (cancelRequest)
+        {
+            await cancellation.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => response);
+        }
+        else
+            Assert.Equal(HttpStatusCode.OK, (await response.WaitAsync(TimeSpan.FromSeconds(20))).StatusCode);
+        Assert.NotNull(await options.SessionStore.RetrieveAsync(key));
+        issuer.RefreshStarted = null;
+        issuer.ContinueRefresh.TrySetResult(true);
+        Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/api/v1/auth/me")).StatusCode);
+        Assert.Equal(cancelRequest ? 2 : 1, issuer.RefreshCount);
+    }
+
+    [Theory]
+    [InlineData(".AspNetCore.Correlation.")]
+    [InlineData(".AspNetCore.OpenIdConnect.Nonce.")]
+    public async Task Login_challenge_issues_cookies_valid_for_one_hour(string cookiePrefix)
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = Host(factory, issuer);
+        using var browser = Client(host);
+        var started = DateTimeOffset.UtcNow;
+        using var challenge = await browser.GetAsync("/api/v1/auth/login");
+        AuthorizationRequest(challenge);
+
+        var header = Assert.Single(challenge.Headers.GetValues("Set-Cookie"),
+            value => value.StartsWith(cookiePrefix, StringComparison.Ordinal));
+        var cookie = Microsoft.Net.Http.Headers.SetCookieHeaderValue.Parse(header);
+        Assert.NotNull(cookie.Expires);
+        Assert.InRange(cookie.Expires.Value, started.AddHours(1).AddSeconds(-1), DateTimeOffset.UtcNow.AddHours(1));
+    }
+
+    [Fact]
     public async Task Missing_correlation_cannot_create_a_session_and_cross_origin_writes_are_rejected()
     {
         using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
@@ -218,11 +572,11 @@ public sealed class ResourceBrowserSessionTests
         using var host = Host(factory, issuer);
         using var browser = Client(host);
         var challenge = await browser.GetAsync("/api/v1/auth/login");
-        var query = await FormPostAsync(challenge, Issuer.Address + "authorize");
+        var query = AuthorizationRequest(challenge);
         issuer.Nonce = query["nonce"];
-        using var callback = await browser.PostAsync("/api/v1/auth/signin", new FormUrlEncodedContent(new Dictionary<string, string>
-        { ["code"] = "test-code", ["state"] = query["state"] }));
-        Assert.Equal(HttpStatusCode.BadRequest, callback.StatusCode);
+        using var callback = await browser.GetAsync(SignInCallback(query["state"]));
+        Assert.Equal(HttpStatusCode.Found, callback.StatusCode);
+        Assert.Equal("/auth/sign-in-failed?reason=expired", callback.Headers.Location?.OriginalString);
         Assert.False(callback.Headers.TryGetValues("Set-Cookie", out var values) && values.Any(value => value.StartsWith(ProjectWebApplicationFactory.SessionCookieName + "=")));
         var cookie = await LoginAsync(host, issuer);
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/logout");
@@ -252,33 +606,171 @@ public sealed class ResourceBrowserSessionTests
         Assert.Equal(idToken, form["id_token_hint"]);
         Assert.Equal("resource-test", form["client_id"]);
         Assert.Equal("https://localhost/api/v1/auth/signout", form["post_logout_redirect_uri"]);
-        Assert.False(string.IsNullOrEmpty(form["state"]));
         Assert.Null(await options.SessionStore.RetrieveAsync(key));
+
+        // 退出表单由本服务接管输出，仍须带上官方格式的受保护 state，退出回调据此取回最终落点
+        var oidc = host.Services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>().Get(AuthenticationSchemeNames.OpenIdConnect);
+        Assert.Equal("https://localhost/", oidc.StateDataFormat.Unprotect(form["state"])?.RedirectUri);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+
+        using var callback = await browser.GetAsync("/api/v1/auth/signout?state=" + Uri.EscapeDataString(form["state"]));
+        Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
+        Assert.Equal("https://localhost/", callback.Headers.Location?.AbsoluteUri);
+    }
+
+    /// <summary>
+    /// 退出先结束本地会话，再去 Identity 结束 SSO：两步之间（以及 end-session 没走完时）SSO 仍在。
+    /// 同一浏览器的另一个标签页此时因 401 自动登录，挑战必须要求重新认证，不能被 SSO 静默放行。
+    /// </summary>
+    [Fact]
+    public async Task Explicit_sign_out_marks_the_browser_so_the_next_challenge_requires_login()
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = Host(factory, issuer);
+        var cookie = await LoginAsync(host, issuer);
+        using var browser = Client(host, cookie);
+        using var logout = await browser.PostAsync("/api/v1/auth/logout", null);
+
+        var header = Assert.Single(logout.Headers.GetValues("Set-Cookie"),
+            value => value.StartsWith(SignedOutCookieName + "=", StringComparison.Ordinal));
+        var marker = Microsoft.Net.Http.Headers.SetCookieHeaderValue.Parse(header);
+        Assert.True(marker.HttpOnly);
+        Assert.True(marker.Secure);
+        Assert.Equal("/", marker.Path.Value);
+        Assert.Equal(Microsoft.Net.Http.Headers.SameSiteMode.Lax, marker.SameSite);
+        // 浏览器重开后 Identity 的「保持登录」会话可能仍在，标记须撑过它的最长档
+        Assert.Equal(TimeSpan.FromDays(365), marker.MaxAge);
+
+        using var otherTab = Client(host, header.Split(';')[0]);
+        using var challenge = await otherTab.GetAsync("/api/v1/auth/login?returnUrl=/workspace");
+        Assert.Equal("login", AuthorizationRequest(challenge)["prompt"]);
+    }
+
+    /// <summary>会话自然过期等没有显式退出的自动登录，照常由 SSO 静默放行。</summary>
+    [Fact]
+    public async Task A_challenge_without_an_explicit_sign_out_does_not_force_login()
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = Host(factory, issuer);
+        using var browser = Client(host);
+
+        using var challenge = await browser.GetAsync("/api/v1/auth/login?returnUrl=/workspace");
+
+        Assert.False(AuthorizationRequest(challenge).ContainsKey("prompt"));
+    }
+
+    [Fact]
+    public async Task Signing_in_after_an_explicit_sign_out_clears_the_marker()
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = Host(factory, issuer);
+        var marker = SignedOutCookieName + "=1";
+        using var browser = Client(host, marker);
+        using var challenge = await browser.GetAsync("/api/v1/auth/login?returnUrl=/workspace");
+        var query = AuthorizationRequest(challenge);
+        issuer.Nonce = query["nonce"];
+        using var request = new HttpRequestMessage(HttpMethod.Get, SignInCallback(query["state"]));
+        request.Headers.Add("Cookie", marker + "; " + ExternalCookies(challenge));
+
+        using var callback = await Client(host).SendAsync(request);
+
+        Assert.Equal("/workspace", callback.Headers.Location?.OriginalString);
+        var cleared = Microsoft.Net.Http.Headers.SetCookieHeaderValue.Parse(Assert.Single(callback.Headers.GetValues("Set-Cookie"),
+            value => value.StartsWith(SignedOutCookieName + "=", StringComparison.Ordinal)));
+        Assert.True(cleared.Expires < DateTimeOffset.UtcNow);
+    }
+
+    /// <summary>
+    /// OIDC 处理器在 OnTokenValidated 之后才校验 nonce 等协议参数：在那之后失败的登录，不能连带清掉标记，
+    /// 否则下一次登录又会被 SSO 静默放行。只有会话真正签发成功才清除。
+    /// </summary>
+    [Fact]
+    public async Task A_sign_in_failing_after_token_validation_keeps_the_marker()
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = Host(factory, issuer);
+        var marker = SignedOutCookieName + "=1";
+        using var browser = Client(host, marker);
+        using var challenge = await browser.GetAsync("/api/v1/auth/login?returnUrl=/workspace");
+        var query = AuthorizationRequest(challenge);
+        issuer.Nonce = "not-the-issued-nonce";
+        using var request = new HttpRequestMessage(HttpMethod.Get, SignInCallback(query["state"]));
+        request.Headers.Add("Cookie", marker + "; " + ExternalCookies(challenge));
+
+        using var callback = await Client(host).SendAsync(request);
+
+        Assert.Equal("/auth/sign-in-failed?reason=error", callback.Headers.Location?.OriginalString);
+        Assert.False(callback.Headers.TryGetValues("Set-Cookie", out var issued) &&
+            issued.Any(value => value.StartsWith(SignedOutCookieName + "=", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// 退出表单由本服务接管输出，官方管线在封装前保存调用方 state 的那一步也要照做：
+    /// 生成项目包装退出事件写入的 state 须随受保护 state 带回，不能被覆盖。
+    /// </summary>
+    [Fact]
+    public async Task Sign_out_keeps_a_caller_state_inside_the_protected_state()
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = Host(factory, issuer).WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.PostConfigure<OpenIdConnectOptions>(AuthenticationSchemeNames.OpenIdConnect, options =>
+            {
+                var produced = options.Events.OnRedirectToIdentityProviderForSignOut;
+                options.Events.OnRedirectToIdentityProviderForSignOut = context =>
+                {
+                    context.ProtocolMessage.State = "caller-state";
+                    return produced(context);
+                };
+            })));
+        var cookie = await LoginAsync(host, issuer);
+        using var browser = Client(host, cookie);
+
+        using var response = await browser.PostAsync("/api/v1/auth/logout", null);
+
+        var form = await FormPostAsync(response, Issuer.Address + "logout");
+        var oidc = host.Services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>().Get(AuthenticationSchemeNames.OpenIdConnect);
+        var properties = oidc.StateDataFormat.Unprotect(form["state"]);
+        Assert.Equal("caller-state", properties?.Items[OpenIdConnectDefaults.UserstatePropertiesKey]);
+        Assert.Equal("https://localhost/", properties?.RedirectUri);
     }
 
     [Theory]
-    [InlineData("state")]
-    [InlineData("correlation")]
-    [InlineData("token")]
-    public async Task Production_remote_failure_rejects_invalid_protocol_messages(string failure)
+    [InlineData("state", "expired")]
+    [InlineData("missing-state", "expired")]
+    [InlineData("correlation", "expired")]
+    [InlineData("denied", "denied")]
+    [InlineData("token", "error")]
+    public async Task Production_remote_failure_redirects_to_the_matching_page(string failure, string reason)
     {
         using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
         using var issuer = new Issuer { RejectCode = failure == "token" };
         using var host = Host(factory, issuer);
         using var browser = Client(host);
         using var challenge = await browser.GetAsync("/api/v1/auth/login");
-        var query = await FormPostAsync(challenge, Issuer.Address + "authorize");
+        var query = AuthorizationRequest(challenge);
         issuer.Nonce = query["nonce"];
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/signin")
+        var callback = failure switch
         {
-            Content = new FormUrlEncodedContent(new Dictionary<string, string>
-            { ["code"] = "test-code", ["state"] = failure == "state" ? "invalid" : query["state"] })
+            "denied" => QueryHelpers.AddQueryString("/api/v1/auth/signin?error=access_denied", "state", query["state"].ToString()),
+            "missing-state" => "/api/v1/auth/signin?code=test-code",
+            "state" => SignInCallback("invalid"),
+            _ => SignInCallback(query["state"])
         };
-        var cookies = ExternalCookies(challenge);
-        request.Headers.Add("Cookie", failure == "correlation" ? cookies.Replace("=N", "=wrong", StringComparison.Ordinal) : cookies);
+        using var request = new HttpRequestMessage(HttpMethod.Get, callback);
+        if (failure != "correlation")
+        {
+            request.Headers.Add("Cookie", ExternalCookies(challenge));
+        }
         using var response = await browser.SendAsync(request);
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+
+        Assert.True(response.StatusCode == HttpStatusCode.Found,
+            $"{(int)response.StatusCode} {response.Content.Headers.ContentType}: {await response.Content.ReadAsStringAsync()}");
+        Assert.Equal($"/auth/sign-in-failed?reason={reason}", response.Headers.Location?.OriginalString);
         Assert.False(response.Headers.TryGetValues("Set-Cookie", out var issued) && issued.Any(value => value.StartsWith(ProjectWebApplicationFactory.SessionCookieName + "=")));
     }
 
@@ -384,7 +876,21 @@ public sealed class ResourceBrowserSessionTests
     private static string ExternalCookies(HttpResponseMessage response) =>
         string.Join("; ", response.Headers.GetValues("Set-Cookie").Select(value => value.Split(';')[0]));
 
-    /// <summary>授权与退出请求以自动提交的表单 POST 发往签发方（官方 FormPost）：参数只在表单里，不在跳转地址上。</summary>
+    /// <summary>登录挑战以 302 跳到签发方授权端点，授权码由回调地址的查询串带回：浏览器不渲染自动提交的中转页。</summary>
+    private static Dictionary<string, string> AuthorizationRequest(HttpResponseMessage challenge)
+    {
+        Assert.Equal(HttpStatusCode.Redirect, challenge.StatusCode);
+        var location = challenge.Headers.Location!;
+        Assert.Equal(Issuer.Address + "authorize", location.GetLeftPart(UriPartial.Path));
+        var query = QueryHelpers.ParseQuery(location.Query).ToDictionary(pair => pair.Key, pair => pair.Value.ToString());
+        Assert.NotEqual("form_post", query.GetValueOrDefault("response_mode"));
+        return query;
+    }
+
+    private static string SignInCallback(string state) =>
+        "/api/v1/auth/signin" + QueryString.Create(new Dictionary<string, string?> { ["code"] = "test-code", ["state"] = state });
+
+    /// <summary>退出请求以自动提交的表单 POST 发往签发方：id_token_hint 只在表单里，不在跳转地址上。</summary>
     private static async Task<Dictionary<string, string>> FormPostAsync(HttpResponseMessage response, string action)
     {
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -402,7 +908,8 @@ public sealed class ResourceBrowserSessionTests
     private static WebApplicationFactory<Program> Host(ProjectWebApplicationFactory factory, Issuer issuer) =>
         factory.WithWebHostBuilder(builder => builder.UseSetting("Authentication:Audience", "resource-api").ConfigureTestServices(services =>
         {
-            services.AddSingleton<IStartupFilter, AccessTokenProbe>();
+            services.AddSingleton<AccessTokenProbe>();
+            services.AddSingleton<IStartupFilter>(provider => provider.GetRequiredService<AccessTokenProbe>());
             services.AddSingleton<RefreshLockProbe>();
             services.AddSingleton<IDistributedLock>(provider => provider.GetRequiredService<RefreshLockProbe>());
             services.AddSingleton<TicketCacheProbe>();
@@ -438,6 +945,8 @@ public sealed class ResourceBrowserSessionTests
     private sealed class AccessTokenProbe : IStartupFilter
     {
         public const string Path = "/test/user-access-token";
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Continue { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
@@ -446,6 +955,11 @@ public sealed class ResourceBrowserSessionTests
                 branch.UseAuthentication();
                 branch.Run(async context =>
                 {
+                    if (context.Request.Query.ContainsKey("wait"))
+                    {
+                        Entered.TrySetResult();
+                        await Continue.Task.WaitAsync(context.RequestAborted);
+                    }
                     var token = await context.RequestServices.GetRequiredService<IUserAccessTokenAccessor>().GetAccessTokenAsync();
                     if (token is null) context.Response.StatusCode = StatusCodes.Status204NoContent;
                     else await context.Response.WriteAsync(token);
@@ -467,12 +981,11 @@ public sealed class ResourceBrowserSessionTests
     {
         using var browser = Client(host);
         using var challenge = await browser.GetAsync("/api/v1/auth/login?returnUrl=/workspace");
-        var query = await FormPostAsync(challenge, Issuer.Address + "authorize");
+        var query = AuthorizationRequest(challenge);
         Assert.Equal("code", query["response_type"]);
         Assert.Equal("S256", query["code_challenge_method"]);
         issuer.Nonce = query["nonce"];
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/signin")
-        { Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["code"] = "test-code", ["state"] = query["state"] }) };
+        using var request = new HttpRequestMessage(HttpMethod.Get, SignInCallback(query["state"]));
         request.Headers.Add("Cookie", string.Join("; ", challenge.Headers.GetValues("Set-Cookie").Select(value => value.Split(';')[0])));
         using var callback = await browser.SendAsync(request);
         Assert.True(callback.StatusCode == HttpStatusCode.Found, await callback.Content.ReadAsStringAsync());
@@ -526,17 +1039,58 @@ public sealed class ResourceBrowserSessionTests
         public const string Address = "https://identity.test/";
         public const string AccessTokenAcr = "access-token-acr";
         public RsaSecurityKey Key { get; } = new(RSA.Create(2048)) { KeyId = "oidc-test" };
-        public string Subject { get; } = Guid.NewGuid().ToString();
+        public string Subject { get; set; } = Guid.NewGuid().ToString();
+        public string Username { get; set; } = "oidc-user";
+        public string Email { get; set; } = "user@example.test";
         public string Nonce { get; set; } = "";
         public int RefreshCount { get; private set; }
         public string? LastRefreshToken { get; private set; }
         public bool RejectRefresh { get; set; }
+        public HttpStatusCode RefreshStatus { get; set; } = HttpStatusCode.OK;
+        public string? RefreshError { get; set; } = "temporarily_unavailable";
         public bool RejectCode { get; set; }
         public TaskCompletionSource<bool>? RefreshStarted { get; set; }
         public TaskCompletionSource<bool>? ContinueRefresh { get; set; }
+
+#if (TenantWorkspace)
+        public TimeProvider WorkspaceClock { get; set; } = TimeProvider.System;
+        public int WorkspaceLifetime { get; set; } = 300;
+        public int WorkspaceExchanges { get; private set; }
+        public string? WorkspaceExchangeError { get; set; }
+        public string WorkspaceMemberId { get; set; } = Guid.NewGuid().ToString();
+        public Guid WorkspaceTenantId { get; } = Guid.NewGuid();
+#endif
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+#if (TenantWorkspace)
+            if (request.Method == HttpMethod.Get)
+            {
+                if (request.RequestUri!.AbsolutePath == "/api/v1/auth/me/workspaces")
+                    return new(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { new { userId = WorkspaceMemberId, tenantId = WorkspaceTenantId, name = "acme", displayName = "Acme" } }) };
+                return request.RequestUri!.AbsolutePath.EndsWith("ACME", StringComparison.Ordinal)
+                    ? new(HttpStatusCode.OK) { Content = JsonContent.Create(new TenantConfiguration { Id = WorkspaceTenantId, Name = "acme", NormalizedName = "ACME", IsActive = true }) }
+                    : new(HttpStatusCode.NoContent);
+            }
+#endif
             var form = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(cancellationToken));
+#if (TenantWorkspace)
+            if (form["grant_type"].ToString() is "urn:ietf:params:oauth:grant-type:token-exchange" or "client_credentials")
+            {
+                var workspace = form.TryGetValue("workspace", out var requestedWorkspace) ? requestedWorkspace.ToString() : "";
+                if (!string.IsNullOrEmpty(workspace)) WorkspaceExchanges++;
+                if (!string.IsNullOrEmpty(workspace) && WorkspaceExchangeError is { } exchangeError)
+                    return new(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new { error = exchangeError }) };
+                var claims = new Dictionary<string, object> { ["sub"] = string.IsNullOrEmpty(workspace) ? Subject : WorkspaceMemberId, ["jti"] = Guid.NewGuid().ToString() };
+                if (!string.IsNullOrEmpty(workspace)) { claims["home_sub"] = Subject; claims["tenant_id"] = WorkspaceTenantId.ToString(); }
+                var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+                {
+                    Issuer = Address, Audience = form.TryGetValue("audience", out var requestedAudience) && requestedAudience.ToString() is { Length: > 0 } audience ? audience : "identity-api", Claims = claims, TokenType = "at+jwt",
+                    IssuedAt = DateTime.UtcNow, NotBefore = DateTime.UtcNow.AddSeconds(-5),
+                    Expires = WorkspaceClock.GetUtcNow().AddSeconds(WorkspaceLifetime).UtcDateTime, SigningCredentials = new(Key, SecurityAlgorithms.RsaSha256)
+                });
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { access_token = token, token_type = "Bearer", issued_token_type = "urn:ietf:params:oauth:token-type:access_token", expires_in = WorkspaceLifetime }) };
+            }
+#endif
             var refresh = form["grant_type"].ToString() == "refresh_token";
             if (refresh)
             {
@@ -547,6 +1101,8 @@ public sealed class ResourceBrowserSessionTests
                     await ContinueRefresh!.Task.WaitAsync(cancellationToken);
                 }
                 LastRefreshToken = form["refresh_token"].ToString();
+                if (RefreshStatus != HttpStatusCode.OK) return new(RefreshStatus)
+                { Content = RefreshError is null ? new StringContent("[]") : JsonContent.Create(new { error = RefreshError }) };
                 if (RejectRefresh) return new(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new { error = "invalid_grant" }) };
             }
             else
@@ -563,7 +1119,7 @@ public sealed class ResourceBrowserSessionTests
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new
             {
                 access_token = Token("resource-api", "at+jwt", new()
-                { ["sub"] = Subject, ["preferred_username"] = "oidc-user", ["email"] = "user@example.test", ["role"] = "operator", ["acr"] = AccessTokenAcr, ["jti"] = Guid.NewGuid().ToString() }),
+                { ["sub"] = Subject, ["preferred_username"] = Username, ["email"] = Email, ["role"] = "operator", ["acr"] = AccessTokenAcr, ["jti"] = Guid.NewGuid().ToString() }),
                 // id_token 带一个与访问令牌不同的 acr 和一个专属声明：会话里出现它们，就说明主体混入了 id_token
                 id_token = Token("resource-test", "JWT", new() { ["sub"] = Subject, ["nonce"] = Nonce, ["acr"] = "id-token-acr", ["id_token_only"] = "x" }),
                 refresh_token = refresh ? "refresh-2" : "refresh-1", token_type = "Bearer", expires_in = 600

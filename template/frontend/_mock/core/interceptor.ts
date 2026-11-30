@@ -3,9 +3,12 @@ import { InjectionToken, inject } from '@angular/core';
 import { from, of, throwError } from 'rxjs';
 import { catchError, delay, mergeMap, tap } from 'rxjs/operators';
 
+import { environment } from '../../src/environments/environment';
 import { getUrlPath, isMockedUrl } from './matching';
 import { MockConfig, MockException, MockRequest, MockResponse } from './models';
-import { environment } from '../../src/environments/environment';
+//#if (TenantWorkspace)
+import { withinWorkspace } from './request-workspace';
+//#endif
 
 type MockApiHandler = (request: MockRequest) => unknown;
 type MockApiRegistry = Record<string, MockApiHandler | unknown>;
@@ -57,15 +60,27 @@ export const mockInterceptor: HttpInterceptorFn = (req, next) => {
     logMock('Mock intercepted', method, url, mockRequest);
   }
 
-  return from(Promise.resolve().then(() => matchingRule.handler(mockRequest))).pipe(
+  return from(
+    Promise.resolve().then(() => {
+      //#if (TenantWorkspace)
+      return withinWorkspace(mockRequest, () => matchingRule.handler(mockRequest));
+      //#else
+      return matchingRule.handler(mockRequest);
+      //#endif
+    }),
+  ).pipe(
     mergeMap((result) => {
-      const mockResponse = result as MockResponse | undefined;
-      const response =
-        mockResponse && typeof mockResponse.status !== 'undefined'
-          ? new HttpResponse(mockResponse)
-          : new HttpResponse({ status: 200, body: result });
+      // 只认显式的 MockResponse：按字段猜会把自带 status 字段的业务 DTO 当成响应选项，正文丢成 null
+      const explicit = MockResponse.is(result) ? result : undefined;
+      const response = explicit
+        ? new HttpResponse({
+            status: explicit.status,
+            headers: explicit.headers,
+            body: explicit.body,
+          })
+        : new HttpResponse({ status: 200, body: result });
 
-      return of(response).pipe(delay(mockResponse?.delay ?? mockConfig.delay ?? 0));
+      return of(response).pipe(delay(explicit?.delay ?? mockConfig.delay ?? 0));
     }),
     tap((response) => {
       if (mockConfig.log) {

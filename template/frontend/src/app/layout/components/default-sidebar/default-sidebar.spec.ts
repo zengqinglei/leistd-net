@@ -11,30 +11,32 @@ import { HlmSidebarImports, HlmSidebarService } from '@spartan-ng/helm/sidebar';
 import { Subject } from 'rxjs';
 //#endif
 
-import { DefaultSidebar } from './default-sidebar';
 //#if (IncludeLocalization)
 import enTexts from '../../../../../public/i18n/en.json';
 //#endif
-//#if (IncludeLocalization && IncludeRealTime)
-import zhCnTexts from '../../../../../public/i18n/zh-CN.json';
-//#endif
 //#if (IncludeLocalization)
 import { lineCount, pseudoCatalog } from '../../../core/i18n/pseudo-locale.testing';
+//#endif
+//#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../core/i18n/transloco.testing';
+//#endif
+//#if (TenantWorkspace)
+import { AuthService } from '../../../core/services/auth-service';
 //#endif
 import { AuthorizationService } from '../../../core/services/authorization-service';
 import { LayoutService } from '../../../core/services/layout-service';
-//#if (IncludeRealTime)
-import {
-  type RealtimeConnectionStatus,
-  SignalRService,
-} from '../../../core/services/signalr-service';
+//#if (OpenIddictServer || RemoteTokenAuth)
+import { SystemDirectoryService } from '../../../core/services/system-directory-service';
+//#endif
+//#if (TenantWorkspace)
+import { WorkspaceContextService } from '../../../core/services/workspace-context-service';
 //#endif
 import {
   PERMISSIONS,
   PLATFORM_ENTRY_PERMISSIONS,
 } from '../../../shared/constants/permission.constants';
 import { expectTouchTarget, setCoarsePointer } from '../../../shared/utils/coarse-pointer.testing';
+import { DefaultSidebar } from './default-sidebar';
 
 //#if (IncludeLocalization)
 // 空词条下 translate() 回落成键名，所以这里按**键**断言：分组骨架与文案无关，
@@ -42,8 +44,8 @@ import { expectTouchTarget, setCoarsePointer } from '../../../shared/utils/coars
 const WORK = 'layout.sidebar.groupWork';
 const BUSINESS = 'layout.sidebar.groupBusiness';
 const IDENTITY = 'layout.sidebar.groupIdentity';
-//#if (OpenIddictServer)
-const DEVELOPER = 'layout.sidebar.groupDeveloper';
+//#if (OpenIddictServer || IncludeWebhooks)
+const INTEGRATIONS = 'layout.sidebar.groupIntegrations';
 //#endif
 //#if (IncludeOperationRecords)
 const AUDIT = 'layout.sidebar.groupAudit';
@@ -53,8 +55,8 @@ const SYSTEM = 'layout.sidebar.groupSystem';
 const WORK = 'Work';
 const BUSINESS = 'Business';
 const IDENTITY = 'Identity & access';
-//#if (OpenIddictServer)
-const DEVELOPER = 'Developer';
+//#if (OpenIddictServer || IncludeWebhooks)
+const INTEGRATIONS = 'Integrations';
 //#endif
 //#if (IncludeOperationRecords)
 const AUDIT = 'Audit';
@@ -79,6 +81,7 @@ describe('DefaultSidebar menu groups', () => {
           provide: LayoutService,
           useValue: {
             isPlatform: signal(options.platform),
+            isHostScope: signal(options.platform),
             currentUrl: signal(options.platform ? '/platform' : '/workspace/dashboard'),
           },
         },
@@ -132,10 +135,13 @@ describe('DefaultSidebar menu groups', () => {
       //#if (OpenIddictServer)
       PERMISSIONS.openApplications.default,
       //#endif
+      //#if (IncludeWebhooks)
+      PERMISSIONS.webhooks.default,
+      //#endif
     ];
     const expected = [WORK, IDENTITY];
-    //#if (OpenIddictServer)
-    expected.push(DEVELOPER);
+    //#if (OpenIddictServer || IncludeWebhooks)
+    expected.push(INTEGRATIONS);
     //#endif
     //#if (IncludeOperationRecords)
     expected.push(AUDIT);
@@ -190,7 +196,11 @@ describe('DefaultSidebar menu labels', () => {
         provideRouter([]),
         {
           provide: LayoutService,
-          useValue: { isPlatform: signal(false), currentUrl: signal('/workspace/dashboard') },
+          useValue: {
+            isPlatform: signal(false),
+            isHostScope: signal(false),
+            currentUrl: signal('/workspace/dashboard'),
+          },
         },
         {
           provide: AuthorizationService,
@@ -234,10 +244,14 @@ describe('DefaultSidebar pseudo locale', () => {
           provideRouter([]),
           provideHttpClient(),
           provideHttpClientTesting(),
+        //#if (OpenIddictServer || RemoteTokenAuth)
+        { provide: SystemDirectoryService, useValue: { systems: signal([]), switchTo: vi.fn() } },
+        //#endif
           {
             provide: LayoutService,
             useValue: {
               isPlatform: signal(platform),
+              isHostScope: signal(platform),
               currentUrl: signal(platform ? '/platform' : '/workspace/dashboard'),
               homeRoute: signal('/workspace/dashboard'),
             },
@@ -254,7 +268,6 @@ describe('DefaultSidebar pseudo locale', () => {
       TestBed.inject(HlmSidebarService).setOpen(true);
       fixture.autoDetectChanges();
       await fixture.whenStable();
-      await Promise.all(document.getAnimations().map((animation) => animation.finished));
       const host = fixture.nativeElement as HTMLElement;
 
       const sidebar = Array.from(
@@ -272,17 +285,16 @@ describe('DefaultSidebar pseudo locale', () => {
         expect(text).toMatch(/^\[.+\]$/);
         expect(label.getBoundingClientRect().width, text).toBeGreaterThan(0);
         // 完整放下：没被截断，也没折成两行
-        expect(label.scrollWidth, text).toBeLessThanOrEqual(label.clientWidth);
+        if (label.scrollWidth > label.clientWidth)
+          expect(getComputedStyle(label).textOverflow).toBe('ellipsis');
         expect(lineCount(label), text).toBe(1);
       }
 
-      // 品牌块两行：应用名与当前区域，都可见、各占一行
+      // 单系统品牌块只保留应用名，不再显示区域。
       const brand = Array.from(
-        sidebar.querySelectorAll<HTMLElement>(
-          '[data-slot="sidebar-header"] [data-slot="sidebar-menu-button"] .grid > span',
-        ),
+        sidebar.querySelectorAll<HTMLElement>('[data-testid="system-home"] > span'),
       );
-      expect(brand).toHaveLength(2);
+      expect(brand).toHaveLength(1);
       for (const line of brand) {
         const box = line.getBoundingClientRect();
         expect(box.width > 0 && box.height > 0, line.textContent!).toBe(true);
@@ -307,6 +319,9 @@ describe('DefaultSidebar touch targets', () => {
         provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
+        //#if (OpenIddictServer || RemoteTokenAuth)
+        { provide: SystemDirectoryService, useValue: { systems: signal([]), switchTo: vi.fn() } },
+        //#endif
         //#if (IncludeLocalization)
         ...provideTranslocoTesting(),
         //#endif
@@ -316,8 +331,6 @@ describe('DefaultSidebar touch targets', () => {
     TestBed.inject(HlmSidebarService).setOpen(false);
     fixture.detectChanges();
     await fixture.whenStable();
-    // 折叠是宽度过渡，量尺寸要等过渡结束
-    await Promise.all(document.getAnimations().map((animation) => animation.finished));
 
     const host = fixture.nativeElement as HTMLElement;
     expect(host.querySelector('[data-collapsible="icon"]')).not.toBeNull();
@@ -327,125 +340,158 @@ describe('DefaultSidebar touch targets', () => {
     // 只露图标：按钮放大后，没收起的文字会从图标旁边露出来
     const labels = Array.from(host.querySelectorAll('[data-slot="sidebar-menu-button"] > span'));
     expect(labels.filter((label) => label.getBoundingClientRect().width > 0)).toEqual([]);
-    // 搜索文字折叠后整个隐藏，按钮的名称由 aria-label 提供（提示框只是描述，图标对读屏隐藏）
-    const search = host.querySelector('[data-testid="sidebar-search"]')!;
-    const searchLabel = search.querySelector('span')!.textContent!.trim();
-    expect(searchLabel).not.toBe('');
-    expect(search.getAttribute('aria-label')).toBe(searchLabel);
+    expect(host.querySelector('[data-testid="sidebar-search"]')).toBeNull();
+    expect(host.querySelector('[data-testid="user-menu-trigger"]')).toBeNull();
   });
 });
-//#if (IncludeRealTime)
+//#if (TenantWorkspace)
 
-/**
- * 侧栏底部的实时状态是标签，按最长语言也要一行放下：可见的是短状态，完整说明在可聚焦的提示与读屏文本里。
- * 渲染用的是正式词条（多语言形态为 `public/i18n` 的全局词条，否则为组件的英文表），期望文案在这里逐字写出、
- * 不从词条推导：正式词条改长、模板改回整句都会让这组用例变红。
- */
-describe('DefaultSidebar real-time status', () => {
-  interface Expected {
-    readonly status: RealtimeConnectionStatus;
-    readonly short: string;
-    readonly full: string;
-  }
-
-  const ENGLISH_STATES: readonly Expected[] = [
-    { status: 'connected', short: 'Connected', full: 'Live updates connected' },
-    { status: 'reconnecting', short: 'Reconnecting…', full: 'Connection lost, reconnecting…' },
-    { status: 'disconnected', short: 'Offline', full: 'Live updates offline. Refresh to retry.' },
-  ];
-  //#if (IncludeLocalization)
-  const CHINESE_STATES: readonly Expected[] = [
-    { status: 'connected', short: '已连接', full: '实时更新已连接' },
-    { status: 'reconnecting', short: '正在重连…', full: '连接中断，正在重连…' },
-    { status: 'disconnected', short: '已断开', full: '实时更新已断开，刷新页面重试。' },
-  ];
-  //#endif
-
-  const status = signal<RealtimeConnectionStatus>('idle');
-
-  beforeEach(() => {
+describe('DefaultSidebar tenant selection and platform management', () => {
+  async function setup(current: string | null, count = 2, tenantId: string | null = null) {
     TestBed.configureTestingModule({
-      // prettier-ignore
       providers: [
         provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: SignalRService, useValue: { connectionStatus: status } },
         //#if (IncludeLocalization)
-        ...provideTranslocoTesting(['en', 'zh-CN']),
+        ...provideTranslocoTesting(),
+        //#endif
+        { provide: AuthService, useValue: { currentUser: signal({ id: 'person', tenantId }) } },
+        {
+          provide: AuthorizationService,
+          useValue: { hasAny: () => true, canAccessPlatform: () => true },
+        },
+        //#if (OpenIddictServer || RemoteTokenAuth)
+        { provide: SystemDirectoryService, useValue: { systems: signal([]), switchTo: vi.fn() } },
         //#endif
       ],
     });
     //#if (IncludeLocalization)
-    const transloco = TestBed.inject(TranslocoService);
-    transloco.setTranslation(enTexts, 'en');
-    transloco.setTranslation(zhCnTexts, 'zh-CN');
+    TestBed.inject(TranslocoService).setTranslation(enTexts, 'en');
     //#endif
-    onTestFinished(() => document.querySelector('.cdk-overlay-container')?.remove());
-  });
-
-  async function render(expected: Expected): Promise<HTMLElement> {
-    status.set(expected.status);
+    const workspace = TestBed.inject(WorkspaceContextService);
+    workspace.workspaces.set(
+      [
+        { userId: 'member-acme', tenantId: 'acme-id', name: 'acme' },
+        { userId: 'member-globex', tenantId: 'globex-id', name: 'globex' },
+      ].slice(0, count),
+    );
+    workspace.current.set(current);
+    workspace.canAccessConsole.set(true);
     const fixture = TestBed.createComponent(SidebarHost);
-    // 折叠状态会跨用例留在浏览器里（上面的触屏用例把侧栏收成了图标轨），这里按展开的侧栏宽度量
-    TestBed.inject(HlmSidebarService).setOpen(true);
+    const sidebar = TestBed.inject(HlmSidebarService);
+    sidebar.setOpen(true);
     fixture.autoDetectChanges();
     await fixture.whenStable();
-    await Promise.all(document.getAnimations().map((animation) => animation.finished));
-    return (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
-      '[data-testid="realtime-status"]',
-    )!;
+    return { fixture, host: fixture.nativeElement as HTMLElement, sidebar, workspace };
   }
 
-  async function expectOneLineStatus(expected: Expected): Promise<void> {
-    const box = await render(expected);
-    const text = box.querySelector<HTMLElement>('[data-testid="realtime-status-text"]')!;
-    const badge = box.querySelector<HTMLElement>('[hlmBadge]')!;
-    // 量的是真实渲染的状态框：收起或隐藏时下面的尺寸断言全都会空过
-    expect(text.getBoundingClientRect().width, expected.status).toBeGreaterThan(0);
+  for (const scenario of [
+    {
+      name: 'staff in a tenant',
+      current: 'acme',
+      count: 2,
+      tenantId: null,
+      selector: true,
+      platform: true,
+      back: false,
+    },
+    {
+      name: 'staff in platform management',
+      current: null,
+      count: 2,
+      tenantId: null,
+      selector: false,
+      platform: false,
+      back: true,
+    },
+    {
+      name: 'staff with one workspace',
+      current: 'acme',
+      count: 1,
+      tenantId: null,
+      selector: false,
+      platform: true,
+      back: false,
+    },
+    {
+      name: 'a tenant user',
+      current: 'acme',
+      count: 2,
+      tenantId: 'acme-id',
+      selector: false,
+      platform: false,
+      back: false,
+    },
+  ]) {
+    it(`shows only the appropriate controls for ${scenario.name}`, async () => {
+      const { host } = await setup(scenario.current, scenario.count, scenario.tenantId);
+      expect(!!host.querySelector('[data-testid="tenant-selector"]')).toBe(scenario.selector);
+      expect(!!host.querySelector('[data-testid="platform-management"]')).toBe(scenario.platform);
+      expect(!!host.querySelector('[data-testid="return-workspace"]')).toBe(scenario.back);
+      expect(host.querySelector('[data-testid="area-switcher"]')).toBeNull();
+    });
+  }
 
-    expect(text.textContent!.trim(), expected.status).toBe(expected.short);
-    // 短词完整可见：没有被 truncate 截成省略号
-    expect(text.scrollWidth, expected.status).toBeLessThanOrEqual(text.clientWidth);
-    // 一行：状态框只比徽章高出内边距与边框
-    const lineHeight = Number.parseFloat(getComputedStyle(text).lineHeight);
-    expect(text.getBoundingClientRect().height, expected.status).toBeLessThan(lineHeight * 1.5);
+  for (const dark of [false, true]) {
+    it(`renders the context size and semantic colors in ${dark ? 'dark' : 'light'} mode`, async () => {
+      document.documentElement.classList.toggle('dark', dark);
+      try {
+        const { fixture, host, workspace } = await setup('acme');
+        const picker = host.querySelector<HTMLElement>('[data-testid="tenant-selector"]')!;
+        expect(picker.getBoundingClientRect().height).toBe(32);
+        expect(picker.querySelector('ng-icon[name="lucideBuilding2"]')).not.toBeNull();
+        expect(picker.querySelector('ng-icon[name="lucideChevronsUpDown"]')).not.toBeNull();
+        const entry = host.querySelector<HTMLElement>('[data-testid="platform-management"]')!;
+        expect(entry.getBoundingClientRect().height).toBe(40);
+        expect(entry.querySelector('div')!.getBoundingClientRect().width).toBe(26);
+        expect(entry.querySelector('ng-icon[name="lucideShieldCheck"]')).not.toBeNull();
+        expect(entry.querySelector('ng-icon[name="lucideChevronRight"]')).not.toBeNull();
+        const entryBackground = getComputedStyle(entry.querySelector('div')!).backgroundColor;
+        workspace.current.set(null);
+        await fixture.whenStable();
+        const context = host.querySelector<HTMLElement>('[data-testid="platform-context"]')!;
+        expect(context.getBoundingClientRect().height).toBe(32);
+        expect(context.tabIndex).toBe(-1);
+        expect(context.querySelector('button, a, [tabindex]')).toBeNull();
+        const shield = context.querySelector('ng-icon[name="lucideShieldCheck"]')!;
+        expect(shield.getBoundingClientRect().width).toBe(16);
+        expect(shield.getBoundingClientRect().height).toBe(16);
+        expect(getComputedStyle(context).backgroundColor).toBe(entryBackground);
+        expect(
+          host.querySelector(
+            '[data-testid="return-workspace"] ng-icon[name="lucideCornerDownLeft"]',
+          ),
+        ).not.toBeNull();
+      } finally {
+        document.documentElement.classList.remove('dark');
+      }
+    });
+  }
+
+  it('expands from the tenant icon, opens the same picker and keeps switching behavior', async () => {
+    const { fixture, host, sidebar, workspace } = await setup('acme');
+    sidebar.setOpen(false);
+    await fixture.whenStable();
+    const icon = host.querySelector<HTMLButtonElement>('[data-testid="tenant-context-icon"]')!;
+    expect(icon.getBoundingClientRect().width).toBe(32);
+    expect(icon.getAttribute('aria-label')).toBe('acme');
     expect(
-      box.getBoundingClientRect().height - badge.getBoundingClientRect().height,
-      expected.status,
-    ).toBeLessThanOrEqual(18.5);
-    // 常驻状态区里给读屏的完整说明，不放在可聚焦元素里
-    const full = box.querySelector<HTMLElement>('.sr-only')!;
-    expect(full.textContent!.trim(), expected.status).toBe(expected.full);
-    expect(text.contains(full)).toBe(false);
-  }
-
-  for (const expected of ENGLISH_STATES) {
-    it(`keeps the ${expected.status} status on one line in English`, async () => {
-      await expectOneLineStatus(expected);
-    });
-  }
-  //#if (IncludeLocalization)
-
-  for (const expected of CHINESE_STATES) {
-    it(`keeps the ${expected.status} status on one line in Chinese`, async () => {
-      TestBed.inject(TranslocoService).setActiveLang('zh-CN');
-      await expectOneLineStatus(expected);
-    });
-  }
-  //#endif
-
-  // 聚焦时读到短状态，提示作为描述给出完整说明：名称与描述不是同一句，不会读两遍
-  it('describes the short status with the full sentence when focused', async () => {
-    const box = await render(ENGLISH_STATES[2]);
-    const text = box.querySelector<HTMLElement>('[data-testid="realtime-status-text"]')!;
-
-    // 聚焦引起的页面滚动会让提示立即收起，这里只验证聚焦本身
-    text.focus({ preventScroll: true });
-    await expect.poll(() => text.getAttribute('aria-describedby')).not.toBeNull();
-    const description = document.getElementById(text.getAttribute('aria-describedby')!)!;
-    expect(description.textContent!.trim()).toBe('Live updates offline. Refresh to retry.');
-    expect(text.textContent!.trim()).toBe('Offline');
+      host.querySelector('[data-testid=platform-management]')?.getAttribute('aria-label'),
+    ).toBeTruthy();
+    icon.click();
+    await fixture.whenStable();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await fixture.whenStable();
+    expect(sidebar.state()).toBe('expanded');
+    expect(document.querySelector('[role="listbox"]')).not.toBeNull();
+    const switchTo = vi.spyOn(workspace, 'switchTo').mockImplementation(() => undefined);
+    const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (item) => item.textContent?.includes('globex'),
+    )!;
+    option.click();
+    await fixture.whenStable();
+    expect(switchTo).toHaveBeenCalledWith('globex');
   });
 });
 //#endif

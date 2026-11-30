@@ -10,8 +10,15 @@
 | 定期刷新本进程内状态（缓存、配置），每个副本都要跑 | `RecurringJobScope.EveryInstance` |
 | 记录每次执行的结果 | 注册 `IRecurringJobRunObserver`，由宿主决定存储与查询 |
 | 组件自带维护任务 | 组件在自己的 `Add*` 里登记，宿主只注册调度器；登记了任务而没有调度器时，宿主启动记一条 Warning |
-| 请求里触发、丢了也只是少做一次的工作（非关键通知、缓存预热） | 注入 `IBackgroundTaskQueue` 入队 |
-| 必须完成、失败要重试的作业 | 不用本组件的队列：与业务同事务写库，或引入持久化作业调度器 |
+| 请求外且允许丢失的工作（非关键通知、缓存预热） | 注入 `IBackgroundTaskQueue` 入队。进程退出时未完成的工作会丢失，执行失败不重试。 |
+| 提交后必须完成的服务内工作 | 业务状态随事务提交，由领域事件在提交后入队立即触发，低频 `Cluster` 周期任务兜底。 |
+
+1. 聚合方法将状态置为待处理，设置 `NextAttemptAt = now + 宽限`，同时用 `AddLocalEvent` 登记领域事件。待办状态与业务数据在同一事务提交。
+2. 本地事件处理器在默认的提交后阶段只用 `IBackgroundTaskQueue.TryQueue` 入队。入队失败记录告警，留给周期任务补做。慢操作在队列的新作用域中执行，不用 `Task.Run`。
+3. 两条入口调用同一个应用服务。服务先在短事务内用实体并发令牌认领，将状态改为处理中，并把 `NextAttemptAt` 设为租约截止时间。立即入口可略过同一操作首次尝试的创建宽限，扫描入口认领时仍须确认记录到期。认领提交后才调用外部系统，超时短于租约，同一业务操作的重试沿用同一标识。写回用认领后的令牌，令牌不匹配就丢弃本次结果。失败时恢复待处理并设下次退避时间，耗尽后标为失败。
+4. 兜底任务按低频排期（如 5 分钟），借助状态与 `NextAttemptAt` 的复合索引分批取记录。待处理和处理中都以 `NextAttemptAt <= now` 为到期条件，后者的到期时间即租约截止时间。
+
+提交请求的进程缺少执行所需的网络或凭据时，省去该进程的处理器登记。由能执行的进程运行 `Cluster` 周期任务作为主路径，按可接受的延迟取 30 秒到 1 分钟。
 
 ## 安装
 
@@ -42,14 +49,14 @@ protected override void OnModelCreating(ModelBuilder modelBuilder)
 ## 使用
 
 ```csharp
-public sealed class LeadRecycleJob(LeadService leads) : IRecurringJob
+public sealed class InvoiceProcessJob(InvoiceService invoices) : IRecurringJob
 {
     public Task ExecuteAsync(RecurringJobContext context, CancellationToken cancellationToken)
-        => leads.RecycleStaleAsync(cancellationToken);
+        => invoices.ProcessPendingAsync(cancellationToken);
 }
 
-builder.Services.AddRecurringJob<LeadRecycleJob>(
-    "crm.lead-recycle",
+builder.Services.AddRecurringJob<InvoiceProcessJob>(
+    "billing.invoice-process",
     RecurringJobSchedule.DailyAt(new TimeOnly(18, 0)),
     RecurringJobScope.Cluster);
 ```
@@ -59,9 +66,9 @@ builder.Services.AddRecurringJob<LeadRecycleJob>(
 ```csharp
 using Microsoft.Extensions.Options;
 
-builder.Services.AddRecurringJob<LeadRecycleJob>(
-    "crm.lead-recycle",
-    sp => RecurringJobSchedule.DailyAt(sp.GetRequiredService<IOptions<LeadOptions>>().Value.RecycleAt),
+builder.Services.AddRecurringJob<InvoiceProcessJob>(
+    "billing.invoice-process",
+    sp => RecurringJobSchedule.DailyAt(sp.GetRequiredService<IOptions<InvoiceOptions>>().Value.ProcessAt),
     RecurringJobScope.Cluster);
 ```
 
@@ -70,21 +77,21 @@ builder.Services.AddRecurringJob<LeadRecycleJob>(
 ```csharp
 using Microsoft.Extensions.Options;
 
-builder.Services.AddRecurringJob<LeadArchiveJob>(
-    "crm.lead-archive",
+builder.Services.AddRecurringJob<InvoiceArchiveJob>(
+    "billing.invoice-archive",
     RecurringJobSchedule.DailyAt(new TimeOnly(19, 0)),
     RecurringJobScope.Cluster,
-    isEnabled: sp => sp.GetRequiredService<IOptionsSnapshot<LeadOptions>>().Value.ArchiveEnabled);
+    isEnabled: sp => sp.GetRequiredService<IOptionsSnapshot<InvoiceOptions>>().Value.ArchiveEnabled);
 
 // 任务里同样用 IOptionsSnapshot 读其余参数，不再判断开关
-public sealed class LeadArchiveJob(IOptionsSnapshot<LeadOptions> options, LeadService leads) : IRecurringJob
+public sealed class InvoiceArchiveJob(IOptionsSnapshot<InvoiceOptions> options, InvoiceService invoices) : IRecurringJob
 {
     public Task ExecuteAsync(RecurringJobContext context, CancellationToken cancellationToken)
-        => leads.ArchiveClosedAsync(options.Value.ArchiveAfter, cancellationToken);
+        => invoices.ArchiveSettledAsync(options.Value.ArchiveAfter, cancellationToken);
 }
 ```
 
-记录每次真正开始的执行时，宿主提供存储并按 Scoped 登记观察者；组件内部登记的任务也会回调。下面的 IJobRunStore 代表宿主自己的执行记录存储，`InsertAsync` 返回记录 id，`SaveAsync` 在 id 为空时补建完整记录：
+记录每次真正开始的执行时，宿主提供存储并按 Scoped 登记观察者；组件内部登记的任务也会回调。下面的 IJobRunStore 代表宿主自己的执行记录存储：`InsertAsync` 按给定 Id 插入开始记录，`SaveAsync` 按 Id 写入终态、记录不存在时补建。Id 在 Started 之前生成，Started 被取消、超时或插入结果未知时，Completed 仍落到同一条记录，不会留下停在“执行中”的重复行：
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -97,13 +104,16 @@ using System.Diagnostics;
 
 public sealed class JobRunRecorder(IServiceScopeFactory scopes) : IRecurringJobRunObserver
 {
-    private Guid? recordId;
+    private readonly Guid recordId = Guid.CreateVersion7();
 
     public async Task OnRunStartedAsync(RecurringJobRun run, CancellationToken cancellationToken)
     {
+        // 持锁期间执行：除了停机与失锁的令牌，还要有自己的上限
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
         await using var scope = scopes.CreateAsyncScope();
-        recordId = await scope.ServiceProvider.GetRequiredService<IJobRunStore>()
-            .InsertAsync(run, Activity.Current?.TraceId.ToString(), cancellationToken);
+        await scope.ServiceProvider.GetRequiredService<IJobRunStore>()
+            .InsertAsync(recordId, run, Activity.Current?.TraceId.ToString(), timeout.Token);
     }
 
     public async Task OnRunCompletedAsync(RecurringJobRun run, RecurringJobRunResult result)
@@ -134,6 +144,124 @@ if (!queue.TryQueue((services, ct) => services.GetRequiredService<WelcomeMailer>
     logger.LogWarning("The background queue is full; the welcome mail for {UserId} was dropped.", userId);
 }
 ```
+
+### 提交后处理订单履约
+
+在采用 DDD 基座的业务项目中，聚合通过 `AddLocalEvent` 登记状态变更对应的事件。下例的订单聚合调用 `fulfillment.Request(Id, operationId, now, AddLocalEvent)`，由工作单元同时保存业务数据与待办状态。实体基类和事件收集见 [DDD 基座](../ddd-struct/ddd-struct.md#定义实体与本地事件)。
+
+```csharp
+using Leistd.BackgroundJobs;
+using Leistd.BackgroundJobs.Queues;
+using Leistd.BackgroundJobs.Recurring;
+using Leistd.EventBus.EventHandlers;
+using Leistd.EventBus.Events;
+using Leistd.Timing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+public enum FulfillmentStatus { NotRequested, Pending, Processing, Completed, Failed }
+public sealed class OrderFulfillmentRequestedEvent(Guid orderId, Guid operationId, DateTime occurredOn)
+    : LocalEvent(occurredOn)
+{
+    public Guid OrderId { get; } = orderId;
+    public Guid OperationId { get; } = operationId;
+}
+
+public sealed class OrderFulfillment
+{
+    public FulfillmentStatus Status { get; private set; }
+    public Guid OperationId { get; private set; }
+    public int Attempts { get; private set; }
+    public DateTime? NextAttemptAt { get; private set; }
+
+    public void Request(Guid orderId, Guid operationId, DateTime now, Action<ILocalEvent> addLocalEvent)
+    {
+        Status = FulfillmentStatus.Pending;
+        OperationId = operationId;
+        Attempts = 0;
+        NextAttemptAt = now.AddMinutes(1);
+        addLocalEvent(new OrderFulfillmentRequestedEvent(orderId, operationId, now));
+    }
+}
+
+internal sealed class OrderFulfillmentRequestedEventHandler(
+    IBackgroundTaskQueue queue, ILogger<OrderFulfillmentRequestedEventHandler> logger)
+    : IEventHandler<OrderFulfillmentRequestedEvent>
+{
+    public Task HandleAsync(OrderFulfillmentRequestedEvent @event, CancellationToken cancellationToken = default)
+    {
+        if (!queue.TryQueue(async (services, token) =>
+            await services.GetRequiredService<OrderFulfillmentProcessor>()
+                .ProcessAsync(@event.OrderId, @event.OperationId, token)))
+        {
+            logger.LogWarning("Could not queue fulfillment for order {OrderId}.", @event.OrderId);
+        }
+
+        return Task.CompletedTask;
+    }
+}
+
+public sealed record FulfillmentClaim(Guid OperationId, string ConcurrencyStamp, int Attempt);
+
+public interface IFulfillmentStore
+{
+    Task<FulfillmentClaim?> TryClaimAsync(Guid orderId, Guid? immediateOperationId,
+        DateTime now, DateTime leaseUntil, int maxAttempts, CancellationToken ct);
+    Task WriteResultIfCurrentAsync(Guid orderId, string concurrencyStamp,
+        FulfillmentStatus status, DateTime? nextAttemptAt, CancellationToken ct);
+    Task<IReadOnlyList<Guid>> FindDueIdsAsync(DateTime now, int limit, CancellationToken ct);
+}
+
+public interface IFulfillmentClient
+{
+    Task<bool> TrySubmitAsync(Guid orderId, Guid operationId, TimeSpan timeout, CancellationToken ct);
+}
+
+internal sealed class OrderFulfillmentProcessor(IFulfillmentStore store, IFulfillmentClient client, IClock clock)
+{
+    public async Task ProcessAsync(Guid orderId, Guid? immediateOperationId, CancellationToken ct)
+    {
+        const int maxAttempts = 5;
+        var now = clock.Now;
+        var claim = await store.TryClaimAsync(orderId, immediateOperationId, now, now.AddMinutes(5), maxAttempts, ct);
+        if (claim is null)
+            return;
+
+        var succeeded = await client.TrySubmitAsync(orderId, claim.OperationId, TimeSpan.FromMinutes(2), ct);
+        var status = succeeded ? FulfillmentStatus.Completed : FulfillmentStatus.Failed;
+        DateTime? nextAttemptAt = null;
+        if (!succeeded && claim.Attempt < maxAttempts)
+        {
+            status = FulfillmentStatus.Pending;
+            nextAttemptAt = clock.Now.AddMinutes(5 * Math.Pow(2, claim.Attempt - 1));
+        }
+
+        await store.WriteResultIfCurrentAsync(orderId, claim.ConcurrencyStamp, status, nextAttemptAt, ct);
+    }
+}
+
+internal sealed class OrderFulfillmentSweepJob(
+    IFulfillmentStore store, OrderFulfillmentProcessor fulfillment, IClock clock) : IRecurringJob
+{
+    public async Task ExecuteAsync(RecurringJobContext context, CancellationToken ct)
+    {
+        foreach (var orderId in await store.FindDueIdsAsync(clock.Now, limit: 100, ct))
+            await fulfillment.ProcessAsync(orderId, immediateOperationId: null, ct);
+    }
+}
+
+builder.Services.AddScoped<OrderFulfillmentProcessor>();
+builder.Services.AddTransient<IEventHandler<OrderFulfillmentRequestedEvent>, OrderFulfillmentRequestedEventHandler>();
+builder.Services.AddRecurringJob<OrderFulfillmentSweepJob>(
+    "orders.fulfillment-sweep", RecurringJobSchedule.Every(TimeSpan.FromMinutes(5)), RecurringJobScope.Cluster);
+```
+
+宿主登记履约存储与外部客户端这两个业务接口的实现，并提供 `IClock`、本地事件总线和工作单元。
+
+- 认领在短事务内读取记录和令牌。立即入口只接受操作标识匹配且未尝试的待处理记录，扫描入口只接受到期记录。通过实体并发令牌提交认领，累加尝试次数、设置租约并返回更新后的令牌。并发失败返回空。到期记录已耗尽次数时按同一并发条件标失败。
+- 写回在独立短事务里按订单 Id 与认领令牌更新，匹配不到就丢弃结果。持久状态标为失败后，业务界面或运维可查阅和手动重试。
+- 扫描按状态和到期时间只读一批 Id，释放查询上下文后逐笔处理。
+- 外部客户端按传入的超时结束调用，将失败或超时返回为 `false`，向对方传递业务操作标识以识别重试。
 
 ## 接口参考
 
@@ -178,7 +306,8 @@ if (!queue.TryQueue((services, ct) => services.GetRequiredService<WelcomeMailer>
 - 停机优先判 `Canceled`，其次失锁判 `LockLost`；其他异常（含任务自己的超时取消）判 `Failed`，保留原异常。任务返回后、写水位前再检查取消，即使任务吞掉取消也不写完成；水位写入成功后终态固定。取消/失锁携带捕获的取消异常（若有），否则为空。
 - 抢锁失败、时段已完成、开关关闭以及开始前开关求值/读水位失败均不回调，基础设施故障仍记日志。观察者集合解析失败时记一条 Warning，本次无回调，任务继续；单个回调抛出时记带实现类型的 Warning，不影响任务、水位及其他回调。
 - 周期执行从开作用域至 Completed 结束拥有独立根 Activity，名称为 "Leistd.RecurringJob"，源为 `Leistd.BackgroundJobs`；带任务名、时段、终态标签，Failed/LockLost 标为 Error。结束后还原原 Activity；源返回 null（无监听者或采样拒绝）时手建 Activity，仅保证本地 TraceId 关联。跳过也有 Activity，但没有观察者回调。
-- 登记了集群任务却没有 `IDistributedLock` 时宿主启动失败。
+- 注册了环境上下文（`AddAmbientContext()`，Web 宿主由 `AddSecurity()` 提供）时，本轮的开关判断、跳过、观察者与任务都在 `IAmbientContext.Begin(空主体)` 里进行，环境上下文从本轮作用域解析（贡献者可以是 Scoped）：周期任务没有主体，不继承调度线程上的主体，租户保持进入前的状态；追踪维度打开日志作用域 `leistd.correlationId`，取值为本次执行的 TraceId（与 `IRecurringJobRunObserver` 记录的执行同一条链路）。日志键还需要追踪维度（`AddCorrelationIdCore()` / `AddCorrelationId()`）；两者都注册时任务不必自己再开关联标识作用域。需要按租户执行的任务仍在任务内 `ICurrentTenant.Change()`。退出环境上下文时某个维度抛错只记 Warning，不改变本轮终态。
+- 本进程启用了未列入 `DisabledJobs` 的集群任务却没有 `IDistributedLock` 时宿主启动失败；总开关关闭或集群任务全部停用时不要求锁。
 - 按间隔排期的任务启动后在不超过 30 秒（或一个间隔）的随机延迟内先执行一次；按每日时刻排期的只在排定时刻执行。
 - 队列入队时经 `IAmbientContext.Capture()` 捕获主体、租户与关联标识，执行时还原；工作单元与请求对象不随行。未注册环境上下文时工作项在空上下文里执行。
 - 工作项在自己的 Activity 里执行，父链路是入队时的那一条（没有则开新的根链路）。有监听者时经 `ActivitySource` `Leistd.BackgroundJobs` 创建，OpenTelemetry 订阅这个名字即可导出。
@@ -187,7 +316,9 @@ if (!queue.TryQueue((services, ct) => services.GetRequiredService<WelcomeMailer>
 ## 注意事项
 
 - 多副本部署要注册共享水位（`AddBackgroundJobsEfCore`）与 Redis 分布式锁；进程内水位与内存锁只对单副本成立。
-- 观察者推荐 Scoped，有状态的 Transient 在本次仅解析一次；Singleton 会被多个任务并发调用，须线程安全，不能捕获 Scoped 或用字段存“当前执行”。Completed 不接收执行令牌，实现应为 I/O 自设有限超时；慢回调会延长本轮执行与停机等待。
+- 观察者推荐 Scoped，有状态的 Transient 在本次仅解析一次；Singleton 会被多个任务并发调用，须线程安全，不能捕获 Scoped 或用字段存“当前执行”。
+- Started 与 Completed 都在持锁期间执行，两者都要为 I/O 自设有限超时。Started 收到停机与失锁的联合令牌，但不响应令牌的慢回调会一直占着集群锁，其他副本这一时段全部跳过；自设超时触发时按回调失败记 Warning，任务照常执行。Completed 不接收执行令牌，慢回调会延长本轮执行、持锁时间与停机等待。
+- Started 的写入可能被取消、超时或结果未知，Completed 不能依赖 Started 的返回值：记录 Id 由观察者预先生成，Completed 按 Id 幂等写入，如上例。
 - 观察者在宿主上下文回调，但任务可能已在共享作用域解析过租户库 DbContext。执行记录写入应像上例另建作用域并使用宿主库，不复用任务的 DbContext；共享的普通 Scoped 统计服务仍可在 Completed 读取。
 - 实例标识由宿主提供，执行记录与遥测的 `service.instance.id` 共用该值；部署保证唯一时可用 Pod/机器名，同机多进程用启动时生成的 GUID 或其他唯一组合。机器名加应用名不能区分同应用的多个进程。
 - 自研调度器如需支持观察者，应自行实现上述回调与隔离契约；Core 登记本身不触发回调。

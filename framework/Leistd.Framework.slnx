@@ -45,6 +45,11 @@
   </Folder>
   <Folder Name="/components/event-bus/">
     <Project Path="components/event-bus/Leistd.EventBus.Core/Leistd.EventBus.Core.csproj" />
+    <Project Path="components/event-bus/Leistd.EventBus.Distributed/Leistd.EventBus.Distributed.csproj" />
+    <Project Path="components/event-bus/Leistd.EventBus.EntityFrameworkCore/Leistd.EventBus.EntityFrameworkCore.csproj" />
+    <Project Path="components/event-bus/Leistd.EventBus.AspNetCore/Leistd.EventBus.AspNetCore.csproj" />
+    <Project Path="components/event-bus/Leistd.EventBus.RabbitMQ/Leistd.EventBus.RabbitMQ.csproj" />
+    <Project Path="components/event-bus/Leistd.EventBus.Kafka/Leistd.EventBus.Kafka.csproj" />
     <Project Path="components/event-bus/Leistd.EventBus.Local/Leistd.EventBus.Local.csproj" />
   </Folder>
   <Folder Name="/components/exception-handling/">
@@ -98,6 +103,7 @@
     <Project Path="components/settings/Leistd.Settings.Core/Leistd.Settings.Core.csproj" />
     <Project Path="components/settings/Leistd.Settings.EntityFrameworkCore/Leistd.Settings.EntityFrameworkCore.csproj" />
     <Project Path="components/settings/Leistd.Settings.Hosting/Leistd.Settings.Hosting.csproj" />
+    <Project Path="components/settings/Leistd.Settings.ServiceClient/Leistd.Settings.ServiceClient.csproj" />
   </Folder>
   <Folder Name="/components/security/">
     <Project Path="components/security/Leistd.Security.AspNetCore/Leistd.Security.AspNetCore.csproj" />
@@ -120,6 +126,11 @@
   <Folder Name="/components/unit-of-work/">
     <Project Path="components/unit-of-work/Leistd.UnitOfWork.Core/Leistd.UnitOfWork.Core.csproj" />
     <Project Path="components/unit-of-work/Leistd.UnitOfWork.EntityFrameworkCore/Leistd.UnitOfWork.EntityFrameworkCore.csproj" />
+  </Folder>
+  <Folder Name="/components/webhooks/">
+    <Project Path="components/webhooks/Leistd.Webhooks.AspNetCore/Leistd.Webhooks.AspNetCore.csproj" />
+    <Project Path="components/webhooks/Leistd.Webhooks.Core/Leistd.Webhooks.Core.csproj" />
+    <Project Path="components/webhooks/Leistd.Webhooks.EntityFrameworkCore/Leistd.Webhooks.EntityFrameworkCore.csproj" />
   </Folder>
   <Folder Name="/ddd-struct/">
     <Project Path="ddd-struct/Leistd.Ddd.Application.Contracts/Leistd.Ddd.Application.Contracts.csproj" />
@@ -206,6 +217,9 @@
   </Folder>
   <Folder Name="/tests/components/unit-of-work/">
     <Project Path="tests/components/unit-of-work/Leistd.UnitOfWork.Tests/Leistd.UnitOfWork.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tests/components/webhooks/">
+    <Project Path="tests/components/webhooks/Leistd.Webhooks.Tests/Leistd.Webhooks.Tests.csproj" />
   </Folder>
   <Folder Name="/tests/ddd-struct/">
     <Project Path="tests/ddd-struct/Leistd.Ddd.Application.Tests/Leistd.Ddd.Application.Tests.csproj" />

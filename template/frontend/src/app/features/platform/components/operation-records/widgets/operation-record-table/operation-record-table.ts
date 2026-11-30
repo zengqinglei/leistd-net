@@ -13,12 +13,16 @@ import {
 } from '@ng-icons/lucide';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
+import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { ColumnDef, PaginationState } from '@tanstack/angular-table';
 
-import { injectOperationActionSentence } from './operation-action-sentence';
-import { SettingContextService } from '../../../../../../core/settings/setting-context-service';
+import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
+import {
+  TableLoading,
+  TableLoadingBody,
+} from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
 import { StatusDot } from '../../../../../../shared/directives/status-dot';
@@ -39,20 +43,27 @@ import { resolveTableUpdater } from '../../../../../../shared/utils/table-query-
 import { tableViewportSignal } from '../../../../../../shared/utils/table-viewport';
 import { OperationRecordOutputDto } from '../../../../dtos/operation-record.dto';
 import { OperationRecordDetail } from '../operation-record-detail/operation-record-detail';
-import { operationRecordActor } from '../operation-record-detail/operation-record-texts';
+import {
+  operationFailureReason,
+  operationRecordActor,
+} from '../operation-record-detail/operation-record-texts';
+import { injectOperationActionSentence } from './operation-action-sentence';
 
 @Component({
   selector: 'app-operation-record-table',
   imports: [
+    ...HlmEmptyImports,
     NgTemplateOutlet,
     ColumnValue,
+    TableLoading,
+    TableLoadingBody,
+    StatusBadge,
     StatusDot,
     AppDate,
     AppNumber,
     NgIcon,
     HlmBadge,
     HlmButton,
-    HlmSpinner,
     OperationRecordDetail,
     TablePaginator,
     ...HlmTableImports,
@@ -74,8 +85,8 @@ import { operationRecordActor } from '../operation-record-detail/operation-recor
 })
 export class OperationRecordTable {
   // 统一按展示时区渲染，避免同一时刻在不同页面显示成不同时间。
-  protected readonly displayTimeZone = inject(SettingContextService).timeZone;
-  protected readonly displayLocale = inject(SettingContextService).displayLocale;
+  protected readonly displayTimeZone = inject(AccountPreferencesService).timeZone;
+  protected readonly displayLocale = inject(AccountPreferencesService).displayLocale;
   //#if (!IncludeLocalization)
   protected readonly t = englishText(ENGLISH);
   //#endif
@@ -161,6 +172,10 @@ export class OperationRecordTable {
 
   readonly currentPage = computed(() => this.pagination().pageIndex + 1);
   readonly totalPages = computed(() => Math.max(1, this.table.getPageCount()));
+
+  failureReason(record: OperationRecordOutputDto): string | null {
+    return operationFailureReason(record);
+  }
 
   isSucceeded(record: OperationRecordOutputDto): boolean {
     return record.outcome === 'succeeded';

@@ -4,16 +4,23 @@ import { provideRouter } from '@angular/router';
 //#if (IncludeLocalization)
 import { TranslocoService } from '@jsverse/transloco';
 //#endif
+//#if (IncludeLocalization)
+import { of } from 'rxjs';
+//#endif
 import { userEvent } from 'vitest/browser';
 
-import { fitCount, WorkspaceNav } from './workspace-nav';
 //#if (IncludeLocalization)
 import enTexts from '../../../../../public/i18n/en.json';
+//#endif
+//#if (IncludeLocalization)
 import { lineCount, pseudoCatalog } from '../../../core/i18n/pseudo-locale.testing';
+//#endif
+//#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../core/i18n/transloco.testing';
 //#endif
 import { expectTouchTarget, setCoarsePointer } from '../../../shared/utils/coarse-pointer.testing';
 import { MenuGroup, MenuItem, NavigationService } from '../../services/navigation-service';
+import { fitCount, WorkspaceNav } from './workspace-nav';
 
 describe('fitCount', () => {
   const ruler = { items: [100, 100, 100], more: 60, gap: 4 };
@@ -69,7 +76,7 @@ describe('WorkspaceNav overflow', () => {
         provideRouter([]),
         { provide: NavigationService, useValue: { menuGroups: groups, isItemActive: () => false } },
         //#if (IncludeLocalization)
-        ...provideTranslocoTesting(),
+        ...provideTranslocoTesting(['en'], { getTranslation: () => of(enTexts) }),
         //#endif
       ],
     });
@@ -136,12 +143,6 @@ describe('WorkspaceNav overflow', () => {
     more.dispatchEvent(arrowDown);
   }
 
-  /** 等浮层开合动画结束：几何与焦点要在动画之后读。 */
-  async function settleOverlay(fixture: Awaited<ReturnType<typeof render>>): Promise<void> {
-    await settle(fixture);
-    await Promise.all(document.getAnimations().map((animation) => animation.finished));
-  }
-
   const menuItems = () =>
     Array.from(document.querySelectorAll<HTMLElement>('[hlmDropdownMenuItem]'));
 
@@ -152,7 +153,7 @@ describe('WorkspaceNav overflow', () => {
     ) as HTMLElement;
 
     pressArrowDown(more);
-    await settleOverlay(fixture);
+    await settle(fixture);
 
     // 打开的菜单首项拿到焦点，导航自己的方向键管理没有把焦点抢回平铺链接
     expect(menuItems().length).toBeGreaterThan(0);
@@ -167,14 +168,14 @@ describe('WorkspaceNav overflow', () => {
       '[data-testid="workspace-nav-more"]',
     ) as HTMLElement;
     pressArrowDown(more);
-    await settleOverlay(fixture);
+    await settle(fixture);
     await userEvent.hover(menuItems()[1]);
     await userEvent.keyboard('{Escape}');
-    await settleOverlay(fixture);
+    await settle(fixture);
     expect(menuItems()).toHaveLength(0);
 
     pressArrowDown(more);
-    await settleOverlay(fixture);
+    await settle(fixture);
 
     expect(document.activeElement).toBe(menuItems()[0]);
   });
@@ -186,7 +187,7 @@ describe('WorkspaceNav overflow', () => {
       '[data-testid="workspace-nav-more"]',
     ) as HTMLElement;
     pressArrowDown(more);
-    await settleOverlay(fixture);
+    await settle(fixture);
 
     await userEvent.hover(menuItems()[2]);
 
@@ -196,39 +197,108 @@ describe('WorkspaceNav overflow', () => {
   describe('touch targets', () => {
     afterEach(() => setCoarsePointer(false));
 
-    async function openMore(fixture: Awaited<ReturnType<typeof render>>) {
-      const more = fixture.nativeElement.querySelector(
-        '[data-testid="workspace-nav-more"]',
-      ) as HTMLElement;
-      more.click();
+    // 触屏下短标签的链接按 44px 补宽：量尺也要同样补足，否则按文字宽度算出能平铺的项数偏多，末项伸出导航区
+    it('fits short labels by their widened touch width', async () => {
+      await setCoarsePointer(true);
+      const original = groups();
+      groups.set([
+        {
+          label: 'Workspace',
+          items: ['A', 'B', 'C', 'D'].map((label, index) => ({
+            label,
+            icon: 'lucideGauge',
+            route: `/workspace/short-${index}`,
+          })),
+        },
+      ]);
+      onTestFinished(() => groups.set(original));
+      // 导航区本身取 187px（品牌另占宽度）：够平铺两项加「更多」，按文字宽度算则四项都能平铺
+      const fixture = await render(1200);
+      const root = fixture.nativeElement as HTMLElement;
+      const nav = root.querySelector<HTMLElement>('nav[hlmNavigationMenu]')!;
+      const brand = nav.getBoundingClientRect().left - root.getBoundingClientRect().left;
+      fixture.componentInstance.width.set(brand + 187);
       await settle(fixture);
-      // 浮层带缩放进场动画，量到的尺寸要等动画结束
-      await Promise.all(document.getAnimations().map((animation) => animation.finished));
-      return { more, menuItems: Array.from(document.querySelectorAll('[hlmDropdownMenuItem]')) };
-    }
+      const links = inlineLinks(root);
 
-    it('gives the inline links, the more button and its menu items 44px targets on touch screens', async () => {
+      expect(links).toHaveLength(2);
+      expect(links.at(-1)!.getBoundingClientRect().right).toBeLessThanOrEqual(
+        nav.getBoundingClientRect().right,
+      );
+    });
+
+    // 导航链接与下拉菜单项由 coarse-pointer.spec 的共享代表覆盖；「更多」按钮是组件自写的目标
+    it('gives the more button a 44px target on touch screens', async () => {
       await setCoarsePointer(true);
       const fixture = await render(560);
-      const links = inlineLinks(fixture.nativeElement);
-      expect(links.length).toBeGreaterThan(0);
-      links.forEach(expectTouchTarget);
 
-      const { more, menuItems } = await openMore(fixture);
-
-      expectTouchTarget(more);
-      expect(menuItems.length).toBeGreaterThan(0);
-      menuItems.forEach(expectTouchTarget);
+      expectTouchTarget(
+        fixture.nativeElement.querySelector('[data-testid="workspace-nav-more"]') as HTMLElement,
+      );
     });
+  });
+});
+/** 页头右侧簇：与主题等控件同排，相邻控件间距由簇的 gap 决定。 */
+@Component({
+  selector: 'app-test-end-host',
+  imports: [WorkspaceNav],
+  template: `<div class="flex items-center gap-3">
+    <span data-testid="before" class="size-8"></span><app-workspace-nav placement="end" /><span
+      data-testid="after"
+      class="size-8"
+    ></span>
+  </div>`,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class EndHost {}
 
-    it('keeps the compact sizes for a mouse', async () => {
-      const fixture = await render(560);
-
-      const { more, menuItems } = await openMore(fixture);
-
-      expect(more.getBoundingClientRect().height).toBeLessThan(44);
-      expect(menuItems[0].getBoundingClientRect().height).toBeLessThan(44);
+describe('WorkspaceNav end placement', () => {
+  function render(groups: MenuGroup[]) {
+    TestBed.configureTestingModule({
+      // prettier-ignore
+      providers: [
+        provideRouter([]),
+        { provide: NavigationService, useValue: { menuGroups: signal(groups), isItemActive: () => false } },
+        //#if (IncludeLocalization)
+        ...provideTranslocoTesting(),
+        //#endif
+      ],
     });
+    const fixture = TestBed.createComponent(EndHost);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const gap = () =>
+      root.querySelector('[data-testid="after"]')!.getBoundingClientRect().left -
+      root.querySelector('[data-testid="before"]')!.getBoundingClientRect().right;
+    return { root, gap };
+  }
+
+  it('takes no slot in the header cluster when there are no end items', () => {
+    const { root, gap } = render([
+      { label: 'Workspace', items: [{ label: 'Home', icon: 'lucideGauge', route: '/workspace' }] },
+    ]);
+
+    expect(getComputedStyle(root.querySelector('app-workspace-nav')!).display).toBe('none');
+    expect(gap()).toBe(12);
+  });
+
+  it('shows 32px icon buttons spaced like the rest of the cluster', () => {
+    const { root } = render([
+      {
+        label: 'Settings',
+        placement: 'end',
+        items: [
+          { label: 'Settings', icon: 'lucideSettings', route: '/workspace/settings' },
+          { label: 'Layers', icon: 'lucideLayers', route: '/workspace/layers' },
+        ],
+      },
+    ]);
+
+    const [first, second] = Array.from(root.querySelectorAll('app-workspace-nav a[hlmBtn]')).map(
+      (link) => link.getBoundingClientRect(),
+    );
+    expect(first.height).toBe(32);
+    expect(second.left - first.right).toBe(12);
   });
 });
 //#if (IncludeLocalization)
@@ -291,7 +361,6 @@ describe('WorkspaceNav pseudo locale', () => {
     more.click();
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     await fixture.whenStable();
-    await Promise.all(document.getAnimations().map((animation) => animation.finished));
     const folded = Array.from(document.querySelectorAll<HTMLElement>('[hlmDropdownMenuItem]')).map(
       (item) => item.textContent!.trim(),
     );

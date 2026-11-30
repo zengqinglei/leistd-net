@@ -1,0 +1,330 @@
+<!--#if (IncludeLocalization)-->
+<ng-container *transloco="let t">
+<!--#else-->
+<ng-container>
+<!--#endif-->
+  <div class="flex flex-col h-full overflow-hidden">
+    <div class="relative flex flex-1 flex-col gap-6 overflow-y-auto p-4 sm:p-6 *:shrink-0">
+      <app-webhook-statistics
+        [statistics]="statistics()"
+        [preset]="preset()"
+        [loading]="statisticsLoading()"
+        [loadFailed]="statisticsFailed()"
+        [subscriptionName]="statisticsSubscriptionName()"
+        (presetChange)="setPreset($event)"
+        (retry)="reloadStatistics()"
+        (showFailed)="showFailedDeliveries()"
+      />
+
+      <div class="flex flex-col gap-4">
+        <!-- 标签列表做视图导航（同官方 line 示例），分隔线由外层下边框给出；面板见下方 -->
+        <hlm-tabs class="border-b" [tab]="view()" (tabActivated)="setView($event)">
+          <hlm-tabs-list
+            variant="line"
+            [attr.aria-label]="t('webhooks.view.label')"
+            data-testid="webhook-view"
+          >
+            <button hlmTabsTrigger="subscriptions">{{ t('webhooks.view.subscriptions') }}</button>
+            <button hlmTabsTrigger="deliveries">{{ t('webhooks.view.deliveries') }}</button>
+          </hlm-tabs-list>
+        </hlm-tabs>
+
+        <!-- 视图面板：显隐仍由 view() 决定；id 与 aria-labelledby 对上 Brain 给当前标签生成的 aria-controls 与 id -->
+        <div
+          role="tabpanel"
+          class="flex flex-col gap-6"
+          [id]="viewPanelId()"
+          [attr.aria-labelledby]="viewTabId()"
+          data-testid="webhook-view-panel"
+        >
+          <!-- 工具栏写法同开放应用：左组 flex-auto，窄屏按钮 flex-1 平分一行 -->
+          <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+            <div class="flex min-w-0 flex-auto flex-wrap items-center gap-3">
+              <hlm-input-group class="w-full sm:w-auto sm:max-w-xs sm:min-w-56 sm:flex-1">
+                <hlm-input-group-addon>
+                  <ng-icon name="lucideSearch" />
+                </hlm-input-group-addon>
+                <input
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  hlmInputGroupInput
+                  type="text"
+                  [attr.aria-label]="
+                    view() === 'deliveries'
+                      ? t('webhooks.filter.searchDeliveries')
+                      : t('webhooks.filter.searchSubscriptions')
+                  "
+                  [placeholder]="
+                    view() === 'deliveries'
+                      ? t('webhooks.filter.searchDeliveries')
+                      : t('webhooks.filter.searchSubscriptions')
+                  "
+                  [value]="searchQuery()"
+                  (input)="onSearchQueryChange($any($event.target).value)"
+                />
+              </hlm-input-group>
+
+              <!-- 状态只有两三个值：单选分段快捷切换，再点一次取消即为全部；选中项是中性色（styles.css 分段样式） -->
+              @if (view() === 'deliveries') {
+                <hlm-toggle-group
+                  type="single"
+                  [value]="selectedDeliveryStatus()"
+                  [attr.aria-label]="t('webhooks.filter.status')"
+                  data-testid="webhook-status-filter"
+                  (valueChange)="onFilterChange('status', $event)"
+                >
+                  <button hlmToggleGroupItem value="succeeded">
+                    {{ t('webhooks.deliveryStatus.succeeded') }}
+                  </button>
+                  <button hlmToggleGroupItem value="pending">
+                    {{ t('webhooks.deliveryStatus.pending') }}
+                  </button>
+                  <button hlmToggleGroupItem value="failed">
+                    {{ t('webhooks.deliveryStatus.failed') }}
+                  </button>
+                </hlm-toggle-group>
+                <hlm-combobox
+                  class="min-w-0 max-w-full"
+                  data-testid="subscription-filter"
+                  [value]="selectedSubscriptionId()"
+                  [search]="subscriptionSearch()"
+                  [filter]="subscriptionFilter"
+                  [itemToString]="subscriptionToString"
+                  (searchChange)="onSubscriptionSearch($event)"
+                  (valueChange)="onFilterChange('subscriptionId', $event)"
+                >
+                  <hlm-combobox-trigger
+                    class="min-w-0 max-w-full border-dashed data-placeholder:text-foreground"
+                  >
+                    <ng-icon name="lucideListFilter" />
+                    <span class="min-w-0 truncate">{{ t('webhooks.filter.subscription') }}</span>
+                    @if (selectedSubscriptionName(); as name) {
+                      <hlm-separator class="mx-2" orientation="vertical" />
+                      <span hlmBadge variant="secondary" class="min-w-0 shrink"
+                        ><span class="truncate">{{ name }}</span></span
+                      >
+                    }
+                  </hlm-combobox-trigger>
+                  <hlm-combobox-content *hlmComboboxPortal class="w-72">
+                    <hlm-combobox-input
+                      [placeholder]="t('webhooks.filter.searchSubscriptionOptions')"
+                      [showTrigger]="false"
+                    />
+                    @if (subscriptionOptionsLoading()) {
+                      <div role="status" class="text-muted-foreground p-4 text-sm">
+                        {{ t('webhooks.filter.loadingSubscriptions') }}
+                      </div>
+                    } @else if (subscriptionOptionsError(); as error) {
+                      <div class="flex flex-col gap-2 p-3 text-sm">
+                        <p role="alert">{{ error }}</p>
+                        <button
+                          hlmBtn
+                          variant="outline"
+                          size="sm"
+                          (click)="loadSubscriptionOptions()"
+                        >
+                          {{ t('common.retry') }}
+                        </button>
+                      </div>
+                    } @else {
+                      <div hlmComboboxList>
+                        @for (item of subscriptionOptionsSource(); track item.id) {
+                          <hlm-combobox-item [value]="item.id">{{ item.name }}</hlm-combobox-item>
+                        }
+                      </div>
+                      @if (subscriptionOptionsSource().length === 0) {
+                        <p role="status" class="text-muted-foreground p-4 text-sm">
+                          {{ t('common.noResults') }}
+                        </p>
+                      } @else if (subscriptionOptionsTotal() > subscriptionOptionsSource().length) {
+                        <p class="text-muted-foreground border-t px-3 py-2 text-sm">
+                          {{ t('webhooks.filter.narrowSubscriptions') }}
+                        </p>
+                      }
+                    }
+                    @if (selectedSubscriptionId()) {
+                      <hlm-separator />
+                      <div class="p-1">
+                        <button
+                          hlmBtn
+                          variant="ghost"
+                          class="w-full"
+                          (click)="onFilterChange('subscriptionId', null)"
+                        >
+                          {{ t('common.clearFilter') }}
+                        </button>
+                      </div>
+                    }
+                  </hlm-combobox-content>
+                </hlm-combobox>
+              } @else {
+                <hlm-toggle-group
+                  type="single"
+                  [value]="selectedSubscriptionStatus()"
+                  [attr.aria-label]="t('webhooks.filter.status')"
+                  data-testid="webhook-status-filter"
+                  (valueChange)="onFilterChange('status', $event)"
+                >
+                  <button hlmToggleGroupItem value="enabled">
+                    {{ t('webhooks.subscriptionStatus.enabled') }}
+                  </button>
+                  <button hlmToggleGroupItem value="disabled">
+                    {{ t('webhooks.subscriptionStatus.disabled') }}
+                  </button>
+                </hlm-toggle-group>
+              }
+              <app-faceted-filter
+                [label]="t('webhooks.filter.eventType')"
+                [options]="eventTypeOptions()"
+                [value]="selectedEventType()"
+                [searchPlaceholder]="t('webhooks.filter.eventType')"
+                [clearLabel]="t('common.clearFilter')"
+                [emptyLabel]="t('common.noResults')"
+                (valueChange)="onFilterChange('eventType', $event)"
+              />
+            </div>
+
+            <!-- 右组依次是时间范围、刷新、本视图的主操作；订阅是配置清单，不按时间筛选 -->
+            <div
+              class="ml-auto flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto"
+              data-testid="webhook-toolbar-actions"
+            >
+              @if (view() === 'deliveries') {
+                <label class="sr-only" for="webhook-delivery-date-range">{{
+                  t('webhooks.filter.dateRange')
+                }}</label>
+                <hlm-date-range-picker
+                  class="w-full sm:w-auto"
+                  align="end"
+                  [date]="selectedRange()"
+                  [formatDates]="formatRange()"
+                  (dateChange)="onRangeChange($event)"
+                >
+                  <!-- 宽度沿用操作记录按最长写法实测的取值（md 以下输入框为 16px 字号，故更宽） -->
+                  <hlm-date-range-input
+                    class="w-full sm:w-[20rem] md:w-[18rem]"
+                    inputId="webhook-delivery-date-range"
+                    showClear
+                    [placeholder]="t('webhooks.filter.dateRange')"
+                    [clearAriaLabel]="t('common.clearFilter')"
+                    [calendarAriaLabel]="t('webhooks.filter.dateRange')"
+                    [parseDate]="parseRangeInput()"
+                    [formatInputDates]="formatRange()"
+                  />
+                </hlm-date-range-picker>
+              }
+              <button
+                hlmBtn
+                variant="secondary"
+                class="flex-1 sm:flex-none"
+                data-testid="webhook-refresh"
+                (click)="reload()"
+                [hlmTooltip]="t('common.refresh')"
+              >
+                @if (loading()) {
+                  <hlm-spinner data-icon="inline-start" />
+                } @else {
+                  <ng-icon name="lucideRefreshCw" data-icon="inline-start" />
+                }
+                {{ t('common.refresh') }}
+              </button>
+              @if (canManage() && view() === 'subscriptions') {
+                <button
+                  hlmBtn
+                  variant="default"
+                  class="flex-1 sm:flex-none"
+                  (click)="openCreateDialog()"
+                >
+                  <ng-icon name="lucidePlus" data-icon="inline-start" />
+                  {{ t('webhooks.action.create') }}
+                </button>
+              }
+            </div>
+          </div>
+
+          @if (view() === 'deliveries') {
+            <app-webhook-delivery-table
+              [deliveries]="deliveries()"
+              [totalCount]="totalRecords()"
+              [pagination]="pagination()"
+              [loading]="loading()"
+              [filtered]="hasActiveFilters()"
+              [loadError]="loadError()"
+              [canManage]="canManage()"
+              [selectedId]="deliveryId()"
+              [retryingId]="retryingDeliveryId()"
+              (reload)="reload()"
+              (paginationChange)="onPaginationChange($event)"
+              (open)="openDelivery($event)"
+              (retry)="retryDelivery($event)"
+            />
+          } @else {
+            <app-webhook-subscription-table
+              [subscriptions]="subscriptions()"
+              [totalCount]="totalRecords()"
+              [pagination]="pagination()"
+              [loading]="loading()"
+              [filtered]="hasActiveFilters()"
+              [loadError]="loadError()"
+              [canManage]="canManage()"
+              [now]="now()"
+              [busyId]="busySubscriptionId()"
+              (retry)="reload()"
+              (paginationChange)="onPaginationChange($event)"
+              (edit)="openEditDialog($event)"
+              (sendTest)="sendTestEvent($event)"
+              (viewDeliveries)="viewDeliveries($event)"
+              (rotateSecret)="rotateSecret($event)"
+              (enable)="openEnableDialog($event)"
+              (disable)="disableSubscription($event)"
+              (delete)="deleteSubscription($event)"
+            />
+          }
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <app-webhook-delivery-sheet
+    [open]="deliveryId() !== null"
+    [delivery]="delivery()"
+    [loading]="deliveryLoading()"
+    [loadError]="deliveryError()"
+    [canManage]="canManage()"
+    [retrying]="retryingDeliveryId() !== null"
+    (closed)="closeDelivery()"
+    (reload)="reloadDelivery()"
+    (retry)="retryDelivery($event)"
+  />
+
+  @if (canManage()) {
+    <app-webhook-subscription-dialog
+      [(visible)]="editDialogVisible"
+      [editing]="editingSubscriptionId() !== null"
+      [loading]="editDialogLoading()"
+      [loadError]="editDialogError()"
+      (retry)="retrySubscriptionDetail()"
+      [subscription]="selectedSubscription()"
+      [eventTypes]="eventTypes()"
+      [eventTypesLoading]="eventTypesLoading()"
+      [eventTypesError]="eventTypesError()"
+      (reloadEventTypes)="loadEventTypes()"
+      [saveAction]="handleSave"
+    />
+
+    <app-webhook-secret-dialog
+      [visible]="secretDialogVisible()"
+      (visibleChange)="onSecretDialogVisibleChange($event)"
+      [secret]="secretValue()"
+      [kind]="secretKind()"
+      [subscriptionName]="secretSubscriptionName()"
+    />
+
+    <app-webhook-enable-dialog
+      [(visible)]="enableDialogVisible"
+      [subscriptionName]="enablingSubscription()?.name ?? ''"
+      (confirmed)="enableSubscription($event)"
+    />
+  }
+</ng-container>

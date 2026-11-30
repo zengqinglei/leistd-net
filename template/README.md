@@ -47,6 +47,18 @@ CompanyName.ProjectName/
 - 后端 OIDC 机密依赖方与服务端 Cookie 票据。
 <!--#endif-->
 <!--#endif-->
+<!--#if (Email)-->
+- SMTP 邮件发送、邮箱验证与邮件设置；开启通知时包含通知邮件渠道。
+<!--#endif-->
+<!--#if (IncludeWebhooks)-->
+- 出站 Webhook 的订阅管理、签名投递、持久重试、投递日志、手动重发与统计，见 [Webhook 规范](docs/standards/webhooks.md)。
+<!--#endif-->
+<!--#if (IncludeLocalization)-->
+- 后端按 culture 本地化。
+<!--#if (SpaFrontend)-->
+- 前端多语言资源与运行时语言切换。
+<!--#endif-->
+<!--#endif-->
 <!--#if (IncludeNotifications)-->
 - 通知持久化、未读状态与站内推送。
 <!--#if (LocalIdentity)-->
@@ -68,6 +80,10 @@ CompanyName.ProjectName/
 - 必需的结构化安全记录；成功在工作单元提交后输出，失败立即输出。提交与日志输出之间进程退出可能丢记录。
 <!--#endif-->
 
+<!--#if (IncludeDistributedEvents)-->
+分布式事件默认使用 RabbitMQ；本机开发依赖清单包含 broker（5672）与管理页（15672）。前端默认调用真实 API；测试宿主替换为回环传输。部署连接、持久卷及恢复说明见 [分布式事件](docs/standards/distributed-events.md)。
+
+<!--#endif-->
 ## 本地运行
 
 ### 后端

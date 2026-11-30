@@ -6,11 +6,13 @@ import { TranslocoDirective } from '@jsverse/transloco';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideLogOut } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
+import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { lastValueFrom } from 'rxjs';
 
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 import { MOCKED_URL } from '../../../../core/mock/mocked-url';
+import { FullPageNavigationService } from '../../../../core/routing/full-page-navigation-service';
 import { AuthService } from '../../../../core/services/auth-service';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
@@ -31,6 +33,7 @@ import { AuthShell } from '../auth-shell/auth-shell';
   imports: [
     NgIcon,
     HlmButton,
+    HlmSkeleton,
     HlmSpinner,
     AuthShell,
     //#if (IncludeLocalization)
@@ -44,6 +47,7 @@ import { AuthShell } from '../auth-shell/auth-shell';
 export class LogoutConfirm implements OnInit {
   private readonly accountService = inject(AccountService);
   private readonly authService = inject(AuthService);
+  private readonly fullPage = inject(FullPageNavigationService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly isMockedUrl = inject(MOCKED_URL);
@@ -66,14 +70,19 @@ export class LogoutConfirm implements OnInit {
     const requestUri = query.get('request_uri');
     const confirmation = query.get('confirmation');
     if (!requestUri || !confirmation) {
-      this.confirmation.set({ isValid: false });
+      await this.router.navigateByUrl('/auth/logout-expired', { replaceUrl: true });
       return;
     }
     this.loadError.set(null);
     try {
-      this.confirmation.set(
-        await lastValueFrom(this.accountService.getLogoutConfirmation(requestUri, confirmation)),
+      const info = await lastValueFrom(
+        this.accountService.getLogoutConfirmation(requestUri, confirmation),
       );
+      if (!info.isValid) {
+        await this.router.navigateByUrl('/auth/logout-expired', { replaceUrl: true });
+        return;
+      }
+      this.confirmation.set(info);
     } catch (error) {
       this.loadError.set(applicationErrorMessage(error));
     }
@@ -82,7 +91,7 @@ export class LogoutConfirm implements OnInit {
   protected confirm(): void {
     const info = this.confirmation();
     const query = this.route.snapshot.queryParamMap;
-    if (!info?.isValid || !info.antiforgeryFieldName || !info.antiforgeryToken) {
+    if (!info?.antiforgeryFieldName || !info.antiforgeryToken) {
       return;
     }
     this.submitting.set(true);
@@ -92,22 +101,11 @@ export class LogoutConfirm implements OnInit {
       return;
     }
     // 整页 POST：退出完成后的跳转（回到发起退出的应用）由浏览器跟随，不经 XHR
-    const form = document.createElement('form');
-    form.method = 'POST';
-    form.action = '/connect/logout';
-    for (const [name, value] of [
-      ['request_uri', query.get('request_uri') ?? ''],
-      ['confirmation', query.get('confirmation') ?? ''],
-      [info.antiforgeryFieldName, info.antiforgeryToken],
-    ]) {
-      const input = document.createElement('input');
-      input.type = 'hidden';
-      input.name = name;
-      input.value = value;
-      form.appendChild(input);
-    }
-    document.body.appendChild(form);
-    form.submit();
+    this.fullPage.post('/connect/logout', {
+      request_uri: query.get('request_uri') ?? '',
+      confirmation: query.get('confirmation') ?? '',
+      [info.antiforgeryFieldName]: info.antiforgeryToken,
+    });
   }
 
   /** 取消：不退出，回到本应用首页。发起退出的应用已清掉的本地会话不会因此恢复。 */
@@ -125,8 +123,6 @@ const ENGLISH: Record<string, string> = {
     'An application is asking to sign you out of this account.',
   'account.logoutConfirm.confirm': 'Sign out',
   'account.logoutConfirm.cancel': 'Stay signed in',
-  'account.logoutConfirm.invalid':
-    'This sign-out request has expired or belongs to another session. Sign out again from the application.',
   'account.logoutConfirm.backHome': 'Back to home',
   'account.logoutConfirm.loading': 'Checking the sign-out request...',
   'account.logoutConfirm.failed': 'The sign-out request could not be checked.',

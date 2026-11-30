@@ -1,4 +1,3 @@
-import { hasPermission, requirePermission } from './authorization';
 //#if (ExternalLogin)
 import { ExternalLoginStatusOutputDto } from '../../src/app/core/settings/setting.dto';
 //#endif
@@ -26,10 +25,9 @@ import {
   getMockSessionTenantKey,
 } from '../utils/current-user';
 import { StoredMap } from '../utils/stored-map';
+import { hasPermission, requirePermission } from './authorization';
 
 //#if (IncludeLocalization)
-const SUPPORTED_LANGUAGES = ['en', 'zh-CN'];
-
 /**
  * 显示名按请求语言给出，与真实后端一致：后端按 Accept-Language 查 `Setting:{name}` /
  * `SettingGroup:{group}` 词条，切换语言后设置页会重新取一次。请求头不是受支持语言时用英文。
@@ -105,6 +103,14 @@ function requireHeld(permission: string): void {
 
 /** 与后端端点同一判据：能写租户级或进程级、持有入口权限，且持有该分组登记的子权限。 */
 function canManage(definition: MockSettingDefinition): boolean {
+  //#if (RemoteTokenAuth)
+  // 资源服务不持有账户偏好：组织默认在身份服务维护，真实后端的资源服务没有这几项定义。
+  // Mock 共用一份定义表，在这里让它们不进系统设置页。
+  if (definition.group === 'Display') {
+    return false;
+  }
+
+  //#endif
   const groupPermission = GROUP_PERMISSIONS[definition.group];
   return (
     (definition.allowsTenantScope || (definition.allowsHostScope ?? false)) &&
@@ -177,15 +183,14 @@ function assertValidValue(definition: MockSettingDefinition, value: string | nul
     });
   }
 
-  //#if (IncludeLocalization)
-  if (name === 'Display.Language' && !SUPPORTED_LANGUAGES.includes(value)) {
+  // 与设置组件一致：带候选值的设置只认候选值（语言、外观、日志级别）
+  if (definition.allowedValues && !definition.allowedValues.includes(value)) {
     throw new MockException(400, {
       code: 'Setting:ValueNotAllowed',
-      message: `'${value}' is not a supported language.`,
+      message: `'${value}' is not an allowed value. Allowed: ${definition.allowedValues.join(', ')}.`,
     });
   }
 
-  //#endif
   if (name === 'Display.TimeZone') {
     try {
       // 与后端的 HasIanaId 判定对齐：Windows 时区 ID 后端认、浏览器不认，两端都要拒。
@@ -197,6 +202,51 @@ function assertValidValue(definition: MockSettingDefinition, value: string | nul
       });
     }
   }
+
+  // 与后端的遥测导出校验一致：基地址是绝对 http/https 地址，不带凭据、查询串与片段（发送层在其后追加 /v1/{signal}）；
+  // 被拒的地址可能夹带凭据，不回显
+  if (name === 'Telemetry.Export.Endpoint' && !isHttpBaseAddress(value)) {
+    throw new MockException(400, {
+      code: 'AppSetting:TelemetryEndpointInvalid',
+      message:
+        'The endpoint must be an absolute http or https address without credentials, query or fragment.',
+    });
+  }
+
+  // 认证头按 OTEL_EXPORTER_OTLP_HEADERS 的格式：逗号分隔的 name=value，字段名是 HTTP token；机密值不回显
+  if (name === 'Telemetry.Export.Headers' && !isHeaderList(value)) {
+    throw new MockException(400, {
+      code: 'AppSetting:TelemetryHeadersInvalid',
+      message: 'The headers must be comma-separated name=value pairs.',
+    });
+  }
+}
+
+function isHttpBaseAddress(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      (url.protocol === 'http:' || url.protocol === 'https:') &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isHeaderList(value: string): boolean {
+  return (
+    value.trim().length > 0 &&
+    value.split(',').every((pair) => {
+      const separator = pair.indexOf('=');
+      return (
+        separator > 0 && /^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$/.test(pair.slice(0, separator).trim())
+      );
+    })
+  );
 }
 
 //#if (IncludeNotifications)
@@ -312,6 +362,9 @@ export const SETTING_API = {
         // 与真实后端一致：值为 null 的属性不下发，没有区间的设置不带这两个字段
         ...(definition.minimum === undefined ? {} : { minimum: definition.minimum }),
         ...(definition.maximum === undefined ? {} : { maximum: definition.maximum }),
+        ...(definition.allowedValues === undefined
+          ? {}
+          : { allowedValues: definition.allowedValues }),
         isBoolean: definition.isBoolean ?? false,
         isSecret: definition.isSecret ?? false,
         hasSecretValue:
@@ -349,6 +402,21 @@ export const SETTING_API = {
     assertRetentionOrder(tenantKey, name, value);
     //#endif
     return write(TENANT_SETTING_VALUES, `${tenantKey}:${name}`, value);
+  },
+
+  // 与后端一致：只要运维分组的子权限（侧别为 Host），读宿主那一行的生效地址；导出开关关着也测。
+  // 结论确定：没有地址为未配置，有地址即通过（200 空正文）。纯探测，不留记录
+  'POST /api/v1/settings/telemetry/test': () => {
+    requireHeld(PERMISSIONS.settings.operations);
+    const endpoint =
+      TENANT_SETTING_VALUES.get('host:Telemetry.Export.Endpoint') ??
+      requireDefinition('Telemetry.Export.Endpoint').defaultValue;
+    if (!endpoint) {
+      throw new MockException(422, {
+        code: 'AppSetting:TelemetryExportNotConfigured',
+        message: 'No export endpoint is configured.',
+      });
+    }
   },
   //#if (Email)
 

@@ -1,5 +1,11 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideErrorStateMatcher } from '@spartan-ng/brain/forms';
 
+//#if (IncludeLocalization)
+import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
+//#endif
+import { renderSubmission } from '../../../../../../core/validation/form-submission.testing';
+import { SubmitErrorStateMatcher } from '../../../../../../core/validation/submit-error-state-matcher';
 import { UriListEditor } from './uri-list-editor';
 
 describe('UriListEditor', () => {
@@ -22,30 +28,39 @@ describe('UriListEditor', () => {
     fixture.detectChanges();
   }
 
-  beforeEach(() => TestBed.configureTestingModule({ imports: [UriListEditor] }));
+  beforeEach(() =>
+    TestBed.configureTestingModule({
+      imports: [UriListEditor],
+      //#if (IncludeLocalization)
+      providers: [provideErrorStateMatcher(SubmitErrorStateMatcher), ...provideTranslocoTesting()],
+      //#else
+      providers: [provideErrorStateMatcher(SubmitErrorStateMatcher)],
+      //#endif
+    }),
+  );
 
-  it('emits a trimmed URI when a valid value is added', () => {
+  it('emits the exact URI when a valid value is added', () => {
     const fixture = createEditor();
     const emitted: string[] = [];
     fixture.componentInstance.add.subscribe((uri) => emitted.push(uri));
 
-    enterValue(fixture, '  https://example.com/callback  ');
+    enterValue(fixture, 'https://example.com/callback');
     (fixture.nativeElement.querySelector('button') as HTMLButtonElement).click();
 
     expect(emitted).toEqual(['https://example.com/callback']);
   });
 
-  it('disables the add button for empty, malformed, and fragment values', () => {
+  it('keeps invalid submission available and shows the field error', () => {
     const fixture = createEditor();
     const button = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
 
-    expect(button.disabled).toBe(true);
+    expect(button.disabled).toBe(false);
 
     enterValue(fixture, 'not-a-uri');
-    expect(button.disabled).toBe(true);
+    expect(button.disabled).toBe(false);
 
     enterValue(fixture, 'https://example.com/callback#fragment');
-    expect(button.disabled).toBe(true);
+    expect(button.disabled).toBe(false);
 
     enterValue(fixture, 'https://example.com/callback');
     expect(button.disabled).toBe(false);
@@ -62,5 +77,44 @@ describe('UriListEditor', () => {
     removeButton.click();
 
     expect(removed).toBe('https://one.example/callback');
+  });
+
+  it('keeps the remove action focus ring inside every clipping ancestor', async () => {
+    const fixture = createEditor(['https://one.example/callback']);
+    await fixture.whenStable();
+    const button = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+      'button[aria-label="Remove: https://one.example/callback"]',
+    )!;
+    button.focus();
+    const ring = button.getBoundingClientRect();
+    for (let parent = button.parentElement; parent; parent = parent.parentElement) {
+      const style = getComputedStyle(parent);
+      const bounds = parent.getBoundingClientRect();
+      if (/(auto|scroll|hidden|clip)/.test(style.overflowX)) {
+        expect(ring.left - 2).toBeGreaterThanOrEqual(bounds.left + parent.clientLeft);
+        expect(ring.right + 2).toBeLessThanOrEqual(
+          bounds.left + parent.clientLeft + parent.clientWidth,
+        );
+      }
+      if (/(auto|scroll|hidden|clip)/.test(style.overflowY)) {
+        expect(ring.top - 2).toBeGreaterThanOrEqual(bounds.top + parent.clientTop);
+        expect(ring.bottom + 2).toBeLessThanOrEqual(
+          bounds.top + parent.clientTop + parent.clientHeight,
+        );
+      }
+    }
+  });
+
+  it('review R1 focuses the URI input and shows invalid submissions', async () => {
+    const fixture = createEditor();
+    await renderSubmission(fixture, () => fixture.componentInstance['onAdd']());
+    const input = (fixture.nativeElement as HTMLElement).querySelector('input')!;
+    expect(document.activeElement).toBe(input);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(
+      (fixture.nativeElement as HTMLElement)
+        .querySelector('hlm-field-error')!
+        .hasAttribute('hidden'),
+    ).toBe(false);
   });
 });

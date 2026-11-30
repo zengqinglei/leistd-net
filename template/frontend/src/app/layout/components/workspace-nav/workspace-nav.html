@@ -11,14 +11,14 @@
         hlmSheetTrigger
         hlmBtn
         variant="ghost"
-        size="icon"
+        size="icon-sm"
         class="md:hidden"
         data-testid="workspace-nav-trigger"
         [attr.aria-label]="t('layout.topbar.openNavigation')"
       >
         <ng-icon name="lucideMenu" />
       </button>
-      <hlm-sheet-content *hlmSheetPortal="let ctx">
+      <hlm-sheet-content *hlmSheetPortal="let ctx" [closeLabel]="a11y.close()">
         <!-- 页头右侧为关闭按钮让位；底边距由下面导航的 p-4 承担 -->
         <div hlmSheetHeader class="pb-0">
           <h2 hlmSheetTitle>
@@ -54,7 +54,6 @@
         </nav>
       </hlm-sheet-content>
     </hlm-sheet>
-
     <a
       class="flex shrink-0 items-center gap-2 text-sm font-semibold"
       [routerLink]="layoutService.homeRoute()"
@@ -127,7 +126,10 @@
       <div class="invisible absolute inset-0 overflow-hidden" aria-hidden="true">
         <div #ruler class="flex w-max gap-1">
           @for (item of items(); track item.route) {
-            <span class="p-2 text-sm whitespace-nowrap">{{ item.label }}</span>
+            <!-- 触屏下导航链接至少 44px 宽（styles.css），量尺同样补足，短标签才不会被量窄 -->
+            <span class="p-2 text-sm whitespace-nowrap pointer-coarse:min-w-11">{{
+              item.label
+            }}</span>
           }
           <span class="flex items-center gap-1.5 p-2 text-sm whitespace-nowrap">
             {{ t('layout.topbar.more') }}
@@ -139,12 +141,12 @@
   } @else if (items().length) {
     <!-- 与主题、通知、语言同一排，用同尺寸的 ghost 图标按钮，名称放进提示与可访问名。没有
          placement:'end' 的分组时整个 nav 不渲染，空的导航地标对读屏用户是噪音。 -->
-    <nav class="hidden items-center gap-2 md:flex" [attr.aria-label]="endNavLabel()">
+    <nav class="flex items-center gap-3" [attr.aria-label]="endNavLabel()">
       @for (item of items(); track item.route) {
         <a
           hlmBtn
           variant="ghost"
-          size="icon"
+          size="icon-sm"
           class="aria-[current=page]:bg-muted"
           [routerLink]="item.route"
           [attr.aria-current]="isItemActive(item) ? 'page' : null"

@@ -15,7 +15,6 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Leistd.Notifications.Publishing;
@@ -93,14 +92,8 @@ public sealed class NotificationTests(ProjectWebApplicationFactory factory)
     public async Task Notification_should_be_persisted_pushed_marked_as_read_and_cleared()
     {
         // 发布器隔离渠道故障、只记日志，推送没到时失败信息里要带上服务端日志，否则无从判断是没发还是没收到
-        using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-        {
-            // 宿主用 Serilog 接管了日志工厂，换回标准工厂才收得到（只影响这个派生宿主）
-            services.RemoveAll<ILoggerFactory>();
-            services.AddLogging(logging => logging.AddFakeLogging().SetMinimumLevel(LogLevel.Warning)
-                // 操作记录写日志时，启动期检查要求该类别在 Information 可用
-                .AddFilter("Leistd.OperationRecords", LogLevel.Information));
-        }));
+        // 独立宿主：收集器里只有本用例的日志
+        using var host = factory.WithWebHostBuilder(_ => { });
 #if (LocalIdentity)
         using var admin = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
         var userId = await GetSuperAdminIdAsync(host);
@@ -167,8 +160,9 @@ public sealed class NotificationTests(ProjectWebApplicationFactory factory)
 
         // 身份由发布器在收件人边界定案，调用方并不知道它——因此这里断言的是那条保证本身：
         // 推送里的 ID 必须就是落库那条的 ID，否则客户端拿推送的 ID 去标记已读会命不中。
-        var notifications = await admin.Client.GetFromJsonAsync<List<NotificationOutputDto>>("/api/v1/notifications");
-        var stored = Assert.Single(notifications!);
+        var notifications = await admin.Client.GetFromJsonAsync<NotificationPage>("/api/v1/notifications");
+        Assert.Equal(1, notifications!.TotalCount);
+        var stored = Assert.Single(notifications.Items);
         Assert.Equal(stored.Id, pushed.Id);
         Assert.False(stored.IsRead);
         Assert.Equal(notification.Title, stored.Title);
@@ -182,19 +176,23 @@ public sealed class NotificationTests(ProjectWebApplicationFactory factory)
         var clearOne = await admin.Client.DeleteAsync($"/api/v1/notifications/{notificationId}");
         Assert.Equal(HttpStatusCode.NoContent, clearOne.StatusCode);
 
-        var afterClearOne = await admin.Client.GetFromJsonAsync<List<NotificationOutputDto>>("/api/v1/notifications");
-        Assert.DoesNotContain(afterClearOne!, item => item.Id == notificationId);
+        var afterClearOne = await admin.Client.GetFromJsonAsync<NotificationPage>("/api/v1/notifications");
+        Assert.DoesNotContain(afterClearOne!.Items, item => item.Id == notificationId);
 
         // 清空全部：持久删除当前用户的通知记录
         var clearAll = await admin.Client.DeleteAsync("/api/v1/notifications");
         Assert.Equal(HttpStatusCode.NoContent, clearAll.StatusCode);
 
-        var afterClear = await admin.Client.GetFromJsonAsync<List<NotificationOutputDto>>("/api/v1/notifications");
-        Assert.Empty(afterClear!);
+        var afterClear = await admin.Client.GetFromJsonAsync<NotificationPage>("/api/v1/notifications");
+        Assert.Equal(0, afterClear!.TotalCount);
+        Assert.Empty(afterClear.Items);
 
         // 显式停止连接，排空 SignalR 后台循环（持有 CTS），避免与 await using 释放竞争导致类清理期 ObjectDisposedException
         await connection.StopAsync();
     }
+
+    // 框架的 PagedResult 有两个公共构造函数，System.Text.Json 不能直接反序列化
+    private sealed record NotificationPage(long TotalCount, List<NotificationOutputDto> Items);
 
     private static HubConnection CreateHubConnection(
         WebApplicationFactory<Program> application,

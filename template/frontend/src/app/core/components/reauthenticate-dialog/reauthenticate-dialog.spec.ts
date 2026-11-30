@@ -1,6 +1,12 @@
 import { Component, provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { userEvent } from 'vitest/browser';
 
+//#if (IncludeLocalization)
+import { provideTranslocoTesting } from '../../i18n/transloco.testing';
+//#endif
+import { renderSubmission } from '../../validation/form-submission.testing';
+import { WebAuthnFailure } from '../../webauthn/webauthn-error';
 import { ReauthenticateDialog, ReauthenticationProof } from './reauthenticate-dialog';
 import {
   confirmWithCode,
@@ -10,9 +16,6 @@ import {
   reauthenticateForm,
   reauthenticateMethod,
 } from './reauthenticate-dialog.testing';
-//#if (IncludeLocalization)
-import { provideTranslocoTesting } from '../../i18n/transloco.testing';
-//#endif
 
 /**
  * 确认是本人：按出示者的账号状态给出可选方式，只交出当前所选的那一种凭证；
@@ -28,7 +31,10 @@ import { provideTranslocoTesting } from '../../i18n/transloco.testing';
       [codeRejected]="codeRejected()"
       [hasPassword]="hasPassword()"
       [twoFactorEnabled]="twoFactorEnabled()"
+      [hasPasskeys]="hasPasskeys()"
+      [(passkeyFailure)]="passkeyFailure"
       (confirmed)="confirmed.push($event)"
+      (passkeyRequested)="passkeyRequests = passkeyRequests + 1"
       (signInAgain)="signInAgainCount = signInAgainCount + 1"
     />
   `,
@@ -40,7 +46,10 @@ class HostComponent {
   readonly codeRejected = signal(false);
   readonly hasPassword = signal(true);
   readonly twoFactorEnabled = signal(false);
+  readonly hasPasskeys = signal(false);
+  readonly passkeyFailure = signal<WebAuthnFailure | null>(null);
   readonly confirmed: ReauthenticationProof[] = [];
+  passkeyRequests = 0;
   signInAgainCount = 0;
 }
 
@@ -60,9 +69,14 @@ describe('ReauthenticateDialog', () => {
     return document.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`);
   }
 
-  async function render(state: { hasPassword: boolean; twoFactorEnabled: boolean }) {
+  async function render(state: {
+    hasPassword: boolean;
+    twoFactorEnabled: boolean;
+    hasPasskeys?: boolean;
+  }) {
     host.hasPassword.set(state.hasPassword);
     host.twoFactorEnabled.set(state.twoFactorEnabled);
+    host.hasPasskeys.set(state.hasPasskeys ?? false);
     await fixture.whenStable();
   }
 
@@ -186,6 +200,27 @@ describe('ReauthenticateDialog', () => {
       expect(host.confirmed[0]).not.toHaveProperty('password');
     });
 
+    // 高度在打开时确定：切换方式不改变弹窗高度，标题与页脚按钮不跳动
+    it('keeps the dialog height across every method', async () => {
+      await render({ hasPassword: true, twoFactorEnabled: true, hasPasskeys: true });
+      const content = document.querySelector<HTMLElement>('[data-slot="dialog-content"]')!;
+      const height = content.offsetHeight;
+      const heights: number[] = [];
+
+      for (const method of ['password', 'code']) {
+        document
+          .querySelector<HTMLButtonElement>(
+            `[data-testid="reauthenticate-switch"][data-method="${method}"]`,
+          )!
+          .click();
+        await settle();
+        expect(reauthenticateMethod()).toBe(method);
+        heights.push(content.offsetHeight);
+      }
+
+      expect(heights).toEqual([height, height]);
+    });
+
     it('hands over the password alone', async () => {
       await render({ hasPassword: true, twoFactorEnabled: true });
 
@@ -268,7 +303,6 @@ describe('ReauthenticateDialog', () => {
       //#endif
       expect(input.getAttribute('aria-invalid')).toBe('true');
       expect(input.getAttribute('aria-describedby')?.split(' ')).toEqual([
-        'reauthenticate-code-description',
         'reauthenticate-code-error',
         'reauthenticate-code-reuse-hint',
       ]);
@@ -280,7 +314,8 @@ describe('ReauthenticateDialog', () => {
 
       expect(host.error()).toBeNull();
       expect(reauthenticateCodeReuseHint()).toBe('');
-      expect(input.hasAttribute('aria-invalid')).toBe(false);
+      // 服务端原因已清除；只输入一位时仍有 Signal Forms 的本地位数错误。
+      expect(input.getAttribute('aria-invalid')).toBe('true');
     });
 
     // 被拒的原因与验证码本身无关（如再认证失败过多被锁定）：等新码也无济于事，不提示
@@ -328,6 +363,18 @@ describe('ReauthenticateDialog', () => {
     expect(host.confirmed).toEqual([{ twoFactorCode: '123456' }]);
   });
 
+  // 确认身份要求明确作答：业务弹窗的遮罩可关，它的遮罩不作为退出（取消、✕、Esc 照常）。
+  it('stays open when its backdrop is clicked', async () => {
+    await render({ hasPassword: true, twoFactorEnabled: false });
+    expect(reauthenticateForm()).not.toBeNull();
+    const backdrops = document.querySelectorAll<HTMLElement>('.cdk-overlay-backdrop');
+    await userEvent.click(backdrops[backdrops.length - 1], { position: { x: 4, y: 4 } });
+    for (let frame = 0; frame < 30; frame++) await settle();
+
+    expect(host.visible()).toBe(true);
+    expect(reauthenticateForm()).not.toBeNull();
+  });
+
   it('clears the input and the reason when closed', async () => {
     await render({ hasPassword: true, twoFactorEnabled: true });
     await typePassword('typed-password');
@@ -342,5 +389,113 @@ describe('ReauthenticateDialog', () => {
     expect(host.error()).toBeNull();
     expect(reauthenticateMethod()).toBe('password');
     expect(passwordInput()!.value).toBe('');
+  });
+
+  describe('passkey', () => {
+    function switches(): string[] {
+      return Array.from(
+        document.querySelectorAll<HTMLButtonElement>('[data-testid="reauthenticate-switch"]'),
+      ).map((element) => element.getAttribute('data-method')!);
+    }
+
+    // 抗钓鱼的在前：登记了通行密钥就先给它，口令与验证码作备选
+    it('starts with the passkey and offers the other methods as alternatives', async () => {
+      await render({ hasPassword: true, twoFactorEnabled: true, hasPasskeys: true });
+
+      expect(reauthenticateMethod()).toBe('passkey');
+      expect(passwordInput()).toBeNull();
+      expect(switches()).toEqual(['password', 'code']);
+    });
+
+    it('asks the caller to run the ceremony on click and hands over no proof itself', async () => {
+      await render({ hasPassword: true, twoFactorEnabled: false, hasPasskeys: true });
+
+      button('reauthenticate-submit')!.click();
+      await fixture.whenStable();
+
+      expect(host.passkeyRequests).toBe(1);
+      expect(host.confirmed).toEqual([]);
+    });
+
+    it('does not ask again while the retry is in flight', async () => {
+      await render({ hasPassword: true, twoFactorEnabled: false, hasPasskeys: true });
+      host.saving.set(true);
+      await fixture.whenStable();
+
+      expect(button('reauthenticate-submit')!.disabled).toBe(true);
+    });
+
+    it('explains a cancelled prompt neutrally and a failed one as an error', async () => {
+      await render({ hasPassword: true, twoFactorEnabled: false, hasPasskeys: true });
+
+      host.passkeyFailure.set('cancelled');
+      await fixture.whenStable();
+      expect(button('reauthenticate-passkey-cancelled')).not.toBeNull();
+      expect(reauthenticateErrorText()).toBe('');
+
+      host.passkeyFailure.set('failed');
+      await fixture.whenStable();
+      expect(button('reauthenticate-passkey-cancelled')).toBeNull();
+      expect(reauthenticateErrorText()).not.toBe('');
+    });
+
+    it('shows the server reason and clears it when switching to the password', async () => {
+      await render({ hasPassword: true, twoFactorEnabled: false, hasPasskeys: true });
+      host.error.set("The passkey couldn't be verified.");
+      await settle();
+
+      expect(reauthenticateErrorText()).toBe("The passkey couldn't be verified.");
+
+      document
+        .querySelector<HTMLButtonElement>(
+          '[data-testid="reauthenticate-switch"][data-method="password"]',
+        )!
+        .click();
+      await settle();
+
+      expect(reauthenticateMethod()).toBe('password');
+      expect(host.error()).toBeNull();
+      await confirmWithPassword(fixture, 'secret');
+      expect(host.confirmed).toEqual([{ password: 'secret' }]);
+    });
+
+    // 没有口令、只有通行密钥：也给"重新登录"的后路
+    it('keeps signing in again reachable for a passkey-only account', async () => {
+      await render({ hasPassword: false, twoFactorEnabled: false, hasPasskeys: true });
+
+      expect(reauthenticateMethod()).toBe('passkey');
+      expect(button('reauthenticate-sign-in-again-link')).not.toBeNull();
+    });
+
+    it('switches to the code from the passkey with the testing helper', async () => {
+      await render({ hasPassword: false, twoFactorEnabled: true, hasPasskeys: true });
+
+      await confirmWithCode(fixture, '123456');
+
+      expect(host.confirmed).toEqual([{ twoFactorCode: '123456' }]);
+    });
+  });
+
+  it('review R1 locks the active credential dialog while a proof is in flight', async () => {
+    await render({ hasPassword: true, twoFactorEnabled: false });
+    host.saving.set(true);
+    await fixture.whenStable();
+    const root = document.querySelector('hlm-dialog-content') as HTMLElement;
+    root.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    root.querySelector<HTMLButtonElement>('app-dialog-close button')!.click();
+    root.querySelector<HTMLButtonElement>('hlm-dialog-footer button')!.click();
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    document.body.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    await fixture.whenStable();
+    expect(host.visible()).toBe(true);
+    expect(root.isConnected).toBe(true);
+    expect(root.querySelector<HTMLButtonElement>('app-dialog-close button')!.disabled).toBe(true);
+  });
+  it('review R1 focuses a local credential error without identifying a rejected login field', async () => {
+    await render({ hasPassword: true, twoFactorEnabled: false });
+    await renderSubmission(fixture, () => button('reauthenticate-submit')!.click());
+    expect(document.activeElement).toBe(passwordInput());
   });
 });

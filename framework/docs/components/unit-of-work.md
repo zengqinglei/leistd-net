@@ -167,7 +167,8 @@ public class ValidateOrderHandler(OrderValidator validator) : IEventHandler<Orde
 
 ### EF Core 连接绑定
 
-`IDbContextProvider<TDbContext>` 在工作单元内按 DbContext 类型复用实例。事务型工作单元中，同一物理关系数据库上的多个 DbContext 共用连接和事务。
+`IDbContextProvider<TDbContext>` 在工作单元内按 DbContext 类型复用实例。事务型工作单元中，同一物理关系数据库上的多个 DbContext 共用连接和事务：
+后取的 DbContext 经 `DbContextCreationContext.Current.ExistingConnection` 拿到活动事务的连接，`AddDbContext` 回调必须采用它，另开连接时取上下文即抛 `InvalidOperationException`。
 
 宿主注册 `IConnectionStringResolver` 时，Provider 根据 `[ConnectionStringName]` 异步解析连接，并通过 `DbContextCreationContext.Current` 传入同步 `AddDbContext` 回调。该回调不得再执行远程调用或 sync-over-async。
 
@@ -188,8 +189,9 @@ public class ValidateOrderHandler(OrderValidator validator) : IEventHandler<Orde
 
 进入 Commit 前会最后检查一次取消。Commit 已开始后不再响应取消，避免向调用方返回“无法确定是否已提交”的结果。
 
-日志级别：提交开始之前的调用方取消，事务型记 Debug（什么都没提交），非事务型记 Warning（已保存的部分不会回滚）；
-提交开始之后的失败，以及令牌未取消的取消异常（如数据库超时），记 Error，已提交时注明“已提交，但提交后处理失败”。回滚记 Debug。
+日志级别：提交开始之前的失败（调用方取消，或保存与 BeforeCommit 阶段的异常，如并发冲突、唯一约束），事务型记 Debug（什么都没提交），非事务型记 Warning（已保存的部分不会回滚）；
+异常照常抛给调用方，调用方预期的竞争（如并发首访重试）不会留下 Error，没人处理的由宿主的全局异常处理记录。
+提交开始之后的失败记 Error，已提交时注明“已提交，但提交后处理失败”。回滚记 Debug。
 
 非事务工作单元没有该边界：每次保存可能已独立持久化，`BeforeCommit` 异常不承诺回滚已完成的写入。
 

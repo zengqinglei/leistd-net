@@ -1,8 +1,4 @@
 {
-  "appearance": {
-    "label": "Appearance",
-    "hint": "Applies to this device only"
-  },
   "reset": "Reset to default",
   "empty": "No configurable items in this section",
   "loadFailed": "Couldn't load settings",
@@ -13,6 +9,13 @@
   "followSystem": "Follows your system",
   "followOrganization": "Follows your organization",
   "deploymentDefault": "Deployment default",
+  "preferences": {
+    "group": "Display",
+    "language": "Language",
+    "timeZone": "Time zone",
+    "theme": "Appearance",
+    "unavailable": "Your preferences can't be loaded right now. Try again later"
+  },
   "hostScope": {
     //#if (IncludeMultiTenancy)
     "note": ". Applies to all tenants",
@@ -24,12 +27,17 @@
   "saved": "Saved",
   "saving": "Saving…",
   "logLevelHints": {
-    "Verbose": "Logs everything, including every SQL statement and request detail. For short troubleshooting only; left on, it fills the disk quickly.",
+    "Trace": "Logs the most detail from the app's own code. Categories given their own level in the deployment configuration, such as database and web server, keep that level. For short troubleshooting only; left on, log volume grows quickly.",
     "Debug": "Logs debugging details. Turn it on while investigating; not recommended day to day.",
     "Information": "Logs the normal business flow. The default level.",
     "Warning": "Logs only warnings and errors; the normal flow is not written.",
     "Error": "Logs only errors. You may miss clues that are wrong without raising an error.",
-    "Fatal": "Logs only failures that stop the process. Almost the same as turning logging off."
+    "Critical": "Logs only failures that stop the service from working. Almost the same as turning logging off."
+  },
+  "settingHints": {
+    "telemetryExportEnabled": "Sends logs, metrics and traces over OTLP to a collector or observability platform.",
+    "telemetryExportEndpoint": "OTLP base address, such as https://otel.example.com:4318. Logs, metrics and traces go to /v1/logs, /v1/metrics and /v1/traces under it, over http/protobuf only.",
+    "telemetryExportHeaders": "Authentication headers for the collector or platform, written as key1=value1,key2=value2. Write-only: the saved value is never shown."
   },
   "personal": {
     "title": "Personal settings",
@@ -58,7 +66,7 @@
     },
     "preferences": {
       "title": "Preferences",
-      "description": "Language, time zone and appearance. Language and time zone apply to you only; leave blank to follow your organization, or your system when neither the organization nor the deployment sets one"
+      "description": "Language, time zone and appearance, the same on every device. Leave language and time zone blank to follow your organization, or your system when neither the organization nor the deployment sets one"
     }
   },
   "groupDescriptions": {
@@ -80,10 +88,27 @@
     //#if (IncludeOperationRecords || IncludeNotifications)
     "Retention": "How long expired data is kept before it is cleaned up",
     //#endif
-    "Operations": "How much detail the logs record"
+    "Operations": "Log detail, request logging and telemetry export"
   },
   "secretSet": "Set (type a new value to replace it)",
   "secretUnset": "Not set",
+  "testSaveFirst": "Some settings in this group weren't saved. Fix them, then test again",
+  "telemetryTest": {
+    "title": "Test telemetry export",
+    "description": "Sends an empty trace export with the saved endpoint and headers",
+    "run": "Test",
+    "running": "Testing…",
+    "passed": "Telemetry export works",
+    "passedDescription": "The endpoint accepted the export",
+    "failed": "Telemetry export test failed",
+    "failure": {
+      "notConfigured": "No export endpoint is set. Enter the OTLP endpoint above first",
+      "unavailable": "Telemetry is turned off for this deployment (OTEL_SDK_DISABLED), so export can't be tested",
+      "authRejected": "The endpoint rejected the credentials. Check the OTLP headers",
+      "unreachable": "Couldn't reach the endpoint, or it didn't answer in time. Check the address and the network",
+      "unexpectedStatus": "The endpoint answered with an unexpected status. Check that it is the OTLP base address"
+    }
+  },
   //#if (ExternalLogin)
   "externalLoginProviders": {
     "description": "Status shows the instance that answered this request.",
@@ -107,9 +132,17 @@
   //#endif
   "emailTest": {
     "title": "Send a test email",
-    "description": "Uses the settings above as they are now. Save your changes first.",
+    "description": "Sends an email with the saved settings to confirm the server can be reached and mail gets through",
     "recipient": "Recipient",
-    "send": "Send test email",
-    "sent": "Test email sent to {{to}}"
+    "send": "Send",
+    "sent": "Test email sent",
+    "sentDescription": "Delivered to {{to}}. Check the inbox",
+    "failed": "The test email wasn't sent",
+    "failure": {
+      "unreachable": "Couldn't reach the SMTP server, or it's temporarily unavailable. Check the host, port and TLS setting, or try again later",
+      "authRejected": "The SMTP server rejected the sign-in. Check the username and password",
+      "rejected": "The SMTP server refused the message. Check the sender address and the recipient",
+      "sendFailed": "Couldn't connect, sign in or deliver through the SMTP server. Check the host, port, TLS and credentials; the server logs have the details"
+    }
   }
 }

@@ -1,5 +1,27 @@
 {
+  //#if (TenantWorkspace)
+  "tenantWorkspace": {
+    "return": "返回 {{tenant}}",
+    "representing": "代表 {{tenant}}",
+    "empty": "没有匹配的租户",
+    "deniedTitle": "无法访问该工作区",
+    "forbiddenDescription": "你的账号属于其他工作区，请前往自己的工作区继续操作。",
+    "unavailableDescription": "该工作区已不可用，或你已没有访问权限。请前往可用的工作区继续操作。",
+    "goToMine": "前往我的工作区",
+
+    "backToConsole": "回到平台管理",
+    "title": "工作区",
+    "console": "平台管理",
+    "search": "搜索租户",
+    "switch": "切换工作区",
+    "emptyTitle": "你在 {{name}} 还没有可用的功能",
+    "emptyDescription": "请联系该工作区管理员分配本系统角色。"
+  },
+  //#endif
   "common": {
+    "unsavedChanges": "放弃尚未保存的修改？",
+    "discardChanges": "放弃修改",
+    "continueEditing": "继续编辑",
     "signIn": "登录",
     "continueToSignIn": "继续登录",
     "workspace": "工作区",
@@ -64,7 +86,11 @@
     },
     "calendar": {
       "previousMonth": "上个月",
-      "nextMonth": "下个月"
+      "nextMonth": "下个月",
+      "previousYear": "上一年",
+      "nextYear": "下一年",
+      "previousYears": "上一页年份",
+      "nextYears": "下一页年份"
     },
     "twoFactorCodeReuseHint": "如果刚用过这个验证码，请等待新的验证码。",
     "reauthenticate": {
@@ -75,8 +101,14 @@
       "codeHint": "输入身份验证器应用上的 6 位验证码。",
       "useCode": "改用身份验证器验证码",
       "usePassword": "改用密码",
+      "usePasskeyInstead": "改用通行密钥",
+      "passkeyHint": "使用保存在这台设备、手机或安全密钥上的通行密钥。",
+      "usePasskey": "使用通行密钥",
+      "passkeyCancelled": "已取消通行密钥验证，准备好后可以再试一次。",
+      "passkeyFailed": "无法使用这把通行密钥。请再试一次，或改用其他方式。",
       "cannotUseAuthenticator": "无法使用身份验证器？重新登录",
-      "signInAgainHint": "你的账号没有可用于确认的密码或身份验证器，请重新登录后再继续。",
+      "cannotUsePasskey": "无法使用通行密钥？重新登录",
+      "signInAgainHint": "你的账号没有可用于确认的密码、通行密钥或身份验证器，请重新登录后再继续。",
       "signInAgain": "重新登录",
       "confirm": "确认"
     },
@@ -86,6 +118,9 @@
     }
   },
   "validation": {
+    "server": "服务端拒绝了此值。",
+    "uri": "请输入不含片段或空白的绝对 URI。",
+    "otpCode": "请输入完整的 6 位验证码。",
     "required": "此字段为必填项",
     "email": "请输入有效的邮箱地址",
     "minLength": "至少需要 {{minLength}} 个字符",
@@ -102,17 +137,32 @@
     "credentialRejected": "未通过验证，请检查后重试。"
   },
   "menu": {
+    "platformManagement": "平台管理",
     "workspace": "工作空间",
-    "platform": "管理平台",
+    "platform": "管理后台",
     "logout": "退出登录",
     "personalSettings": "个人设置"
   },
   "language": {
     "label": "语言",
-    "saveFailed": "本次已切换，但账户偏好未保存"
+    "saveFailed": "语言未保存，已保持原样"
   },
   "layout": {
+    "systemSwitcher": { "title": "切换系统" },
     "sidebar": {
+      "platformHome": "平台首页",
+      "platformUsers": "平台账号",
+      "platformRoles": "平台角色",
+      //#if (IncludeWebhooks)
+      "platformWebhooks": "平台 Webhook",
+      //#endif
+      //#if (IncludeDistributedEvents)
+      "platformDistributedEvents": "平台分布式事件",
+      //#endif
+      //#if (IncludeOperationRecords)
+      "platformOperationRecords": "平台操作记录",
+      //#endif
+      "platformSettings": "平台设置",
       "navigation": "导航",
       "navigationDescription": "浏览本区域的各项功能。",
       "appTitle": "模板项目",
@@ -126,8 +176,14 @@
       "users": "用户管理",
       "roles": "角色管理",
       "tenants": "租户管理",
-      "groupDeveloper": "开发者",
+      "groupIntegrations": "集成",
       "openApplications": "开放应用",
+      //#if (IncludeWebhooks)
+      "webhooks": "Webhook",
+      //#endif
+      //#if (IncludeDistributedEvents)
+      "distributedEvents": "分布式事件",
+      //#endif
       "systemSettings": "系统设置",
       "operationRecords": "操作记录",
       "groupIdentity": "身份与访问",
@@ -142,13 +198,18 @@
       "empty": "没有匹配的页面。"
     },
     "realtime": {
-      "label": "实时",
-      "connected": "实时更新已连接",
-      "reconnecting": "连接中断，正在重连…",
-      "disconnected": "实时更新已断开，刷新页面重试。",
-      "connectedShort": "已连接",
-      "reconnectingShort": "正在重连…",
-      "disconnectedShort": "已断开"
+      "reconnecting": "实时更新中断，正在重新连接…",
+      "waiting": "实时更新已中断，{{seconds}} 秒后重试",
+      "waitingShort": "{{seconds}} 秒后重试",
+      "retrying": "实时更新已中断，正在重试…",
+      "retryingShort": "正在重试…",
+      "restored": "实时更新已恢复",
+      "retryNow": "立即重试",
+      "interrupted": "实时更新已中断，正在自动重试。"
+    },
+    "breadcrumb": {
+      "label": "面包屑",
+      "more": "更多上级页面"
     },
     "topbar": {
       "openNavigation": "打开导航",
@@ -167,9 +228,13 @@
       "unreadAria": "通知（{{count}} 条未读）"
     }
   },
+  "preferences": {
+    "saveUnconfirmed": "未能确认是否已保存"
+  },
   "theme": {
     "toggle": "切换主题",
     "current": "主题：{{mode}}",
+    "saveFailed": "外观未保存，已保持原样",
     "mode": {
       "light": "浅色",
       "system": "跟随系统",
@@ -178,6 +243,9 @@
   },
   "app": {
     "name": "模板项目",
+    "navigation": {
+      "loading": "正在加载..."
+    },
     "startup": {
       "loading": "正在加载...",
       "failed": "应用加载失败",

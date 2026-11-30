@@ -1,28 +1,74 @@
-import { provideHttpClient } from '@angular/common/http';
+import {
+  HttpClient,
+  HttpErrorResponse,
+  HttpRequest,
+  provideHttpClient,
+} from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ApplicationRef } from '@angular/core';
+import {
+  ApplicationRef,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 //#if (IncludeLocalization)
-import { TranslocoService } from '@jsverse/transloco';
+import { TranslocoLoader, TranslocoService } from '@jsverse/transloco';
 //#endif
+import { toast } from '@spartan-ng/brain/sonner';
+import { EMPTY, firstValueFrom, of, Subject, throwError } from 'rxjs';
+import { userEvent } from 'vitest/browser';
 
-import { SettingSection } from './setting-section';
+import { ApplicationHttpError } from '../../../../core/errors/application-http-error';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing';
 //#endif
+//#if (Email)
 import { AuthService } from '../../../../core/services/auth-service';
+//#endif
+//#if (IncludeLocalization)
+import { LanguageService } from '../../../../core/services/language-service';
+//#endif
+import { SessionContextService } from '../../../../core/services/session-context-service';
+import { ThemeService } from '../../../../core/services/theme-service';
+import { SettingService } from '../../../../core/settings/setting-service';
 import { SettingOutputDto } from '../../../../core/settings/setting.dto';
+import { SETTINGS_SECTION_HEADING_LEVEL } from '../../../../core/settings/settings-section-heading-level';
+import { rejectedField } from '../../../../core/validation/form-submission.testing';
 import {
   expectTouchTarget,
   setCoarsePointer,
   tapAt,
 } from '../../../../shared/utils/coarse-pointer.testing';
-import { SettingsPageState } from '../../settings-page-state';
+// prettier-ignore
+import {
+  ACCOUNT_PREFERENCE_SETTINGS,
+  ACCOUNT_PREFERENCE_SOURCE,
+  AccountPreferenceSetting,
+  AccountPreferenceSource,
+  SETTING_CONTROLS,
+  SETTING_DEPENDENCIES,
+  SETTING_DESCRIPTIONS,
+  SETTING_VALUE_DESCRIPTIONS,
+  SETTING_VALUE_LABELS,
+  SettingControl,
+  SettingControlContext,
+  SettingDependency,
+  SettingValueLabel,
+} from '../../setting-choices';
+import { SETTING_WRITE_GUARD, SettingsPageState } from '../../settings-page-state';
+import { SettingSection } from './setting-section';
+
+/** 日志级别的候选值，与后端定义的 `allowedValues` 一致：下拉的候选项只认后端下发的这一份。 */
+const LOG_LEVELS = ['Trace', 'Debug', 'Information', 'Warning', 'Error', 'Critical'];
 
 /**
- * 验取值开放的设置链路（文本框）：刻意用不在 `SETTING_CHOICES` 里的设置名，
- * 免得它日后登记候选项（渲染成下拉）时整批变红。
+ * 验取值开放的设置链路（文本框）：刻意用不在声明表里的设置名、不带候选值，
+ * 免得它日后登记专用控件时整批变红。
  */
 function row(overrides: Partial<SettingOutputDto> = {}): SettingOutputDto {
   return {
@@ -43,21 +89,159 @@ function row(overrides: Partial<SettingOutputDto> = {}): SettingOutputDto {
   };
 }
 
-/** 用例的公共提供者。{@link SettingsPageState} 一构造就取一次设置，每个用例开头先应答那次 GET。 */
+/**
+ * 用例的公共提供者。{@link SettingsPageState} 一构造就取一次设置，每个用例开头先应答那次 GET。
+ * 断言译文的用例传自己的词条加载器，其余用例词条为空、文案回落成键名。
+ */
+//#if (IncludeLocalization)
+function pageProviders(loader?: TranslocoLoader): unknown[] {
+//#else
 function pageProviders(): unknown[] {
+//#endif
   return [
     provideHttpClient(),
     provideHttpClientTesting(),
     provideRouter([]),
     SettingsPageState,
-    // 页面经会话上下文刷新设置，那条链会碰到 AuthService；真实实现会拉起认证栈
-    // （无本地身份的形态下是整个 OIDC 客户端），本组用例只关心页面的行为。
-    { provide: AuthService, useValue: { clearAuthData: () => undefined } },
+    // 会话服务各项目不同，共享 spec 不构造它：刷新入口的桩直接取设置，用例照常应答那次 GET
+    {
+      provide: SessionContextService,
+      useFactory: () => {
+        const http = inject(HttpClient);
+        return {
+          refreshSettings: () => firstValueFrom(http.get<SettingOutputDto[]>('/api/v1/settings')),
+        };
+      },
+    },
+    { provide: ACCOUNT_PREFERENCE_SOURCE, useClass: PreferenceSourceStub },
     //#if (IncludeLocalization)
-    ...provideTranslocoTesting(['en']),
+    ...provideTranslocoTesting(['en'], loader),
     //#endif
   ];
 }
+
+type PreferenceField = AccountPreferenceSetting['field'];
+type PreferenceValues = Readonly<Record<PreferenceField, string | null>>;
+
+/**
+ * 偏好行的读写来源（{@link ACCOUNT_PREFERENCE_SOURCE}）的桩：共享 spec 不绑定项目的偏好服务。写入默认成功，
+ * 按写入值更新覆盖，清除时生效值回落到组织值；用例可以改写 `write` 的结果。
+ */
+class PreferenceSourceStub implements AccountPreferenceSource {
+  readonly preferences = signal<PreferenceValues | null>(null);
+  readonly overrides = signal<PreferenceValues | null>(null);
+  readonly known = computed(() => this.preferences() !== null);
+  /** 本人没有覆盖时的生效值（组织值或代码默认），清除覆盖后回落到它。 */
+  organization: Partial<Record<PreferenceField, string | null>> = {};
+  readonly write = vi.fn(
+    async (
+      field: PreferenceField,
+      value: string | null,
+    ): ReturnType<AccountPreferenceSource['write']> => {
+      this.overrides.update((current) => current && { ...current, [field]: value });
+      this.preferences.update(
+        (current) => current && { ...current, [field]: value ?? this.organization[field] ?? null },
+      );
+      return { status: 'saved' };
+    },
+  );
+}
+
+const preferenceSource = () => TestBed.inject(ACCOUNT_PREFERENCE_SOURCE) as PreferenceSourceStub;
+
+/**
+ * 个人页的账户偏好不取设置快照，而取偏好来源：把用例写成快照行的语言、时区、外观折算成来源里的偏好。
+ * 生效值按 个人 → 组织 → 代码默认 回落，与持有方一致。
+ */
+function seedPreferences(settings: readonly SettingOutputDto[]): void {
+  const source = preferenceSource();
+  const preferences: Record<string, string | null> = {};
+  const overrides: Record<string, string | null> = {};
+  for (const { field, name } of STUB_PREFERENCE_ROWS) {
+    const setting = settings.find((candidate) => candidate.name === name);
+    const organization = setting ? (setting.tenantValue ?? setting.defaultValue) : null;
+    source.organization[field] = organization;
+    overrides[field] = setting?.userValue ?? null;
+    preferences[field] = setting?.userValue ?? organization;
+  }
+  source.overrides.set(overrides as PreferenceValues);
+  source.preferences.set(preferences as PreferenceValues);
+}
+
+/*
+ * 用例自带的声明表：共享 spec 不依赖项目 `setting-choices.ts` 的内容。每个用例前换成下面这一份、用例后换回；
+ * 设置名沿用模板的示例，只是测试数据。
+ */
+const STUB_VALUE_LABELS: Record<string, SettingValueLabel> = {
+  'Display.Theme': 'theme.mode',
+};
+const STUB_VALUE_DESCRIPTIONS: Record<string, string> = {
+  'Logging.MinimumLevel': 'settings.logLevelHints',
+};
+const STUB_DESCRIPTIONS: Record<string, string> = {
+  'Telemetry.Export.Enabled': 'settings.settingHints.telemetryExportEnabled',
+  'Telemetry.Export.Endpoint': 'settings.settingHints.telemetryExportEndpoint',
+  'Telemetry.Export.Headers': 'settings.settingHints.telemetryExportHeaders',
+};
+const STUB_CONTROLS: Record<string, SettingControl> = {
+  //#if (IncludeLocalization)
+  'Display.Language': 'language',
+  //#endif
+  'Display.TimeZone': 'timeZone',
+  'Display.Theme': 'theme',
+};
+const STUB_PREFERENCE_ROWS = [
+  //#if (IncludeLocalization)
+  { field: 'language', name: 'Display.Language', allowedValues: ['en', 'zh-CN'] },
+  //#endif
+  { field: 'timeZone', name: 'Display.TimeZone' },
+  { field: 'theme', name: 'Display.Theme', allowedValues: ['light', 'system', 'dark'] },
+] as readonly AccountPreferenceSetting[];
+
+/** 换掉一张声明表的全部条目，返回换回去的函数。 */
+function swapTable(table: object, entries: object): () => void {
+  const target = table as Record<string, unknown>;
+  const saved = { ...target };
+  const fill = (source: object) => {
+    for (const key of Object.keys(target)) delete target[key];
+    Object.assign(target, source);
+  };
+  fill(entries);
+  return () => fill(saved);
+}
+
+/** 换掉偏好行，返回换回去的函数。 */
+function swapPreferenceRows(rows: readonly AccountPreferenceSetting[]): () => void {
+  const target = ACCOUNT_PREFERENCE_SETTINGS as AccountPreferenceSetting[];
+  const saved = [...target];
+  target.splice(0, target.length, ...rows);
+  return () => void target.splice(0, target.length, ...saved);
+}
+
+let restoreDeclarations: (() => void)[] = [];
+
+beforeEach(() => {
+  restoreDeclarations = [
+    swapTable(SETTING_VALUE_LABELS, STUB_VALUE_LABELS),
+    swapTable(SETTING_VALUE_DESCRIPTIONS, STUB_VALUE_DESCRIPTIONS),
+    swapTable(SETTING_DESCRIPTIONS, STUB_DESCRIPTIONS),
+    swapTable(SETTING_CONTROLS, STUB_CONTROLS),
+    swapTable(SETTING_DEPENDENCIES, {}),
+    swapPreferenceRows(STUB_PREFERENCE_ROWS),
+  ];
+});
+
+// 后进先出：用例里再换的一层先换回，最后换回项目原表
+afterEach(() =>
+  restoreDeclarations
+    .splice(0)
+    .reverse()
+    .forEach((restore) => restore()),
+);
+
+/** 设置分区的写入：端点由 `SettingService.saveSetting` 按作用域与层级选，见它自己的 spec。 */
+const settingWrite = (request: HttpRequest<unknown>): boolean =>
+  request.method === 'PUT' && request.url.startsWith('/api/v1/settings/');
 
 /** 该设置在当前面板上渲染出来了：按每行常驻的重置按钮判定，设置名在界面上刻意不显示。 */
 function hasRow(host: HTMLElement, name: string): boolean {
@@ -125,7 +309,7 @@ describe('SettingSection', () => {
 
   /** 完成写入后的 PUT，并把控制权交回微任务队列，让随后的 GET 真正发出。 */
   async function flushSave(): Promise<void> {
-    http.expectOne('/api/v1/settings/current-user').flush(null);
+    http.expectOne(settingWrite).flush(null);
     await fixture.whenStable();
   }
 
@@ -191,7 +375,7 @@ describe('SettingSection', () => {
     await typeAndSave('UTC');
     await typeAndSave('Asia/Tokyo');
 
-    const first = http.expectOne('/api/v1/settings/current-user');
+    const first = http.expectOne(settingWrite);
     expect(first.request.body).toEqual({ name: 'Display.FreeTextProbe', value: 'UTC' });
     first.flush(null);
     await fixture.whenStable();
@@ -204,7 +388,7 @@ describe('SettingSection', () => {
     expect(host.querySelector('ng-icon[name="lucideCircleCheck"]')).toBeNull();
     expect(host.querySelector('hlm-spinner')).toBeTruthy();
 
-    const second = http.expectOne('/api/v1/settings/current-user');
+    const second = http.expectOne(settingWrite);
     expect(second.request.body).toEqual({ name: 'Display.FreeTextProbe', value: 'Asia/Tokyo' });
     second.flush(null);
     await fixture.whenStable();
@@ -229,7 +413,7 @@ describe('SettingSection', () => {
 
     expect(host.querySelector('hlm-spinner')).toBeTruthy();
     expect(host.querySelector('ng-icon[name="lucideCircleCheck"]')).toBeNull();
-    const second = http.expectOne('/api/v1/settings/current-user');
+    const second = http.expectOne(settingWrite);
     expect(second.request.body).toEqual({ name: 'Display.FreeTextProbe', value: 'Asia/Tokyo' });
     second.flush(null);
     await fixture.whenStable();
@@ -241,9 +425,7 @@ describe('SettingSection', () => {
   it('does not report an earlier failure while a later write of the row is pending', async () => {
     const host = fixture.nativeElement as HTMLElement;
     await typeAndSave('UTC');
-    http
-      .expectOne('/api/v1/settings/current-user')
-      .flush('boom', { status: 500, statusText: 'Server Error' });
+    http.expectOne(settingWrite).flush('boom', { status: 500, statusText: 'Server Error' });
     await vi.advanceTimersByTimeAsync(100);
 
     await typeAndSave('Asia/Tokyo');
@@ -267,7 +449,7 @@ describe('SettingSection', () => {
 
     const writes: string[] = [];
     for (const snapshot of ['UTC', 'Asia/Tokyo']) {
-      const put = http.expectOne('/api/v1/settings/current-user');
+      const put = http.expectOne(settingWrite);
       writes.push(put.request.body.value);
       put.flush(null);
       await fixture.whenStable();
@@ -278,7 +460,7 @@ describe('SettingSection', () => {
       expect(input().value).toBe('UTC');
     }
 
-    const last = http.expectOne('/api/v1/settings/current-user');
+    const last = http.expectOne(settingWrite);
     writes.push(last.request.body.value);
     last.flush(null);
     await fixture.whenStable();
@@ -337,7 +519,7 @@ describe('SettingSection', () => {
   it('clears the draft only after the refreshed snapshot arrives', async () => {
     await typeAndSave('  UTC  ');
 
-    const put = http.expectOne('/api/v1/settings/current-user');
+    const put = http.expectOne(settingWrite);
     expect(put.request.body).toEqual({ name: 'Display.FreeTextProbe', value: 'UTC' });
     put.flush(null);
     await fixture.whenStable();
@@ -354,9 +536,7 @@ describe('SettingSection', () => {
   // 失败就地报在那一行上，不弹 toast：反馈要落在用户刚碰的那个控件下面。
   it('reports a failed save inline on the row', async () => {
     await typeAndSave('UTC');
-    http
-      .expectOne('/api/v1/settings/current-user')
-      .flush('boom', { status: 500, statusText: 'Server Error' });
+    http.expectOne(settingWrite).flush('boom', { status: 500, statusText: 'Server Error' });
     await fixture.whenStable();
     await settleSave();
 
@@ -584,6 +764,7 @@ describe('SettingSection groups', () => {
       imports: [SettingSection],
       providers: [...pageProviders()],
     });
+    seedPreferences(grouped);
     const fixture = TestBed.createComponent(SettingSection);
     for (const [name, value] of Object.entries(inputs)) {
       fixture.componentRef.setInput(name, value);
@@ -606,8 +787,13 @@ describe('SettingSection groups', () => {
     const host = await render({});
 
     expect(sectionsOf(host)).toEqual(['Display', 'Operations', 'NotificationPreferences']);
+    // 偏好分组的名称是前端词条（资源服务的设置快照里没有这一组）；单测词条为空，回落成键名
     expect([...host.querySelectorAll('h4')].map((h) => h.textContent?.trim())).toEqual([
-      '显示',
+      //#if (IncludeLocalization)
+      'settings.preferences.group',
+      //#else
+      'Display',
+      //#endif
       '运维',
       '通知',
     ]);
@@ -626,22 +812,6 @@ describe('SettingSection groups', () => {
     const host = await render({ exclude: ['NotificationPreferences'] });
 
     expect(sectionsOf(host)).toEqual(['Display', 'Operations']);
-  });
-
-  // 外观是设备偏好：只出现在个人偏好面板（个人作用域、不指定分组）的"显示"分组顶部
-  it('shows appearance only at the top of the personal display group', async () => {
-    const appearanceGroup = (host: HTMLElement) =>
-      host
-        .querySelector('[data-testid="appearance-setting"]')
-        ?.closest<HTMLElement>('[data-testid="settings-group-section"]')?.dataset['group'];
-
-    expect(appearanceGroup(await render({}))).toBe('Display');
-  });
-
-  it('leaves appearance out of system settings and single-group panels', async () => {
-    expect(
-      (await render({ scope: 'system' })).querySelector('[data-testid="appearance-setting"]'),
-    ).toBeNull();
   });
 });
 
@@ -725,7 +895,7 @@ describe('SettingSection host scope hint', () => {
       const field = reset.closest('hlm-field')!;
       reset.click();
       await fixture.whenStable();
-      http.expectOne('/api/v1/settings/current-tenant').flush(null);
+      http.expectOne(settingWrite).flush(null);
       await fixture.whenStable();
       http.expectOne('/api/v1/settings').flush(settings);
       await vi.waitFor(
@@ -772,6 +942,7 @@ describe('SettingSection display placeholders', () => {
       imports: [SettingSection],
       providers: [...pageProviders()],
     });
+    seedPreferences([setting]);
     const fixture = TestBed.createComponent(SettingSection);
     fixture.componentRef.setInput('scope', scope);
     fixture.detectChanges();
@@ -788,7 +959,12 @@ describe('SettingSection display placeholders', () => {
     return {
       text: button.textContent?.replace(/\s+/g, ' ').trim() ?? '',
       title: host.querySelector('hlm-combobox-trigger')?.getAttribute('title') ?? null,
-      source: host.querySelector('[data-testid="setting-source"]')?.textContent?.trim() ?? '',
+      // 同组还有语言等行：来源只取时区这一行的
+      source:
+        button
+          .closest('hlm-field')
+          ?.querySelector('[data-testid="setting-source"]')
+          ?.textContent?.trim() ?? '',
       description: describedBy
         .map((id) => (id ? document.getElementById(id)?.textContent?.trim() : ''))
         .join(' '),
@@ -803,8 +979,8 @@ describe('SettingSection display placeholders', () => {
     const fixture = await render('account', timeZone({ tenantValue: 'Asia/Tokyo' }));
     const view = readRow(fixture.nativeElement);
 
-    expect(view.text).toBe('Asia/Tokyo');
-    expect(view.title).toBe('Asia/Tokyo');
+    expect(view.text).toBe('Asia/Tokyo · UTC+9');
+    expect(view.title).toBe('Asia/Tokyo · UTC+9');
     expect(view.source).toMatch(ORGANIZATION);
     // 来源在本行常驻描述里，读屏经控件的 aria-describedby 读到它
     expect(view.description).toMatch(ORGANIZATION);
@@ -814,7 +990,7 @@ describe('SettingSection display placeholders', () => {
     const fixture = await render('account', timeZone({ defaultValue: 'Asia/Tokyo' }));
     const view = readRow(fixture.nativeElement);
 
-    expect(view.text).toBe('Asia/Tokyo');
+    expect(view.text).toBe('Asia/Tokyo · UTC+9');
     expect(view.source).toMatch(ORGANIZATION);
   });
 
@@ -822,7 +998,9 @@ describe('SettingSection display placeholders', () => {
     const fixture = await render('account', timeZone({}));
     const view = readRow(fixture.nativeElement);
 
-    expect(view.text).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    expect(view.text.startsWith(`${Intl.DateTimeFormat().resolvedOptions().timeZone} · UTC`)).toBe(
+      true,
+    );
     expect(view.source).toMatch(SYSTEM);
   });
 
@@ -830,7 +1008,7 @@ describe('SettingSection display placeholders', () => {
     const fixture = await render('system', timeZone({ defaultValue: 'Asia/Tokyo' }));
     const view = readRow(fixture.nativeElement);
 
-    expect(view.text).toBe('Asia/Tokyo');
+    expect(view.text).toBe('Asia/Tokyo · UTC+9');
     expect(view.source).toMatch(DEPLOYMENT);
   });
 
@@ -843,16 +1021,16 @@ describe('SettingSection display placeholders', () => {
     expect(view.source).toBe('');
   });
 
-  // 时区只写 IANA 名：带上偏移后多数时区名在设置页的固定宽度里放不下，偏移在候选列表里
-  it('shows only the zone name for an own value and drops the inherited source', async () => {
+  // 时区名后接此刻的偏移（巴黎随夏令时在 +1 与 +2 之间变）
+  it('shows the zone name with its offset for an own value and drops the inherited source', async () => {
     const fixture = await render(
       'account',
       timeZone({ tenantValue: 'Asia/Tokyo', userValue: 'Europe/Paris' }),
     );
     const view = readRow(fixture.nativeElement);
 
-    expect(view.text).toBe('Europe/Paris');
-    expect(view.title).toBe('Europe/Paris');
+    expect(view.text).toMatch(/^Europe\/Paris · UTC\+[12]$/);
+    expect(view.title).toBe(view.text);
     expect(view.source).toBe('');
   });
 });
@@ -880,15 +1058,21 @@ describe('SettingSection inherited source and save state', () => {
       imports: [SettingSection],
       providers: [...pageProviders()],
     });
+    seedPreferences([timeZone('Europe/Paris')]);
     const fixture = TestBed.createComponent(SettingSection);
     const http = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
-    http.expectOne('/api/v1/settings').flush([timeZone('Europe/Paris')]);
+    http.expectOne('/api/v1/settings').flush([]);
     await fixture.whenStable();
     fixture.detectChanges();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     const host = fixture.nativeElement as HTMLElement;
-    const source = () => host.querySelector('[data-testid="setting-source"]');
+    // 同组还有语言等行：来源只取时区这一行的
+    const source = () =>
+      host
+        .querySelector('button#Display\\.TimeZone')!
+        .closest('hlm-field')!
+        .querySelector('[data-testid="setting-source"]');
 
     // 本层有值：不写来源
     expect(source()).toBeNull();
@@ -899,9 +1083,9 @@ describe('SettingSection inherited source and save state', () => {
     expect(host.querySelector('hlm-spinner')).toBeTruthy();
     expect(source()).toBeNull();
 
-    http.expectOne('/api/v1/settings/current-user').flush(null);
+    // 账户偏好交给偏好来源，清除后生效值回落到组织值，不再重取设置快照
+    expect(preferenceSource().write).toHaveBeenCalledWith('timeZone', null);
     await fixture.whenStable();
-    http.expectOne('/api/v1/settings').flush([timeZone(null)]);
     await vi.advanceTimersByTimeAsync(400);
     fixture.detectChanges();
     expect(host.querySelector('ng-icon[name="lucideCircleCheck"]')).toBeTruthy();
@@ -929,6 +1113,7 @@ describe('SettingSection long values', () => {
       imports: [SettingSection],
       providers: [...pageProviders()],
     });
+    seedPreferences(settings);
     const fixture = TestBed.createComponent(SettingSection);
     fixture.componentRef.setInput('scope', 'account');
     fixture.detectChanges();
@@ -941,7 +1126,13 @@ describe('SettingSection long values', () => {
   const timeZone = (overrides: Partial<SettingOutputDto>) =>
     row({ name: 'Display.TimeZone', group: 'Display', defaultValue: null, ...overrides });
   const logLevel = (overrides: Partial<SettingOutputDto>) =>
-    row({ name: 'Logging.MinimumLevel', group: 'Logging', defaultValue: null, ...overrides });
+    row({
+      name: 'Logging.MinimumLevel',
+      group: 'Logging',
+      defaultValue: null,
+      allowedValues: LOG_LEVELS,
+      ...overrides,
+    });
 
   /** 值区单行省略、确实溢出，且右缘不压箭头，箭头在控件内。 */
   function expectTruncatedInside(button: HTMLElement, slot: string) {
@@ -958,20 +1149,40 @@ describe('SettingSection long values', () => {
     expect(icon.right).toBeLessThanOrEqual(box.right + 0.5);
   }
 
-  it('truncates a long inherited time zone inside the combobox', async () => {
-    const host = await render([timeZone({ tenantValue: LONG })]);
+  /** 候选里最长的时区名：设置页固定宽度里放不下，偏移得照样完整可见。 */
+  const LONG_ZONE = 'America/Argentina/Rio_Gallegos';
+
+  /** 时区只省略名字：名字溢出且带省略号，偏移完整、不压箭头，箭头在控件内。 */
+  function expectZoneNameTruncated(button: HTMLElement) {
+    const [name, offset] = Array.from(
+      button.querySelectorAll<HTMLElement>('[data-testid="time-zone-value"] > span'),
+    );
+    const icon = button.querySelector('ng-icon')!.getBoundingClientRect();
+    const box = button.getBoundingClientRect();
+    expect(box.width).toBeCloseTo(256, 0);
+    expect(getComputedStyle(name).textOverflow).toBe('ellipsis');
+    expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    expect(offset.textContent?.trim()).toMatch(/^· UTC[+-]\d+$/);
+    expect(offset.scrollWidth).toBeLessThanOrEqual(offset.clientWidth);
+    expect(offset.getBoundingClientRect().right).toBeLessThanOrEqual(icon.left + 0.5);
+    expect(icon.right).toBeLessThanOrEqual(box.right + 0.5);
+  }
+
+  it('truncates only the name of a long inherited time zone and keeps its offset', async () => {
+    const host = await render([timeZone({ tenantValue: LONG_ZONE })]);
     const button = host.querySelector<HTMLElement>('button#Display\\.TimeZone')!;
 
-    expectTruncatedInside(button, 'combobox-value');
-    expect(host.querySelector('hlm-combobox-trigger')!.getAttribute('title')).toBe(LONG);
+    expectZoneNameTruncated(button);
+    expect(host.querySelector('hlm-combobox-trigger')!.getAttribute('title')).toBe(
+      'America/Argentina/Rio_Gallegos · UTC-3',
+    );
   });
 
-  it('truncates a long own time zone inside the combobox', async () => {
-    const host = await render([timeZone({ userValue: LONG })]);
+  it('truncates only the name of a long own time zone and keeps its offset', async () => {
+    const host = await render([timeZone({ userValue: LONG_ZONE })]);
     const button = host.querySelector<HTMLElement>('button#Display\\.TimeZone')!;
 
-    expectTruncatedInside(button, 'combobox-value');
-    expect(host.querySelector('hlm-combobox-trigger')!.getAttribute('title')).toBe(LONG);
+    expectZoneNameTruncated(button);
   });
 
   it('truncates a long value inside the select with an ellipsis', async () => {
@@ -979,7 +1190,7 @@ describe('SettingSection long values', () => {
     const button = host.querySelector<HTMLElement>('button#Logging\\.MinimumLevel')!;
 
     expectTruncatedInside(button, 'select-value');
-    expect(host.querySelector('hlm-select-trigger')!.getAttribute('title')).toBe(LONG);
+    expect(button.closest('hlm-select-trigger')!.getAttribute('title')).toBe(LONG);
   });
 
   it('truncates a long inherited placeholder inside the select', async () => {
@@ -996,7 +1207,7 @@ describe('SettingSection long values', () => {
       logLevel({ userValue: null, tenantValue: null }),
     ]);
     const zone = host.querySelector<HTMLElement>(
-      'button#Display\\.TimeZone [data-slot="combobox-value"]',
+      'button#Display\\.TimeZone [data-testid="time-zone-value"] > span',
     )!;
     const level = host.querySelector<HTMLElement>('button#Logging\\.MinimumLevel')!;
 
@@ -1010,7 +1221,9 @@ describe('SettingSection long values', () => {
   // 触发器上放不下的时区名，展开后在候选列表里能看到全名：城市名换行而不截断
   it('shows every candidate city in full when the list opens', async () => {
     const host = await render([timeZone({})]);
-    host.querySelector<HTMLElement>('button#Display\\.TimeZone')!.click();
+    const trigger = host.querySelector<HTMLElement>('button#Display\\.TimeZone')!;
+    await userEvent.click(trigger);
+    await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('true');
     await TestBed.inject(ApplicationRef).whenStable();
 
     const cities = Array.from(
@@ -1022,6 +1235,64 @@ describe('SettingSection long values', () => {
       return width === 0 || city.scrollWidth > city.clientWidth;
     });
     expect(clipped.map((city) => city.textContent?.trim())).toEqual([]);
+  });
+});
+
+/** 展开时区列表即定位到当前值：几百项里停在顶部就看不到它。 */
+describe('SettingSection time zone list position', () => {
+  afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+  async function open(setting: Partial<SettingOutputDto>) {
+    TestBed.configureTestingModule({
+      imports: [SettingSection],
+      providers: [...pageProviders()],
+    });
+    seedPreferences([
+      row({ name: 'Display.TimeZone', group: 'Display', defaultValue: null, ...setting }),
+    ]);
+    const fixture = TestBed.createComponent(SettingSection);
+    fixture.componentRef.setInput('scope', 'account');
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController)
+      .expectOne('/api/v1/settings')
+      .flush([row({ name: 'Display.TimeZone', group: 'Display', defaultValue: null, ...setting })]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const trigger = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+      'button#Display\\.TimeZone',
+    )!;
+    await userEvent.click(trigger);
+    await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('true');
+    await TestBed.inject(ApplicationRef).whenStable();
+    // 定位在展开后的下一帧完成
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+
+    const list = document.querySelector<HTMLElement>('[data-slot="combobox-list"]')!;
+    const option = list.querySelector<HTMLElement>(
+      '[role="option"][data-value="Pacific/Auckland"]',
+    )!;
+    const listBox = list.getBoundingClientRect();
+    const optionBox = option.getBoundingClientRect();
+    return {
+      // 选中项完整落在列表可视区内，且列表确实滚动过（它排在很后面）
+      visible: optionBox.top >= listBox.top - 0.5 && optionBox.bottom <= listBox.bottom + 0.5,
+      scrolled: list.scrollTop > 0,
+      highlighted: option.hasAttribute('data-highlighted'),
+      selected: option.getAttribute('aria-selected'),
+    };
+  }
+
+  it('scrolls to and highlights the own value', async () => {
+    const view = await open({ userValue: 'Pacific/Auckland' });
+
+    expect(view).toEqual({ visible: true, scrolled: true, highlighted: true, selected: 'true' });
+  });
+
+  // 继承来的值只是占位：定位并高亮，但不标成已选
+  it('scrolls to the inherited value without marking it selected', async () => {
+    const view = await open({ tenantValue: 'Pacific/Auckland' });
+
+    expect(view).toEqual({ visible: true, scrolled: true, highlighted: true, selected: 'false' });
   });
 });
 
@@ -1112,7 +1383,7 @@ describe('SettingSection switches', () => {
 
     // 点在开关视觉边界之外、扩出的命中区之内：切换的是开关，不是旁边的恢复按钮
     await tapAt(control, 20, 0);
-    const write = TestBed.inject(HttpTestingController).expectOne('/api/v1/settings/current-user');
+    const write = TestBed.inject(HttpTestingController).expectOne(settingWrite);
     expect(write.request.method).toBe('PUT');
     expect(write.request.body).toEqual({ name, value: 'false' });
   });
@@ -1132,7 +1403,7 @@ describe('SettingSection switches', () => {
     control().click();
     await TestBed.inject(ApplicationRef).whenStable();
 
-    const first = http.expectOne('/api/v1/settings/current-user');
+    const first = http.expectOne(settingWrite);
     expect(first.request.body).toEqual({ name, value: 'false' });
     first.flush(null);
     await TestBed.inject(ApplicationRef).whenStable();
@@ -1142,7 +1413,7 @@ describe('SettingSection switches', () => {
     expect(control().getAttribute('aria-checked')).toBe('true');
 
     // 第二次写入排在第一条链之后，链收尾要过几轮微任务才发出
-    const second = await vi.waitFor(() => http.expectOne('/api/v1/settings/current-user'));
+    const second = await vi.waitFor(() => http.expectOne(settingWrite));
     expect(second.request.body).toEqual({ name, value: 'true' });
     second.flush(null);
     await TestBed.inject(ApplicationRef).whenStable();
@@ -1158,6 +1429,391 @@ describe('SettingSection switches', () => {
       'Probe.TenantOff': 'false',
       'Probe.UserOff': 'true',
     });
+  });
+});
+/**
+ * `{前缀}.Enabled` 开关下的同前缀设置缩进显示，开关的生效值为假时不渲染。生效值含继承值、清除后的回落
+ * 与未保存的草稿；`'false'` 字符串是假。
+ */
+describe('SettingSection switch children', () => {
+  const registration = (overrides: Partial<SettingOutputDto> = {}) =>
+    row({
+      name: 'Registration.Enabled',
+      group: 'Registration',
+      isBoolean: true,
+      defaultValue: 'true',
+      allowsUserScope: false,
+      ...overrides,
+    });
+  const registrationRows = (overrides: Partial<SettingOutputDto> = {}) => [
+    registration(overrides),
+    row({
+      name: 'Registration.EnableEmailVerification',
+      group: 'Registration',
+      isBoolean: true,
+      defaultValue: 'false',
+      allowsUserScope: false,
+    }),
+    row({
+      name: 'Registration.CaptchaExpiryMinutes',
+      group: 'Registration',
+      defaultValue: '5',
+      minimum: 1,
+      maximum: 60,
+      allowsUserScope: false,
+    }),
+  ];
+  const children = ['Registration.EnableEmailVerification', 'Registration.CaptchaExpiryMinutes'];
+
+  let fixture: ComponentFixture<SettingSection>;
+  let http: HttpTestingController;
+
+  async function render(
+    settings: SettingOutputDto[],
+    scope = 'system',
+    width?: string,
+  ): Promise<HTMLElement> {
+    TestBed.configureTestingModule({ imports: [SettingSection], providers: [...pageProviders()] });
+    fixture = TestBed.createComponent(SettingSection);
+    http = TestBed.inject(HttpTestingController);
+    fixture.componentRef.setInput('scope', scope);
+    const host = fixture.nativeElement as HTMLElement;
+    if (width) {
+      host.style.display = 'block';
+      host.style.width = width;
+    }
+    fixture.detectChanges();
+    http.expectOne('/api/v1/settings').flush(settings);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return host;
+  }
+
+  /** 渲染出来的设置行，按文档顺序。 */
+  function renderedRows(host: HTMLElement): string[] {
+    return [...host.querySelectorAll<HTMLElement>('[data-setting-name]')].map(
+      (field) => field.dataset['settingName']!,
+    );
+  }
+
+  function field(host: HTMLElement, name: string): HTMLElement {
+    return host.querySelector<HTMLElement>(`[data-setting-name="${name}"]`)!;
+  }
+
+  function switchOf(host: HTMLElement, name: string): HTMLElement {
+    return host.querySelector<HTMLElement>(
+      `[data-testid="setting-switch-${name}"] [role="switch"]`,
+    )!;
+  }
+
+  afterEach(() => {
+    try {
+      http.verify();
+    } finally {
+      try {
+        fixture.destroy();
+      } finally {
+        vi.clearAllTimers();
+        vi.useRealTimers();
+      }
+    }
+  });
+
+  it('indents the settings of an enabled switch one level under it, in a group named by its label', async () => {
+    const host = await render(registrationRows());
+
+    expect(renderedRows(host)).toEqual(['Registration.Enabled', ...children]);
+    const group = host.querySelector<HTMLElement>('[data-testid="setting-children"]')!;
+    expect(group.dataset['parent']).toBe('Registration.Enabled');
+    expect(group.getAttribute('role')).toBe('group');
+    const label = document.getElementById(group.getAttribute('aria-labelledby')!)!;
+    expect(label.tagName).toBe('LABEL');
+    expect(label.textContent?.trim()).toBe(registration().displayName);
+
+    const parentLeft = field(host, 'Registration.Enabled').getBoundingClientRect().left;
+    for (const name of children) {
+      expect(field(host, name).closest('[data-testid="setting-children"]')).toBe(group);
+      expect(field(host, name).getBoundingClientRect().left).toBeGreaterThan(parentLeft + 8);
+    }
+  });
+
+  // 有效值含继承值：本层未覆盖时看部署基线（代码默认），租户页的覆盖为 'false' 也是关
+  it.each([
+    { case: 'inherited default off', overrides: { defaultValue: 'false' }, scope: 'system' },
+    { case: 'own value off', overrides: { tenantValue: 'false' }, scope: 'system' },
+    {
+      case: 'organization value off on the account page',
+      overrides: { allowsUserScope: true, tenantValue: 'false' },
+      scope: 'account',
+    },
+  ])(
+    'does not render the settings of a switch whose effective value is false ($case)',
+    async ({ overrides, scope }) => {
+      const settings = registrationRows(overrides).map((setting) => ({
+        ...setting,
+        allowsUserScope: scope === 'account',
+      }));
+      const host = await render(settings, scope);
+
+      expect(renderedRows(host)).toEqual(['Registration.Enabled']);
+      expect(switchOf(host, 'Registration.Enabled').getAttribute('aria-checked')).toBe('false');
+      expect(host.querySelector('[data-testid="setting-children"]')).toBeNull();
+      // 隐藏的子项不在页面上，键盘也就到不了
+      for (const name of children) {
+        expect(document.getElementById(name)).toBeNull();
+      }
+    },
+  );
+
+  it('shows the settings as soon as the switch is turned on and hides them again when it is cleared', async () => {
+    const host = await render(registrationRows({ defaultValue: 'false' }));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+
+    switchOf(host, 'Registration.Enabled').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    // 写入还在途：子项跟着草稿出现，不等保存完成
+    expect(renderedRows(host)).toEqual(['Registration.Enabled', ...children]);
+    const put = http.expectOne(settingWrite);
+    expect(put.request.body).toEqual({ name: 'Registration.Enabled', value: 'true' });
+    put.flush(null);
+    await fixture.whenStable();
+    http
+      .expectOne('/api/v1/settings')
+      .flush(registrationRows({ defaultValue: 'false', tenantValue: 'true' }));
+    await vi.advanceTimersByTimeAsync(400);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(renderedRows(host)).toEqual(['Registration.Enabled', ...children]);
+    // 新出现的子项同样关联本行反馈
+    expect(document.getElementById(children[1])!.getAttribute('aria-describedby')).toBe(
+      `${children[1]}-description`,
+    );
+
+    // 清除本层：回落到继承的 'false'，子项随即收起
+    host
+      .querySelector<HTMLButtonElement>('[data-testid="setting-reset-Registration.Enabled"]')!
+      .click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(renderedRows(host)).toEqual(['Registration.Enabled']);
+    const clear = http.expectOne(settingWrite);
+    expect(clear.request.body).toEqual({ name: 'Registration.Enabled', value: null });
+    clear.flush(null);
+    await fixture.whenStable();
+    http.expectOne('/api/v1/settings').flush(registrationRows({ defaultValue: 'false' }));
+    await vi.advanceTimersByTimeAsync(400);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(renderedRows(host)).toEqual(['Registration.Enabled']);
+  });
+
+  it('nests the export address and headers under the telemetry export switch only', async () => {
+    const host = (enabled: string) =>
+      render([
+        row({ name: 'Logging.MinimumLevel', group: 'Operations', defaultValue: 'Information' }),
+        row({
+          name: 'Logging.RequestLogging',
+          group: 'Operations',
+          isBoolean: true,
+          defaultValue: 'true',
+        }),
+        row({
+          name: 'Telemetry.Export.Enabled',
+          group: 'Operations',
+          isBoolean: true,
+          defaultValue: enabled,
+        }),
+        row({ name: 'Telemetry.Export.Endpoint', group: 'Operations', defaultValue: null }),
+        row({
+          name: 'Telemetry.Export.Headers',
+          group: 'Operations',
+          defaultValue: null,
+          isSecret: true,
+        }),
+      ]);
+
+    const off = await host('false');
+    expect(renderedRows(off)).toEqual([
+      'Logging.MinimumLevel',
+      'Logging.RequestLogging',
+      'Telemetry.Export.Enabled',
+    ]);
+    fixture.destroy();
+    TestBed.resetTestingModule();
+
+    const on = await host('true');
+    expect(renderedRows(on)).toEqual([
+      'Logging.MinimumLevel',
+      'Logging.RequestLogging',
+      'Telemetry.Export.Enabled',
+      'Telemetry.Export.Endpoint',
+      'Telemetry.Export.Headers',
+    ]);
+    const group = on.querySelector<HTMLElement>('[data-testid="setting-children"]')!;
+    expect(group.dataset['parent']).toBe('Telemetry.Export.Enabled');
+    expect(
+      field(on, 'Logging.RequestLogging').closest('[data-testid="setting-children"]'),
+    ).toBeNull();
+    // 认证头只写：口令框，没有回显
+    const headers = on.querySelector<HTMLInputElement>(
+      '[data-testid="setting-input-Telemetry.Export.Headers"]',
+    )!;
+    expect(headers.type).toBe('password');
+    expect(headers.value).toBe('');
+  });
+
+  // 390 宽的手机上面板约 358px：缩进后的子项（输入框落到标签下方）不撑出横向滚动
+  it('keeps indented settings inside a narrow panel', async () => {
+    const host = await render(
+      registrationRows().map((setting) => ({
+        ...setting,
+        displayName: `${setting.displayName} with a much longer label that has to wrap`,
+      })),
+      'system',
+      '358px',
+    );
+
+    const right = host.getBoundingClientRect().right;
+    for (const name of children) {
+      for (const element of field(host, name).querySelectorAll('input, button, [role="switch"]')) {
+        expect(element.getBoundingClientRect().right).toBeLessThanOrEqual(right + 0.5);
+      }
+    }
+    expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
+  });
+});
+
+/** 请求日志是开关，日志级别只剩最小级别一项，候选值是 .NET 的 `LogLevel` 名称。 */
+describe('SettingSection logging', () => {
+  afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+  async function render(settings: SettingOutputDto[]): Promise<HTMLElement> {
+    TestBed.configureTestingModule({ imports: [SettingSection], providers: [...pageProviders()] });
+    const fixture = TestBed.createComponent(SettingSection);
+    fixture.componentRef.setInput('scope', 'system');
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/settings').flush(settings);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  /** 标签下方的说明（日志级别说明或登记的固定说明）。 */
+  function hintOf(host: HTMLElement, name: string): string | undefined {
+    return host
+      .querySelector(`[data-setting-name="${name}"] [data-slot="field-content"] > p`)
+      ?.textContent?.trim();
+  }
+
+  function expectHint(host: HTMLElement, name: string, key: string): void {
+    //#if (IncludeLocalization)
+    // 单测装配不加载词条，取到的就是键
+    expect(hintOf(host, name)).toBe(key);
+    //#else
+    expect(hintOf(host, name)).toBeTruthy();
+    expect(hintOf(host, name)).not.toBe(key);
+    //#endif
+  }
+
+  it('renders request logging as a plain switch without a level hint', async () => {
+    const host = await render([
+      row({
+        name: 'Logging.RequestLogging',
+        group: 'Operations',
+        isBoolean: true,
+        defaultValue: 'true',
+      }),
+    ]);
+
+    expect(
+      host
+        .querySelector('[data-testid="setting-switch-Logging.RequestLogging"] [role="switch"]')
+        ?.getAttribute('aria-checked'),
+    ).toBe('true');
+    expect(host.querySelector('[data-testid="setting-select-Logging.RequestLogging"]')).toBeNull();
+    expect(hintOf(host, 'Logging.RequestLogging')).toBeUndefined();
+  });
+
+  it('describes the selected minimum level by its LogLevel name', async () => {
+    const host = await render([
+      row({
+        name: 'Logging.MinimumLevel',
+        group: 'Operations',
+        defaultValue: 'Information',
+        tenantValue: 'Critical',
+        allowedValues: LOG_LEVELS,
+      }),
+    ]);
+
+    expectHint(host, 'Logging.MinimumLevel', 'settings.logLevelHints.Critical');
+  });
+
+  // 按值说明对继承来的值同样适用；没有登记按值说明的候选项设置没有说明
+  it('describes the inherited minimum level and leaves unregistered choices without a hint', async () => {
+    const host = await render([
+      row({
+        name: 'Logging.MinimumLevel',
+        group: 'Operations',
+        defaultValue: 'Warning',
+        allowedValues: LOG_LEVELS,
+      }),
+      row({
+        name: 'Probe.Mode',
+        group: 'Operations',
+        defaultValue: 'fast',
+        allowedValues: ['fast', 'slow'],
+      }),
+    ]);
+
+    expectHint(host, 'Logging.MinimumLevel', 'settings.logLevelHints.Warning');
+    expect(hintOf(host, 'Probe.Mode')).toBeUndefined();
+  });
+
+  // 候选项只认后端下发的 allowedValues：不另抄一份值域，次序也照后端
+  it('offers the LogLevel names from Trace to Critical, without None', async () => {
+    const host = await render([
+      row({
+        name: 'Logging.MinimumLevel',
+        group: 'Operations',
+        defaultValue: 'Information',
+        allowedValues: LOG_LEVELS,
+      }),
+    ]);
+    const trigger = host.querySelector<HTMLElement>(
+      '[data-testid="setting-select-Logging.MinimumLevel"] button',
+    )!;
+
+    await userEvent.click(trigger);
+    await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('true');
+
+    const options = [...document.querySelectorAll('hlm-select-item')].map((item) =>
+      item.textContent?.trim(),
+    );
+    expect(options).toEqual(['Trace', 'Debug', 'Information', 'Warning', 'Error', 'Critical']);
+    await userEvent.keyboard('{Escape}');
+  });
+
+  it('describes the telemetry export settings below their labels', async () => {
+    const host = await render([
+      row({
+        name: 'Telemetry.Export.Enabled',
+        group: 'Operations',
+        isBoolean: true,
+        defaultValue: 'true',
+      }),
+      row({ name: 'Telemetry.Export.Endpoint', group: 'Operations', defaultValue: null }),
+      row({
+        name: 'Telemetry.Export.Headers',
+        group: 'Operations',
+        defaultValue: null,
+        isSecret: true,
+      }),
+    ]);
+
+    expectHint(host, 'Telemetry.Export.Enabled', 'settings.settingHints.telemetryExportEnabled');
+    expectHint(host, 'Telemetry.Export.Endpoint', 'settings.settingHints.telemetryExportEndpoint');
+    expectHint(host, 'Telemetry.Export.Headers', 'settings.settingHints.telemetryExportHeaders');
   });
 });
 //#if (ExternalLogin)
@@ -1220,7 +1876,7 @@ describe('SettingSection external login', () => {
   async function reset(host: HTMLElement, name: string): Promise<void> {
     host.querySelector<HTMLButtonElement>(`[data-testid="setting-reset-${name}"]`)!.click();
     await fixture.whenStable();
-    http.expectOne('/api/v1/settings/current-tenant').flush(null);
+    http.expectOne(settingWrite).flush(null);
     await fixture.whenStable();
     fixture.detectChanges();
     http.expectOne('/api/v1/settings').flush(settings());
@@ -1269,6 +1925,25 @@ describe('SettingSection external login', () => {
     ).toBe('github');
   });
 
+  // 开关下缩进子项的约定作用在分流之后的普通行上：卡片里的凭据不因开关关闭而消失，也不缩进
+  it('keeps provider credentials in their card while the provider switch is off', async () => {
+    const host = await render('system');
+    http.expectOne(statusUrl).flush({ providers: [] });
+
+    expect(
+      host
+        .querySelector(
+          '[data-testid="setting-switch-ExternalLogin.Github.Enabled"] [role="switch"]',
+        )
+        ?.getAttribute('aria-checked'),
+    ).toBe('false');
+    expect(cardRows(host, 'github')).toEqual([
+      'ExternalLogin.Github.Enabled',
+      'ExternalLogin.Github.ClientId',
+    ]);
+    expect(host.querySelector('[data-testid="setting-children"]')).toBeNull();
+  });
+
   it('shows the saving state on a row inside a card', async () => {
     const host = await render('system');
     http.expectOne(statusUrl).flush({ providers: [] });
@@ -1286,7 +1961,7 @@ describe('SettingSection external login', () => {
     // 行状态由设置区块持有，模板插在卡片里照样跟着刷新
     expect(card.querySelector('hlm-field-description hlm-spinner')).not.toBeNull();
 
-    http.expectOne('/api/v1/settings/current-tenant').flush(null);
+    http.expectOne(settingWrite).flush(null);
     await fixture.whenStable();
     http.expectOne('/api/v1/settings').flush(settings());
     await vi.advanceTimersByTimeAsync(400);
@@ -1349,14 +2024,11 @@ describe('SettingSection language', () => {
       (fixture.nativeElement as HTMLElement).querySelector(
         '[data-testid="setting-reset-Display.FreeTextProbe"]',
       )!;
-    // 切换语言会让页面按新语言重取显示名：应答它，页面才算稳定。界面语言由设置派生（读取会重新应用），
-    // 真实切换器先把选择写进个人设置，这里的应答同样带上它
-    const language = (lang: string) =>
-      row({ name: 'Display.Language', group: 'Display', userValue: lang });
+    // 切换语言会让页面按新语言重取显示名：应答它，页面才算稳定
     const switchTo = async (lang: string) => {
       transloco.setActiveLang(lang);
       await new Promise((resolve) => setTimeout(resolve));
-      http.match('/api/v1/settings').forEach((request) => request.flush([row(), language(lang)]));
+      http.match('/api/v1/settings').forEach((request) => request.flush([row()]));
       await fixture.whenStable();
     };
     await switchTo('en');
@@ -1368,3 +2040,1130 @@ describe('SettingSection language', () => {
   });
 });
 //#endif
+
+/** 外观：账户级的个人设置，与语言、时区同一套行与写入链。 */
+describe('SettingSection appearance', () => {
+  it('shows the current device appearance when the account has no appearance', async () => {
+    TestBed.configureTestingModule({ imports: [SettingSection], providers: [...pageProviders()] });
+    const theme = row({
+      name: 'Display.Theme',
+      group: 'Display',
+      groupDisplayName: 'Display',
+      defaultValue: null,
+      allowsTenantScope: false,
+    });
+    seedPreferences([theme]);
+    TestBed.inject(ThemeService).setMode('dark');
+    const fixture = TestBed.createComponent(SettingSection);
+    fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/settings').flush([theme]);
+    await fixture.whenStable();
+    const trigger = (fixture.nativeElement as HTMLElement).querySelector(
+      '[data-testid="setting-select-Display.Theme"]',
+    );
+    //#if (IncludeLocalization)
+    // 单测词条为空：缺词条时显示原值
+    expect(trigger?.textContent?.trim()).toBe('dark');
+    //#else
+    expect(trigger?.textContent?.trim()).toBe('Dark');
+    //#endif
+    http.verify();
+  });
+
+  // 外观是普通的个人设置行：候选项文案取主题词条，未设置时占位写正在生效的"跟随系统"
+  it('renders appearance as a personal setting row with translated modes', async () => {
+    TestBed.configureTestingModule({ imports: [SettingSection], providers: [...pageProviders()] });
+    const theme = row({
+      name: 'Display.Theme',
+      group: 'Display',
+      groupDisplayName: '显示',
+      defaultValue: 'system',
+      allowsTenantScope: false,
+    });
+    seedPreferences([theme]);
+    const fixture = TestBed.createComponent(SettingSection);
+    fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/settings').flush([theme]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+
+    const trigger = host.querySelector<HTMLElement>('[data-testid="setting-select-Display.Theme"]');
+    // 单测词条为空、缺词条时显示原值；取主题词条见 SettingSection value labels
+    //#if (IncludeLocalization)
+    expect(trigger?.textContent?.trim()).toBe('system');
+    //#else
+    expect(trigger?.textContent?.trim()).toBe('System');
+    //#endif
+
+    fixture.componentRef.setInput('scope', 'system');
+    fixture.detectChanges();
+    expect(hasRow(host, 'Display.Theme')).toBe(false);
+    http.verify();
+  });
+});
+/**
+ * 依赖子项按上级的未保存输入显隐：收起再展开时子项重新创建，它的字段错误与无效标记要跟着回来。
+ * 依赖表在用例里临时登记一条显式依赖。
+ */
+describe('SettingSection dependent row feedback', () => {
+  const dependencies = SETTING_DEPENDENCIES as Record<string, SettingDependency | undefined>;
+  let fixture: ComponentFixture<SettingSection>;
+
+  afterEach(() => {
+    for (const name of Object.keys(dependencies)) delete dependencies[name];
+    fixture.destroy();
+    vi.useRealTimers();
+  });
+
+  it.each([
+    { name: 'Probe.ChildFlag', kind: 'switch', isBoolean: true, defaultValue: 'true' },
+    { name: 'Display.TimeZone', kind: 'combobox', defaultValue: 'UTC' },
+  ])(
+    'keeps a rejected $kind child invalid after its text parent hides and shows it again',
+    async ({ kind, ...child }) => {
+      dependencies[child.name] = { parent: 'Probe.Mode', shownWhen: (mode) => mode === 'on' };
+      TestBed.configureTestingModule({
+        imports: [SettingSection],
+        providers: [...pageProviders()],
+      });
+      fixture = TestBed.createComponent(SettingSection);
+      fixture.componentRef.setInput('scope', 'system');
+      fixture.detectChanges();
+      const childRow = row(child);
+      TestBed.inject(HttpTestingController)
+        .expectOne('/api/v1/settings')
+        .flush([row({ name: 'Probe.Mode', defaultValue: null, tenantValue: 'on' }), childRow]);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      vi.spyOn(TestBed.inject(SettingService), 'saveSetting').mockReturnValue(
+        throwError(() => rejectedField('value', 'Rejected')),
+      );
+      const panel = fixture.componentInstance;
+      if (kind === 'switch') panel['onToggle'](childRow, 'system', false);
+      else panel['onSelect'](childRow, 'system', 'Asia/Tokyo');
+      await fixture.whenStable();
+      await vi.advanceTimersByTimeAsync(400);
+      fixture.detectChanges();
+      expect(document.getElementById(child.name)?.getAttribute('aria-invalid')).toBe('true');
+
+      const parent = document.getElementById('Probe.Mode') as HTMLInputElement;
+      parent.value = 'off';
+      parent.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(document.getElementById(child.name)).toBeNull();
+      parent.value = 'on';
+      parent.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const control = document.getElementById(child.name)!;
+      expect(control.getAttribute('aria-invalid')).toBe('true');
+      expect(control.getAttribute('aria-describedby')?.split(' ')).toEqual([
+        `${child.name}-description`,
+        `${child.name}-error`,
+      ]);
+      expect(document.getElementById(`${child.name}-error`)?.textContent?.trim()).toBe('Rejected');
+    },
+  );
+});
+
+/** 候选项来自后端的 allowedValues，文案按声明表的词条前缀取，缺词条显示原值。 */
+describe('SettingSection value labels', () => {
+  it('labels backend candidates by the registered prefix and shows a value without an entry as is', async () => {
+    //#if (IncludeLocalization)
+    const loader: TranslocoLoader = {
+      getTranslation: () => of({ theme: { mode: { light: 'Light' } } }),
+    };
+    TestBed.configureTestingModule({
+      imports: [SettingSection],
+      providers: [...pageProviders(loader)],
+    });
+    await firstValueFrom(TestBed.inject(TranslocoService).load('en'));
+    //#else
+    TestBed.configureTestingModule({ imports: [SettingSection], providers: [...pageProviders()] });
+    //#endif
+    const fixture = TestBed.createComponent(SettingSection);
+    fixture.componentRef.setInput('scope', 'system');
+    fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/settings').flush([
+      row({
+        name: 'Display.Theme',
+        group: 'Display',
+        defaultValue: null,
+        tenantValue: 'light',
+        allowedValues: ['light', 'sepia'],
+      }),
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const trigger = host.querySelector<HTMLElement>(
+      '[data-testid="setting-select-Display.Theme"] button',
+    )!;
+
+    expect(trigger.textContent?.trim()).toBe('Light');
+    await userEvent.click(trigger);
+    await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('true');
+    const options = [...document.querySelectorAll('hlm-select-item')].map((item) =>
+      item.textContent?.trim(),
+    );
+    expect(options).toEqual(['Light', 'sepia']);
+    await userEvent.keyboard('{Escape}');
+    http.verify();
+  });
+});
+
+/** 控件由声明表与后端元数据分派：登记了专用控件的按种类渲染，其余按候选值、区间、布尔的通用规则。 */
+describe('SettingSection control dispatch', () => {
+  it('renders candidates as a select, a registered time zone as a searchable list and the rest as text', async () => {
+    TestBed.configureTestingModule({ imports: [SettingSection], providers: [...pageProviders()] });
+    const fixture = TestBed.createComponent(SettingSection);
+    fixture.componentRef.setInput('scope', 'system');
+    fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    http
+      .expectOne('/api/v1/settings')
+      .flush([
+        row({ name: 'Probe.Mode', allowedValues: ['fast', 'slow'] }),
+        row({ name: 'Probe.Unbounded', allowedValues: [] }),
+        row({ name: 'Display.TimeZone', defaultValue: null }),
+        row({ name: 'Probe.Free' }),
+      ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const kindOf = (name: string) =>
+      ['select', 'combobox', 'input'].find(
+        (kind) => host.querySelector(`[data-testid="setting-${kind}-${name}"]`) !== null,
+      );
+
+    expect(kindOf('Probe.Mode')).toBe('select');
+    expect(kindOf('Probe.Unbounded')).toBe('input');
+    expect(kindOf('Display.TimeZone')).toBe('combobox');
+    expect(kindOf('Probe.Free')).toBe('input');
+    http.verify();
+  });
+});
+//#if (IncludeLocalization)
+
+/** 只支持一种语言时界面语言无从选择：语言行不出现，同组其余设置照常。 */
+describe('SettingSection single language', () => {
+  async function render(languages: number): Promise<HTMLElement> {
+    TestBed.configureTestingModule({ imports: [SettingSection], providers: [...pageProviders()] });
+    const service = TestBed.inject(LanguageService);
+    Object.defineProperty(service, 'options', { value: service.options.slice(0, languages) });
+    const display = [
+      row({ name: 'Display.Language', group: 'Display', groupDisplayName: '显示' }),
+      row({ name: 'Display.TimeZone', group: 'Display', groupDisplayName: '显示' }),
+    ];
+    seedPreferences(display);
+    const fixture = TestBed.createComponent(SettingSection);
+    fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/settings').flush(display);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    http.verify();
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  it('leaves out the language row with a single language', async () => {
+    const host = await render(1);
+
+    expect(hasRow(host, 'Display.Language')).toBe(false);
+    expect(hasRow(host, 'Display.TimeZone')).toBe(true);
+  });
+
+  it('keeps the language row with more than one language', async () => {
+    expect(hasRow(await render(2), 'Display.Language')).toBe(true);
+  });
+});
+//#endif
+
+/** 个人页的账户偏好行：来源是会话偏好（`/me`），三种部署形态一致；写入经偏好队列。 */
+describe('SettingSection account preferences', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    TestBed.inject(HttpTestingController).verify();
+  });
+
+  const timeZone = (overrides: Partial<SettingOutputDto>) =>
+    row({ name: 'Display.TimeZone', group: 'Display', defaultValue: null, ...overrides });
+
+  async function render(
+    preferences: SettingOutputDto[] | 'unavailable',
+    snapshot: SettingOutputDto[],
+  ): Promise<ComponentFixture<SettingSection>> {
+    TestBed.configureTestingModule({ imports: [SettingSection], providers: [...pageProviders()] });
+    if (preferences !== 'unavailable') {
+      seedPreferences(preferences);
+    }
+    const fixture = TestBed.createComponent(SettingSection);
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/settings').flush(snapshot);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  const zoneText = (host: HTMLElement) =>
+    host.querySelector('button#Display\\.TimeZone')?.textContent?.replace(/\s+/g, ' ').trim();
+
+  // 资源服务的设置快照里没有这几项：偏好行照样出现
+  it('renders the preference rows without any of them in the settings snapshot', async () => {
+    const host = (await render([timeZone({ userValue: 'UTC' })], [])).nativeElement as HTMLElement;
+
+    expect(hasRow(host, 'Display.TimeZone')).toBe(true);
+    expect(hasRow(host, 'Display.Theme')).toBe(true);
+  });
+
+  // 快照里的同名行不是偏好的来源：个人页只认会话偏好
+  it('ignores display rows in the settings snapshot on the account page', async () => {
+    const fixture = await render(
+      [timeZone({ userValue: 'Asia/Tokyo' })],
+      [timeZone({ userValue: 'UTC' })],
+    );
+
+    expect(zoneText(fixture.nativeElement)).toBe('Asia/Tokyo · UTC+9');
+  });
+
+  // 读不到偏好时说明原因，不显示成"没有覆盖"；其他分组照常
+  it('says the preferences cannot be read when they are unavailable', async () => {
+    const host = (await render('unavailable', [row()])).nativeElement as HTMLElement;
+
+    expect(host.querySelector('[data-testid="preferences-unavailable"]')).not.toBeNull();
+    expect(hasRow(host, 'Display.TimeZone')).toBe(false);
+    expect(hasRow(host, 'Display.FreeTextProbe')).toBe(true);
+  });
+
+  // 资源服务转交失败（依赖故障）：可能已经保存，行上说"未能确认保存"，控件不退回旧值
+  it('reports an unconfirmed preference save on its row', async () => {
+    const fixture = await render([timeZone({ userValue: 'UTC' })], []);
+    const host = fixture.nativeElement as HTMLElement;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    preferenceSource().write.mockResolvedValueOnce({
+      status: 'unconfirmed',
+      error: new Error('Service Unavailable'),
+    });
+
+    (host.querySelector('[data-testid="setting-reset-Display.TimeZone"]') as HTMLElement).click();
+    await vi.advanceTimersByTimeAsync(400);
+    fixture.detectChanges();
+
+    expect(host.querySelector('[role="alert"]')?.textContent).toMatch(
+      /preferences\.saveUnconfirmed|Couldn't confirm the change was saved/,
+    );
+  });
+
+  // 偏好写入在操作当下就交给来源（它在这一刻记下主体并自带队列），不等本组件的队列轮到：
+  // 否则期间主体离开时，排在后面的一项会以下一个人的会话发出
+  it('hands each preference write to the source when it is made, not when its turn comes', async () => {
+    const fixture = await render(
+      [
+        timeZone({ userValue: 'UTC' }),
+        row({ name: 'Display.Theme', group: 'Display', defaultValue: null, userValue: 'dark' }),
+      ],
+      [],
+    );
+    const host = fixture.nativeElement as HTMLElement;
+    const write = preferenceSource().write;
+    // 第一项一直不落定：第二项照样在点击时交出
+    write.mockReturnValueOnce(new Promise(() => undefined));
+
+    (host.querySelector('[data-testid="setting-reset-Display.TimeZone"]') as HTMLElement).click();
+    (host.querySelector('[data-testid="setting-reset-Display.Theme"]') as HTMLElement).click();
+
+    expect(write.mock.calls).toEqual([
+      ['timeZone', null],
+      ['theme', null],
+    ]);
+  });
+
+  // 写入回来时主体已经离开（discarded）：不是"已保存"，也不报错，保存中退回常态
+  it('neither confirms nor fails a preference write discarded after the subject left', async () => {
+    const fixture = await render([timeZone({ userValue: 'UTC' })], []);
+    const host = fixture.nativeElement as HTMLElement;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+
+    preferenceSource().write.mockResolvedValue({ status: 'discarded' });
+    const reset = host.querySelector<HTMLElement>(
+      '[data-testid="setting-reset-Display.TimeZone"]',
+    )!;
+    const field = reset.closest('hlm-field')!;
+
+    reset.click();
+    await vi.advanceTimersByTimeAsync(400);
+    fixture.detectChanges();
+
+    expect(field.querySelector('[role="status"]')).toBeNull();
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+  });
+});
+
+/** 行级错误必须写到可操作元素，而不是只改变 Field 或包装组件的样式。 */
+describe('SettingSection row validation', () => {
+  let fixture: ComponentFixture<SettingSection>;
+  let http: HttpTestingController;
+
+  afterEach(() => {
+    try {
+      http.verify();
+    } finally {
+      fixture.destroy();
+      vi.useRealTimers();
+    }
+  });
+
+  async function render(setting: SettingOutputDto): Promise<HTMLElement> {
+    TestBed.configureTestingModule({ imports: [SettingSection], providers: [...pageProviders()] });
+    fixture = TestBed.createComponent(SettingSection);
+    fixture.componentRef.setInput('scope', 'system');
+    http = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+    http.expectOne('/api/v1/settings').flush([setting]);
+    await fixture.whenStable();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  it.each([
+    { name: 'Display.FreeTextProbe', kind: 'text' },
+    { name: 'Probe.Boolean', kind: 'switch', isBoolean: true, defaultValue: 'true' },
+    {
+      name: 'Logging.MinimumLevel',
+      kind: 'select',
+      defaultValue: 'Information',
+      allowedValues: LOG_LEVELS,
+    },
+    { name: 'Display.TimeZone', kind: 'combobox', defaultValue: 'UTC' },
+  ])(
+    'shows a server field rejection below the $kind control and marks it invalid',
+    async ({ kind, ...values }) => {
+      const setting = row(values);
+      const host = await render(setting);
+      // 与 HTTP 拦截器相同的字段拒绝：写入请求体的 `value` 字段
+      vi.spyOn(TestBed.inject(SettingService), 'saveSetting').mockReturnValue(
+        throwError(() => rejectedField('Value', 'Server rejected the setting value')),
+      );
+      const panel = fixture.componentInstance;
+      if (kind === 'switch') panel['onToggle'](setting, 'system', false);
+      else if (kind !== 'text')
+        panel['onSelect'](setting, 'system', kind === 'combobox' ? 'Asia/Tokyo' : 'Warning');
+      else {
+        const field = host.querySelector<HTMLInputElement>('input')!;
+        field.value = 'user draft';
+        field.dispatchEvent(new Event('input'));
+        field.dispatchEvent(new Event('change'));
+      }
+      await fixture.whenStable();
+      await vi.advanceTimersByTimeAsync(400);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const control = document.getElementById(setting.name)!;
+      expect(control.matches('input,button,[role="switch"],[role="combobox"]')).toBe(true);
+      expect(control.getAttribute('aria-invalid')).toBe('true');
+      expect(control.getAttribute('aria-describedby')?.split(' ')).toEqual([
+        `${setting.name}-description`,
+        `${setting.name}-error`,
+      ]);
+      const error = document.getElementById(`${setting.name}-error`)!;
+      expect(error.tagName).toBe('HLM-FIELD-ERROR');
+      expect(error.hasAttribute('hidden')).toBe(false);
+      expect(error.textContent?.trim()).toBe('Server rejected the setting value');
+      expect(error.closest('hlm-field')).toBe(control.closest('hlm-field'));
+      // 原因已挂在字段上：标签旁不再重复报一次
+      expect(document.getElementById(`${setting.name}-description`)!.tagName).toBe(
+        'HLM-FIELD-DESCRIPTION',
+      );
+    },
+  );
+
+  // 输入类控件的错误接在控件下方；再次编辑时上次的字段错误失效
+  it('puts the field rejection under the text box and clears it on the next edit', async () => {
+    const host = await render(row());
+    vi.spyOn(TestBed.inject(SettingService), 'saveSetting').mockReturnValue(
+      throwError(() => rejectedField('value', 'Not accepted')),
+    );
+    const field = host.querySelector<HTMLInputElement>('input')!;
+    field.value = 'draft';
+    field.dispatchEvent(new Event('input'));
+    field.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    await vi.advanceTimersByTimeAsync(400);
+    fixture.detectChanges();
+
+    const error = document.getElementById('Display.FreeTextProbe-error')!;
+    expect(field.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(field.value).toBe('draft');
+
+    field.value = 'draft 2';
+    field.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(document.getElementById('Display.FreeTextProbe-error')).toBeNull();
+    expect(field.hasAttribute('aria-invalid')).toBe(false);
+  });
+
+  /** 提交一次文本框的值（input 后 change）。 */
+  function submit(field: HTMLInputElement, value: string): void {
+    field.value = value;
+    field.dispatchEvent(new Event('input'));
+    field.dispatchEvent(new Event('change'));
+  }
+
+  /** 输入一个新值但不提交（不触发 change）。 */
+  function retype(field: HTMLInputElement, value: string): void {
+    field.value = value;
+    field.dispatchEvent(new Event('input'));
+  }
+
+  function expectNoStaleRejection(field: HTMLInputElement, retyped: string): void {
+    expect(field.value).toBe(retyped);
+    expect(document.getElementById('Display.FreeTextProbe-error')).toBeNull();
+    expect(field.hasAttribute('aria-invalid')).toBe(false);
+  }
+
+  // 拒绝已经回来、还在补足"保存中"的最短时长时用户改了输入：旧的拒绝说的不是新值
+  it('does not attach a rejection to input typed while the failed save is still showing', async () => {
+    const host = await render(row());
+    const put = vi
+      .spyOn(TestBed.inject(SettingService), 'saveSetting')
+      .mockReturnValue(throwError(() => rejectedField('value', 'Not accepted')));
+    const field = host.querySelector<HTMLInputElement>('input')!;
+
+    submit(field, 'draft');
+    await fixture.whenStable();
+    await vi.advanceTimersByTimeAsync(100);
+    fixture.detectChanges();
+    // 拒绝已经回来，行上仍在显示"保存中"（补足最短时长）
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('hlm-spinner')).not.toBeNull();
+
+    retype(field, 'draft 2');
+    await vi.advanceTimersByTimeAsync(300);
+    fixture.detectChanges();
+
+    expectNoStaleRejection(field, 'draft 2');
+  });
+
+  // 新输入在前、拒绝在后：响应晚到同样不能把新值标成无效
+  it('does not attach a rejection that arrives after newer input', async () => {
+    const host = await render(row());
+    const response = new Subject<void>();
+    vi.spyOn(TestBed.inject(SettingService), 'saveSetting').mockReturnValue(response);
+    const field = host.querySelector<HTMLInputElement>('input')!;
+
+    submit(field, 'draft');
+    retype(field, 'draft 2');
+    await fixture.whenStable();
+    response.error(rejectedField('value', 'Not accepted'));
+    await vi.advanceTimersByTimeAsync(400);
+    fixture.detectChanges();
+
+    expectNoStaleRejection(field, 'draft 2');
+  });
+
+  // 业务错误码没有字段：原因照常报在行内，不挂到控件下方
+  it('keeps a rejection without a field inline on the row', async () => {
+    await render(row({ name: 'Logging.MinimumLevel', allowedValues: LOG_LEVELS }));
+    vi.spyOn(TestBed.inject(SettingService), 'saveSetting').mockReturnValue(
+      throwError(() => rejectedField('', 'Not allowed here')),
+    );
+    const setting = row({ name: 'Logging.MinimumLevel', allowedValues: LOG_LEVELS });
+    fixture.componentInstance['onSelect'](setting, 'system', 'Warning');
+    await fixture.whenStable();
+    await vi.advanceTimersByTimeAsync(400);
+    fixture.detectChanges();
+
+    expect(document.getElementById('Logging.MinimumLevel-error')).toBeNull();
+    const inline = document.getElementById('Logging.MinimumLevel-description')!;
+    expect(inline.tagName).toBe('HLM-FIELD-ERROR');
+    expect(inline.textContent).toContain('Not allowed here');
+  });
+
+  it('validates numeric drafts only after committing and clears corrections while typing', async () => {
+    const host = await render(row({ name: 'Numeric.Probe', minimum: 1, maximum: 10 }));
+    const field = host.querySelector<HTMLInputElement>('input')!;
+    retype(field, '11');
+    await fixture.whenStable();
+    expect(field.getAttribute('aria-invalid')).not.toBe('true');
+    field.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    retype(field, '5');
+    await fixture.whenStable();
+    expect(field.getAttribute('aria-invalid')).not.toBe('true');
+    retype(field, '12');
+    await fixture.whenStable();
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    http.expectNone((request) => request.method === 'PUT');
+  });
+
+  it('review R1 displays native numeric validation and keeps the draft without an HTTP request', async () => {
+    const host = await render(row({ name: 'Numeric.Probe', minimum: 1, maximum: 10 }));
+    const field = host.querySelector<HTMLInputElement>('input')!;
+    field.value = '11';
+    field.dispatchEvent(new Event('input'));
+    field.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    http.expectNone((req) => req.method === 'PUT');
+    expect(field.value).toBe('11');
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById('Numeric.Probe-description')!.tagName).toBe('HLM-FIELD-ERROR');
+  });
+});
+
+/** 自定义控件的探针：显示本层的值与继承值，点一下提交一个 JSON 数组。 */
+@Component({
+  selector: 'app-probe-control',
+  template: `<button
+    type="button"
+    data-testid="probe-control"
+    [id]="context().controlId"
+    [attr.aria-invalid]="context().invalid() || null"
+    [attr.aria-describedby]="context().describedBy()"
+    [attr.data-inherited]="context().inherited()"
+    (click)="commit()"
+  >
+    {{ context().value() }}
+  </button>`,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class ProbeControl {
+  readonly context = input.required<SettingControlContext>();
+
+  protected commit(): void {
+    this.context().commit(JSON.stringify(['a', 'b']));
+  }
+}
+
+/** 第二轮扩展点：项目的偏好、写入包装、自定义控件与标题级别都从外面接入，分区本身不改。 */
+describe('SettingSection extension points', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    TestBed.inject(HttpTestingController).verify();
+  });
+
+  async function render(
+    settings: SettingOutputDto[],
+    options: { scope?: 'account' | 'system'; providers?: unknown[] } = {},
+  ): Promise<ComponentFixture<SettingSection>> {
+    TestBed.configureTestingModule({
+      imports: [SettingSection],
+      providers: [...pageProviders(), ...(options.providers ?? [])],
+    });
+    const fixture = TestBed.createComponent(SettingSection);
+    fixture.componentRef.setInput('scope', options.scope ?? 'system');
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/settings').flush(settings);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  // 偏好由别的服务持有、用共享偏好面板的项目：账户页不出偏好分组，读不到偏好也不说"暂不可用"，来源不被取用
+  it('leaves out the preference group and its source when no preference rows are declared', async () => {
+    restoreDeclarations.push(swapPreferenceRows([]));
+    const fixture = await render([row()], {
+      scope: 'account',
+      providers: [
+        {
+          provide: ACCOUNT_PREFERENCE_SOURCE,
+          useFactory: () => {
+            throw new Error('the preference source must not be read');
+          },
+        },
+      ],
+    });
+    const host = fixture.nativeElement as HTMLElement;
+
+    expect(host.querySelector('[data-testid="preferences-unavailable"]')).toBeNull();
+    expect(
+      [...host.querySelectorAll<HTMLElement>('[data-testid="settings-group-section"]')].map(
+        (section) => section.dataset['group'],
+      ),
+    ).toEqual(['Other']);
+    expect(hasRow(host, 'Display.FreeTextProbe')).toBe(true);
+  });
+
+  // 外壳包了一层（如确认身份）而本人取消：不是失败，行回到常态，输入留在框里
+  it('keeps the draft without an error when the write guard completes without sending', async () => {
+    const fixture = await render([row()], {
+      providers: [{ provide: SETTING_WRITE_GUARD, useValue: () => EMPTY }],
+    });
+    const host = fixture.nativeElement as HTMLElement;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const field = host.querySelector<HTMLInputElement>(
+      '[data-testid="setting-input-Display.FreeTextProbe"]',
+    )!;
+
+    field.value = 'kept';
+    field.dispatchEvent(new Event('input'));
+    field.dispatchEvent(new Event('change'));
+    await vi.advanceTimersByTimeAsync(400);
+    fixture.detectChanges();
+
+    TestBed.inject(HttpTestingController).expectNone(settingWrite);
+    expect(field.value).toBe('kept');
+    expect(host.querySelector('hlm-spinner')).toBeNull();
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(host.querySelector('ng-icon[name="lucideCircleCheck"]')).toBeNull();
+  });
+
+  // 包装拿到的是发出写入的函数：确认身份后重放，写入照常落定
+  it('saves through the write guard once it sends', async () => {
+    const guard = vi.fn((send: () => ReturnType<SettingService['saveSetting']>) => send());
+    const fixture = await render([row()], {
+      providers: [{ provide: SETTING_WRITE_GUARD, useValue: guard }],
+    });
+    const field = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>(
+      '[data-testid="setting-input-Display.FreeTextProbe"]',
+    )!;
+    const http = TestBed.inject(HttpTestingController);
+
+    field.value = 'sent';
+    field.dispatchEvent(new Event('input'));
+    field.dispatchEvent(new Event('change'));
+    const put = await vi.waitFor(() => http.expectOne(settingWrite));
+    put.flush(null);
+    await vi.waitFor(() =>
+      http.expectOne('/api/v1/settings').flush([row({ tenantValue: 'sent' })]),
+    );
+
+    expect(guard).toHaveBeenCalledOnce();
+    expect(put.request.body).toEqual({ name: 'Display.FreeTextProbe', value: 'sent' });
+  });
+
+  // 声明表登记了组件类：分区渲染项目的控件，标签、恢复按钮与写入链照旧
+  it('renders a registered control component and saves what it commits', async () => {
+    restoreDeclarations.push(swapTable(SETTING_CONTROLS, { 'Probe.Multi': ProbeControl }));
+    const fixture = await render([
+      row({ name: 'Probe.Multi', defaultValue: '["a"]', tenantValue: null }),
+    ]);
+    const host = fixture.nativeElement as HTMLElement;
+    const control = host.querySelector<HTMLElement>('[data-testid="probe-control"]')!;
+    const http = TestBed.inject(HttpTestingController);
+
+    expect(control.id).toBe('Probe.Multi');
+    expect(host.querySelector('label[for="Probe.Multi"]')).not.toBeNull();
+    expect(control.dataset['inherited']).toBe('["a"]');
+    expect(control.getAttribute('aria-describedby')).toBe('Probe.Multi-description');
+    expect(hasRow(host, 'Probe.Multi')).toBe(true);
+
+    control.click();
+    const put = await vi.waitFor(() => http.expectOne(settingWrite));
+    expect(put.request.body).toEqual({ name: 'Probe.Multi', value: '["a","b"]' });
+    put.flush(null);
+    await vi.waitFor(() =>
+      http
+        .expectOne('/api/v1/settings')
+        .flush([row({ name: 'Probe.Multi', tenantValue: '["a","b"]' })]),
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(host.querySelector('[data-testid="probe-control"]')?.textContent?.trim()).toBe(
+      '["a","b"]',
+    );
+  });
+
+  // 第一次提交在确认身份时被取消，输入还留着：再次提交同一个值是重试，照常写入
+  it('retries the same committed value after the write guard cancelled it', async () => {
+    restoreDeclarations.push(swapTable(SETTING_CONTROLS, { 'Probe.Multi': ProbeControl }));
+    const guard = vi
+      .fn((send: () => ReturnType<SettingService['saveSetting']>) => send())
+      .mockReturnValueOnce(EMPTY);
+    const fixture = await render([row({ name: 'Probe.Multi', defaultValue: null })], {
+      providers: [{ provide: SETTING_WRITE_GUARD, useValue: guard }],
+    });
+    const control = () =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        '[data-testid="probe-control"]',
+      )!;
+    const http = TestBed.inject(HttpTestingController);
+
+    control().click();
+    await vi.waitFor(() => expect(guard).toHaveBeenCalledOnce());
+    await fixture.whenStable();
+    http.expectNone(settingWrite);
+
+    control().click();
+    const put = await vi.waitFor(() => http.expectOne(settingWrite));
+    expect(put.request.body).toEqual({ name: 'Probe.Multi', value: '["a","b"]' });
+    put.flush(null);
+    await vi.waitFor(() =>
+      http
+        .expectOne('/api/v1/settings')
+        .flush([row({ name: 'Probe.Multi', tenantValue: '["a","b"]' })]),
+    );
+  });
+
+  // 外壳的页面标题是 h1 时面板是 h2、分区是 h3：分区输出真实的标题级别
+  it('uses the heading level given by the shell for group headings', async () => {
+    const groups = [
+      row({ name: 'Probe.One', group: 'One', groupDisplayName: 'One' }),
+      row({ name: 'Probe.Two', group: 'Two', groupDisplayName: 'Two' }),
+    ];
+    const host = (
+      await render(groups, {
+        providers: [{ provide: SETTINGS_SECTION_HEADING_LEVEL, useValue: signal(3) }],
+      })
+    ).nativeElement as HTMLElement;
+
+    expect([...host.querySelectorAll('h3')].map((h) => h.textContent?.trim())).toEqual([
+      'One',
+      'Two',
+    ]);
+    expect(host.querySelector('h4')).toBeNull();
+  });
+
+  // 文本设置多是主机名、密钥、标识：关掉拼写检查与自动大写
+  it('turns off spell checking and auto capitalization on text inputs', async () => {
+    const host = (await render([row()])).nativeElement as HTMLElement;
+    const field = host.querySelector('[data-testid="setting-input-Display.FreeTextProbe"]')!;
+
+    expect(field.getAttribute('spellcheck')).toBe('false');
+    expect(field.getAttribute('autocapitalize')).toBe('off');
+  });
+});
+
+/**
+ * 测试区：需要测试的配置块在分组下方放一个测试区，结果只用提示给出。行内没有测试按钮、结论与修改信息，
+ * 机密行的状态只由占位符给出。测试前先等本组的写入落定。
+ */
+describe('SettingSection test panels', () => {
+  //#if (IncludeLocalization)
+  /** 断言到的英文词条，与 `en.json` 一致；不含本地化时同样的句子来自组件的内联英文表。 */
+  const texts: TranslocoLoader = {
+    getTranslation: () =>
+      of({
+        settings: {
+          secretSet: 'Set (type a new value to replace it)',
+          secretUnset: 'Not set',
+          testSaveFirst: "Some settings in this group weren't saved. Fix them, then test again",
+          telemetryTest: {
+            title: 'Test telemetry export',
+            run: 'Test',
+            passed: 'Telemetry export works',
+            passedDescription: 'The endpoint accepted the export',
+            failed: 'Telemetry export test failed',
+            failure: {
+              notConfigured: 'No export endpoint is set. Enter the OTLP endpoint above first',
+              unavailable:
+                "Telemetry is turned off for this deployment (OTEL_SDK_DISABLED), so export can't be tested",
+              authRejected: 'The endpoint rejected the credentials. Check the OTLP headers',
+              unreachable:
+                "Couldn't reach the endpoint, or it didn't answer in time. Check the address and the network",
+              unexpectedStatus:
+                'The endpoint answered with an unexpected status. Check that it is the OTLP base address',
+            },
+          },
+        },
+      }),
+  };
+  //#endif
+  const endpoint = (overrides: Partial<SettingOutputDto> = {}) =>
+    row({
+      name: 'Telemetry.Export.Endpoint',
+      displayName: 'OTLP endpoint',
+      group: 'Operations',
+      defaultValue: null,
+      tenantValue: 'http://collector:4318',
+      allowsTenantScope: false,
+      allowsUserScope: false,
+      allowsHostScope: true,
+      ...overrides,
+    });
+
+  async function render(
+    settings: SettingOutputDto[],
+    scope: 'system' | 'account' = 'system',
+  ): Promise<{ fixture: ComponentFixture<SettingSection>; http: HttpTestingController }> {
+    TestBed.configureTestingModule({
+      imports: [SettingSection],
+      // prettier-ignore
+      providers: [
+        //#if (IncludeLocalization)
+        ...pageProviders(texts),
+        //#else
+        ...pageProviders(),
+        //#endif
+        //#if (Email)
+        { provide: AuthService, useValue: { currentUser: signal({ email: 'admin@example.test' }) } },
+        //#endif
+      ],
+    });
+    const fixture = TestBed.createComponent(SettingSection);
+    const http = TestBed.inject(HttpTestingController);
+    fixture.componentRef.setInput('scope', scope);
+    fixture.detectChanges();
+    http.expectOne('/api/v1/settings').flush(settings);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return { fixture, http };
+  }
+
+  const find = (fixture: ComponentFixture<SettingSection>, testId: string) =>
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+
+  /** 后端测试不通过时的响应：422 加原因码，经与拦截器相同的归一化。 */
+  const rejected = (code: string) =>
+    ApplicationHttpError.from(
+      new HttpErrorResponse({
+        status: 422,
+        error: { code, detail: 'Server-side wording' },
+      }),
+      { method: 'POST' },
+    );
+
+  /** 改一行输入并提交（失焦或回车），写入排进队列。 */
+  async function edit(
+    fixture: ComponentFixture<SettingSection>,
+    name: string,
+    value: string,
+  ): Promise<void> {
+    const field = find(fixture, `setting-input-${name}`) as HTMLInputElement;
+    field.focus();
+    field.value = value;
+    field.dispatchEvent(new Event('input'));
+    field.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+  }
+
+  beforeEach(() => {
+    vi.spyOn(toast, 'success').mockImplementation(() => '');
+    vi.spyOn(toast, 'error').mockImplementation(() => '');
+  });
+
+  afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+  // 测的是一组配置：输入框里没有测试按钮，行上没有结论、"已过期"与修改信息，每行只有控件与恢复默认
+  it('keeps the rows free of test buttons, results and modification lines', async () => {
+    const { fixture } = await render([
+      endpoint(),
+      endpoint({ name: 'Telemetry.Export.Headers', isSecret: true, hasSecretValue: true }),
+    ]);
+
+    for (const name of ['Telemetry.Export.Endpoint', 'Telemetry.Export.Headers']) {
+      const settingRow = (fixture.nativeElement as HTMLElement).querySelector(
+        `[data-setting-name="${name}"]`,
+      )!;
+      expect(settingRow.querySelector('hlm-input-group')).toBeNull();
+      expect(
+        [...settingRow.querySelectorAll('button')].map((button) => button.dataset['testid']),
+      ).toEqual([`setting-reset-${name}`]);
+    }
+  });
+
+  // 机密只写不读：标签下不再写"已设置"，状态由占位符给出一次
+  it.each([
+    [true, 'Set (type a new value to replace it)'],
+    [false, 'Not set'],
+  ])(
+    'states a secret only through its placeholder (set: %s)',
+    async (hasSecretValue, placeholder) => {
+      const { fixture } = await render([
+        row({ name: 'Probe.Secret', displayName: 'API key', isSecret: true, hasSecretValue }),
+      ]);
+
+      const input = find(fixture, 'setting-input-Probe.Secret') as HTMLInputElement;
+      expect(input.type).toBe('password');
+      expect(input.placeholder).toBe(placeholder);
+      const content = (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-setting-name="Probe.Secret"] [data-slot="field-content"]',
+      )!;
+      expect(content.textContent?.trim()).toBe('API key');
+    },
+  );
+
+  it('offers the telemetry export test below the operations group on the system page', async () => {
+    const { fixture } = await render([
+      row({ name: 'Logging.MinimumLevel', group: 'Operations', defaultValue: 'Information' }),
+      endpoint(),
+    ]);
+
+    const panel = find(fixture, 'telemetry-test')!;
+    expect(panel.closest('section')?.dataset['group']).toBe('Operations');
+    const group = panel.querySelector<HTMLElement>('[role="group"]')!;
+    expect(
+      panel.querySelector(`#${group.getAttribute('aria-labelledby')}`)?.textContent?.trim(),
+    ).toBe('Test telemetry export');
+    expect(find(fixture, 'telemetry-test-run')!.textContent?.trim()).toBe('Test');
+  });
+
+  // 部署关闭了导出配置时导出设置不下发；个人页不测
+  it('offers no telemetry export test without the endpoint setting or on the account page', async () => {
+    const withoutEndpoint = await render([
+      row({ name: 'Logging.MinimumLevel', group: 'Operations', defaultValue: 'Information' }),
+    ]);
+    expect(find(withoutEndpoint.fixture, 'telemetry-test')).toBeNull();
+    TestBed.resetTestingModule();
+
+    const account = await render([endpoint({ allowsUserScope: true })], 'account');
+    expect(find(account.fixture, 'telemetry-test')).toBeNull();
+  });
+
+  // 测试区跟着导出地址行出现：开关关着时地址行收起，测试区也不出现；打开后作为子项块的最后一项
+  it('shows the telemetry export test only while the endpoint row is shown', async () => {
+    const host = (enabled: string) =>
+      render([
+        row({
+          name: 'Telemetry.Export.Enabled',
+          group: 'Operations',
+          isBoolean: true,
+          defaultValue: enabled,
+        }),
+        endpoint(),
+      ]);
+
+    const off = await host('false');
+    expect(find(off.fixture, 'telemetry-test')).toBeNull();
+    TestBed.resetTestingModule();
+
+    const on = await host('true');
+    const panel = find(on.fixture, 'telemetry-test')!;
+    // 作为导出开关子项块的最后一项，与子项同一缩进
+    const block = panel.closest<HTMLElement>('[data-testid="setting-children"]')!;
+    expect(block.dataset['parent']).toBe('Telemetry.Export.Enabled');
+    expect(block.lastElementChild).toBe(panel);
+  });
+
+  // 改完直接点测试：输入框失焦提交的 PUT 与快照刷新先落定，测试才发出，测到的是刚改的值
+  it('tests the export after the pending save of the group and confirms success', async () => {
+    const { fixture, http } = await render([endpoint()]);
+    const probe = vi
+      .spyOn(TestBed.inject(SettingService), 'testTelemetryExport')
+      .mockReturnValue(of(undefined));
+    await edit(fixture, 'Telemetry.Export.Endpoint', 'http://new-collector:4318');
+
+    find(fixture, 'telemetry-test-run')!.click();
+    await fixture.whenStable();
+    const put = http.expectOne(settingWrite);
+    expect(probe).not.toHaveBeenCalled();
+    fixture.detectChanges();
+    expect(find(fixture, 'telemetry-test-run')!.hasAttribute('disabled')).toBe(true);
+
+    put.flush(null);
+    await fixture.whenStable();
+    http
+      .expectOne('/api/v1/settings')
+      .flush([endpoint({ tenantValue: 'http://new-collector:4318' })]);
+    await vi.waitFor(() => expect(probe).toHaveBeenCalledOnce(), { timeout: 2000 });
+
+    await vi.waitFor(() =>
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith('Telemetry export works', {
+        description: 'The endpoint accepted the export',
+      }),
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(find(fixture, 'telemetry-test-run')!.hasAttribute('disabled')).toBe(false);
+    });
+  });
+
+  // 后端以 422 加原因码返回：原因取本地词条而不是服务端文案，提示保留到手动关闭
+  it.each([
+    [
+      'AppSetting:TelemetryExportNotConfigured',
+      'No export endpoint is set. Enter the OTLP endpoint above first',
+    ],
+    [
+      'AppSetting:TelemetryExportUnavailable',
+      "Telemetry is turned off for this deployment (OTEL_SDK_DISABLED), so export can't be tested",
+    ],
+    [
+      'AppSetting:TelemetryExportAuthRejected',
+      'The endpoint rejected the credentials. Check the OTLP headers',
+    ],
+    [
+      'AppSetting:TelemetryExportUnreachable',
+      "Couldn't reach the endpoint, or it didn't answer in time. Check the address and the network",
+    ],
+    [
+      'AppSetting:TelemetryExportUnexpectedStatus',
+      'The endpoint answered with an unexpected status. Check that it is the OTLP base address',
+    ],
+  ])('explains %s and keeps the failure until it is closed', async (code, reason) => {
+    const { fixture } = await render([endpoint()]);
+    vi.spyOn(TestBed.inject(SettingService), 'testTelemetryExport').mockReturnValue(
+      throwError(() => rejected(code)),
+    );
+
+    find(fixture, 'telemetry-test-run')!.click();
+
+    await vi.waitFor(() =>
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith('Telemetry export test failed', {
+        description: reason,
+        duration: Number.POSITIVE_INFINITY,
+        closeButton: true,
+      }),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  // 同组的保存失败了：测到的会是旧配置，不测，提示先修正
+  it('does not test while a save in the group has failed', async () => {
+    const { fixture, http } = await render([endpoint()]);
+    const probe = vi.spyOn(TestBed.inject(SettingService), 'testTelemetryExport');
+    await edit(fixture, 'Telemetry.Export.Endpoint', 'http://new-collector:4318');
+
+    find(fixture, 'telemetry-test-run')!.click();
+    await fixture.whenStable();
+    http.expectOne(settingWrite).flush('boom', { status: 500, statusText: 'Server Error' });
+
+    await vi.waitFor(
+      () =>
+        expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+          "Some settings in this group weren't saved. Fix them, then test again",
+        ),
+      { timeout: 2000 },
+    );
+    expect(probe).not.toHaveBeenCalled();
+  });
+  //#if (Email)
+
+  it('offers the test email below the email group on the system page only', async () => {
+    const host = row({ name: 'Email.SmtpHost', group: 'Email', defaultValue: 'localhost' });
+    const system = await render([host]);
+    expect(find(system.fixture, 'email-test')!.closest('section')?.dataset['group']).toBe('Email');
+    TestBed.resetTestingModule();
+
+    const account = await render([host], 'account');
+    expect(find(account.fixture, 'email-test')).toBeNull();
+  });
+
+  // 发信测试同样先等本组的写入：刚改的主机名保存并刷新后才发
+  it('sends the test email after the pending save of the email group', async () => {
+    const { fixture, http } = await render([
+      row({ name: 'Email.SmtpHost', group: 'Email', defaultValue: 'localhost' }),
+    ]);
+    const send = vi
+      .spyOn(TestBed.inject(SettingService), 'sendTestEmail')
+      .mockReturnValue(of(undefined));
+    await edit(fixture, 'Email.SmtpHost', 'smtp.example.test');
+
+    find(fixture, 'email-test-send')!.click();
+    await fixture.whenStable();
+    const put = http.expectOne(settingWrite);
+    expect(send).not.toHaveBeenCalled();
+
+    put.flush(null);
+    await fixture.whenStable();
+    http
+      .expectOne('/api/v1/settings')
+      .flush([row({ name: 'Email.SmtpHost', group: 'Email', tenantValue: 'smtp.example.test' })]);
+    await vi.waitFor(() => expect(send).toHaveBeenCalledExactlyOnceWith('admin@example.test'), {
+      timeout: 2000,
+    });
+    await vi.waitFor(() => expect(toast.success).toHaveBeenCalledOnce());
+  });
+  //#endif
+});

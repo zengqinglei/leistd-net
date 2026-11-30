@@ -4,6 +4,7 @@ using CompanyName.ProjectName.Application;
 #endif
 #if (RemoteTokenAuth)
 using CompanyName.ProjectName.Application.Initialization;
+using CompanyName.ProjectName.Application.Users.AppServices;
 using CompanyName.ProjectName.Domain;
 #endif
 #if (LocalIdentity)
@@ -41,14 +42,26 @@ public static class DependencyInjection
         IConfiguration configuration,
         IHostEnvironment environment)
     {
-        // 只注册持久化：迁移目标枚举（ITenantMigrationTargetProvider）随租户连接解析一起注册。
+        // 持久化：迁移目标枚举（ITenantMigrationTargetProvider）随租户连接解析一起注册。
         // 运行期组件依赖只在 API 里注册的当前用户与权限主体，这里用不上
+        services.AddAmbientContext();
+        services.AddCorrelationIdCore();
         services.AddPersistenceServices(configuration);
 #if (LocalIdentity && IncludeMultiTenancy)
         // 独立库连接串在控制库里加密存储：必须与 API 共享同一密钥环，否则解不开、迁移作业整体停下
         services.AddMyProjectDataProtection(configuration, environment);
 #endif
+        // 迁移后的 Admin 补齐：授权与操作记录的存储（权限与动作定义依赖它们）、应用层的权限定义
+        services.AddPermissionAuthorizationEfCore<MyProjectDbContext>();
+#if (IncludeOperationRecords)
+        services.AddOperationRecordsEfCore<MyProjectDbContext>();
+#else
+        services.AddOperationRecordsLogging();
+        services.AddLogging(logging => logging.AddFilter("Leistd.OperationRecords", LogLevel.Information));
+#endif
+        services.AddApplicationDefinitions();
         services.AddScoped<DatabaseMigrationRunner>();
+        services.AddScoped<AdminGrantTopUpRunner>();
         return services;
     }
 #if (RemoteTokenAuth)
@@ -77,6 +90,7 @@ public static class DependencyInjection
         services.AddApplicationDefinitions();
         // 首次建角色与播种走 API 启动初始化的同一实现，二者由同一把初始化锁互斥
         services.TryAddTransient<ISystemInitializer, SystemInitializer>();
+        services.TryAddTransient<ResourceAdminBootstrapAppService>();
         services.AddScoped<ResourceAdminBootstrapRunner>();
         return services;
     }
@@ -137,6 +151,7 @@ public static class DependencyInjection
 #endif
         services.AddApplicationDefinitions();
         services.TryAddTransient<UserSessionDomainService>();
+        services.TryAddTransient<PasskeyDomainService>();
         // 与 API 共享 Redis 时，作业里撤销的会话立即作废 API 的校验缓存；不共享时 API 最多滞后一个校验间隔
         services.AddUserSessionCacheEviction();
         services.AddScoped<TwoFactorResetRunner>();

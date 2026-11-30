@@ -1,7 +1,15 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
+// prettier-ignore
+import {
+  SILENT_AUTH,
+  //#if (TenantWorkspace)
+  WORKSPACE_SCOPE,
+  //#endif
+} from '../interceptors/http-context-tokens';
+import { SettingScope } from './setting-groups';
 // prettier-ignore
 import {
   //#if (ExternalLogin)
@@ -17,18 +25,56 @@ export class SettingService {
   private readonly baseUrl = '/api/v1/settings';
 
   /** 读取当前生效的设置值。 */
-  getSettings(): Observable<SettingOutputDto[]> {
-    return this.http.get<SettingOutputDto[]>(this.baseUrl);
+  getSettings(silent = false): Observable<SettingOutputDto[]> {
+    return this.http.get<SettingOutputDto[]>(this.baseUrl, {
+      context: new HttpContext().set(SILENT_AUTH, silent),
+    });
   }
+  //#if (TenantWorkspace)
+
+  /** 个人设置页读取本人范围，不覆盖工作区的会话设置快照。 */
+  getForCurrentUser(): Observable<SettingOutputDto[]> {
+    return this.http.get<SettingOutputDto[]>(this.baseUrl, {
+      context: new HttpContext().set(WORKSPACE_SCOPE, null),
+    });
+  }
+  //#endif
 
   /** 写入当前用户自己的偏好。 */
   setForCurrentUser(data: SetSettingInputDto): Observable<void> {
+    //#if (TenantWorkspace)
+    return this.http.put<void>(`${this.baseUrl}/current-user`, data, {
+      context: new HttpContext().set(WORKSPACE_SCOPE, null),
+    });
+    //#else
     return this.http.put<void>(`${this.baseUrl}/current-user`, data);
+    //#endif
   }
 
   /** 写入当前租户的默认值；与用户偏好分成两个端点，因为两者授权要求不同。 */
   setForCurrentTenant(data: SetSettingInputDto): Observable<void> {
     return this.http.put<void>(`${this.baseUrl}/current-tenant`, data);
+  }
+
+  /**
+   * 设置页写入一行：按作用域选端点，设置分区不自己选。系统作用域里进程级设置（`allowsTenantScope` 为假）
+   * 同样走当前租户端点：宿主上下文下"当前租户"就是宿主那一行。另设宿主写入端点的项目在这里按设置层级分流。
+   */
+  saveSetting(
+    setting: SettingOutputDto,
+    scope: SettingScope,
+    value: string | null,
+  ): Observable<void> {
+    const data = { name: setting.name, value };
+    return scope === 'account' ? this.setForCurrentUser(data) : this.setForCurrentTenant(data);
+  }
+
+  /**
+   * 用当前生效的导出地址与认证头发一次空的追踪导出（宿主，运维分组权限）。通过时无正文；
+   * 不通过时以 422 返回原因码（`AppSetting:TelemetryExport*`）。纯探测，不留记录。
+   */
+  testTelemetryExport(): Observable<void> {
+    return this.http.post<void>(`${this.baseUrl}/telemetry/test`, null);
   }
   //#if (LocalIdentity)
 

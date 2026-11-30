@@ -8,6 +8,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using CompanyName.ProjectName.Application.Shared;
 using CompanyName.ProjectName.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.Extensions.Options;
@@ -15,12 +16,16 @@ using System.Net.Http.Json;
 using CompanyName.ProjectName.Application.OpenApplications.Dtos;
 using CompanyName.ProjectName.Application.Auth.Options;
 using Leistd.BackgroundJobs.Recurring;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Time.Testing;
 using OpenIddict.Abstractions;
 using Leistd.Security.OpenIddict.Server.Pruning;
 using OpenIddict.Core;
+using OpenIddict.Server;
 using OpenIddict.EntityFrameworkCore;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -30,14 +35,16 @@ public sealed class OpenIddictLifecycleTests(ProjectWebApplicationFactory factor
 {
     private const string Callback = "https://localhost/oidc-test";
 
-    private async Task<string> CreatePublicClientAsync(HttpClient admin)
+    private async Task<string> CreatePublicClientAsync(HttpClient admin, string? homeUrl = null)
     {
         var id = $"prompt-{Guid.NewGuid():N}";
         var response = await admin.PostAsJsonAsync("/api/v1/open-applications", new
         {
             sessionBound = false,
+            displayName = "Example application",
+            homeUrl,
             clientId = id, applicationType = "web", clientType = "public", redirectUris = new[] { Callback },
-            permissions = new[] { "ept:authorization", "ept:token", "gt:authorization_code", "rst:code", "scp:openid", $"scp:{new OAuthResourceOptions().Resource}" },
+            permissions = new[] { "ept:authorization", "ept:token", "gt:authorization_code", "gt:refresh_token", "rst:code", "scp:openid", "scp:email", $"scp:{new OAuthResourceOptions().Resource}" },
             requirements = new[] { "ft:pkce" }
         });
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
@@ -50,9 +57,11 @@ public sealed class OpenIddictLifecycleTests(ProjectWebApplicationFactory factor
         return id;
     }
 
-    private HttpClient Browser(string? cookie = null)
+    private HttpClient Browser(string? cookie = null) => Browser(factory, cookie);
+
+    private static HttpClient Browser(WebApplicationFactory<Program> host, string? cookie = null)
     {
-        var client = factory.CreateProjectClient();
+        var client = ProjectWebApplicationFactory.CreateProjectClient(host);
         client.BaseAddress = new Uri("https://localhost");
         if (cookie is not null) client.DefaultRequestHeaders.Add("Cookie", cookie);
         return client;
@@ -61,6 +70,231 @@ public sealed class OpenIddictLifecycleTests(ProjectWebApplicationFactory factor
     private static string AuthorizationUrl(string client, string parameters) =>
         $"/connect/authorize?client_id={client}&redirect_uri={Uri.EscapeDataString(Callback)}&response_type=code" +
         $"&scope=openid%20{new OAuthResourceOptions().Resource}&code_challenge={Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(new string('x', 64))))}&code_challenge_method=S256{parameters}";
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Email_verification_is_scoped_and_refresh_reads_the_current_database_value(bool emailScope)
+    {
+        using var session = await factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var clientId = await CreatePublicClientAsync(session.Client);
+        bool original;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MyProjectDbContext>();
+            var user = await db.Users.SingleAsync(u => u.Username == "admin" && u.TenantId == null);
+            original = user.EmailConfirmed;
+            db.Entry(user).Property(u => u.EmailConfirmed).CurrentValue = false;
+            await db.SaveChangesAsync();
+        }
+        try
+        {
+            using var browser = Browser(session.Cookie);
+            var url = AuthorizationUrl(clientId, "").Replace("&scope=openid%20",
+                emailScope ? "&scope=openid%20offline_access%20email%20" : "&scope=openid%20offline_access%20");
+            var authorization = await browser.GetCachedAsync(url);
+            Assert.Equal(HttpStatusCode.Found, authorization.StatusCode);
+            var code = QueryHelpers.ParseQuery(authorization.Headers.Location!.Query)["code"].ToString();
+            using var exchange = Browser();
+            var issued = await exchange.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["grant_type"] = "authorization_code", ["client_id"] = clientId, ["code"] = code,
+                ["redirect_uri"] = Callback, ["code_verifier"] = new string('x', 64)
+            }));
+            Assert.True(issued.IsSuccessStatusCode, await issued.Content.ReadAsStringAsync());
+            var tokens = await issued.Content.ReadFromJsonAsync<JsonElement>();
+            AssertEmailVerified(tokens, emailScope, false);
+            using (var scope = factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<MyProjectDbContext>();
+                var user = await db.Users.SingleAsync(u => u.Username == "admin" && u.TenantId == null);
+                user.ConfirmEmail();
+                await db.SaveChangesAsync();
+            }
+            var refreshed = await exchange.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["grant_type"] = "refresh_token", ["client_id"] = clientId,
+                ["refresh_token"] = tokens.GetProperty("refresh_token").GetString()!
+            }));
+            Assert.True(refreshed.IsSuccessStatusCode, await refreshed.Content.ReadAsStringAsync());
+            AssertEmailVerified(await refreshed.Content.ReadFromJsonAsync<JsonElement>(), emailScope, true);
+        }
+        finally
+        {
+            using var scope = factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<MyProjectDbContext>();
+            var user = await db.Users.SingleAsync(u => u.Username == "admin" && u.TenantId == null);
+            db.Entry(user).Property(u => u.EmailConfirmed).CurrentValue = original;
+            await db.SaveChangesAsync();
+        }
+    }
+
+    private static void AssertEmailVerified(JsonElement tokens, bool included, bool expected)
+    {
+        foreach (var name in new[] { "access_token", "id_token" })
+        {
+            using var payload = JsonDocument.Parse(Base64Url.DecodeFromChars(tokens.GetProperty(name).GetString()!.Split('.')[1]));
+            Assert.Equal(included, payload.RootElement.TryGetProperty("email_verified", out var verified));
+            if (included) Assert.Equal(expected, verified.GetBoolean());
+        }
+    }
+
+    [Fact]
+    public async Task Client_type_conversion_returns_a_working_secret_once_and_clears_it_for_public_clients()
+    {
+        using var admin = await factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var clientId = await CreatePublicClientAsync(admin.Client);
+        var list = await admin.Client.GetFromJsonAsync<JsonElement>($"/api/v1/open-applications?keyword={clientId}");
+        var id = list.GetProperty("items")[0].GetProperty("id").GetString();
+        var input = new UpdateOpenApplicationInputDto
+        {
+            ApplicationType = "web", ClientType = "confidential", SessionBound = false,
+            Permissions = ["ept:token", "gt:client_credentials"]
+        };
+        var converted = await admin.Client.PutAsJsonAsync($"/api/v1/open-applications/{id}", input);
+        Assert.True(converted.IsSuccessStatusCode, await converted.Content.ReadAsStringAsync());
+        var output = (await converted.Content.ReadFromJsonAsync<OpenApplicationOutputDto>())!;
+        Assert.False(string.IsNullOrWhiteSpace(output.ClientSecret));
+        using var client = Browser();
+        async Task<HttpResponseMessage> TokenAsync() => await client.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "client_credentials", ["client_id"] = clientId, ["client_secret"] = output.ClientSecret!
+        }));
+        Assert.True((await TokenAsync()).IsSuccessStatusCode);
+        var unchanged = await admin.Client.PutAsJsonAsync($"/api/v1/open-applications/{id}", input);
+        Assert.True(unchanged.IsSuccessStatusCode, await unchanged.Content.ReadAsStringAsync());
+        Assert.Null((await unchanged.Content.ReadFromJsonAsync<OpenApplicationOutputDto>())!.ClientSecret);
+        Assert.True((await TokenAsync()).IsSuccessStatusCode);
+        var detail = await admin.Client.GetFromJsonAsync<OpenApplicationOutputDto>($"/api/v1/open-applications/{id}");
+        Assert.Null(detail!.ClientSecret);
+        var madePublic = await admin.Client.PutAsJsonAsync($"/api/v1/open-applications/{id}", input with
+        {
+            ClientType = "public", Permissions = ["ept:authorization", "ept:token", "gt:authorization_code", "rst:code"],
+            Requirements = ["ft:pkce"], RedirectUris = [Callback]
+        });
+        Assert.True(madePublic.IsSuccessStatusCode, await madePublic.Content.ReadAsStringAsync());
+        Assert.False((await madePublic.Content.ReadFromJsonAsync<OpenApplicationOutputDto>())!.HasClientSecret);
+        Assert.Equal(HttpStatusCode.BadRequest, (await TokenAsync()).StatusCode);
+    }
+
+    [Fact]
+    public async Task Updating_with_an_OpenIddict_invalid_callback_returns_a_business_error()
+    {
+        using var admin = await factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var clientId = await CreatePublicClientAsync(admin.Client);
+        var list = await admin.Client.GetFromJsonAsync<JsonElement>($"/api/v1/open-applications?keyword={clientId}");
+        var id = list.GetProperty("items")[0].GetProperty("id").GetString();
+        var response = await admin.Client.PutAsJsonAsync($"/api/v1/open-applications/{id}", new UpdateOpenApplicationInputDto
+        {
+            ApplicationType = "web", ClientType = "public", SessionBound = false,
+            // DTO 接受普通 query；iss 参数由 OpenIddict 管理器拒绝，验证其异常转换。
+            RedirectUris = ["https://app.example.test/callback?iss=unexpected"], Requirements = ["ft:pkce"],
+            Permissions = ["ept:authorization", "ept:token", "gt:authorization_code", "rst:code"]
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var error = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("OpenApp:UpdateFailed", error.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task A_missing_pkce_challenge_returns_the_local_protocol_error()
+    {
+        using var admin = await factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var client = await CreatePublicClientAsync(admin.Client);
+        using var browser = Browser();
+        using var response = await browser.GetAsync(
+            $"/connect/authorize?client_id={client}&redirect_uri={Uri.EscapeDataString(Callback)}" +
+            $"&response_type=code&scope=openid%20{new OAuthResourceOptions().Resource}");
+
+        Assert.True(response.StatusCode == HttpStatusCode.BadRequest,
+            $"Expected a local protocol error. Got {response.StatusCode} with Location {response.Headers.Location}.");
+        Assert.Null(response.Headers.Location);
+        Assert.Equal("text/plain", response.Content.Headers.ContentType?.MediaType);
+        var error = await response.Content.ReadAsStringAsync();
+        Assert.Contains("error:invalid_request", error);
+        Assert.Contains("code_challenge", error);
+    }
+
+    [Theory]
+    [InlineData(59, false)]
+    [InlineData(61, true)]
+    public async Task The_authorization_request_remains_usable_for_one_hour(int minutes, bool expired)
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        using var admin = await factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var clientId = await CreatePublicClientAsync(admin.Client);
+        using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.Configure<OpenIddictServerOptions>(options => options.TimeProvider = clock)));
+        using var browser = Browser(host);
+        using var cached = await browser.GetAsync(AuthorizationUrl(clientId, ""));
+        var returnUrl = OidcRequestCaching.CachedLocation(browser, cached, "/connect/authorize");
+
+        clock.Advance(TimeSpan.FromMinutes(minutes));
+        using var result = await browser.GetAsync(returnUrl);
+
+        Assert.True(result.StatusCode == HttpStatusCode.Found, await result.Content.ReadAsStringAsync());
+        if (expired)
+            Assert.Equal($"/auth/login-expired?client_id={clientId}", result.Headers.Location?.OriginalString);
+        else
+            Assert.StartsWith("/auth/login?", result.Headers.Location?.OriginalString);
+    }
+
+    [Theory]
+    [InlineData("registered", "https://app.example.test/home")]
+    [InlineData("registered", null)]
+    [InlineData("unknown", null)]
+    [InlineData(null, null)]
+    public async Task Recovery_returns_only_a_registered_application_destination(string? registration, string? homeUrl)
+    {
+        string? clientId = registration;
+        if (registration == "registered")
+        {
+            using var admin = await factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
+            clientId = await CreatePublicClientAsync(admin.Client, homeUrl);
+        }
+
+        using var browser = Browser();
+        var path = "/api/v1/auth/interaction-application";
+        if (clientId is not null)
+            path = QueryHelpers.AddQueryString(path, "clientId", clientId);
+
+        using var response = await browser.GetAsync(path);
+        if (homeUrl is null)
+        {
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+            Assert.Empty(await response.Content.ReadAsStringAsync());
+            return;
+        }
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Example application", result.GetProperty("displayName").GetString());
+        Assert.Equal(homeUrl, result.GetProperty("homeUrl").GetString());
+    }
+
+    [Fact]
+    public async Task An_unsupported_grant_returns_the_oauth_json_error()
+    {
+        using var browser = Browser();
+        using var response = await browser.PostAsync("/connect/token", new FormUrlEncodedContent(
+            new Dictionary<string, string> { ["grant_type"] = "unsupported" }));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        var error = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(Errors.UnsupportedGrantType, error.GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task Userinfo_without_a_token_returns_a_bearer_challenge_without_a_body()
+    {
+        using var browser = Browser();
+        using var response = await browser.GetAsync("/connect/userinfo");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("Bearer", Assert.Single(response.Headers.WwwAuthenticate).Scheme);
+        Assert.Empty(await response.Content.ReadAsStringAsync());
+    }
 
     [Fact]
     public async Task Prompt_none_without_a_session_returns_login_required_to_the_protocol_callback()
@@ -130,8 +364,8 @@ public sealed class OpenIddictLifecycleTests(ProjectWebApplicationFactory factor
         Assert.Contains("code=", completed.Headers.Location.Query);
         // 一次性：授权完成时 request token 已兑现，同一回跳地址不能再换出授权码
         using var replayed = await authenticated.GetAsync(returnUrl);
-        Assert.Equal(HttpStatusCode.BadRequest, replayed.StatusCode);
-        Assert.Null(replayed.Headers.Location);
+        Assert.Equal(HttpStatusCode.Found, replayed.StatusCode);
+        Assert.Equal($"/auth/login-expired?client_id={id}", replayed.Headers.Location?.OriginalString);
         Assert.Equal(HttpStatusCode.OK, (await authenticated.GetAsync("/api/v1/auth/me")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await session.Client.GetAsync("/api/v1/auth/me")).StatusCode);
     }
@@ -266,6 +500,40 @@ public sealed class OpenIddictLifecycleTests(ProjectWebApplicationFactory factor
         Assert.Equal(HttpStatusCode.Found, response.StatusCode);
         Assert.Contains("error=login_required", response.Headers.Location!.Query);
         Assert.StartsWith(Callback, response.Headers.Location.AbsoluteUri);
+    }
+
+    /// <summary>
+    /// OIDC Core §3.1.2.1：经过时间大于 <c>max_age</c> 才要求重新认证，恰好等于仍签发授权码；<c>max_age=0</c> 同一秒也要求重新认证。
+    /// </summary>
+    /// <remarks>替换 <see cref="TimeProvider"/>（应用时钟随之），登录时刻落在整秒上，认证年龄因此按秒精确可控。</remarks>
+    [Theory]
+    [InlineData(60, 60, true)]
+    [InlineData(60, 61, false)]
+    [InlineData(0, 0, false)]
+    public async Task Max_age_boundary_follows_the_specification(int maxAge, int elapsedSeconds, bool issuesCode)
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+        using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(clock);
+        }));
+        using var session = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var id = await CreatePublicClientAsync(session.Client);
+        clock.Advance(TimeSpan.FromSeconds(elapsedSeconds));
+        using var browser = Browser(host, session.Cookie);
+
+        if (issuesCode)
+        {
+            using var response = await browser.GetCachedAsync(AuthorizationUrl(id, $"&max_age={maxAge}"));
+            Assert.Equal(HttpStatusCode.Found, response.StatusCode);
+            Assert.StartsWith(Callback, response.Headers.Location!.AbsoluteUri);
+            Assert.Contains("code=", response.Headers.Location.Query);
+        }
+        else
+        {
+            await ReauthenticationReturnUrlAsync(browser, AuthorizationUrl(id, $"&max_age={maxAge}"));
+        }
     }
 
     [Fact]

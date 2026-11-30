@@ -4,7 +4,7 @@
 .SYNOPSIS
     从当前模板生成四个服务，以真实 PostgreSQL 和 OpenIddict 验证跨进程认证。
 .DESCRIPTION
-    运行 S2–S8、S10；生成项目、隔离包源、日志和临时凭据位于 .tmp/oidc-e2e/<run>。
+    运行 S2–S8、S10、S11；生成项目、隔离包源、日志和临时凭据位于 .tmp/oidc-e2e/<run>。
     依赖 PowerShell 7、.NET 10 SDK 和 Docker，不依赖 Python、OpenSSL 或宿主 psql。
     默认不等待令牌真实到期；-IncludeExpiryWait 以快速档（访问令牌 90 秒）执行撤销到期与交换令牌到期边界，CI 在 full 档传入。
     只放跨进程才能证明的链路，多个 Resource 共用的框架实现只验一个服务；协议规则的变体在集成测试里，
@@ -19,7 +19,9 @@ param(
     [switch]$SkipPack,
     [string]$LocalFeedPath,
     [string]$DockerContext,
-    [switch]$IncludeExpiryWait
+    [switch]$IncludeExpiryWait,
+    [switch]$Workspace,
+    [string]$CandidateSha
 )
 
 # 快速档：真实到期的场景把签发方的访问令牌寿命改为 90 秒，走生成项目的正式配置键。
@@ -63,7 +65,7 @@ $hostToken = $null
 $sharedToken = $null
 $sharedSession = $null
 $admin = $null
-$machine = $null
+$identityMachine = $null
 $sharedTenant = $null
 $dedicatedTenant = $null
 $redirect = $null
@@ -224,12 +226,12 @@ function Read-ApiLog([string]$Name, [hashtable]$Offsets = @{ Stdout = 0; Stderr 
 # 签发方是 http 地址，只能以 Development 运行（不要求 HTTPS 元数据、会话 Cookie 不带 __Host- 前缀）。
 $serviceEnvironment = "Development"
 
-function New-HttpSession([switch]$Cookies) {
+function New-HttpSession([switch]$Cookies, [int]$TimeoutSeconds = 10) {
     $handler = [Net.Http.HttpClientHandler]::new()
     $handler.AllowAutoRedirect = $false
     $handler.UseCookies = $Cookies.IsPresent
     $client = [Net.Http.HttpClient]::new($handler)
-    $client.Timeout = [TimeSpan]::FromSeconds(10)
+    $client.Timeout = [TimeSpan]::FromSeconds($TimeoutSeconds)
     $httpClients.Add($client)
     return $client
 }
@@ -330,7 +332,7 @@ function Assert-CachedHttp(
     return Assert-Http $Label $Status $reentry.AbsoluteUri -Headers $Headers -Session $Session
 }
 
-# 官方 FormPost：Resource 以自动提交的表单把授权、退出请求发往 Identity，参数只在表单里，不在跳转地址上。
+# Resource 只把退出请求以自动提交的表单发往 Identity：id_token_hint 只在表单里，不在跳转地址上。
 function Read-FormPost($Response, [string]$Action) {
     Assert-Value "form-post-no-location" $true ([string]::IsNullOrEmpty($Response.Location))
     $html = [string]$Response.Data
@@ -352,11 +354,11 @@ function Read-Query([string]$Url) {
     return $values
 }
 
-function Login([string]$Username = "admin", [string]$Tenant, [string]$Password = $adminPassword, [string]$Service = "idp") {
+function Login([string]$Username = "admin", [string]$Tenant, [string]$Password = $adminPassword, [string]$Service = "idp", [switch]$KeepSignedIn) {
     $session = New-HttpSession -Cookies
     $headers = if ($Tenant) { @{ "X-Tenant" = $Tenant } } else { @{} }
     Assert-Http "session-login-$Username" 200 ($urls[$Service] + "/api/v1/auth/session-login") -Method POST `
-        -Body @{ usernameOrEmail = $Username; password = $Password } -Headers $headers -Session $session | Out-Null
+        -Body @{ usernameOrEmail = $Username; password = $Password; keepSignedIn = [bool]$KeepSignedIn } -Headers $headers -Session $session | Out-Null
     return $session
 }
 
@@ -409,7 +411,8 @@ function New-Application([string]$ClientId, [string[]]$Scopes, [switch]$Public, 
     $permissions = if ($Public) { @("ept:token", "gt:authorization_code", "ept:authorization", "ept:end_session", "rst:code") }
         else { @("ept:token", "gt:client_credentials") }
     if ($BrowserService) { $permissions = @("ept:token", "gt:authorization_code", "gt:refresh_token", "ept:authorization", "ept:end_session", "rst:code") }
-    if ($Exchange) { $permissions += @("gt:urn:ietf:params:oauth:grant-type:token-exchange", "aud:billing-api") }
+    if ($Exchange) { $permissions += @("gt:urn:ietf:params:oauth:grant-type:token-exchange", "aud:billing-api", "aud:e2e-idp-api") }
+    if ($Workspace -and $Exchange) { $permissions += "aud:orders-api" }
     $permissions += @($Scopes | ForEach-Object { "scp:$_" })
     # 只有服务端会话（BFF）跟随 Identity 登录会话收敛；SPA 公共客户端与机器客户端不绑定
     $body = @{ clientId = $ClientId; applicationType = $(if ($Public -or $BrowserService) { "web" } else { "service" })
@@ -418,6 +421,9 @@ function New-Application([string]$ClientId, [string[]]$Scopes, [switch]$Public, 
         redirectUris = @(); postLogoutRedirectUris = @(); permissions = $permissions; requirements = @() }
     if ($Public) { $body.redirectUris = @($redirect); $body.requirements = @("ft:pkce") }
     if ($BrowserService) {
+        $body.homeUrl = $urls[$BrowserService]
+        $body.showInSwitcher = $true
+        $body.displayName = $BrowserService
         $body.redirectUris = @($urls[$BrowserService] + "/api/v1/auth/signin")
         $body.postLogoutRedirectUris = @($urls[$BrowserService] + "/api/v1/auth/signout")
         $body.requirements = @("ft:pkce")
@@ -442,7 +448,8 @@ function Add-FixtureRegistration([string]$Name, [string]$Role, [string]$ApiDirec
     if ($Name -eq "orders") {
         $extraUsings = "using Leistd.ServiceClient.Refit;`nusing Leistd.ServiceClient.OAuth;"
         $registration += "`n" + 'services.AddServiceAuthentication();
-services.AddRefitServiceClient<IBillingProbe, BillingOptions>("Billing").AddTokenExchange();'
+services.AddRefitServiceClient<IBillingProbe, BillingOptions>("Billing").AddTokenExchange();
+services.AddRefitServiceClient<IBillingMachineProbe, BillingMachineOptions>("BillingMachine").AddClientCredentials();'
         # 用 XML API 添加本轮探针的依赖，避免文本替换 csproj 结构。
         $projectPath = Join-Path $ApiDirectory "E2E.Orders.Api.csproj"
         $project = [xml][IO.File]::ReadAllText($projectPath)
@@ -469,7 +476,11 @@ internal static class E2EFixtureRegistration
 }
 "@
     [IO.File]::WriteAllText((Join-Path $ApiDirectory "E2EFixtureRegistration.cs"), $fixtureRegistration, $utf8)
-    [IO.File]::WriteAllText((Join-Path $ApiDirectory "E2EProbeController.cs"), $probeSource.Replace("__NAME__", $title), $utf8)
+    $sessionSettings = if ($Name -eq "orders") {
+        ", refreshGraceSeconds = HttpContext.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<E2E.$title.Api.Options.SessionCookieOptions>>().Value.RefreshGracePeriod.TotalSeconds, routeCacheSeconds = HttpContext.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<Leistd.MultiTenancy.ConnectionStrings.TenantRouteCacheOptions>>().Value.CacheLifetime.TotalSeconds"
+    } else { "" }
+    $probe = $probeSource.Replace("__NAME__", $title).Replace("__MACHINE_PROBE__", $(if ($Role -ne "Standalone") { $machineProbeSource } else { "" })).Replace("__SESSION_SETTINGS__", $sessionSettings)
+    [IO.File]::WriteAllText((Join-Path $ApiDirectory "E2EProbeController.cs"), $probe, $utf8)
     if ($Name -eq "idp") { [IO.File]::WriteAllText((Join-Path $ApiDirectory "FixtureTokenController.cs"), $signerSource, $utf8) }
     # 唯一模板文本锚点；重复或缺失都失败，不能静默漏装探针管道。
     $programPath = Join-Path $ApiDirectory "Program.cs"
@@ -482,6 +493,7 @@ internal static class E2EFixtureRegistration
 
 # 测试控制器仅写入 dotnet new 的生成目录，不进入模板或框架载荷。
 $probeSource = @'
+using Microsoft.AspNetCore.Authentication;
 using Leistd.Security.Users;
 using Leistd.Security.Clients;
 using Leistd.MultiTenancy.Context;
@@ -494,12 +506,27 @@ public sealed class E2EProbeController : ControllerBase
 {
     [Authorize]
     [HttpGet("natural")]
-    public object Natural([FromServices] ICurrentUser user, [FromServices] ICurrentTenant tenant,
-        [FromServices] ICurrentClient client) => new { userId = user.Id, tenantId = tenant.Id, clientId = client.ClientId };
+    public async Task<object> Natural([FromServices] ICurrentUser user, [FromServices] ICurrentTenant tenant,
+        [FromServices] ICurrentClient client)
+    {
+        var authentication = await HttpContext.AuthenticateAsync();
+        var expiresAt = DateTimeOffset.TryParse(authentication.Properties?.GetTokenValue("expires_at"), out var expires)
+            ? expires.ToUnixTimeSeconds() : (long?)null;
+        return new { userId = user.Id, tenantId = tenant.Id, clientId = client.ClientId, homeUserId = User.FindFirst("home_sub")?.Value, actor = User.FindFirst("act")?.Value, tokenId = User.FindFirst("jti")?.Value, expiresAt __SESSION_SETTINGS__ };
+    }
+__MACHINE_PROBE__
+}
+'@
+
+$machineProbeSource = @'
     [Authorize(Policy = "E2E.Machine")]
     [HttpGet("machine")]
-    public object Machine([FromServices] ICurrentClient client) => new { clientId = client.ClientId };
-}
+    public object Machine([FromServices] ICurrentClient client) => new
+    {
+        clientId = client.ClientId,
+        issuedAt = OpenIddict.Abstractions.OpenIddictExtensions.GetCreationDate(User)!.Value.ToUnixTimeSeconds(),
+        expiresAt = OpenIddict.Abstractions.OpenIddictExtensions.GetExpirationDate(User)!.Value.ToUnixTimeSeconds()
+    };
 '@
 
 $callerSource = @'
@@ -509,12 +536,27 @@ using Leistd.ServiceClient.OAuth;
 using Refit;
 namespace E2E.Orders.Api;
 public sealed class BillingOptions : ServiceClientOptions;
+public sealed class BillingMachineOptions : ServiceClientOptions;
 public interface IBillingProbe
 {
     [Get("/api/e2e/natural")]
     Task<BillingIdentity> NaturalAsync();
 }
-public sealed record BillingIdentity(Guid? UserId, Guid? TenantId, string? ClientId);
+public sealed record BillingIdentity(Guid? UserId, Guid? TenantId, string? ClientId, string? HomeUserId, string? Actor);
+public interface IBillingMachineProbe
+{
+    [Get("/api/e2e/machine")]
+    Task<MachineIdentity> GetAsync();
+}
+public sealed record MachineIdentity(string ClientId, long IssuedAt, long ExpiresAt);
+[Microsoft.AspNetCore.Mvc.ApiController]
+[Microsoft.AspNetCore.Mvc.Route("api/e2e/billing-machine")]
+[Microsoft.AspNetCore.Authorization.Authorize]
+public sealed class BillingMachineProbeController(IBillingMachineProbe billing) : Microsoft.AspNetCore.Mvc.ControllerBase
+{
+    [Microsoft.AspNetCore.Mvc.HttpGet]
+    public Task<MachineIdentity> Get() => billing.GetAsync();
+}
 [Microsoft.AspNetCore.Mvc.ApiController]
 [Microsoft.AspNetCore.Mvc.Route("api/e2e/billing")]
 [Microsoft.AspNetCore.Authorization.Authorize]
@@ -592,6 +634,8 @@ function Initialize-Environment {
     Set-CandidateVersionOverride (Join-Path $runRoot "generated") $candidateFeed.CandidateVersion
     $hive = Join-Path $runRoot "template-hive"
     $packages = Join-Path $runRoot "nuget-cache"
+    # 环境变量优先于 NuGet.Config：执行器的共享解包目录不能覆盖本轮候选包隔离。
+    $baseEnvironment.NUGET_PACKAGES = $packages
     $nugetConfig = Join-Path $runRoot "NuGet.Config"
     $escapedFeed = [Security.SecurityElement]::Escape($feed)
     $escapedPackages = [Security.SecurityElement]::Escape($packages)
@@ -622,6 +666,7 @@ function Initialize-Environment {
             default { "resource" }
         }
         $arguments = @("new", "--debug:custom-hive", $hive, "fullstack-app", "-n", "E2E.$title", "-o", $generated, "--force") + $scenarioMap[$scenario].Arguments
+        if ($Workspace) { $arguments += @("--tenant-staff-access", "Workspace") }
         if ($name -eq 'billing') {
             $arguments += @('--include-frontend', 'false', '--include-real-time', 'true')
         }
@@ -638,7 +683,10 @@ function Initialize-Environment {
             DefaultAdmin__Username = "admin"; DefaultAdmin__Password = $adminPassword
             Leistd__Security__VerificationCodes__Key = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
         }
-        if ($name -eq "idp" -and $IncludeExpiryWait) { Use-QuickAccessTokens $environment }
+        if ($name -eq "idp" -and $IncludeExpiryWait) {
+            Use-QuickAccessTokens $environment
+            $environment.OAuth__ClientCredentialsAccessTokenLifetime = "00:06:00"
+        }
         if ($role -eq "Identity") {
             $environment.OAuth__Issuer = $issuer
             $environment.OAuth__DisableHttpsRequirement = "true"
@@ -652,9 +700,13 @@ function Initialize-Environment {
             $environment.Authentication__Issuer = $issuer
             $environment.Authentication__Audience = "$name-api"
             $environment.Leistd__ServiceClients__Identity__BaseAddress = $urls.idp
-            $environment.Leistd__ServiceClients__Identity__Scope = "tenant-routing.read"
+            # 机器回源与代表本人写偏好使用相同的 Identity 服务级 scope。
+            $environment.Leistd__ServiceClients__Identity__Scope = "e2e-idp-api"
+            $environment.Leistd__ServiceClients__Identity__TokenExchange__Audience = "e2e-idp-api"
+            $environment.Leistd__ServiceClients__Identity__TokenExchange__Scope = "e2e-idp-api"
             $environment.Leistd__ServiceAuth__Authority = $urls.idp
             $environment.Leistd__MultiTenancy__Routing__CacheLifetime = "00:00:01"
+            if ($IncludeExpiryWait) { $environment.SessionCookie__RefreshGracePeriod = "00:01:00" }
         }
         $services[$name] = @{
             Root = $generated; Environment = $environment
@@ -696,8 +748,8 @@ function Initialize-Environment {
     New-Application "orders-web" @("openid", "profile", "email", "roles", "orders-api") -Public | Out-Null
     New-Application "billing-web" @("openid", "profile", "email", "roles", "billing-api") -Public | Out-Null
     New-Application "idp-web" @("openid", "profile", "email", "roles", "e2e-idp-api") -Public | Out-Null
-    $script:exchangeClient = New-Application "orders-api" @("billing-api", "tenant-routing.read") -Exchange
-    $script:machine = New-Application "orders-machine" @("orders-api", "billing-api", "tenant-routing.read")
+    $script:exchangeClient = New-Application "orders-api" @("orders-api", "billing-api", "e2e-idp-api") -Exchange
+    $script:identityMachine = New-Application "orders-machine" @("e2e-idp-api")
     $script:plainClient = New-Application "orders-only" @("orders-api")
     $script:noDelegateClient = New-Application "no-delegate" @("orders-api", "billing-api")
     foreach ($name in @("orders", "billing")) {
@@ -708,6 +760,8 @@ function Initialize-Environment {
         $environment.Leistd__ServiceAuth__ClientId = $exchangeClient.clientId
         $environment.Leistd__ServiceAuth__ClientSecret = $exchangeClient.clientSecret
         $environment.Leistd__ServiceClients__Billing__BaseAddress = $urls.billing
+        $environment.Leistd__ServiceClients__BillingMachine__BaseAddress = $urls.billing
+        $environment.Leistd__ServiceClients__BillingMachine__Scope = "billing-api"
         $environment.Leistd__ServiceClients__Billing__TokenExchange__Audience = "billing-api"
         $environment.Leistd__ServiceClients__Billing__TokenExchange__Scope = "billing-api"
         Start-Api $name
@@ -758,28 +812,34 @@ function Test-Exchange([string]$Subject, [hashtable]$SourceClaims) {
     $script:delegatedExpiryToken = $shortOutput
 }
 
-function Test-BrowserSession {
-    $challenge = Assert-Http "resource-browser-challenge" 200 ($urls.orders + "/api/v1/auth/login?returnUrl=/workspace")
-    $parameters = Read-FormPost $challenge ($urls.idp + "/connect/authorize")
+function New-ResourceBrowserCookie {
+    # 挑战与授权响应都是 302：浏览器不渲染自动提交的中转页，授权码随回调地址的查询串带回
+    $challenge = Assert-Http "resource-browser-challenge" 302 ($urls.orders + "/api/v1/auth/login?returnUrl=/workspace")
+    Assert-Value "browser-challenge-endpoint" ($urls.idp + "/connect/authorize") ([Uri]$challenge.Location).GetLeftPart([UriPartial]::Path)
+    $parameters = Read-Query $challenge.Location
     Assert-Value "browser-code-flow" "code" $parameters.response_type
     Assert-Value "browser-pkce" "S256" $parameters.code_challenge_method
-    $authorize = Assert-CachedHttp "browser-authorize" 200 ($urls.idp + "/connect/authorize") -Method POST `
-        -Body (ConvertTo-Form $parameters) -Session $sharedSession
-    $form = @{}
-    foreach ($input in [regex]::Matches([string]$authorize.Data, '<input[^>]*name="([^"]+)"[^>]*value="([^"]*)"')) {
-        $form[$input.Groups[1].Value] = [Net.WebUtility]::HtmlDecode($input.Groups[2].Value)
-    }
-    if (-not $form.ContainsKey("code") -or -not $form.ContainsKey("state")) { throw "OIDC form_post response contains no code/state." }
+    $authorize = Assert-CachedHttp "browser-authorize" 302 $challenge.Location -Session $sharedSession
+    $callbackUrl = [Uri]::new([Uri]$urls.orders, $authorize.Location)
+    Assert-Value "browser-callback-endpoint" ($urls.orders + "/api/v1/auth/signin") $callbackUrl.GetLeftPart([UriPartial]::Path)
+    $response = Read-Query $callbackUrl.AbsoluteUri
+    if (-not $response.ContainsKey("code") -or -not $response.ContainsKey("state")) { throw "OIDC query response contains no code/state." }
     $correlation = ($challenge.Cookies | ForEach-Object { $_.Split(';')[0] }) -join "; "
-    $callback = Assert-Http "resource-browser-callback" 302 ($urls.orders + "/api/v1/auth/signin") -Method POST `
-        -Body (ConvertTo-Form $form) -Headers @{ Cookie = $correlation }
+    $callback = Assert-Http "resource-browser-callback" 302 $callbackUrl.AbsoluteUri -Headers @{ Cookie = $correlation }
     Assert-Value "browser-return-url" "/workspace" $callback.Location
     $cookie = ($callback.Cookies | Where-Object { $_.StartsWith("E2E.Orders.Auth=") } | ForEach-Object { $_.Split(';')[0] }) -join "; "
     if (-not $cookie) { throw "OIDC callback created no reference cookie." }
+    return $cookie
+}
+
+function Test-BrowserSession {
+    $cookie = New-ResourceBrowserCookie
     $me = (Assert-Http "resource-browser-me" 200 ($urls.orders + "/api/v1/auth/me") -Headers @{ Cookie = $cookie }).Data
     $claims = Read-TokenClaims $sharedToken
     Assert-Value "browser-session-user" $claims.sub $me.id
     Assert-Value "browser-session-tenant" $sharedTenant.id $me.tenantId
+    # TenantSeeder 创建管理员后未确认邮箱，浏览器会话须保留这个状态。
+    Assert-Value "browser-session-email-verified" $false $me.isEmailVerified
     Assert-Http "browser-cookie-delegation" 200 ($urls.orders + "/api/e2e/billing") -Headers @{ Cookie = $cookie } | Out-Null
     Assert-Http "browser-no-bearer-fallback" 401 ($urls.orders + "/api/v1/auth/me") -Token "invalid" -Headers @{ Cookie = $cookie } | Out-Null
     $logout = Assert-Http "resource-browser-logout" 200 ($urls.orders + "/api/v1/auth/logout") -Method POST -Body @{} -Headers @{ Cookie = $cookie }
@@ -790,9 +850,93 @@ function Test-BrowserSession {
     Assert-Http "browser-logout-invalidates-copied-cookie" 401 ($urls.orders + "/api/v1/auth/me") -Headers @{ Cookie = $cookie } | Out-Null
 }
 
+function Test-Workspace {
+    $workspaceHome = (Assert-Http "workspace-home" 200 ($urls.idp + "/api/v1/auth/me") -Session $admin).Data
+    $tenant = $sharedTenant
+    $roles = (Assert-Http "workspace-roles" 200 ($urls.idp + "/api/v1/tenants/" + $tenant.id + "/staff/roles") -Session $admin).Data
+    $role = @($roles | Where-Object { $_.name -eq "Admin" })[0]
+    Assert-Http "workspace-grant" 200 ($urls.idp + "/api/v1/tenants/" + $tenant.id + "/staff") -Method POST -Body @{ homeUserId = $workspaceHome.id; roleIds = @($role.id) } -Session $admin | Out-Null
+    $script:sharedSession = $admin
+    $cookie = New-ResourceBrowserCookie
+    $headers = @{ Cookie = $cookie; "X-Workspace" = $tenant.name }
+    $list = (Assert-Http "workspace-resource-list-home" 200 ($urls.orders + "/api/v1/auth/me/workspaces") -Headers $headers).Data
+    $member = @($list | Where-Object { $_.tenantId -eq $tenant.id })[0]
+    Assert-Value "workspace-linked-subject-differs" $true ($member.userId -ne $workspaceHome.id)
+    $before = (Assert-Http "workspace-home-before" 200 ($urls.orders + "/api/e2e/natural") -Headers @{ Cookie = $cookie }).Data
+    $entered = (Assert-Http "workspace-enter-resource" 200 ($urls.orders + "/api/e2e/natural") -Headers $headers).Data
+    Assert-Value "workspace-resource-subject" $member.userId $entered.userId
+    Assert-Value "workspace-resource-tenant" $tenant.id $entered.tenantId
+    Assert-Value "workspace-home-sub" $workspaceHome.id $entered.homeUserId
+    $projectionQuery = 'SELECT count(*) FROM "e2e-orders"."Users" WHERE "Id"=''{0}'' AND "TenantId"=''{1}'' AND "HomeUserId"=''{2}'';' -f $member.userId, $tenant.id, $workspaceHome.id
+    Assert-Value "workspace-resource-jit-member" "1" (Invoke-Sql "oidc_shared" $projectionQuery)
+    Assert-Http "workspace-resource-admin-access" 200 ($urls.orders + "/api/v1/users?offset=0&limit=10") -Headers $headers | Out-Null
+    Assert-Value "workspace-no-actor-on-entry" $false $entered.ContainsKey("actor")
+    $again = (Assert-Http "workspace-cached-entry" 200 ($urls.orders + "/api/e2e/natural") -Headers $headers).Data
+    Assert-Value "workspace-cache-same-ticket" $entered.tokenId $again.tokenId
+    Assert-Value "workspace-input-expiry-cap" $true ($entered.expiresAt -le $before.expiresAt)
+    Assert-Value "workspace-token-cap" $true ($entered.expiresAt -le [DateTimeOffset]::UtcNow.AddMinutes(5).ToUnixTimeSeconds())
+    $downstream = (Assert-Http "workspace-real-downstream" 200 ($urls.orders + "/api/e2e/billing") -Headers $headers).Data
+    Assert-Value "workspace-downstream-subject" $member.userId $downstream.userId
+    Assert-Value "workspace-downstream-tenant" $tenant.id $downstream.tenantId
+    Assert-Value "workspace-downstream-home" $workspaceHome.id $downstream.homeUserId
+    Assert-Value "workspace-downstream-actor" $true (-not [string]::IsNullOrEmpty($downstream.actor))
+    $otherCookie = New-ResourceBrowserCookie
+    $other = (Assert-Http "workspace-other-ticket" 200 ($urls.orders + "/api/e2e/natural") -Headers @{ Cookie = $otherCookie; "X-Workspace" = $tenant.name }).Data
+    Assert-Value "workspace-cache-ticket-isolation" $true ($other.tokenId -ne $entered.tokenId)
+    $after = (Assert-Http "workspace-home-after" 200 ($urls.orders + "/api/e2e/natural") -Headers @{ Cookie = $cookie }).Data
+    Assert-Value "workspace-keeps-home-ticket" $before.tokenId $after.tokenId
+    Assert-Http "workspace-rejects-missing" 403 ($urls.orders + "/api/e2e/natural") -Headers @{ Cookie = $cookie; "X-Workspace" = "missing" } | Out-Null
+}
+
+function Test-WorkspaceSessionRefresh {
+    $script:sharedSession = Login -KeepSignedIn
+    $sessions = (Assert-Http "workspace-refresh-identity-session" 200 ($urls.idp + "/api/v1/auth/me/sessions") -Session $sharedSession).Data
+    $sessionId = [guid](@($sessions | Where-Object { $_.isCurrent })[0].id)
+    $cookie = New-ResourceBrowserCookie
+    $initial = (Assert-Http "workspace-refresh-warm" 200 ($urls.orders + "/api/e2e/natural") -Headers @{ Cookie = $cookie }).Data
+    $headers = @{ Cookie = $cookie; "X-Workspace" = $sharedTenant.name }
+
+    # 模拟已经空闲六天。之后只访问资源服务，等访问令牌进入刷新窗口。
+    $age = 'UPDATE "e2e-idp"."UserSessions" SET "LastSeenTime" = now() - interval ''6 days'' WHERE "Id" = ''{0}'';' -f $sessionId
+    Invoke-Sql "oidc_shared" $age | Out-Null
+    $renewAt = [long]$initial.expiresAt - 55
+    while ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -lt $renewAt) { Start-Sleep -Milliseconds 250 }
+
+    Assert-Http "workspace-refresh-user-request" 200 ($urls.orders + "/api/e2e/natural") -Headers $headers | Out-Null
+    $activity = 'SELECT "LastSeenTime" > now() - interval ''1 minute'' FROM "e2e-idp"."UserSessions" WHERE "Id" = ''{0}'';' -f $sessionId
+    Assert-Value "workspace-refresh-identity-activity" "t" (Invoke-Sql "oidc_shared" $activity)
+}
+
 function Test-S2 {
     $script:hostToken = Get-CodeToken $admin "openid profile email roles e2e-idp-api orders-api billing-api"
     $claims = Read-TokenClaims $hostToken
+    $identitySystems = (Assert-Http "identity-system-directory" 200 ($urls.idp + "/api/v1/systems") -Session $admin).Data
+    Assert-Value "identity-is-first-system" "identity" $identitySystems[0].key
+    $identityScope = $services.orders.Environment.Leistd__ServiceClients__Identity__Scope
+    $machineToken = Get-MachineToken $identityMachine $identityScope
+    $machineClaims = Read-TokenClaims $machineToken
+    Assert-Value "identity-machine-only-service-scope" $identityScope $machineClaims.scope
+    $identityPaths = @{
+        "system-directory" = "/api/v1/systems"
+        "tenant-runtime" = "/api/v1/tenant-connections/databases?name=Default&activeOnly=true"
+        "tenant-migration" = "/api/v1/tenant-connections/migration?name=Default"
+        "account-preferences" = "/api/v1/internal/account-preferences/host/$($claims.sub)"
+        "administrator" = "/api/v1/internal/administrators/host/$($claims.sub)"
+    }
+    foreach ($entry in $identityPaths.GetEnumerator()) {
+        Assert-Http "identity-machine-$($entry.Key)" 200 ($urls.idp + $entry.Value) -Token $machineToken | Out-Null
+    }
+    $exchanged = Exchange-Token $hostToken @{ audience = $identityScope; scope = $identityScope }
+    Assert-Http "identity-machine-refuses-exchanged-user" 403 ($urls.idp + $identityPaths.administrator) -Token $exchanged | Out-Null
+    foreach ($name in @("orders", "billing")) {
+        $systems = (Assert-Http "resource-system-directory-$name" 200 ($urls[$name] + "/api/v1/systems") -Token (Get-ServiceToken $hostToken $name)).Data
+        Assert-Value "resource-identity-first-$name" "identity" $systems[0].key
+        foreach ($target in @("orders", "billing")) {
+            $entry = @($systems | Where-Object key -eq "$target-browser")
+            Assert-Value "resource-system-entry-$name-$target" 1 $entry.Count
+            Assert-Value "resource-system-home-$name-$target" $urls[$target] $entry[0].homeUrl
+        }
+    }
     Assert-Value "scope-derived-audiences" @("orders-api") @($claims.aud | Sort-Object)
     $data = (Assert-Http "human-token-orders" 200 ($urls.orders + "/api/e2e/natural") -Token $hostToken).Data
     Assert-Value "human-sub-orders" $claims.sub $data.userId
@@ -911,6 +1055,8 @@ function Test-S5 {
         $tenant, $token, $database, $other = $target
         $subject = (Read-TokenClaims $token).sub
         Assert-Http "project-$($tenant.name)-orders" 200 ($urls.orders + "/api/e2e/natural") -Token $token | Out-Null
+        $me = (Assert-Http "project-$($tenant.name)-admin" 200 ($urls.orders + "/api/v1/auth/me") -Token $token).Data
+        Assert-Value "project-$($tenant.name)-admin-role" $true ($me.roles -contains "Admin")
         $query = 'SELECT count(*) FROM "e2e-orders"."Users" WHERE "Id"=''{0}'' AND "TenantId"=''{1}'';' -f $subject, $tenant.id
         Assert-Value "projection-target-$($tenant.name)-orders" "1" (Invoke-Sql $database $query)
         Assert-Value "projection-no-leak-$($tenant.name)-orders" "0" (Invoke-Sql $other $query)
@@ -932,12 +1078,17 @@ function Test-S7 {
     $user = (Assert-Http "create-revocation-user" 200 ($urls.idp + "/api/v1/users") -Method POST -Session $admin `
         -Body @{ username = "revocation_user"; email = "revocation@example.test"; password = $password; isActive = $true; isEmailVerified = $true }).Data
     $session = Login "revocation_user" -Password $password
-    $token = Get-CodeToken $session "openid profile e2e-idp-api orders-api billing-api"
+    $token = Get-CodeToken $session "openid profile email e2e-idp-api orders-api billing-api"
+    $resourceMe = (Assert-Http "verified-email-resource-me" 200 ($urls.orders + "/api/v1/auth/me") -Token $token).Data
+    Assert-Value "verified-email-reaches-resource" $true $resourceMe.isEmailVerified
     $idpToken = Get-CodeToken $session "openid profile e2e-idp-api" "idp-web"
     $tenantIdpSession = Login -Tenant $sharedTenant.name -Password $tenantPassword
     $tenantIdpToken = Get-CodeToken $tenantIdpSession "openid profile e2e-idp-api" "idp-web"
-    Get-ServiceToken $token "billing" | Out-Null
-    Get-ServiceToken $tenantToken "billing" | Out-Null
+    # 先在两个 Resource 建好成员，之后验证已建立成员的令牌撤销窗口。
+    foreach ($name in @("orders", "billing")) {
+        Assert-Http "revocation-user-warm-$name" 200 ($urls[$name] + "/api/e2e/natural") -Token (Get-ServiceToken $token $name) | Out-Null
+        Assert-Http "revocation-tenant-warm-$name" 200 ($urls[$name] + "/api/e2e/natural") -Token (Get-ServiceToken $tenantToken $name) | Out-Null
+    }
     $otherSession = Login "revocation_user" -Password $password
     Assert-Http "revoke-other-sessions" 200 ($urls.idp + "/api/v1/auth/me/sessions/revoke-others") -Method POST -Body @{} -Session $otherSession | Out-Null
     Assert-Http "revoked-cookie-immediate" 401 ($urls.idp + "/api/v1/auth/me") -Session $session | Out-Null
@@ -1009,6 +1160,171 @@ function Test-S10 {
     }
 }
 
+# S11 账户偏好跨进程：资源服务的 /me 以机器身份按租户回源 Identity（共享库与独立库两个租户），
+# 资源服务的 PATCH 以 Token Exchange 代表本人转交 Identity，Identity 的 /me 随之变化
+function Test-S11 {
+    foreach ($case in @(@{ Tenant = $sharedTenant; TimeZone = "Asia/Tokyo"; Theme = "dark" },
+            @{ Tenant = $dedicatedTenant; TimeZone = "Europe/Paris"; Theme = "light" })) {
+        $name = $case.Tenant.name
+        # 重新登录：S4 的浏览器会话用例经 /connect/logout 退出了共享租户的 Identity 会话
+        $user = Get-TenantToken $case.Tenant
+        Assert-Http "idp-preference-write-$name" 200 ($urls.idp + "/api/v1/auth/me/preferences") -Method PATCH `
+            -Body @{ timeZone = $case.TimeZone } -Session $user.Session | Out-Null
+        $me = (Assert-Http "resource-me-preferences-$name" 200 ($urls.orders + "/api/v1/auth/me") -Token $user.Token).Data
+        Assert-Value "resource-me-reads-identity-$name" $case.TimeZone $me.preferences.timeZone
+        $written = (Assert-Http "resource-preference-forward-$name" 200 ($urls.orders + "/api/v1/auth/me/preferences") -Method PATCH `
+            -Body @{ theme = $case.Theme } -Token $user.Token).Data
+        Assert-Value "resource-forward-representation-$name" $case.Theme $written.preferences.theme
+        $identityMe = (Assert-Http "idp-me-after-forward-$name" 200 ($urls.idp + "/api/v1/auth/me") -Session $user.Session).Data
+        Assert-Value "identity-holds-forwarded-write-$name" $case.Theme $identityMe.preferenceOverrides.theme
+    }
+    # 本地能判定的非法值在转交前就拒绝，错误码与 Identity 一致
+    $rejected = Assert-Http "resource-preference-invalid-value" 400 ($urls.orders + "/api/v1/auth/me/preferences") -Method PATCH `
+        -Body @{ timeZone = "Mars/Olympus" } -Token $user.Token
+    Assert-Value "resource-preference-invalid-code" "AppSetting:TimeZoneInvalid" $rejected.Data.code
+}
+
+# S12 资源服务迁移后补齐租户 Admin：用与 compose 相同 scope 的独立迁移身份跑全目标模式，
+# 按正式路由进入共享库与独立库租户；已删除租户残留的 Admin 角色计入跳过，作业照常成功
+function Test-S12 {
+    $doomed = New-Tenant "doomed-e2e"
+    foreach ($tenant in @($sharedTenant, $dedicatedTenant, $doomed)) {
+        $subject = (Read-TokenClaims (Get-TenantToken $tenant).Token).sub
+        Invoke-Tool "dotnet" @($services.orders.Migrator, "--grant-admin", $subject, "--tenant", $tenant.id, "--apply") `
+            "orders-tenant-admin-$($tenant.name)" -Variables $services.orders.Environment | Out-Null
+    }
+    Assert-Http "delete-tenant-$($doomed.name)" 204 ($urls.idp + "/api/v1/tenants/$($doomed.id)") -Method DELETE -Session $admin | Out-Null
+    $compose = Get-Content -LiteralPath (Join-Path $services.orders.Root "deploy/docker-compose.yml") -Raw
+    $section = [regex]::Match($compose, '(?ms)^  db-migrator:.*?(?=^  \S)').Value
+    $composeScope = [regex]::Match($section, 'Leistd__ServiceClients__Identity__Scope=(.+)').Groups[1].Value.Trim()
+    Assert-Value "migrator-deploy-scope-variable" '${IDENTITY_API_RESOURCE:?IDENTITY_API_RESOURCE is required for a Resource service}' $composeScope
+    $scope = $services.orders.Environment.Leistd__ServiceClients__Identity__Scope
+    $migrator = New-Application "orders-migrator" @($scope)
+    $environment = $services.orders.Environment.Clone()
+    $environment.Leistd__ServiceAuth__ClientId = $migrator.clientId
+    $environment.Leistd__ServiceAuth__ClientSecret = $migrator.clientSecret
+    $environment.Leistd__ServiceClients__Identity__Scope = $scope
+    # 输出只有租户标识、权限名与连接指纹，不含连接串；失败时原文在日志文件里
+    $result = Invoke-Tool "dotnet" @($services.orders.Migrator, "--apply") "orders-migrate-topup" -Variables $environment -AllowFailure
+    Assert-Value "resource-topup-exit" 0 $result.ExitCode
+    Assert-Value "resource-topup-no-failure" $false ($result.Output -match "FAILED")
+    Assert-Value "resource-topup-skips-deleted" $true $result.Output.Contains("Skipped 1 deleted or missing tenant(s): $($doomed.id)")
+    $rerun = Invoke-Tool "dotnet" @($services.orders.Migrator, "--apply") "orders-migrate-topup-rerun" -Variables $environment
+    Assert-Value "resource-topup-rerun-complete" $true $rerun.Output.Contains("already hold every available permission")
+}
+
+# 只在 full 的真实到期快速档中等待；故障矩阵、节流和边界仍由组件/模板集成测试承担。
+function Test-S13 {
+    # 各请求在自己的异步操作里计时，不能用依次收集响应的时刻冒充独立耗时。
+    Add-Type -TypeDefinition @'
+using System.Diagnostics;
+using System.Net.Http;
+using System.Threading.Tasks;
+public static class E2EOutageTiming
+{
+    public static async Task<(int Status, long Milliseconds)> SendAsync(HttpClient client, string url, string cookie)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.TryAddWithoutValidation("Cookie", cookie);
+        var watch = Stopwatch.StartNew();
+        using var response = await client.SendAsync(request);
+        return ((int)response.StatusCode, watch.ElapsedMilliseconds);
+    }
+}
+'@
+    $client = New-HttpSession -TimeoutSeconds 90
+    $script:sharedSession = Login -Tenant $sharedTenant.name -Password $tenantPassword
+    $cookie = New-ResourceBrowserCookie
+    $warm = (Assert-Http "outage-machine-warm" 200 ($urls.orders + "/api/e2e/billing-machine") -Headers @{ Cookie = $cookie } -Session $client).Data
+    Assert-Value "outage-machine-configured-lifetime" 360 ([long]$warm.expiresAt - [long]$warm.issuedAt)
+    $renewAt = [long]$warm.issuedAt + 180
+    while ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -lt $renewAt) { Start-Sleep -Milliseconds 500 }
+    # 新登录的访问令牌 90 秒，宽限 60 秒；机器令牌则刚进入提前续取窗口。
+    $cookie = New-ResourceBrowserCookie
+    $initial = (Assert-Http "outage-route-warm" 200 ($urls.orders + "/api/e2e/natural") -Headers @{ Cookie = $cookie }).Data
+    Assert-Value "outage-session-configured-grace" 60 $initial.refreshGraceSeconds
+    Assert-Value "outage-route-configured-lifetime" 1 $initial.routeCacheSeconds
+    $routeExpires = [DateTimeOffset]::UtcNow.AddSeconds(2)
+    $offsets = Get-LogOffsets "orders"
+    Stop-Api "idp"
+    try {
+        while ([DateTimeOffset]::UtcNow -lt $routeExpires) { Start-Sleep -Milliseconds 100 }
+        foreach ($wave in @(@{ Name = "first"; Limit = 3000 }, @{ Name = "throttled"; Limit = 500 })) {
+            $pending = @(1..3 | ForEach-Object { [E2EOutageTiming]::SendAsync($client, $urls.orders + "/api/e2e/natural", $cookie) })
+            for ($i = 0; $i -lt $pending.Count; $i++) {
+                $timing = $pending[$i].GetAwaiter().GetResult()
+                Assert-Value "outage-route-$($wave.Name)-$i-status" 200 $timing.Item1
+                Assert-Value "outage-route-$($wave.Name)-$i-latency" $true ($timing.Item2 -le $wave.Limit) @{
+                    elapsedMs = $timing.Item2; limitMs = $wave.Limit
+                }
+            }
+        }
+        # Orders 路由已节流；Billing 接收宿主机器身份，不触发租户路由，剩一个令牌续取预算加调度余量。
+        $machineWatch = [Diagnostics.Stopwatch]::StartNew()
+        Assert-Http "outage-machine-fallback" 200 ($urls.orders + "/api/e2e/billing-machine") -Headers @{ Cookie = $cookie } -Session $client | Out-Null
+        $machineWatch.Stop()
+        Assert-Value "outage-machine-latency" $true ($machineWatch.ElapsedMilliseconds -le 3000) @{
+            elapsedMs = $machineWatch.ElapsedMilliseconds; limitMs = 3000
+        }
+        $log = Read-ApiLog "orders" $offsets
+        Assert-Value "outage-route-fallback-observed" $true ($log -match "using state stale")
+        Assert-Value "outage-token-fallback-observed" $true ($log -match "using a token stale")
+        $delegated = Invoke-Http ($urls.orders + "/api/e2e/billing") -Headers @{ Cookie = $cookie } -Session $client
+        Assert-Value "outage-delegation-dependency-failure" $true ($delegated.Status -in @(502, 503, 504))
+        while ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -lt ([long]$initial.expiresAt + 2)) { Start-Sleep -Milliseconds 500 }
+        Assert-Http "outage-delegation-keeps-session" 200 ($urls.orders + "/api/e2e/natural") -Headers @{ Cookie = $cookie } -Session $client | Out-Null
+    }
+    finally { Start-Api "idp"; Wait-Http "idp"; $script:admin = Login }
+    # 不重新登录 Resource：原 Cookie 必须在恢复后完成续期。
+    $deadline = [DateTimeOffset]::UtcNow.AddSeconds(120)
+    do {
+        $renewed = (Assert-Http "outage-recovery-session" 200 ($urls.orders + "/api/e2e/natural") -Headers @{ Cookie = $cookie } -Session $client).Data
+        if ([long]$renewed.expiresAt -gt [long]$initial.expiresAt) { break }
+        Start-Sleep -Milliseconds 500
+    } while ([DateTimeOffset]::UtcNow -lt $deadline)
+    Assert-Value "outage-recovery-actually-renewed" $true ([long]$renewed.expiresAt -gt [long]$initial.expiresAt)
+    Assert-Http "outage-recovery-delegation" 200 ($urls.orders + "/api/e2e/billing") -Headers @{ Cookie = $cookie } -Session $client | Out-Null
+    # 独立会话验证耗尽；测试 Identity 使用内存票据缓存，重启后先重建它的登录态。
+    $script:sharedSession = Login -Tenant $sharedTenant.name -Password $tenantPassword
+    $cookie = New-ResourceBrowserCookie
+    $last = (Assert-Http "outage-expiry-session-primed" 200 ($urls.orders + "/api/e2e/natural") -Headers @{ Cookie = $cookie }).Data
+    $expires = [DateTimeOffset]::FromUnixTimeSeconds([long]$last.expiresAt + 61)
+    Stop-Api "idp"
+    try {
+        while ([DateTimeOffset]::UtcNow -lt $expires) { Start-Sleep -Milliseconds 500 }
+        Assert-Http "outage-grace-exhausted" 401 ($urls.orders + "/api/e2e/natural") -Headers @{ Cookie = $cookie } -Session $client | Out-Null
+    }
+    finally { Start-Api "idp"; Wait-Http "idp"; $script:admin = Login }
+}
+
+# S14 退出间隙不被 SSO 静默放行：同一浏览器的两个标签页。A 退出、清掉本地会话，end-session 还没走完时，
+# B 因 401 自动登录：挑战带 prompt=login，Identity 转去重新认证，不签发授权码；A 完成 end-session 后，/me 返回 401
+function Test-S14 {
+    $script:sharedSession = (Get-TenantToken $sharedTenant).Session
+    $cookie = New-ResourceBrowserCookie
+    Assert-Http "signout-gap-session" 200 ($urls.orders + "/api/v1/auth/me") -Headers @{ Cookie = $cookie } | Out-Null
+    $logout = Assert-Http "signout-gap-logout" 200 ($urls.orders + "/api/v1/auth/logout") -Method POST -Body @{} -Headers @{ Cookie = $cookie }
+    $marker = ($logout.Cookies | Where-Object { $_.StartsWith("E2E.Orders.SignedOut=") } | ForEach-Object { $_.Split(';')[0] }) -join "; "
+    Assert-Value "signout-gap-marker" $true (-not [string]::IsNullOrEmpty($marker))
+    $form = Read-FormPost $logout ($urls.idp + "/connect/logout")
+
+    # 标签页 B：浏览器里本地会话已清，只剩标记；Identity 的 SSO 会话仍在
+    $challenge = Assert-Http "signout-gap-challenge" 302 ($urls.orders + "/api/v1/auth/login?returnUrl=/workspace") -Headers @{ Cookie = $marker }
+    Assert-Value "signout-gap-prompt-login" "login" (Read-Query $challenge.Location).prompt
+    $authorize = Assert-CachedHttp "signout-gap-authorize" 302 $challenge.Location -Session $sharedSession
+    Assert-Value "signout-gap-reauthenticate" "/auth/login" ([Uri]::new([Uri]$urls.idp, $authorize.Location)).AbsolutePath
+
+    # 标签页 A 完成 end-session：Identity 结束 SSO，回到依赖方的退出回调
+    $endSession = Assert-CachedHttp "signout-gap-end-session" 302 ($urls.idp + "/connect/logout") -Method POST `
+        -Body (ConvertTo-Form $form) -Session $sharedSession
+    $signedOut = [Uri]::new([Uri]$urls.idp, $endSession.Location)
+    Assert-Value "signout-gap-callback" ($urls.orders + "/api/v1/auth/signout") $signedOut.GetLeftPart([UriPartial]::Path)
+    Assert-Http "signout-gap-callback-done" 302 $signedOut.AbsoluteUri -Headers @{ Cookie = $marker } | Out-Null
+    Assert-Http "signout-gap-identity-ended" 401 ($urls.idp + "/api/v1/auth/me") -Session $sharedSession | Out-Null
+    Assert-Http "signout-gap-me-other-tab" 401 ($urls.orders + "/api/v1/auth/me") -Headers @{ Cookie = $marker } | Out-Null
+    Assert-Http "signout-gap-me-old-cookie" 401 ($urls.orders + "/api/v1/auth/me") -Headers @{ Cookie = $cookie } | Out-Null
+}
+
 function Invoke-Scenario([string]$Name, [scriptblock]$Action) {
     Write-Host "Running $Name"
     try {
@@ -1032,6 +1348,12 @@ $tenantPassword = New-RandomValue "Tnt!1"
 $http = New-HttpSession
 try {
     Initialize-Environment
+    if ($Workspace) {
+        Invoke-Scenario "workspace" { Test-Workspace }
+        if ($IncludeExpiryWait) {
+            Invoke-Scenario "workspace-session-refresh" { Test-WorkspaceSessionRefresh }
+        }
+    } else {
     Invoke-Scenario "S2" { Test-S2 }
     Invoke-Scenario 'pure-api-realtime' { Test-PureApiRealtime }
     Invoke-Scenario "S3" { Test-S3 }
@@ -1040,6 +1362,11 @@ try {
     Invoke-Scenario "S6" { Test-S6 }
     Invoke-Scenario "S8" { Test-S8 }
     Invoke-Scenario "S10" { Test-S10 }
+    Invoke-Scenario "S11" { Test-S11 }
+    Invoke-Scenario "S12" { Test-S12 }
+    Invoke-Scenario "S14" { Test-S14 }
+    if ($IncludeExpiryWait) { Invoke-Scenario "S13" { Test-S13 } }
+    else { Write-Skipped "S13" "故障恢复与截止的真实到期仅在 -IncludeExpiryWait 快速档验证。" }
     if ($IncludeExpiryWait) {
         Invoke-Scenario "exchange-expiry" {
             $expires = (Read-TokenClaims $delegatedExpiryToken).exp + 1
@@ -1048,9 +1375,10 @@ try {
         }
     } else { Write-Skipped "exchange-expiry" "默认不等待令牌真实到期；使用 -IncludeExpiryWait 验证交换令牌到期。" }
     Invoke-Scenario "S7" { Test-S7 }
+    }
 }
 catch {
-    $results.Add(@{ scenario = "setup"; status = "fail"; error = $_.Exception.Message })
+    $results.Add(@{ scenario = "setup"; status = "fail"; error = $_.Exception.Message; stack = $_.ScriptStackTrace })
     Write-Host $_.Exception.Message -ForegroundColor Red
 }
 finally {
@@ -1060,7 +1388,7 @@ finally {
     }
     foreach ($client in $httpClients) { $client.Dispose() }
     if ($context) {
-        if ($createdContainer -and (Invoke-Docker @("rm", "-fv", $container) -AllowFailure).ExitCode -ne 0) { $cleanupErrors.Add("容器清理失败：$container") }
+        if ($createdContainer -and (Invoke-Docker @("rm", "-f", "-v", $container) -AllowFailure).ExitCode -ne 0) { $cleanupErrors.Add("容器清理失败：$container") }
         if ($createdVolume -and (Invoke-Docker @("volume", "rm", $volume) -AllowFailure).ExitCode -ne 0) { $cleanupErrors.Add("卷清理失败：$volume") }
         if ($context -eq "orbstack" -and -not $hadImage -and (Invoke-Docker @("image", "rm", $image) -AllowFailure).ExitCode -ne 0) { $cleanupErrors.Add("本轮新镜像清理失败：$image") }
     }
@@ -1077,5 +1405,5 @@ $passedAssertions = @(if (Test-Path -LiteralPath $assertionPath) {
         Where-Object { $_.PSObject.Properties['passed'] -and $_.passed -eq $true }
 }).Count
 Write-JsonFile (Join-Path $runRoot "e2e-proof.json") ([ordered]@{
-    Version = 1; CandidateSha = (git -C $repoRoot rev-parse HEAD); Result = "pass"; Assertions = $passedAssertions })
+    Version = 1; CandidateSha = $(if ($CandidateSha) { $CandidateSha } else { git -C $repoRoot rev-parse HEAD }); Result = "pass"; Assertions = $passedAssertions })
 Write-Host "OIDC E2E passed: $(@($results | ForEach-Object { $_.scenario }) -join ", ")." -ForegroundColor Green

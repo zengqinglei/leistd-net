@@ -12,7 +12,6 @@ import { catchError, lastValueFrom, throwError } from 'rxjs';
 import { catchError, throwError } from 'rxjs';
 //#endif
 
-import { SILENT_AUTH } from './http-context-tokens';
 //#if (LocalIdentity)
 import { API_ERROR_CODES } from '../errors/api-error-codes';
 import { apiErrorCode, ApplicationHttpError } from '../errors/application-http-error';
@@ -31,6 +30,7 @@ import { TenantContextService } from '../services/tenant-context-service';
 //#if (IncludeMultiTenancy)
 import { TENANT_INVALID_HEADER } from '../tenancy/tenant-protocol';
 //#endif
+import { SILENT_AUTH } from './http-context-tokens';
 
 export const httpErrorInterceptor: HttpInterceptorFn = (req, next) => {
   const authService = inject(AuthService);
@@ -59,7 +59,11 @@ export const httpErrorInterceptor: HttpInterceptorFn = (req, next) => {
         // 租户去向由 AuthService.clearAuthData() 按身份形态决定。
 //#if (IncludeMultiTenancy)
         if (error.headers.get(TENANT_INVALID_HEADER)) {
+          //#if (LocalIdentity)
+          tenantContext.forget();
+          //#else
           tenantContext.clear();
+          //#endif
         }
 
 //#endif
@@ -90,7 +94,7 @@ export const httpErrorInterceptor: HttpInterceptorFn = (req, next) => {
           void router.navigate(['/auth/login'], { queryParams: { returnUrl: entryRoute.url() } });
           //#else
           // 服务端已尝试刷新；401 表示会话无法续期或已撤销，重新发起整页认证。
-          authService.startLogin(entryRoute.url());
+          authService.startLogin(entryRoute.url(true));
           //#endif
         }
       }

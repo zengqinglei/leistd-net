@@ -6,8 +6,8 @@ using System.Text.Json;
 using Leistd.Security.OpenIddict.Validation.SigningKeys;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
-#if (!ResourceBrowserSession)
 using Microsoft.AspNetCore.Http;
+#if (!ResourceBrowserSession)
 using Leistd.ServiceClient.Abstractions;
 #endif
 #if (ResourceBrowserSession)
@@ -20,7 +20,6 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Options;
@@ -30,9 +29,6 @@ using OpenIddict.Validation.SystemNetHttp;
 using OpenIddict.Validation;
 using System.Collections.Concurrent;
 using System.Diagnostics;
-#if (ResourceBrowserSession)
-using System.Text.RegularExpressions;
-#endif
 
 namespace CompanyName.ProjectName.IntegrationTests;
 
@@ -203,7 +199,7 @@ public sealed class SigningKeyRotationTests(SigningKeyRotationTests.Baseline bas
     public async Task Forged_key_identifiers_do_not_multiply_log_entries()
     {
         using var issuer = new RotatingIssuer();
-        using var host = Host(baseline.Factory, issuer, logs: true);
+        using var host = Host(baseline.Factory, issuer);
         using var client = Client(host);
         Assert.Equal(HttpStatusCode.OK, await MeAsync(client, issuer.AccessToken(issuer.Current)));
         using var forgedRsa = RSA.Create(2048);
@@ -396,7 +392,7 @@ public sealed class SigningKeyRotationTests(SigningKeyRotationTests.Baseline bas
         return response.StatusCode;
     }
 
-    private static WebApplicationFactory<Program> Host(ProjectWebApplicationFactory factory, RotatingIssuer issuer, bool logs = false,
+    private static WebApplicationFactory<Program> Host(ProjectWebApplicationFactory factory, RotatingIssuer issuer,
         TimeSpan? fetchTimeout = null, Action<HttpClient>? observeClient = null) =>
         factory.WithWebHostBuilder(builder => builder.UseSetting("Authentication:Audience", "resource-api").ConfigureTestServices(services =>
         {
@@ -412,12 +408,6 @@ public sealed class SigningKeyRotationTests(SigningKeyRotationTests.Baseline bas
                     if (fetchTimeout is { } timeout) client.Timeout = timeout;
                     observeClient?.Invoke(client);
                 }));
-            if (logs)
-            {
-                // 宿主用 Serilog 接管了日志工厂，换回标准工厂才收得到（只影响这个派生宿主）
-                services.RemoveAll<ILoggerFactory>();
-                services.AddLogging(logging => logging.AddFakeLogging().SetMinimumLevel(LogLevel.Information));
-            }
         }));
 
     private static HttpClient Client(WebApplicationFactory<Program> host, string? cookie = null)
@@ -433,13 +423,11 @@ public sealed class SigningKeyRotationTests(SigningKeyRotationTests.Baseline bas
     {
         using var browser = Client(host);
         using var challenge = await browser.GetAsync("/api/v1/auth/login?returnUrl=/workspace");
-        Assert.Equal(HttpStatusCode.OK, challenge.StatusCode);
-        var html = await challenge.Content.ReadAsStringAsync();
-        string Field(string name) => WebUtility.HtmlDecode(Regex.Match(html,
-            $"<input type=\"hidden\" name=\"{name}\" value=\"([^\"]*)\"").Groups[1].Value);
-        issuer.Nonce = Field("nonce");
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/signin")
-        { Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["code"] = "test-code", ["state"] = Field("state") }) };
+        Assert.Equal(HttpStatusCode.Redirect, challenge.StatusCode);
+        var query = QueryHelpers.ParseQuery(challenge.Headers.Location!.Query);
+        issuer.Nonce = query["nonce"].ToString();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/signin" + QueryString.Create(
+            new Dictionary<string, string?> { ["code"] = "test-code", ["state"] = query["state"].ToString() }));
         request.Headers.Add("Cookie", string.Join("; ", challenge.Headers.GetValues("Set-Cookie").Select(value => value.Split(';')[0])));
         using var callback = await browser.SendAsync(request);
         Assert.True(callback.StatusCode == HttpStatusCode.Found, await callback.Content.ReadAsStringAsync());

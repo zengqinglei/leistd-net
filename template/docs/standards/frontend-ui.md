@@ -1,63 +1,59 @@
 # 前端界面规范
 
-界面设计、组件与样式的通用规范。编码与分层见 [前端开发规范](./coding-frontend.md)；专题见[列表与表格](./frontend-lists.md)、[表单](./frontend-forms.md)、[导航](./frontend-navigation.md)、[路由](./frontend-routing.md)、[时间、图表与推送](./frontend-data.md)，设置页见[设置规范](./settings.md#3-设置页)。
+编码与分层见[前端开发规范](./coding-frontend.md)，首屏性能见其 [§10](./coding-frontend.md#10-首屏性能)；专题见[列表与表格](./frontend-lists.md)、[表单](./frontend-forms.md)、[导航](./frontend-navigation.md)、[路由](./frontend-routing.md)、[时间、图表与推送](./frontend-data.md)，设置页见[设置规范](./settings.md#3-设置页)。
 
 ## 1. 设计原则
 
-- 以用户任务为中心，而不是以数据表单为中心；主要动作、关键状态、辅助信息分层呈现。
-- 错误态、空状态、加载态必须可解释并可恢复。异步内容区分加载中、加载失败、确实为空：失败要说出来并给出重试；已有内容时刷新失败，保留原内容并提示。请求被后续请求取代时（快速翻页、改筛选），"加载中"跟随当前请求。
-- **标签不折行，内容可以折行**：导航、按钮、徽章、表头、快捷入口，以及固定文案的短标题（卡片与面板标题、指标与待办事项名称、指标卡的对比说明）属于标签，写短、单行（`whitespace-nowrap` 或 `truncate`）；截断会丢信息时，完整说法放进可聚焦元素的 Tooltip（截断才提示用 `appTruncatedTooltip`），数量等关键数据单独显示、不随名称截断。正文、字段说明、操作记录的句子，以及由用户或业务数据生成的标题（通知标题、业务对象名称）属于内容，允许折行，摘要处可限定行数（如两行）并给出展开入口。
+- 动作、状态与辅助信息按用户任务分层。
+- **界面稳定**：整页离开前保持外观；导航成功时一次应用偏好；静态 HTML 决定首帧；首帧后才出现的页面级内容（如二维码）等高占位。
+- 加载、失败、内容三者互斥，失败在同一位置说明原因并给重试。①首次加载用骨架占住内容最终的位置与大致尺寸：弹窗、抽屉整块正文用 `app-dialog-loading`，局部目录用该区的行骨架（`app-list-loading` 等），不放裸 `hlm-spinner`。②重新加载保留内容，不清空或替换为加载行，期间标忙、保留交互：刷新按钮只显示加载、不禁用；刷新失败保留内容并提示。③动作在途用按钮内 spinner：提交类按钮按官方组合禁用防重复提交（`[disabled]` 加 `hlm-spinner`，不另写忙碌组件），文案保留，spinner 替换 `data-icon="inline-start"` 前置图标、无图标时自然增宽，只在发起动作的按钮显示（同组其余只禁用，行内操作按行标记）。④只有无内容形状的整页处理（应用启动、外部登录回调）用居中 spinner 加文案。加载态跟随当前请求，翻页、筛选取消旧请求；弹窗见 §2.7。
+- **标签不折行，内容可折行**。导航、按钮、徽章、表头、快捷入口和固定文案的短标题（卡片/面板标题、指标/待办名称、指标卡对比说明）是标签，应写短并单行（`whitespace-nowrap` 或 `truncate`）。截断丢信息时，用可聚焦 Tooltip 展示全文（按需提示用 `appTruncatedTooltip`）；关键数量独立显示。正文、字段说明、操作记录及数据标题（通知、业务对象名称）可折行；摘要限行须给展开入口。
+- 界面改动复核 390、768、1024、1440 宽；折行按标签与内容分类判断。这是人工复核，单测的宽度取法见[测试规范 §3](./testing.md#3-前端)。
 <!--#if (IncludeLocalization)-->
-- **按代表语言组复核**：改动界面后在 390、768、1024、1440 宽，每种书写系统（拉丁、CJK 等）取最宽的语言各看一遍。更长的语言由[伪语言](./frontend-i18n.md#5-伪语言与加语言)代表：宽度受限的区域新增或改动时写伪语言 spec，受压时单行截断（丢信息的给全文入口）或收进「更多」，不撑出横向滚动。短文本折成多行是复核线索，按上面的分类判断，不是一律算错。
-<!--#else-->
-- 改动界面后在 390、768、1024、1440 宽各看一遍：短文本折成多行是复核线索，按上面的分类判断，不是一律算错。
+- **按代表语言组复核**：每种书写系统（拉丁、CJK 等）选最宽语言。更长的语言由[伪语言](./frontend-i18n.md#5-伪语言与加语言)代表：宽度受限区域新增或改动时写伪语言 spec；受压时按上文标签规则截断或收进「更多」，不撑出横向滚动。
 <!--#endif-->
-- 可访问性：交互元素可键盘访问；触屏点按目标 ≥ 44px（Spartan 按钮 `xs` 以外的尺寸、输入框，以及菜单项、选项、导航链接、侧栏菜单按钮、分段控件项与验证码格已在组件或 `styles.css` 里补足，页面不补；自写的交互元素加 `pointer-coarse:min-h-11`，宽度不足时同样补足；复选框、开关、单选保持视觉尺寸，`styles.css` 在粗指针下用透明伪元素把命中区以控件中心铺成 44×44；伪元素只扩控件本身，使用方按各轴的伸出量（16px 复选框每侧 14px，开关横纵不同）留出空间，否则被滚动区裁掉或与相邻目标互相覆盖：`styles.css` 给表格里含复选框的单元格补末端内边距、给表头补高，起始侧靠选择列已有的内边距；复选框列表的行首内边距与行高由页面补足；背景空白不计入目标，自定义布局仍要验证裁切与邻项；`overflow-*` 滚动容器会裁掉伸出它的命中区，外层（如弹窗）的内边距补不上，滚动容器里的首列控件由使用方在滚动容器内部留起始内边距（末列同理）。用 `coarse-pointer.testing.ts` 的 `expectTouchTarget` 量尺寸、`tapAt` 在命中区外沿真实点按验证）；颜色不是唯一信息表达；表单错误与字段关联；遵守系统"减少动效"：不播放位移、缩放动画，保留颜色与焦点反馈（Spartan 组件做法见 [Spartan 维护约定](./frontend-spartan.md)）。
+- 可访问性：交互元素可键盘操作，颜色不是唯一信息，错误与字段关联。加载或禁用不能让已聚焦元素失焦（不用 `inert`）；`aria-busy` 只标更新区域，读屏状态放在其外。减少动效时禁位移/缩放，保留颜色与焦点反馈（见[Spartan 维护](./frontend-spartan.md)）。触屏目标至少44px：Spartan 控件（`xs` 按钮除外）已在组件或 `styles.css` 补足；自写目标用 `pointer-coarse:min-h-11`，必要时补宽。复选框/开关/单选保留视觉尺寸，粗指针伪元素扩为44×44；在滚动容器内部按各轴伸出量留空间（16px复选框每侧14px，开关按尺寸），外层内边距不能防止 `overflow-*` 裁切。滚动容器（`overflow-auto`/`overflow-y-auto`）同时加 `relative`，否则 `sr-only` 等绝对定位元素逃出滚动区撑高文档（`layout-scroll-containment.spec.ts`）。表格选择列的末端及表头高度由 `styles.css` 保证，行首内边距与行高由页面保证；背景空白不计入目标，自定义布局仍要验证裁切与邻项。组件自写的目标与自定义布局用 `coarse-pointer.testing.ts` 的 `expectTouchTarget` 量尺寸、`tapAt` 在外沿真实点按；已有共享代表的控件（[测试规范 §3](./testing.md#3-前端)）不在组件里重复测量。
+- 响应式同时复核短高度（390×667）、长内容、滚动边界与软键盘；宽度合格仍须验证操作可达。
 
 ## 2. 组件与样式
 
 ### 2.1 组件库优先
 
-- 先查本地 `frontend/libs/ui` 的现成组件与锁定版本；新增组件或核对 API 时再查项目内 `spartan` Skill 与匹配版本的 [Spartan UI 官方文档](https://spartan.ng/)
-- 尽量沿用 Spartan 的默认组件与风格（`hlm*` 指令 / `hlm-*` 组件）
-- 仅在无法满足需求时才可创建自定义组件，不在 `shared` 重建组件库
+沿用 `frontend/libs/ui` 的 Spartan 组件。新增或核对 API 依次读项目 `spartan` Skill、本地源码与锁定版本、[匹配版本文档](https://spartan.ng/)。现有组件无法满足时才自建，不在 `shared` 重建组件库。手写前查 `spartan` Skill 的组件替换清单，添加组件见[Spartan 维护](./frontend-spartan.md)。
+
+比触发器宽的浮层（日历、日期区间、宽弹层）写 `align="start"`，触发器贴右用 `"end"`，不用默认 `center`（贴边时被压窄、伸出视口）。
 
 ### 2.2 样式方案
 
-- **必须** 优先使用 Tailwind CSS v4 的原子类进行布局和微调
-- 任何自定义样式都**必须**与 Spartan UI 的主题风格保持一致（基于 Spartan 主题的 CSS 变量与 `.dark` class）
-- 所有页面一律使用语义化主题变量，不写具体色值（`blue-*`、hex 等）。换品牌改 `frontend/src/styles.css` 里的令牌：品牌色亮暗成对改（同一色相，亮色 L≈0.52、暗色 L≈0.72），中性色带一点跟随品牌色相的彩度。`--input`（输入框、复选框、描边按钮的边界）与 `--border`（装饰分隔线）分开调，前者深一档、带品牌色相，看得出轮廓又不压过内容，聚焦由 `--ring` 强指示；分段控件（ToggleGroup 默认变体）用灰色轨道与浮起的选中项（底色 + 轻阴影 + 文字色），与 Spartan Tabs 同一写法，不加深色描边，规则集中在 `styles.css` 按 `data-slot` 书写
+- 布局与微调**必须**优先用 Tailwind CSS v4 原子类；自定义样式必须沿用 Spartan 主题的 CSS 变量与 `.dark` class。
+- 页面只用语义令牌，不写 `blue-*`、hex 等色值。换品牌改 `frontend/src/styles.css`：亮暗同色相、中性略带品牌彩度；`--input` 控件边界比装饰线 `--border` 深，聚焦由 `--ring` 强调。ToggleGroup 默认变体的分段样式见[Spartan 维护](./frontend-spartan.md)。
   - 例外只有三类：图像遮罩及其上文字（`bg-black/25 text-white`）、二维码底色（`bg-white`，扫码需浅底）、第三方品牌标识 SVG 的官方色值
 - 居中或带 `text-balance` 的标题与导语加 `break-keep wrap-anywhere`：中文优先在标点和空格处换行，超长连续文本才在内部断开以免溢出；正文段落不加
 <!--#if (LocalIdentity)-->
-- 登录、注册、强制启用两步验证共用 `frontend/src/app/features/account/components/auth-shell`：五五分栏，左栏是独立贴边的品牌面板（固定深色的 `hero-*` 表面，亮暗主题同色；标识，居中的两行展示标题、导语与三条不随参数变化的亮点，底部一行信任语），右栏是主题/语言切换与居中的表单（不再套卡片）；lg 以下品牌面板隐藏，标识移到表单栏顶部。这几页在一次登录里连续经过，外观必须一致
+- 登录、注册、强制两步验证共用 `frontend/src/app/features/account/components/auth-shell`，同次登录外观一致。五五分栏：左栏贴边，固定深色 `hero-*`（亮暗同色），有标识、居中两行标题、导语、三条不随参数变化的亮点及底部信任语；右栏放主题/语言开关与居中表单，不套卡片。lg 以下隐藏品牌面板，标识移到表单栏顶部。
 <!--#endif-->
 
 ### 2.3 有限语义色板
 
-- 状态/分类标签**只用项目约定的有限几个语义色**，不随意扩色。
-- **分类标签用中性色，不用告警色表达"非告警"的分类**（不要用 warn 橙表达一个普通分类）。
-- **状态徽章前带圆点，分类标签不带**：启用 / 停用、已锁定、邮箱未验证、成功 / 被拒绝、当前设备这类状态在 `hlmBadge` 上加 `appStatusDot`（`shared/directives/status-dot`），圆点取徽章文字色；角色名、客户端类型、"内置"这类分类不加。
+徽章变体限 `default`、`secondary`、`destructive`、`success`、`warning`、`outline`。`success` 表示启用、已验证、成功；状态用 `appStatusDot`，圆点随字色。分类只用 `secondary` 且无圆点。
 
-> `例`：用 Spartan badge 的有限变体 `default` / `secondary` / `destructive` / `success` / `warning` / `outline`（`hlmBadge`）；分类标签一律用中性变体（`secondary`）；`success` 只用于启用、已验证、成功这类正向状态。
+状态列完整单行。失败、拒绝、受限有原因时传 `app-status-badge` 的 `reason`，悬停、聚焦或触屏点按查看。进行中无提示，不另设原因列。完整原因放详情正文顶部 `hlmAlert`，页头徽章不带。
 
 ### 2.4 组件设计
 
-- **单一职责**：每个组件只关注一个功能点，不把业务流程、数据请求和展示状态混在一个文件
-- **数据流**: 遵循"单向数据流"原则（`[input]` 向下, `(output)` 向上）
-- **变更检测**：共享与展示型组件使用 `ChangeDetectionStrategy.OnPush`
+- 组件单一职责，不混合流程、请求与展示；数据单向流动：`[input]` 向下，`(output)` 向上。
 
 ### 2.5 图标 / 文案跨页一致
 
-- 跨页的图标尺寸、文案措辞要统一；**对齐用实测（浏览器/像素）确认，不靠目测**。
-- 图标使用 `@ng-icons` + lucide：模板写 `<ng-icon name="lucideXxx">`，并在组件级用 `provideIcons({ lucideXxx })` 按需注册（不全局注册全部图标）。
+- 跨页图标尺寸、文案一致；对齐须用浏览器实测。
+- 图标使用 `@ng-icons` + lucide：模板写 `<ng-icon name="lucideXxx">`，并在组件级用 `provideIcons({ lucideXxx })` 按需注册。
 <!--#if (IncludeNotifications)-->
 - 通知图标从 `frontend/src/app/core/services/notification-service.ts` 的映射派生 `NOTIFICATION_ICONS`，使用方整组注册。
 <!--#endif-->
 
 ### 2.6 视觉规范
 
-字号按**层级**用，每一档只有一个职责，不出现档外值（`text-[10px]` 之类）。正文基准是 14px——按钮、输入框、表格、卡片描述都是这个字号，这是组件已经定下的。
+字号按下表职责分层，不用 `text-[10px]` 等档外值；`ng-icon`、`hlm-spinner` 上的 `text-*` 是图标尺寸，不受此限。卡片描述也用正文的14px。
 
 | 档位 | 用途 | 写法 |
 | --- | --- | --- |
@@ -66,13 +62,12 @@
 | 14px | 分区标题 | `text-sm font-semibold` |
 | 14px | 正文、表格、按钮、输入 | `text-sm` |
 | 12px | 辅助说明、时间戳、徽章 | `text-xs` |
-| 30px | 仅仪表盘大数字 | `text-3xl` + `tabular-nums` |
+| 30px | 仪表盘与指标卡的大数字 | `text-3xl` + `tabular-nums` |
 
-- 营销页（着陆页、认证页品牌面板）可以用更大的展示字号（`text-4xl` 到 `text-6xl` 的 Tailwind 档位，仍不写任意值）、光晕、同心细环与渐变字；这些装饰只限营销页，应用内页面不用。唯一例外是用户工作台的欢迎区：问候与搜索背后一层顶部居中的主色淡光晕（约 12%），数据区仍按普通表面规则。
-- 页面不必都有可见标题：列表页可直接从工具栏开始（面包屑与标签页已说明位置）；有页面标题时用 24px 一档，一页一个。
+- 营销页（着陆页、认证页品牌面板）可用 `text-4xl` 到 `text-6xl` 的展示字号、光晕、同心细环与渐变字，仍不用任意值。应用内仅工作台欢迎区例外：问候与搜索背后可有顶部居中的主色淡光晕（约12%），数据区仍用普通表面。
+- 列表页可从工具栏开始，因为面包屑与标签页已说明位置。
 - 字重只用 400 / 500 / 600，不用 `font-bold` / `font-extrabold`。
-- 16px 一档即 card、dialog、sheet、alert-dialog 标题组件的默认样式，不再手加 `font-semibold`。
-- 加在图标、`hlm-spinner` 上的 `text-*` 是图标尺寸，不受上表约束。
+- card、dialog、sheet 标题组件默认即 16px 档，不再手加 `font-semibold`。
 - 输入框的 `text-base md:text-sm` 不要改：iOS Safari 遇到小于 16px 的输入框会在聚焦时放大页面。
 
 圆角三档，由元素的角色决定：
@@ -83,16 +78,23 @@
 | `rounded-md` | 控件（按钮、输入框，组件已是）；嵌在卡片或对话框里的块、代码框、行项、图标块 |
 | `rounded-full` | 徽章、头像 |
 
-嵌套的块用 `md` 不用 `xl`：内外同圆角就分不出层次。组件内部的小元素（菜单项、清除按钮）跟随所在组件的写法。
+嵌套块默认用 `md`。内卡与 `xl` 外框的间距只有 4px 时，内卡用 `lg`（外圆角减 4px，保持同心）。菜单项、清除按钮跟随组件。
 
 - **当前项用中性色，不用品牌色**：侧栏菜单沿用 Spartan 的 `data-active` 样式（`sidebar-accent` 底），细描边由 `styles.css` 统一补；顶栏导航沿用 navigation-menu 的默认当前态；抽屉与设置面板里的 ghost 按钮挂 `aria-[current=page]:bg-muted`。品牌色留给主操作、焦点环与链接。
+- **页头一行同高32px**：照 shadcn 官方站点页头，页头及着陆页、认证页工具条的按钮用 `sm` / `icon-sm`，与默认头像、Logo、侧栏触发器同高，头像触发器按钮与头像同大；项间 `gap-3`，比官方 `gap-2` 略宽，是本模板的有意取舍。默认36px档留给表单与内容区，触屏44px由组件补足。
 - **间距**：兄弟元素之间用 `flex` / `grid` + `gap-*`，不用 `space-y-*` 与逐个元素的外边距。页面外框统一 `p-4 sm:p-6`。
 - **暗色**：表面分五层逐级提亮（`sidebar` < `background` < `card` < `popover` < `muted`），不用纯黑；层级都在 `styles.css` 里定好，页面不写 `dark:` 颜色覆盖。
-- **图标 + 文案的空态一律用 flex 列**（`flex flex-col items-center justify-center gap-2`），不靠给 `ng-icon` 加 `block`：它的 host 样式按行内盒渲染，`block` 压不住，图标与文字会挤在一行、基线错开。同款写法见通知面板的空态。
+- **空态与首次加载失败用 Spartan Empty**，区分暂无数据、筛选无匹配与读取失败，重试放 content；表格用 colspan 单元格，保留错误语义。
+
+### 2.7 弹窗生命周期
+
+弹窗与抽屉（Sheet）同用本节；抽屉用 `hlmSheetHeader`/`hlmSheetFooter`，只读抽屉沿用默认的遮罩点击关闭。业务弹窗静态 `disableClose`、禁外点并隐藏内置关闭钮，由 `app-dialog-close` 的 `requestClose()` 统一处理遮罩点击、Esc、关闭与取消：无修改直接关，dirty/集合变化时确认放弃，busy 时拒绝用户退出。确认类对话框（`ConfirmService`、确认身份）要求明确作答，点遮罩不关；自写的确认类对话框给 `app-dialog-close` 设 `[closeOnBackdrop]="false"`。成功、父级强制关闭和销毁直接关闭；凭据不确认，关闭即清空。浏览器后退/前进视为离开页面：弹窗与抽屉随导航关闭（CDK 默认 `closeOnNavigation`），不经 `requestClose()` 确认，进行中的写请求照常完成；模板不提供路由级未保存守卫。抽屉打开状态的恢复见[列表与表格规范](./frontend-lists.md#2-数据表格)。
+
+同步内容聚焦主输入；异步先聚焦标题，`appDialogFocus` 仅在焦点仍留在标题时迁入输入。关闭后回焦业务入口，验证菜单项销毁及弹窗接力场景。正文标 `data-dialog-body`，限高、单层滚动；页脚在正文外且不收缩，服务动态打开的公共弹窗同样适用；自定义关闭按钮不占布局位置。打开后内容会变（异步加载、切换形态、增减字段）的弹窗定高、保持居中，取容纳各状态的最小档（`h-96`/`h-120`/`h-160`），加载、失败、空态按 §1 占满正文；内容固定的短弹窗自适应。
+
 <!--#if (!IncludeLocalization)-->
 
 ## 3. 界面文案
 
-- 组件模板里的界面文案写成 `t('模块.语义')`，解析到组件的 `protected readonly t = englishText(ENGLISH)`：按组件文件末尾的英文表 `ENGLISH` 取值，`{{name}}` 占位按参数替换（`frontend/src/app/shared/utils/english-text.ts`）。新增文案在同一组件的表里加一条键；表里没有的键会原样显示成键名。
-- 组件 TS 里的提示文案（toast、确认框）直接写英文，或经同一个 `t` 取表里的键。
+模板文案用 `t('模块.语义')`，组件以 `protected readonly t = englishText(ENGLISH)` 读取文件末尾的英文表；新增文案在此表加键，缺键会显示键名。`{{name}}` 按参数替换，入口为 `frontend/src/app/shared/utils/english-text.ts`。TS 提示（toast、确认框）可直接写英文或用同一 `t`。
 <!--#endif-->

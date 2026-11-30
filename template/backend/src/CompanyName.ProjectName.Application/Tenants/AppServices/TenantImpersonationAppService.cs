@@ -10,7 +10,7 @@ using CompanyName.ProjectName.Application.Permissions.Provider;
 using CompanyName.ProjectName.Application.Tenants.Dtos;
 using Leistd.OperationRecords.Models;
 using Leistd.OperationRecords.Recording;
-using CompanyName.ProjectName.Domain.Users.Constants;
+using CompanyName.ProjectName.Domain.Users.DomainServices;
 using CompanyName.ProjectName.Domain.Users.Entities;
 using Leistd.Ddd.Application.AppServices;
 using Leistd.Ddd.Domain.Repositories;
@@ -34,6 +34,7 @@ namespace CompanyName.ProjectName.Application.Tenants.AppServices;
 internal sealed class TenantImpersonationAppService(
     ITenantStore tenantStore,
     IRepository<User, Guid> userRepository,
+    RoleDomainService roleDomainService,
     SessionIssuer sessionIssuer,
     IUserSessionAppService userSessionAppService,
     ICurrentUser currentUser,
@@ -70,23 +71,28 @@ internal sealed class TenantImpersonationAppService(
             throw new BusinessException(MultiTenancyErrorCodes.NotActive, $"Tenant '{tenant.Name}' is deactivated.");
         }
 
+        var originalSession = await userSessionAppService.GetCurrentSessionForReissueAsync(cancellationToken);
         ClaimsPrincipal principal;
 
-        // 进入目标租户上下文后，仓储查询自动按 TenantId 分区——按用户名找到的
-        // 必然是该租户的管理员，不会串到宿主或别的租户。
+        // 进入目标租户上下文后，用户、角色与成员关系都按 TenantId 分区。
+        // 只选择持有内置 Admin 角色的已启用用户，用户名变化不影响管理员资格。
         //
         // 整个块包进租户上下文内新开的工作单元：查管理员、SignInAsync 里的写入、以及下面那条审计记录，
         // 都必须落进这个租户自己的库并同生共死。只切 Change 不够——本方法没有环境工作单元，仓储取到的是
-        // 请求作用域里早已绑定宿主库的 DbContext；分库租户的管理员在它自己的库里，于是报"没有可模拟的 admin"。
+        // 请求作用域里早已绑定宿主库的 DbContext；分库租户的管理员在它自己的库里，于是报“没有可模拟的管理员”。
         using (currentTenant.Change(tenant.Id, tenant.Name))
         using (var tenantUnitOfWork = unitOfWorkManager.Begin(requiresNew: true))
         {
-            var admin = await userRepository.GetFirstAsync(
-                u => u.Username == AdminConstant.TenantAdminUsername,
-                q => q.OrderBy(u => u.Id),
-                cancellationToken)
-                ?? throw new BusinessException(TenantErrorCodes.AdministratorNotFound,
-                    $"Tenant '{tenant.Name}' has no '{AdminConstant.TenantAdminUsername}' user to impersonate.");
+            var adminRole = await roleDomainService.FindBuiltInAdminAsync(cancellationToken);
+            var admin = adminRole is null ? null : await userRepository.GetFirstAsync(
+                u => u.IsActive && u.Roles.Any(membership => membership.RoleId == adminRole.Id),
+                q => q.OrderBy(u => u.CreationTime).ThenBy(u => u.Id),
+                cancellationToken);
+            if (admin is null)
+            {
+                throw new BusinessException(TenantErrorCodes.AdministratorNotFound,
+                    $"Tenant '{tenant.Name}' has no active administrator available for impersonation.");
+            }
 
             var claims = new List<Claim>
             {
@@ -109,7 +115,8 @@ internal sealed class TenantImpersonationAppService(
             // 模拟不是一次认证：模拟会话沿用发起人的认证时刻，退出时再原样带回（见 SessionIssuer.SignInAsync）
             principal = await sessionIssuer.SignInAsync(
                 admin, roleNames: null, additionalClaims: claims, cancellationToken: cancellationToken,
-                authenticatedAt: CurrentAuthenticationTime());
+                authenticatedAt: CurrentAuthenticationTime(),
+                keepSignedIn: originalSession.KeepSignedIn, sessionAuthenticatedAt: originalSession.AuthenticatedAt);
 
             logger.LogWarning(
                 "Impersonation started: user {ImpersonatorId} is now acting as {Username} in tenant {TenantName} ({TenantId})",
@@ -177,6 +184,7 @@ internal sealed class TenantImpersonationAppService(
             }
         }
 
+        var originalSession = await userSessionAppService.GetCurrentSessionForReissueAsync(cancellationToken);
         ClaimsPrincipal principal;
 
         // 回到发起人所在的上下文再查人：发起人是宿主时为 null，正好落回宿主行。
@@ -195,7 +203,8 @@ internal sealed class TenantImpersonationAppService(
 
             // 换回发起人也不是一次认证：沿用模拟会话里带着的、发起人原来的认证时刻
             principal = await sessionIssuer.SignInAsync(
-                impersonator, cancellationToken: cancellationToken, authenticatedAt: CurrentAuthenticationTime());
+                impersonator, cancellationToken: cancellationToken, authenticatedAt: CurrentAuthenticationTime(),
+                keepSignedIn: originalSession.KeepSignedIn, sessionAuthenticatedAt: originalSession.AuthenticatedAt);
 
             logger.LogWarning(
                 "Impersonation ended: session returned to user {ImpersonatorId}", impersonatorId);

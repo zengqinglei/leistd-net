@@ -8,8 +8,8 @@ import { TranslocoService } from '@jsverse/transloco';
 //#endif
 import { toast } from '@spartan-ng/brain/sonner';
 
-import { Notifications } from './notifications';
 import { ApplicationHttpError } from '../../../core/errors/application-http-error';
+import { acceptConfirmAction } from '../../../core/feedback/confirm-action.testing';
 import { ConfirmService } from '../../../core/feedback/confirm-service';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../core/i18n/transloco.testing';
@@ -20,6 +20,7 @@ import { LanguageService } from '../../../core/services/language-service';
 //#endif
 import { NotificationService } from '../../../core/services/notification-service';
 import { NotificationOutputDto } from '../../../shared/dtos/notification.dto';
+import { Notifications } from './notifications';
 
 import type { Mock, MockedObject } from 'vitest';
 //#if (IncludeLocalization)
@@ -61,7 +62,7 @@ describe('Notifications', () => {
     confirmService = {
       open: vi.fn().mockName('ConfirmService.open'),
     };
-    confirmService.open.mockResolvedValue(true);
+    confirmService.open.mockImplementation(acceptConfirmAction);
     errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '');
     currentUser = signal({ id: 'u-1' });
 
@@ -75,7 +76,7 @@ describe('Notifications', () => {
                 { provide: AuthService, useValue: { currentUser } },
                 //#if (IncludeLocalization)
                 ...provideTranslocoTesting(['en', 'zh-CN']),
-                // 面板里的时间要一个书写 locale，它取自活动语言（见 SettingContextService）。
+                // 面板里的时间要一个书写 locale，它取自活动语言（见 AccountPreferencesService）。
                 // 本组用例要的是"能在测试里换翻译"，不是验语言那条链路，
                 // 所以给语言服务一个定值替身，免得它按设备语言去改活动语言。
                 { provide: LanguageService, useValue: { activeLang: signal('en') } },
@@ -103,7 +104,10 @@ describe('Notifications', () => {
   it('blocks reentry while confirmation and the clear request are pending', async () => {
     let answer!: (value: boolean) => void;
     let finish!: () => void;
-    confirmService.open.mockReturnValue(new Promise<boolean>((resolve) => (answer = resolve)));
+    confirmService.open.mockImplementation(async (options) => {
+      const accepted = await new Promise<boolean>((resolve) => (answer = resolve));
+      return accepted ? acceptConfirmAction(options) : false;
+    });
     service.clearAll.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
     service.notifications.set([
       {
@@ -130,13 +134,13 @@ describe('Notifications', () => {
     try {
       fixture.detectChanges();
       expect(confirmService.open).toHaveBeenCalledTimes(1);
-      expect(button.disabled).toBe(true);
-      expect(button.querySelector('hlm-spinner')).not.toBeNull();
+      expect(button.disabled).toBe(false);
+      expect(button.querySelector('hlm-spinner')).toBeNull();
       answer(true);
       await Promise.resolve();
       await component.clearAllNotifications();
       expect(service.clearAll).toHaveBeenCalledTimes(1);
-      expect(button.disabled).toBe(true);
+      expect(button.disabled).toBe(false);
     } finally {
       answer(false);
       finish();
@@ -164,7 +168,7 @@ describe('Notifications', () => {
 
     await component.clearAllNotifications();
 
-    expect(errorToast).toHaveBeenCalled();
+    expect(errorToast).not.toHaveBeenCalled();
     expect(component.notificationOpen(), 'a failed delete must not look successful').toBe('open');
     await component.clearAllNotifications();
     expect(service.clearAll).toHaveBeenCalledTimes(2);
@@ -372,6 +376,26 @@ describe('Notifications', () => {
   });
 
   // 图标由使用方自己整组注册（测试不在父级预先提供）：漏注册不会报错，面板里只剩一块空白
+  // 首次加载：通知行骨架占住列表的位置，不在空态图标位放 spinner；加载完再给空态
+  it('shows notification row skeletons on the first load and the empty state afterwards', async () => {
+    (service.loading as WritableSignal<boolean>).set(true);
+    const fixture = TestBed.createComponent(Notifications);
+    fixture.detectChanges();
+    fixture.componentInstance.notificationOpen.set('open');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(document.querySelector('[data-testid="notifications-loading"]')).not.toBeNull();
+    expect(document.querySelector('[data-slot="empty"]')).toBeNull();
+    expect(document.querySelector('hlm-popover-content hlm-spinner')).toBeNull();
+
+    (service.loading as WritableSignal<boolean>).set(false);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(document.querySelector('[data-testid="notifications-loading"]')).toBeNull();
+    expect(document.querySelector('[data-slot="empty"]')).not.toBeNull();
+    fixture.destroy();
+  });
+
   it('registers the type icons it shows', async () => {
     service.getIcon.mockImplementation((type: string) =>
       NotificationService.prototype.getIcon.call(service, type),

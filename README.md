@@ -16,7 +16,7 @@
 两个交付面清晰分离：
 
 - **`framework/`** —— 按能力分组的 `Leistd.*` 组件 + DDD 四层基础类型：AOP、DI、核心原语、连接解析、事件总线、异常、本地化、分布式锁、多租户、对象映射、统一响应、安全、服务间调用、链路追踪、工作单元、审计、通知、实时、授权（含资源实例授权与数据范围）。完整清单见[组件总览](framework/docs/components/README.md)。统一版本、中央包管理（CPM）、Source Link 源码调试，以 NuGet 发布，**每个包内置随版本文档**。
-- **`template/`** —— 基于 `dotnet new` 的全栈项目模板（.NET 10 后端 + Angular 22 前端，DDD 四层），支持 `Identity` / `Standalone` / `Resource` 三种服务形态，可独立选择多租户、通知、业务实时、邮件、操作历史、外部登录与本地化；Resource 还可生成无前端的纯 API。生成的项目通过 NuGet 引用 framework，并自带项目 Skill 与工程规范。
+- **`template/`** —— 基于 `dotnet new` 的全栈项目模板（.NET 10 后端 + Angular 22 前端，DDD 四层），支持 `Identity` / `Standalone` / `Resource` 三种服务形态，可独立选择多租户、通知、业务实时、邮件、操作历史、出站 Webhook、分布式事件、外部登录与本地化；Resource 还可生成无前端的纯 API。生成的项目通过 NuGet 引用 framework，并自带项目 Skill 与工程规范。
 
 ---
 
@@ -109,6 +109,8 @@ dotnet new fullstack-app -n Acme.Shop
 | `--include-email` | `true` | 仅 Identity/Standalone；控制 SMTP、邮箱验证、邮件设置及通知邮件渠道。Resource 不发送邮件 |
 | `--include-operation-records` | `true` | 全部角色；控制内置数据库历史、查询、导出、归档及界面。关闭后仍输出结构化安全记录 |
 | `--include-notifications` | `false` | 全部角色；通知发布、历史、未读数、通知中心、推送及个人偏好，独立于业务实时 |
+| `--include-webhooks` | `false` | 全部角色；出站 Webhook 的订阅管理、签名投递与持久重试、投递日志、手动重发与统计 |
+| `--include-distributed-events` | `false` | 全部角色；事务发件箱、收件箱、拒收恢复、RabbitMQ 与后台管理 |
 | `--include-external-login` | `false` | 仅 Identity/Standalone；GitHub/Google 等第三方身份提供商登录 |
 | `--include-localization` | `false` | 全部角色；后端按 culture 本地化，有前端时同时包含语言资源与运行时切换 |
 | `--ci` | `github` | 全部角色；CI 流水线薄壳：`github` 生成 `.github/workflows/ci.yml`，`gitlab` 生成 `.gitlab-ci.yml`，`none` 不生成。薄壳只准备环境并调用随项目生成的完整回归入口 `template/scripts/verify.ps1`（生成后位于 `scripts/`） |

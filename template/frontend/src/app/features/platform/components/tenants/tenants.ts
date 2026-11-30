@@ -21,21 +21,12 @@ import {
   HlmInputGroupAddon,
   HlmInputGroupInput,
 } from '@spartan-ng/helm/input-group';
+import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { PaginationState } from '@tanstack/angular-table';
-import { firstValueFrom, combineLatest, defer, EMPTY, Subject } from 'rxjs';
-import {
-  catchError,
-  debounceTime,
-  distinctUntilChanged,
-  finalize,
-  startWith,
-  switchMap,
-} from 'rxjs/operators';
+import { Observable, tap, combineLatest, defer, EMPTY, Subject } from 'rxjs';
+import { catchError, debounceTime, finalize, startWith, switchMap } from 'rxjs/operators';
 
-import { TenantDetailDialog } from './widgets/tenant-detail-dialog/tenant-detail-dialog';
-import { TenantEditDialog } from './widgets/tenant-edit-dialog/tenant-edit-dialog';
-import { TenantTable } from './widgets/tenant-table/tenant-table';
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
 import { AuthorizationService } from '../../../../core/services/authorization-service';
@@ -47,7 +38,11 @@ import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
-import { paginationFromQuery, tableStateToQuery } from '../../../../shared/utils/table-query-state';
+import {
+  keywordMatchesQuery,
+  paginationFromQuery,
+  tableStateToQuery,
+} from '../../../../shared/utils/table-query-state';
 import {
   CreateTenantInputDto,
   GetTenantsInputDto,
@@ -55,6 +50,12 @@ import {
   UpdateTenantInputDto,
 } from '../../dtos/tenant.dto';
 import { TenantService } from '../../services/tenant-service';
+import { TenantDetailDialog } from './widgets/tenant-detail-dialog/tenant-detail-dialog';
+import { TenantEditDialog } from './widgets/tenant-edit-dialog/tenant-edit-dialog';
+//#if (TenantWorkspace)
+import { TenantStaffSheet } from './widgets/tenant-staff-sheet/tenant-staff-sheet';
+//#endif
+import { TenantTable } from './widgets/tenant-table/tenant-table';
 
 /** 租户管理页（仅宿主侧可见），列表状态（分页、关键字）落在 URL 查询参数上。 */
 @Component({
@@ -62,11 +63,15 @@ import { TenantService } from '../../services/tenant-service';
   imports: [
     NgIcon,
     HlmButton,
+    HlmSpinner,
     HlmInputGroup,
     HlmInputGroupAddon,
     HlmInputGroupInput,
     ...HlmTooltipImports,
     TenantTable,
+    //#if (TenantWorkspace)
+    TenantStaffSheet,
+    //#endif
     TenantDetailDialog,
     TenantEditDialog,
     //#if (IncludeLocalization)
@@ -78,8 +83,22 @@ import { TenantService } from '../../services/tenant-service';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Tenants {
+  //#if (TenantWorkspace)
+  readonly canStaffAccess = computed(() =>
+    this.authorizationService.has(PERMISSIONS.tenants.staffAccess),
+  );
+  openStaff(tenant: TenantOutputDto): void {
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { staff: tenant.id },
+      queryParamsHandling: 'merge',
+    });
+  }
+
+  //#endif
   readonly activationId = signal<string | null>(null);
   readonly impersonatingId = signal<string | null>(null);
+  // 仅防确认流程重入，不驱动行内禁用或 spinner。
   readonly deletingId = signal<string | null>(null);
 
   private readonly tenantService = inject(TenantService);
@@ -136,8 +155,12 @@ export class Tenants {
 
   constructor() {
     this.searchSubject
-      .pipe(debounceTime(300), distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
-      .subscribe((keyword) => this.updateQuery({ keyword: keyword.trim() || null, page: 1 }, true));
+      .pipe(debounceTime(300), takeUntilDestroyed(this.destroyRef))
+      .subscribe((keyword) => {
+        if (!keywordMatchesQuery(keyword, this.route.snapshot.queryParamMap)) {
+          this.updateQuery({ keyword: keyword.trim() || null, page: 1 }, true);
+        }
+      });
 
     // 搜索框即时值随 URL 回填（前进后退 / 分享链接场景）。
     effect(() => this.searchQuery.set(this.queryParams().get('keyword') ?? ''));
@@ -214,21 +237,20 @@ export class Tenants {
     this.openEdit(tenant);
   }
 
-  onSave(payload: CreateTenantInputDto | UpdateTenantInputDto): void {
+  readonly onSave = (payload: CreateTenantInputDto | UpdateTenantInputDto): Observable<unknown> => {
     const editing = this.editingTenant();
     const request$ = editing
       ? this.tenantService.updateTenant(editing.id, payload as UpdateTenantInputDto)
       : this.tenantService.createTenant(payload as CreateTenantInputDto);
 
-    request$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => {
+    return request$.pipe(
+      tap(() => {
         this.editDialogOpen.set(false);
         this.reload();
         toast.success(this.savedMessage());
-      },
-      error: (error) => toast.error(applicationErrorMessage(error)),
-    });
-  }
+      }),
+    );
+  };
 
   /** 启停切换：停用会阻止该租户用户登录，先确认再提交。 */
   async onToggleActive(tenant: TenantOutputDto): Promise<void> {
@@ -238,6 +260,8 @@ export class Tenants {
     try {
       const nextActive = !tenant.isActive;
       const confirmed = await this.confirmService.open({
+        owner: this.destroyRef,
+        action: () => this.tenantService.setActivation(tenant.id, nextActive),
         header: this.toggleTitle(nextActive),
         message: this.toggleDescription(tenant, nextActive),
         confirmText: this.toggleConfirmLabel(nextActive),
@@ -248,14 +272,8 @@ export class Tenants {
         return;
       }
 
-      try {
-        await firstValueFrom(this.tenantService.setActivation(tenant.id, nextActive));
-
-        this.reload();
-        toast.success(this.toggledMessage(nextActive));
-      } catch (error: unknown) {
-        toast.error(applicationErrorMessage(error));
-      }
+      this.reload();
+      toast.success(this.toggledMessage(nextActive));
     } finally {
       this.activationId.set(null);
     }
@@ -317,6 +335,8 @@ export class Tenants {
 
     try {
       const confirmed = await this.confirmService.open({
+        owner: this.destroyRef,
+        action: () => this.tenantService.deleteTenant(tenant.id),
         header: this.deleteTitle(),
         message: this.deleteDescription(tenant),
         confirmText: this.deleteConfirmLabel(),
@@ -327,14 +347,8 @@ export class Tenants {
         return;
       }
 
-      try {
-        await firstValueFrom(this.tenantService.deleteTenant(tenant.id));
-
-        this.reload();
-        toast.success(this.deletedMessage());
-      } catch (error: unknown) {
-        toast.error(applicationErrorMessage(error));
-      }
+      this.reload();
+      toast.success(this.deletedMessage());
     } finally {
       this.deletingId.set(null);
     }

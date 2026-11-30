@@ -264,6 +264,20 @@ function Assert-GeneratedProject([string]$ProjectRoot) {
     Assert-I18nGate $ProjectRoot
     Assert-ErrorCodeGate $ProjectRoot
     Assert-TestDiagnosticsGate $ProjectRoot
+    Assert-SettingGroupIconGate $ProjectRoot
+}
+
+# 设置分组图标闸门随前端下发（template.json 的 !SpaFrontend 排除项），在裁剪后的产物上跑通：
+# 每个形态的后端分组与前端图标登记都按参数裁剪，模板源码上通过不代表各形态都通过。
+function Assert-SettingGroupIconGate([string]$ProjectRoot) {
+    $gate = Join-Path $ProjectRoot "scripts/check-setting-group-icons.py"
+    $hasFrontend = Test-Path -LiteralPath (Join-Path $ProjectRoot "frontend")
+    if ((Test-Path -LiteralPath $gate) -ne $hasFrontend) {
+        throw "scripts/check-setting-group-icons.py must ship exactly when the SPA frontend is generated (frontend: $hasFrontend)"
+    }
+    if ($hasFrontend) {
+        Invoke-External (Get-Python3Command '运行生成项目的设置分组图标闸门') @($gate) $ProjectRoot
+    }
 }
 
 # 本地化产物与生成源码一一对应，递归核对 scope 文件都已由 postbuild 展平。
@@ -359,6 +373,7 @@ function Assert-VerifySteps([string]$ProjectRoot) {
         if (Test-Path -LiteralPath (Join-Path $ProjectRoot "scripts/$gate.py")) { $expected.Add($gate) }
     }
     $expected.Add('check-test-diagnostics')
+    if (Test-Path -LiteralPath (Join-Path $ProjectRoot 'scripts/check-setting-group-icons.py')) { $expected.Add('check-setting-group-icons') }
     $expected.Add('backend-restore')
     $expected.Add('backend-build')
     $expected.Add('backend-format')
@@ -366,7 +381,9 @@ function Assert-VerifySteps([string]$ProjectRoot) {
         Sort-Object @{ Expression = { $_.BaseName -notlike '*.UnitTests' } }, BaseName |
         ForEach-Object { $expected.Add("backend-test:$($_.BaseName)") }
     if (Test-Path -LiteralPath (Join-Path $ProjectRoot 'frontend')) {
-        foreach ($stage in @('frontend-install', 'frontend-lint', 'frontend-test', 'frontend-build')) { $expected.Add($stage) }
+        $expected.Add('frontend-install')
+        if (Test-Path -LiteralPath (Join-Path $ProjectRoot 'frontend/playwright.config.ts')) { $expected.Add('check-e2e-admission') }
+        foreach ($stage in @('frontend-browser-install', 'frontend-lint', 'frontend-test', 'frontend-build')) { $expected.Add($stage) }
     }
     # 浏览器端到端只随本地身份形态（有登录界面与可预置的账号）下发；纯 API 与 Resource 前端都没有
     $hasE2e = Test-Path -LiteralPath (Join-Path $ProjectRoot 'frontend/playwright.config.ts')
@@ -374,14 +391,23 @@ function Assert-VerifySteps([string]$ProjectRoot) {
     if ($hasE2e -ne $localIdentity) {
         throw "frontend/playwright.config.ts must ship exactly with local identity (local identity: $localIdentity)."
     }
+    if ((Test-Path -LiteralPath (Join-Path $ProjectRoot 'frontend/scripts/check-e2e-admission.mjs')) -ne $hasE2e) {
+        throw 'The E2E admission check must ship exactly with the Playwright project.'
+    }
     if ($hasE2e) { $expected.Add('frontend-e2e') }
     if (($actual -join '|') -cne ($expected -join '|')) {
         throw "scripts/verify.ps1 steps differ from the matrix stages.`n  verify: $($actual -join ', ')`n  matrix: $($expected -join ', ')"
     }
-    $fullOnly = @('frontend-install', 'frontend-test', 'frontend-build', 'frontend-e2e')
+    $fullOnly = @('frontend-install', 'frontend-browser-install', 'frontend-test', 'frontend-build', 'frontend-e2e')
     $expectedFast = @($expected | Where-Object { $_ -notin $fullOnly -and ($_ -notlike 'backend-test:*' -or $_ -like 'backend-test:*.UnitTests') })
     if (($actualFast -join '|') -cne ($expectedFast -join '|')) {
         throw "scripts/verify.ps1 -Fast steps differ from the expected subset.`n  verify: $($actualFast -join ', ')`n  expected: $($expectedFast -join ', ')"
+    }
+    $docsOnly = @(& (Join-Path $ProjectRoot 'scripts/verify.ps1') -List -ChangedPaths 'docs/README.md' |
+        Where-Object { $_ -clike "full`t*" } | ForEach-Object { ($_ -split "`t")[1] })
+    $expectedDocsOnly = @($expected | Where-Object { $_ -clike 'check-*' -and $_ -cne 'check-e2e-admission' })
+    if (($docsOnly -join '|') -cne ($expectedDocsOnly -join '|')) {
+        throw "A documentation-only change must select only static checks: $($docsOnly -join ', ')"
     }
 }
 
@@ -426,6 +452,25 @@ function Assert-ScenarioShape([string]$ProjectRoot, [string]$ProjectName, [hasht
             foreach ($token in @($entry.Value | ForEach-Object { $_.Replace("{name}", $ProjectName) })) {
                 if (-not ($content -and $content.Contains($token))) {
                     throw "Scenario '$($Definition.Name)' file $relativePath is missing required token '$token'"
+                }
+            }
+        }
+    }
+
+    # ForbiddenFileTokens：指定文件不得含指定片段，是 RequiredTokens 的反向。ForbiddenTokens 只扫源码目录的 .cs/.ts，
+    # 词条 JSON 这类文件按路径点名；文件必须存在，否则"没找到片段"什么也证明不了
+    if ($Definition.ForbiddenFileTokens) {
+        foreach ($entry in $Definition.ForbiddenFileTokens.GetEnumerator()) {
+            $relativePath = $entry.Key.Replace("{name}", $ProjectName)
+            $filePath = Join-Path $ProjectRoot $relativePath
+            if (-not (Test-Path -LiteralPath $filePath)) {
+                throw "Scenario '$($Definition.Name)' is missing file for forbidden-token check: $relativePath"
+            }
+
+            $content = Get-Content -LiteralPath $filePath -Raw -Encoding UTF8
+            foreach ($token in @($entry.Value | ForEach-Object { $_.Replace("{name}", $ProjectName) })) {
+                if ($content -and $content.Contains($token)) {
+                    throw "Scenario '$($Definition.Name)' file $relativePath leaks trimmed token '$token'"
                 }
             }
         }
@@ -543,10 +588,20 @@ function Invoke-PureApiContainerSmoke([string]$Scenario, [string]$ApiImage, [str
             '-e', "ConnectionStrings__MigrationTarget=$connection", $MigratorImage, '--apply')
         Invoke-External 'docker' @('run', '--rm', '--entrypoint', '/bin/sh', $ApiImage, '-c',
             'test ! -d /app/wwwroot && ! command -v node')
-        Invoke-External 'docker' @('run', '-d', '--name', $apiContainer, '--network', $network,
+        $apiArguments = @('run', '-d', '--name', $apiContainer, '--network', $network,
             '-p', "127.0.0.1:${port}:8080", '-e', 'ASPNETCORE_ENVIRONMENT=Development',
             '-e', "ConnectionStrings__Default=$connection", '-e', 'ConnectionStrings__Redis=',
-            '-e', 'Authentication__Issuer=https://identity.matrix.test/', $ApiImage)
+            # 不配 Redis 时密钥环要有可写目录：镜像以非 root 运行，内容根下的开发回落目录建不出来
+            '-e', 'DataProtection__KeysPath=/tmp/data-protection-keys',
+            '-e', 'Authentication__Issuer=https://identity.matrix.test/')
+        if ($scenarioMap[$Scenario].Arguments -contains 'Resource') {
+            # Resource 回源 Identity 的机器身份与代表本人写偏好的交换目标在启动期校验；冒烟只探存活，不换令牌
+            $apiArguments += @('-e', 'Leistd__ServiceAuth__ClientId=matrix-resource-worker',
+                '-e', 'Leistd__ServiceAuth__ClientSecret=matrix-resource-worker-secret',
+                '-e', 'Leistd__ServiceClients__Identity__TokenExchange__Audience=matrix-identity-api',
+                '-e', 'Leistd__ServiceClients__Identity__TokenExchange__Scope=matrix-identity-api')
+        }
+        Invoke-External 'docker' ($apiArguments + @($ApiImage))
         $deadline = [DateTimeOffset]::UtcNow.AddSeconds(90)
         $healthy = $false
         while ([DateTimeOffset]::UtcNow -lt $deadline) {
@@ -653,6 +708,9 @@ function Invoke-RuntimeSmoke([string]$ProjectRoot, [string]$Configuration, [stri
     # Resource 的开发配置声明了回源 Identity 的机器身份，启动校验要求凭据齐全；冒烟只探存活，不换令牌
     $startInfo.Environment['Leistd__ServiceAuth__ClientId'] = 'matrix-resource-worker'
     $startInfo.Environment['Leistd__ServiceAuth__ClientSecret'] = 'matrix-resource-worker-secret'
+    # 代表本人写账户偏好的交换目标同样在启动期校验；冒烟不写偏好，给出 Identity API 的标识即可
+    $startInfo.Environment['Leistd__ServiceClients__Identity__TokenExchange__Audience'] = 'matrix-identity-api'
+    $startInfo.Environment['Leistd__ServiceClients__Identity__TokenExchange__Scope'] = 'matrix-identity-api'
 
     $process = [Diagnostics.Process]::new()
     $process.StartInfo = $startInfo
@@ -862,6 +920,10 @@ try {
         Invoke-External "dotnet" $newArguments
         Assert-GeneratedProject $projectRoot
         Assert-ScenarioShape $projectRoot $projectName $definition
+        Invoke-External (Get-Python3Command '校验生成 Compose 结构') @(
+            (Join-Path $repoRoot 'scripts/test-template-generation.py'),
+            '--compose-file', (Join-Path $projectRoot 'deploy/docker-compose.yml'),
+            '--compose-file', (Join-Path $projectRoot 'deploy/docker-compose.dev.yml'))
         # 从模板源码目录安装：标记记录占位的包版本与源提交
         Assert-ScenarioMarker $projectRoot $scenario $projectName '0.0.0-source' ('0' * 40) $generationSdk
         Assert-VerifySteps $projectRoot
