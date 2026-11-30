@@ -13,13 +13,13 @@ internal static class ResourceSignOutMarker
     private static readonly TimeSpan Lifetime = TimeSpan.FromDays(365);
 
     public static void Set(HttpContext context) =>
-        context.Response.Cookies.Append(Name(context), "1", Options(context, DateTimeOffset.UtcNow.Add(Lifetime)));
+        context.Response.Cookies.Append(Name(context), "1", Options(context, Lifetime));
 
     public static bool IsSet(HttpContext context) => context.Request.Cookies.ContainsKey(Name(context));
 
     public static void Clear(HttpContext context)
     {
-        if (IsSet(context)) context.Response.Cookies.Delete(Name(context), Options(context, expires: null));
+        if (IsSet(context)) context.Response.Cookies.Delete(Name(context), Options(context, maxAge: null));
     }
 
     // 命名与安全属性和会话 Cookie 保持一致
@@ -27,14 +27,14 @@ internal static class ResourceSignOutMarker
         ? "CompanyName.ProjectName.SignedOut"
         : "__Host-Http-CompanyName.ProjectName.SignedOut";
 
-    private static CookieOptions Options(HttpContext context, DateTimeOffset? expires) => new()
+    private static CookieOptions Options(HttpContext context, TimeSpan? maxAge) => new()
     {
         Path = "/",
         HttpOnly = true,
         IsEssential = true,
         SameSite = SameSiteMode.Lax,
         Secure = !IsDevelopment(context) || context.Request.IsHttps,
-        Expires = expires
+        MaxAge = maxAge
     };
 
     private static bool IsDevelopment(HttpContext context) =>

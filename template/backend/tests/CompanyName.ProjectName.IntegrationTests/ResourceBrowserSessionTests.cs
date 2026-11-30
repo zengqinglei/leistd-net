@@ -630,8 +630,6 @@ public sealed class ResourceBrowserSessionTests
         using var host = Host(factory, issuer);
         var cookie = await LoginAsync(host, issuer);
         using var browser = Client(host, cookie);
-        var started = DateTimeOffset.UtcNow;
-
         using var logout = await browser.PostAsync("/api/v1/auth/logout", null);
 
         var header = Assert.Single(logout.Headers.GetValues("Set-Cookie"),
@@ -642,7 +640,7 @@ public sealed class ResourceBrowserSessionTests
         Assert.Equal("/", marker.Path.Value);
         Assert.Equal(Microsoft.Net.Http.Headers.SameSiteMode.Lax, marker.SameSite);
         // 浏览器重开后 Identity 的「保持登录」会话可能仍在，标记须撑过它的最长档
-        Assert.True(marker.Expires >= started.AddDays(365).AddMinutes(-1));
+        Assert.Equal(TimeSpan.FromDays(365), marker.MaxAge);
 
         using var otherTab = Client(host, header.Split(';')[0]);
         using var challenge = await otherTab.GetAsync("/api/v1/auth/login?returnUrl=/workspace");
