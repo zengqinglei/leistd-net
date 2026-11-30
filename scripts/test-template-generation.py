@@ -1189,7 +1189,14 @@ def main():
         if output.exists():
             shutil.rmtree(output)
         active_hive = getattr(worker_state, 'hive', hive)
-        result = subprocess.run(['dotnet', 'new', 'fullstack-app', '-n', 'Generation.Probe', '-o', str(output), *cli_arguments(config, values), '--debug:custom-hive', str(active_hive)], capture_output=True, text=True, encoding='utf-8', errors='replace')
+        # 模板引擎在单个进程内偶发争用本线程 hive 的 packages.json（SDK 内部，无外部占用者）：只对这一错误重试
+        for attempt in range(3):
+            result = subprocess.run(['dotnet', 'new', 'fullstack-app', '-n', 'Generation.Probe', '-o', str(output), *cli_arguments(config, values), '--debug:custom-hive', str(active_hive)], capture_output=True, text=True, encoding='utf-8', errors='replace')
+            if not result.returncode or attempt == 2 or 'being used by another process' not in result.stdout + result.stderr:
+                break
+            print(f'{index}: 模板 hive 文件被占用，重试第 {attempt + 1} 次', file=sys.stderr)
+            if output.exists():
+                shutil.rmtree(output)
         if result.returncode:
             diagnose_hive_failure(active_hive)
         assert result.returncode == 0, f'{index}: {result.stdout}\n{result.stderr}'
