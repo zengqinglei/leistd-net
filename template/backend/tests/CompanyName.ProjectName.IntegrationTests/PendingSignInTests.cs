@@ -544,6 +544,56 @@ public sealed class PendingSignInTests(ProjectWebApplicationFactory factory) : I
     }
 
     /// <summary>
+    /// 没有会话（显式退出后的常见情形）或临时 Cookie 已过期时要求重新认证：回登录页也要带上证明，
+    /// 否则登录完成回跳后会再次被要求重新认证，循环回登录页。
+    /// </summary>
+    [Theory]
+    [InlineData("&prompt=login", false)]
+    [InlineData("&max_age=0", false)]
+    [InlineData("&prompt=login", true)]
+    [InlineData("&max_age=0", true)]
+    public async Task Reauthentication_without_a_session_completes_without_looping(string demand, bool expiredPending)
+    {
+        var (host, clock) = CreateHost();
+        using var ownedHost = host;
+        var user = await CreateTwoFactorUserAsync(host, clock, "pending_nosession");
+        var (clientId, _) = await CreatePublicClientsAsync(host);
+        var start = string.Empty;
+        if (expiredPending)
+        {
+            start = await PasswordStepAsync(host, user);
+            clock.Advance(ChallengeLifetime + TimeSpan.FromMinutes(1));
+        }
+
+        using var browser = Browser(host, start);
+        string loginReturn;
+        using (var demanded = await browser.GetCachedAsync(AuthorizationUrl(clientId, demand + "&state=nosession")))
+        {
+            Assert.Equal(HttpStatusCode.Found, demanded.StatusCode);
+            var location = new Uri(browser.BaseAddress!, demanded.Headers.Location!);
+            Assert.Equal("/auth/login", location.AbsolutePath);
+            loginReturn = QueryHelpers.ParseQuery(location.Query)["returnUrl"].ToString();
+            Assert.False(string.IsNullOrEmpty(ProofOf(browser, loginReturn)));
+        }
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        SetCookie(browser, await PasswordStepAsync(host, user));
+        Step(clock);
+        using (var signedIn = await browser.PostAsJsonAsync(ContextUrl, new { Code = Code(user.Secret, clock) }))
+        {
+            Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+            SetCookie(browser, SessionCookieOf(signedIn));
+        }
+
+        using var authorized = await browser.GetAsync(loginReturn);
+        Assert.Equal(HttpStatusCode.Found, authorized.StatusCode);
+        Assert.StartsWith(Callback, authorized.Headers.Location!.AbsoluteUri);
+        var query = QueryHelpers.ParseQuery(authorized.Headers.Location.Query);
+        Assert.True(query.ContainsKey("code"));
+        Assert.Equal("nosession", query["state"].ToString());
+    }
+
+    /// <summary>
     /// 只有临时身份时完成协议退出：待完成登录随之结束，临时 Cookie 删掉，旧挑战接不回第二步；票据已过期的同样删掉。
     /// </summary>
     [Theory]
