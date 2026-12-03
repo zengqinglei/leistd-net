@@ -11,7 +11,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { FormValueControl } from '@angular/forms/signals';
-import { BrnFieldA11yService, BrnFieldControl, provideBrnLabelable } from '@spartan-ng/brain/field';
+import { BrnFieldControl, provideBrnLabelable } from '@spartan-ng/brain/field';
 import { BrnInputOtp, BrnInputOtpInput } from '@spartan-ng/brain/input-otp';
 import {
   HlmInputOtpGroup,
@@ -26,7 +26,7 @@ const CODE_LENGTH = 6;
  * 粘贴与键入只保留数字。标签须以 `for` 关联内部输入框（`inputId`），宿主上的 aria-label 读不到；
  * 页面已有可见 `<label for>` 时不传 `label`。
  *
- * 原生输入框通过官方指令接入，在模板上关联错误与说明；拒绝验证码时，读屏能读到无效状态和错误。
+ * 原生输入框通过官方指令接入：无效态与说明 id 交给指令输入，由 Brain 写到输入框并合并所在 Field 登记的说明与错误。
  */
 @Component({
   selector: 'app-otp-code-input',
@@ -56,8 +56,8 @@ const CODE_LENGTH = 6;
         inputMode="numeric"
         [spellcheck]="false"
         autocapitalize="off"
-        [attr.aria-invalid]="displayInvalid() ? 'true' : null"
-        [attr.aria-describedby]="descriptionIds()"
+        [aria-invalid]="displayInvalid()"
+        [aria-describedby]="describedBy()"
       />
       <div hlmInputOtpGroup>
         <hlm-input-otp-slot index="0" [forceInvalid]="displayInvalid()" />
@@ -79,7 +79,6 @@ export class OtpCodeInput implements FormValueControl<string> {
   protected readonly displayInvalid = computed(
     () => this.fieldControl.spartanInvalid() ?? this.invalid(),
   );
-  private readonly fieldA11y = inject(BrnFieldA11yService, { optional: true });
   readonly touch = output<void>();
 
   /** 内部输入框的 id，供 `<label for>` 关联。 */
@@ -91,7 +90,7 @@ export class OtpCodeInput implements FormValueControl<string> {
   readonly disabled = input(false);
   /** 验证码被拒：内部输入框带 `aria-invalid`，各格显示错误样式。 */
   readonly invalid = input(false);
-  /** 说明与错误元素的 id（空格分隔），写到内部输入框的 `aria-describedby`。 */
+  /** 说明与错误元素的 id（空格分隔），按顺序排在 Field 登记的 id 之前写到内部输入框的 `aria-describedby`。 */
   readonly describedBy = input<string | null>(null);
   /** 当前值，只含数字。 */
   readonly value = model('');
@@ -112,17 +111,6 @@ export class OtpCodeInput implements FormValueControl<string> {
       });
     });
   }
-
-  protected readonly descriptionIds = computed(
-    () =>
-      [
-        ...new Set(
-          [this.describedBy(), this.fieldA11y?.describedBy()]
-            .flatMap((ids) => (ids ?? '').split(/\s+/))
-            .filter(Boolean),
-        ),
-      ].join(' ') || null,
-  );
 
   /** 把焦点放进内部输入框（切换方式或输错清空后请本人重输时用）。 */
   focus(): void {

@@ -549,8 +549,8 @@ export class SettingSection {
   }
 
   /**
-   * 开关的 aria-describedby：`hlm-switch` 不会自动关联所在字段的描述与错误（输入框与下拉的触发器经
-   * Helm 的字段关联自动带上），要显式传入本行描述，有字段错误时再加上它。
+   * 开关的 aria-describedby：设置行不在 Field 里，没有可自动关联的登记，要显式传入本行描述，
+   * 有字段错误时再加上它；自定义控件经 `context.describedBy` 用同一组 id。
    */
   protected switchDescribedByOf(setting: SettingOutputDto, scope: SettingScope): string {
     const description = this.descriptionIdOf(setting);
