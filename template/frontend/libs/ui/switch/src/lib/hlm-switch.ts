@@ -5,13 +5,11 @@ import {
   Component,
   computed,
   forwardRef,
-  inject,
   input,
   linkedSignal,
   output,
 } from '@angular/core';
 import { type ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
-import { BrnFieldA11yService } from '@spartan-ng/brain/field';
 import type { ChangeFn, TouchFn } from '@spartan-ng/brain/forms';
 import { BrnSwitch, type BrnSwitchSize } from '@spartan-ng/brain/switch';
 import { hlm } from '@spartan-ng/helm/utils';
@@ -47,7 +45,7 @@ export const HLM_SWITCH_VALUE_ACCESSOR = {
       [forceInvalid]="forceInvalid()"
       [aria-label]="ariaLabel()"
       [aria-labelledby]="ariaLabelledby()"
-      [aria-describedby]="_describedBy()"
+      [aria-describedby]="ariaDescribedby()"
       (checkedChange)="handleChange($event)"
       (touched)="_onTouched?.()"
     >
@@ -56,17 +54,6 @@ export const HLM_SWITCH_VALUE_ACCESSOR = {
   `,
 })
 export class HlmSwitch implements ControlValueAccessor {
-  private readonly _fieldA11y = inject(BrnFieldA11yService, { optional: true });
-  protected readonly _describedBy = computed(
-    () =>
-      [
-        ...new Set(
-          [this.ariaDescribedby(), this._fieldA11y?.describedBy()]
-            .flatMap((ids) => (ids ?? '').split(/\s+/))
-            .filter(Boolean),
-        ),
-      ].join(' ') || null,
-  );
   public readonly userClass = input<ClassValue>('', { alias: 'class' });
   protected readonly _computedClass = computed(() =>
     hlm(
