@@ -69,21 +69,54 @@ public sealed class RemoteTenantConnectionStoreRegistrationTests
         Assert.Contains("exactly one authoritative source", error.Message, StringComparison.Ordinal);
     }
 
-    // 消息里的键名要与实际绑定的配置节一致，照着它补配置才能起来
+    // 基址可由启动后才推进的配置源提供：启动不拦，回源时报错；消息里的键名要与实际绑定的配置节一致
     [Theory]
     [InlineData("Identity", null, "Leistd:ServiceClients:Identity:BaseAddress")]
     [InlineData("Control", null, "Leistd:ServiceClients:Control:BaseAddress")]
     [InlineData("Identity", "Tenancy:ControlPlane", "Tenancy:ControlPlane:BaseAddress")]
-    public void Missing_base_address_names_the_actual_configuration_key(string serviceName, string? configSectionPath, string expectedKey)
+    public async Task Missing_base_address_fails_on_lookup_with_the_actual_configuration_key(
+        string serviceName, string? configSectionPath, string expectedKey)
     {
         using var provider = Base()
             .AddRemoteTenantConnectionStore(serviceName, configSectionPath: configSectionPath).Services
             .BuildServiceProvider();
 
-        var failure = Assert.Throws<OptionsValidationException>(
-            () => provider.GetRequiredService<IOptions<RemoteTenantConnectionClientOptions>>().Value);
+        Assert.Null(provider.GetRequiredService<IOptions<RemoteTenantConnectionClientOptions>>().Value.BaseAddress);
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => provider.GetRequiredService<ITenantConnectionConfigurationStore>().FindAsync(Guid.NewGuid(), "Default"));
 
-        Assert.StartsWith(expectedKey, Assert.Single(failure.Failures), StringComparison.Ordinal);
+        Assert.StartsWith(expectedKey, failure.Message, StringComparison.Ordinal);
+    }
+
+    // 迁移程序先解析迁移目标提供器，迁完宿主库后才推进设置（如控制面地址）：枚举时要按当时的地址回源
+    [Fact]
+    public async Task A_resolved_migration_target_provider_uses_the_address_configured_afterwards()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        var controlPlane = new RecordingControlPlane();
+        var services = new ServiceCollection().AddLogging().AddSingleton<IConfiguration>(configuration);
+        services.AddRemoteTenantConnectionResolution();
+        services.AddRemoteTenantConnectionStore("Identity").ConfigurePrimaryHttpMessageHandler(() => controlPlane);
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var targets = scope.ServiceProvider.GetRequiredService<ITenantMigrationTargetProvider>();
+
+        configuration["Leistd:ServiceClients:Identity:BaseAddress"] = "https://identity.test";
+        configuration.Reload();
+        await Assert.ThrowsAnyAsync<Exception>(() => targets.GetDedicatedTargetsAsync("Default"));
+
+        Assert.Equal("identity.test", controlPlane.LastRequest?.Host);
+    }
+
+    private sealed class RecordingControlPlane : HttpMessageHandler
+    {
+        public Uri? LastRequest { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            LastRequest = request.RequestUri;
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable) { RequestMessage = request });
+        }
     }
 
     [Fact]

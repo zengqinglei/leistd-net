@@ -39,7 +39,7 @@ builder.Services.AddRefitServiceClient<IBillingApi, BillingOptions>("Billing")
 builder.Services.AddUserAccessTokenAccessor("OpenIddict.Validation.AspNetCore");
 ```
 
-客户端与认证入口统一先绑定配置，再应用可选委托 `configure`，并可用 `configSectionPath` 指定其他路径：`AddServiceClient` / `AddRefitServiceClient` 默认绑定 Leistd:ServiceClients:{serviceName}；`AddServiceAuthentication` 默认绑定 Leistd:ServiceAuth；`AddClientCredentials` 的默认路径由 builder.Name 派生为 Leistd:ServiceClients:{Name}；`AddTokenExchange` 派生为 Leistd:ServiceClients:{Name}:TokenExchange。认证选项在启动时验证，消息按实际路径报键。
+客户端与认证入口统一先绑定配置，再应用可选委托 `configure`，并可用 `configSectionPath` 指定其他路径：`AddServiceClient` / `AddRefitServiceClient` 默认绑定 Leistd:ServiceClients:{serviceName}；`AddServiceAuthentication` 默认绑定 Leistd:ServiceAuth；`AddClientCredentials` 的默认路径由 builder.Name 派生为 Leistd:ServiceClients:{Name}；`AddTokenExchange` 派生为 Leistd:ServiceClients:{Name}:TokenExchange。认证选项的签发者在启动时验证；客户端凭据在取令牌时验证，可由启动后才推进的配置源（如宿主级设置）提供。两处消息都按实际路径报键。
 
 重复调用的契约：
 
@@ -186,8 +186,8 @@ builder.Services.AddTransient<IdentityCheckAuthHandler>();
 
 | 配置节 | 属性 | 说明 |
 | --- | --- | --- |
-| Leistd:ServiceAuth | Authority、ClientId、ClientSecret | 绝对签发者 URI、工作负载 ID、密钥，启动必填 |
-| Leistd:ServiceClients:{Name} | BaseAddress | 可由宿主通过 HttpClient 构建器设置；没有地址时调用失败 |
+| Leistd:ServiceAuth | Authority、ClientId、ClientSecret | 绝对签发者 URI（启动必填）、工作负载 ID、密钥（取令牌时必填）；按 `IOptionsMonitor` 读取，配置变化后下一次取令牌即用新值 |
+| Leistd:ServiceClients:{Name} | BaseAddress | 可由宿主通过 HttpClient 构建器设置；每次新建客户端读当前值，配置变化后新建的客户端即用新地址；没有地址时调用失败 |
 | Leistd:ServiceClients:{Name} | ForwardCorrelationId | 是否向该服务转发关联标识，默认 `true`；首次读取后固定（`IOptions`），配置重载不生效 |
 | Leistd:ServiceClients:{Name} | Scope | 机器范围（空格分隔） |
 | Leistd:ServiceClients:{Name}:TokenExchange | Audience、Scope | 用户委托目标，两者必填 |
@@ -206,7 +206,9 @@ builder.Services.AddTransient<IdentityCheckAuthHandler>();
 
 ## 注意事项
 
-- ClientSecret 由密钥管理或环境变量注入，不进入源码或已提交配置。
+- ClientSecret 由密钥管理、环境变量或机密设置提供，不进入源码或已提交配置；放在哪个配置源由宿主决定。
+- 运行期换凭据：缓存键含签发者与 ClientId，换 ClientId 后立即取新令牌；只换密钥时已缓存的令牌用到过期为止。
+  被类型化客户端以外的单例长期持有的 `HttpClient` 不会跟上新的基址。
 - 用户委托必须提供已验证的用户访问令牌，仅有会话身份不足以构成证明。
 - 机器范围按命名客户端配置，令牌端点由签发者发现文档提供。
 - 机器认证不自动传递环境租户；租户业务端点以路由或请求参数显式接收租户，并自行校验调用权限与租户有效性。

@@ -7,7 +7,8 @@ namespace Leistd.Settings.Hosting.Options;
 /// <para>设置有值时，它绑定的每个配置键都写成这个值；没有值的设置不出现在配置源里，自然回落到部署配置。
 /// 被绑定的设置必须已定义且是进程级（<c>SettingScopes.Host</c>），否则首次访问定义时抛出。</para>
 /// <para>同一设置名重复绑定时，设置名、按顺序的配置键、兜底值与选项类型全部相同即视为同一登记、不重复生效；
-/// 任一项不同（只换兜底值或只换键的顺序也算）在绑定时抛出 <see cref="InvalidOperationException"/>，消息列出两处登记。</para>
+/// 任一项不同（只换兜底值或只换键的顺序也算）在绑定时抛出 <see cref="InvalidOperationException"/>，消息列出两处登记。
+/// 不同设置名绑定到同一配置键（不分大小写）同样在绑定时抛出：多个宿主共用一个库时，按宿主各定义一个设置名，各自绑定。</para>
 /// <para>被绑定设置的代码默认值由组件改写成<b>部署基线</b>（部署配置里这些键的值），清除设置即回到部署配置。
 /// 基线按定义的值元数据归一（布尔小写、候选值取定义里的写法），认不出时用兜底值；机密设置没有默认值。</para>
 /// </remarks>
@@ -35,6 +36,15 @@ public sealed class HostSettingBindingBuilder
         }
 
         var binding = new HostSettingBinding(settingName, keys, fallback, optionsType);
+        // 配置键不分大小写：两个设置写同一个键时后应用的静默覆盖前者
+        if (_bindings.Find(existing => existing.SettingName != settingName
+                && existing.ConfigurationKeys.Intersect(keys, StringComparer.OrdinalIgnoreCase).Any()) is { } conflicting)
+        {
+            throw new InvalidOperationException(
+                $"Host setting '{settingName}' cannot be bound to {binding.Describe()}: host setting '{conflicting.SettingName}' "
+                + $"already binds an overlapping key ({conflicting.Describe()}).");
+        }
+
         if (_bindings.Find(existing => existing.SettingName == settingName) is not { } registered)
         {
             _bindings.Add(binding);

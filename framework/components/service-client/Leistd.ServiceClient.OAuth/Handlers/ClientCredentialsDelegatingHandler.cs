@@ -8,7 +8,8 @@ using static OpenIddict.Client.OpenIddictClientModels;
 namespace Leistd.ServiceClient.OAuth.Handlers;
 
 internal sealed class ClientCredentialsDelegatingHandler(string name, OpenIddictClientService client, TokenCache cache,
-    IOptions<ServiceAuthenticationOptions> identity, IOptionsMonitor<ClientCredentialsOptions> options) : DelegatingHandler
+    IOptionsMonitor<ServiceAuthenticationOptions> identity, ServiceAuthenticationOptionsValidator validator,
+    IOptionsMonitor<ClientCredentialsOptions> options) : DelegatingHandler
 {
     // 机器令牌复用时间较长，提前 60 秒为网络传输和时钟差留余量。
     private static readonly TimeSpan ExpirationBuffer = TimeSpan.FromSeconds(60);
@@ -17,7 +18,9 @@ internal sealed class ClientCredentialsDelegatingHandler(string name, OpenIddict
     {
         if (request.Headers.Authorization is not null) return await base.SendAsync(request, cancellationToken);
         var value = options.Get(name);
-        var key = TokenCache.Key(identity.Value.Authority, identity.Value.ClientId, name, "machine", value.Scope);
+        var current = identity.CurrentValue;
+        validator.EnsureCredentials(current);
+        var key = TokenCache.Key(current.Authority, current.ClientId, name, "machine", value.Scope);
         async ValueTask<TokenCache.Token> Fetch(CancellationToken ct)
         {
             var result = await client.AuthenticateWithClientCredentialsAsync(new ClientCredentialsAuthenticationRequest

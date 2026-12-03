@@ -180,6 +180,27 @@ public sealed class HostSettingsTests : IDisposable
         }
     }
 
+    // 一次性宿主（迁移程序）不调用 StartAsync：经公开入口立即推进，之后首次读取的选项即是设置值
+    [Fact]
+    public async Task A_one_shot_host_applies_stored_values_without_starting()
+    {
+        _store.Host["Demo.Level"] = "Debug";
+
+        await _host.ApplyHostSettingsAsync();
+
+        Assert.Equal("Debug", _host.Services.GetRequiredService<IOptions<DemoOptions>>().Value.Level);
+    }
+
+    [Fact]
+    public async Task Applying_without_attaching_the_configuration_source_fails()
+    {
+        using var host = Build(attach: false);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => host.ApplyHostSettingsAsync());
+
+        Assert.Contains("UseHostSettings()", error.Message);
+    }
+
     [Fact]
     public void Refresh_runs_on_every_instance()
     {

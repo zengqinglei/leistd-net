@@ -21,7 +21,8 @@ public static class DependencyInjection
     /// <c>DatabaseDirectoryCacheLifetime</c>（默认 30 秒，大于 0、不超过 1 小时，越界启动失败），同键并发回源合并；不可达时按 <c>TenantRouteCacheOptions.MaxStaleness</c> 回落最后确认值并以 30 秒节流，明确拒绝作废旧值；
     /// 为此注册 <c>IMemoryCache</c>。</para>
     /// <para>先绑定 <paramref name="configSectionPath"/>（默认 <c>Leistd:ServiceClients:{serviceName}</c>），再应用
-    /// <paramref name="configure"/>；<c>BaseAddress</c> 缺失或不是绝对地址时启动失败并报出实际键名。</para>
+    /// <paramref name="configure"/>；已填写的 <c>BaseAddress</c> 须为绝对地址，启动时校验；缺失时在首次回源时失败，都报出实际键名。
+    /// 地址可由启动后才推进的配置源提供，每次回源按当前值建立客户端。</para>
     /// <para>返回的构建器上由宿主决定鉴权方式（如 client credentials）与弹性策略；控制面按名字下发已解密的连接串，
     /// 本服务不持有控制面的密钥环。</para>
     /// </remarks>
@@ -91,5 +92,4 @@ public static class DependencyInjection
         return builder;
     }
 
-    private sealed record RemoteStoreRegistration(string ServiceName, string ConfigSectionPath);
 }

@@ -121,4 +121,23 @@ public static class DependencyInjection
         configuration.Add(new HostSettingsConfigurationSource(provider));
         return host;
     }
+
+    /// <summary>立即把库里的宿主级设置推进配置，供不调用 <c>StartAsync</c> 的一次性宿主（如迁移程序）使用。</summary>
+    /// <remarks>
+    /// 须先 <see cref="UseHostSettings{THost}"/>。规则与启动时那次相同（机密设置解密、绑定的选项整组校验），但读取失败照常抛给调用方，
+    /// 由一次性宿主决定是否继续。选项在首次读取时才计算：在这之前读过的 <c>IOptions&lt;T&gt;</c> 保持旧值。
+    /// </remarks>
+    /// <param name="host">已构建的宿主。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    public static async Task ApplyHostSettingsAsync(this IHost host, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        if (host.Services.GetService<HostSettingsConfigurationProvider>() is not { IsAttached: true })
+        {
+            throw new InvalidOperationException("Call AddHostSettings() and UseHostSettings() before ApplyHostSettingsAsync().");
+        }
+
+        await using var scope = host.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<HostSettingApplier>().ApplyAsync(cancellationToken);
+    }
 }

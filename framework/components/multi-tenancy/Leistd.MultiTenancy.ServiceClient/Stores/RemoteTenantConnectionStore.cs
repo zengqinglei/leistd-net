@@ -15,7 +15,8 @@ namespace Leistd.MultiTenancy.ServiceClient.Stores;
 // 不把“路由不对”或“控制面不可达”表现成“租户不存在”。
 internal sealed class RemoteTenantConnectionStore(
     HttpClient httpClient,
-    IOptions<RemoteTenantConnectionClientOptions> options)
+    IOptions<RemoteTenantConnectionClientOptions> options,
+    RemoteStoreRegistration registration)
     : ITenantConnectionConfigurationStore, ITenantDatabaseDirectory
 {
     public async Task<TenantConnectionLookupResult?> FindAsync(
@@ -92,5 +93,10 @@ internal sealed class RemoteTenantConnectionStore(
             [.. remote.FailedTenants.Select(x => new TenantDatabaseFailure(x.TenantId, x.Reason))]);
     }
 
-    private string Prefix => "/" + options.Value.RoutePrefix.Trim('/');
+    // 每次回源都经过这里：基址可由启动后才推进的配置源提供，没有时按实际键名报错，不发出相对地址请求
+    private string Prefix => httpClient.BaseAddress is null
+        ? throw new InvalidOperationException(
+            $"{registration.ConfigSectionPath}:{nameof(RemoteTenantConnectionClientOptions.BaseAddress)} is required by the remote " +
+            "tenant connection store and must be an absolute URI of the control plane.")
+        : "/" + options.Value.RoutePrefix.Trim('/');
 }

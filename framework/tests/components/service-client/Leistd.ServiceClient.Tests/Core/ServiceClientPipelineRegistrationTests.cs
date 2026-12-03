@@ -22,6 +22,28 @@ public sealed class ServiceClientPipelineRegistrationTests
         return services;
     }
 
+    // 基址可由运行期配置源修改：之后新建的客户端用新地址，不必重启
+    [Fact]
+    public void A_base_address_changed_at_runtime_applies_to_clients_created_afterwards()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Upstream:BaseAddress"] = "https://first.test" })
+            .Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(configuration);
+        services.AddOptions<ServiceClientOptions>().BindConfiguration("Upstream");
+        services.AddHttpClient("upstream").AddServiceClientPipeline<ServiceClientOptions>("upstream");
+        using var provider = services.BuildServiceProvider();
+        var factory = provider.GetRequiredService<IHttpClientFactory>();
+        Assert.Equal(new Uri("https://first.test/"), factory.CreateClient("upstream").BaseAddress);
+
+        configuration["Upstream:BaseAddress"] = "https://second.test";
+        configuration.Reload();
+
+        Assert.Equal(new Uri("https://second.test/"), factory.CreateClient("upstream").BaseAddress);
+    }
+
     [Fact]
     public void Repeating_the_pipeline_on_one_client_keeps_one_handler_of_each_kind()
     {

@@ -165,9 +165,10 @@ public static class DependencyInjection
         // MapDefaultException 按类型 TryAdd，幂等；宿主的 MapException<ServiceClientException> 覆盖它，与调用顺序无关。
         builder.Services.Configure<GlobalExceptionOptions>(ServiceClientExceptionMappings.Configure);
 
+        // 每次创建客户端读当前值：基址可由运行期配置源修改，之后新建的客户端即用新地址
         builder.ConfigureHttpClient((provider, client) =>
         {
-            var options = provider.GetRequiredService<IOptions<TOptions>>().Value;
+            var options = provider.GetRequiredService<IOptionsMonitor<TOptions>>().CurrentValue;
             if (!string.IsNullOrEmpty(options.BaseAddress))
             {
                 var baseAddress = options.BaseAddress.EndsWith('/')
@@ -184,7 +185,7 @@ public static class DependencyInjection
         builder.AddHttpMessageHandler(() => new TransportFailureHandler());
 
         // 可选组件未注册或该客户端关闭转发时使用直通处理器，保持宿主显式组合与管道结构稳定。
-        // 与基址一样读 IOptions：同一命名客户端在进程内行为一致。
+        // 读 IOptions：处理器随管道缓存，同一命名客户端在进程内行为一致。
         builder.AddHttpMessageHandler(provider =>
             provider.GetRequiredService<IOptions<TOptions>>().Value.ForwardCorrelationId &&
             provider.GetService<ICorrelationIdProvider>() is { } correlationIdProvider
