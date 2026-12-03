@@ -94,9 +94,9 @@ app.UseHostSettings();   // 构建之后挂配置源，漏了启动失败
 
 ```csharp
 var host = builder.Build().UseHostSettings();
-await MigrateHostDatabaseAsync(host);
+// 先迁移宿主库，设置表可读
 await host.ApplyHostSettingsAsync();   // 读取失败照常抛出；选项校验不过时整组不生效、记 4202
-await MigrateTenantDatabasesAsync(host);
+// 再按推进后的设置迁移租户库
 ```
 
 ## 使用
