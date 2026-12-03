@@ -549,8 +549,8 @@ export class SettingSection {
   }
 
   /**
-   * 开关的 aria-describedby：设置行不在 Field 里，没有可自动关联的登记，要显式传入本行描述，
-   * 有字段错误时再加上它；自定义控件经 `context.describedBy` 用同一组 id。
+   * 本行描述与字段错误的 id：自定义控件经 `context.describedBy` 取用；开关也显式传入，
+   * 与所在 Field 自动登记的 id 重复时由 Brain 去重。
    */
   protected switchDescribedByOf(setting: SettingOutputDto, scope: SettingScope): string {
     const description = this.descriptionIdOf(setting);
