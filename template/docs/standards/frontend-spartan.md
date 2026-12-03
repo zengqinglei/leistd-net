@@ -8,6 +8,7 @@
 - **风格**：`components.json` 的 `style` 为 `vega`。结构与间距只用 Vega，不照搬其他风格示例；字号、颜色等有意调整须在本文登记理由。
 - **先用样式表，再改组件**：能用语义 token 或 `frontend/src/styles.css` 里按 `data-slot`、状态属性写的规则实现的调整，不改 helm。由样式表承担的调整以 `styles.css` 及其注释为准。每条覆盖的注释写依据：按 Vega 算出的数值或上游缺陷，不写沿用某风格时期。只有样式表区分不了（按尺寸档位改高度）、要新增变体或改组件模板时才改 helm，并在下表登记。
 - 样式表登记：dialog/sheet 标题统一 16px 以区分 14px 正文；分段控件（ToggleGroup 默认变体）借用 Tabs 的灰轨道与浮起当前项，保留切换按钮组语义；失败字段只标控件边框和错误文案，标签保留正文色；侧栏当前项描边区分同色悬停；`@theme` 定义 `--font-mono`（Geist Mono），预设留给应用定义，缺省时落回正文字体。实现以 `styles.css` 为准。
+- 日期范围选择器在 `app.config.ts` 用官方 `provideHlmDateRangePickerConfig` 设为单月（上游 1.11.2 起默认两个月）：模板的时间筛选结束日都不晚于今天，第二个月多为不可选日期，手机上两个月竖叠要在弹层内滚动；需要并排多月的位置单独传 `numberOfMonths`。
 - Sheet 关闭文案由调用处通过官方 `closeLabel` 传入；工作区导航与设置外壳读取共享读屏词条。
 - 覆盖 helm 带变体前缀的默认类时写同一前缀，并覆盖到同前缀的每一项，否则被属性选择器压住、`cn` 也不合并：Sheet 默认 `data-[side=right]:w-3/4 data-[side=right]:sm:max-w-sm`，官方示例 `w-[400px] sm:w-[540px] sm:max-w-none` 不生效；应写 `data-[side=right]:w-[400px] data-[side=right]:sm:w-[540px] data-[side=right]:sm:max-w-none`。
 - **已定制的 helm 组件**（升级时逐个对照上游手动合入）：
@@ -24,8 +25,6 @@
 | `select`（`hlm-select-item`） | 拦下选项上的 `mouseenter`（目标上的捕获监听先于 Brain），指针真实移动（`pointermove`，触屏除外）且该项尚非活动项时再补发给 Brain | 与 `dropdown-menu` 同因：键盘打开后列表滚到当前值，选项移到静止光标下只触发 `mouseenter`，活动项被换成光标下那一项，方向键与 Enter 从错的项起步；上游修复后撤除 |
 | `dialog`（`hlm-dialog-content`）、`sidebar`（`hlm-sidebar-trigger`）、`utils`（新增 `hlm-a11y-labels.token.ts` 并从 `utils` 入口导出） | 弹窗内边距 `--dialog-padding` 同供滚动正文；关闭按钮与侧栏开关的读屏名改读 `injectHlmA11yLabels()`；`hlm-dialog-content` 的 `closeLabel`、`hlm-sidebar-trigger` 的 `srOnlyText` 未传时取令牌 | 上游缺省英文；共享令牌统一缺省译文，显式输入仍可覆盖。多语言项目用 `provideHlmA11yLabels` 接上随语言切换的词条，升级时保留 |
 | `command`（`hlm-command`、`hlm-command-input`） | 根捕获阶段忽略 isComposing/keyCode 229 的 Enter；内部 input 转发 ariaLabel，缺省使用 placeholder | Brain 根回车未判断组字；命令输入须有稳定可访问名 |
-| `input-otp`（`hlm-input-otp.ts`） | 内部输入框按 `spartanInvalid` 写 `aria-invalid`，并经 `brnFieldControlDescribedBy` 关联 Field 描述 | 读屏焦点落在内部输入框上，上游 helm 不给它写无效态、也不关联 Field 描述，看得见的说明与报错读屏读不到。[spartan#1909](https://github.com/spartan-ng/spartan/issues/1909) 修复后撤除 |
-| `checkbox`（`hlm-checkbox.ts`）、`switch`（`hlm-switch.ts`） | 转发 Field 描述：内部控件的 `aria-describedby` 合并显式输入与 Field 登记的说明、错误 id | 上游只转发显式输入，Field 的说明与错误关联不到真正获得焦点的控件。[spartan#1910](https://github.com/spartan-ng/spartan/issues/1910) 修复后撤除 |
 | `combobox`（`hlm-combobox-trigger.ts`）、`select`（`hlm-select-trigger.ts`）、`date-picker`（`hlm-date-picker-trigger.ts`） | 宿主加 `class: 'contents'`；宿主上不写 display 类，会盖过它 | class 转交内部按钮，静态 `class` 却仍留在行内宿主上，底色、内边距画两遍；同上游 checkbox/switch。[spartan#1900](https://github.com/spartan-ng/spartan/issues/1900) 修复后撤除 |
 
 登记有上游差异的组件及其全部改动；无差异不登记。升级、评审须逐项核对源码。

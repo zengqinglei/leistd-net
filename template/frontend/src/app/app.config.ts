@@ -21,6 +21,7 @@ import {
 import { provideTransloco } from '@jsverse/transloco';
 //#endif
 import { provideErrorStateMatcher } from '@spartan-ng/brain/forms';
+import { provideHlmDateRangePickerConfig } from '@spartan-ng/helm/date-picker';
 import { provideHlmSidebarConfig } from '@spartan-ng/helm/sidebar';
 import { provideSpartanHlm } from '@spartan-ng/helm/utils';
 
@@ -60,6 +61,8 @@ export const appConfig: ApplicationConfig = {
     provideErrorStateMatcher(SubmitErrorStateMatcher),
     // 移动端点击侧栏菜单项（导航）后自动收起遮罩侧栏；非导航的下拉触发器单独关闭该行为。
     provideHlmSidebarConfig({ closeMobileSidebarOnMenuButtonClick: true }),
+    // 时间筛选都只回看到今天：上游默认并排两个月，第二个月多为不可选的未来日期，手机上竖叠还要在弹层内滚动
+    provideHlmDateRangePickerConfig({ numberOfMonths: 1 }),
     provideBrowserGlobalErrorListeners(),
     { provide: ErrorHandler, useClass: GlobalErrorHandler },
     provideRouter(routes, ...routerFeatures),
