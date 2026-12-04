@@ -131,9 +131,14 @@ describe('TwoFactorRequired', () => {
 
   // 授权请求要求多因素而送来登记的会话不受组织强制：不说组织要求，只说明这次操作需要
   it('tells only a restricted session that the organization requires two-factor authentication', async () => {
+    //#if (IncludeLocalization)
+    // 单测词条为空、文案回落成键名
+    expect(description()).toBe('account.twoFactorRequired.actionDescription');
+    //#else
     expect(description()).toBe(
       'This action requires two-factor authentication. Turn on a verification method first.',
     );
+    //#endif
 
     fixture.destroy();
     auth.currentUser = () => ({
@@ -144,9 +149,13 @@ describe('TwoFactorRequired', () => {
     fixture = TestBed.createComponent(TwoFactorRequired);
     await fixture.whenStable();
 
+    //#if (IncludeLocalization)
+    expect(description()).toBe('account.twoFactorRequired.description');
+    //#else
     expect(description()).toBe(
       'Your organization requires two-factor authentication. Set it up to continue.',
     );
+    //#endif
   });
 
   it('starts at the setup step and cannot be cancelled', () => {

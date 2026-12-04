@@ -211,13 +211,13 @@ if (context.FindStepUpChallenge(authorizeResult) is { } challenge)
         await context.ChallengeStepUpAsync(challenge);   // 401，WWW-Authenticate 按 RFC 9470
         return;
     }
-    throw new BusinessException(challenge.ErrorCode);   // 浏览器会话：403 加 Security:StepUpRequired
+    // 浏览器会话：按宿主的异常处理写出 403，错误码为 challenge.ErrorCode（Security:StepUpRequired）
 }
 ```
 
 - `FindStepUpChallenge` 只在未满足的要求全部是 step-up 时返回挑战参数；同时缺权限、成员被拒或未登录时返回 null，按原规则回应。
 - Bearer 调用方收到 `Bearer error="insufficient_user_authentication", acr_values="…", max_age=…`（[RFC 9470](https://www.rfc-editor.org/rfc/rfc9470.html)）。
-- 浏览器会话的错误码是 `SecurityErrorCodes.StepUpRequired`（`Security:StepUpRequired`）。Security 包不带本地化资源，译文由宿主资源提供。
+- 浏览器会话的错误码是 `SecurityErrorCodes.StepUpRequired`（`Security:StepUpRequired`），默认中英文案随包分发，宿主资源里的同名词条优先。
 
 完成验证的方式（认证中心如何只要第二因子、前端如何用小窗验证后重发）属于宿主与认证中心的约定，不在本组件内。
 

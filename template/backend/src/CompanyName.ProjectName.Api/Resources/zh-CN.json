@@ -202,9 +202,6 @@
     "Security:PasswordToVerifyRequired": "待验证密码不能为空。",
     "Security:PasswordTooLong": "密码长度不能超过 {MaximumLength} 个字符。",
     "Security:PasswordTooShort": "密码长度至少 {MinimumLength} 个字符。",
-//#if (RemoteTokenAuth)
-    "Security:StepUpRequired": "请先确认是你本人再继续。",
-//#endif
     "SecurityAlert:EmailChanged:Content": "如果不是你本人操作，请立即联系管理员。",
     "SecurityAlert:EmailChanged:OldAddressContent": "你账号的邮箱已换成另一个地址。如果不是你本人操作，请立即联系管理员。",
     "SecurityAlert:EmailChanged:OldAddressTitle": "此邮箱已不再是你账号的邮箱",

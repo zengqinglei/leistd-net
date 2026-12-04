@@ -6,7 +6,7 @@ status: 进行中
 
 ## 1. 需求
 
-来源：下游业务线二总协调的跨仓方案（step-up-challenge-20261204），框架评估的七处改写对方已全部同意。资源服务形态目前没有二次验证；下游 CRM、Foundation 各自实现了一套，存在三个问题：状态过时、先要重新登录才能做二次验证、整页跳转会丢失页面状态。
+来源：下游业务线二总协调的跨仓方案（step-up-challenge-20261204），框架评估的七处改写对方已全部同意。资源服务形态目前没有二次验证；下游两个业务服务各自实现了一套，存在三个问题：状态过时、先要重新登录才能做二次验证、整页跳转会丢失页面状态。
 
 原则：
 - 是否需要二次验证由服务端判定，前端不预检。
@@ -48,7 +48,7 @@ status: 进行中
   - `HttpContext.FindStepUpChallenge(PolicyAuthorizationResult)`：只有被拒、且未满足的要求全部是 step-up 时才返回挑战参数，缺权限、成员拒绝、未登录都返回 null，按原规则回应；
   - `HttpContext.ChallengeStepUpAsync(StepUpChallenge)` 写出 RFC 9470 的 401 与 `WWW-Authenticate`。
 - 框架不接管 `IAuthorizationMiddlewareResultHandler`（宿主只能有一个），由宿主的结果处理器按调用方式二选一。
-- 码：`SecurityErrorCodes.StepUpRequired = "Security:StepUpRequired"`（`Leistd.Security.Core`），按框架码的「组件:名」约定命名，下游方案里写的 `Auth:` 前缀以此为准。Security 包不依赖本地化，译文由宿主资源提供（模板已带）。
+- 码：`SecurityErrorCodes.StepUpRequired = "Security:StepUpRequired"`（`Leistd.Security.Core`），按框架码的「组件:名」约定命名，下游方案里写的 `Auth:` 前缀以此为准。默认中英文案随 `Leistd.Security.Core` 分发，宿主资源可覆盖。
 - 注册：`AddStepUp(configure?)` 登记 Options（含启动校验）、处理器和两个端口的默认实现（`TryAdd`）。
 
 ### 2.2 模板认证中心形态（OpenIddictServer / LocalIdentity）
@@ -56,7 +56,7 @@ status: 进行中
 - **会话记录多因素**：以下情形签发的会话写入 `amr=mfa`：完成登录第二步、通行密钥登录、step-up 通过、在设置页启用验证器或登记通行密钥。记住设备跳过第二步的会话不写。
 - **认证声明只维护一份签发规则**：
   - 主体装配的公共逻辑统一复制 `acr`、`amr`、`auth_time`，覆盖普通授权码、刷新、令牌交换、工作区签发和已有 `home_sub` 的各条路径；
-  - 会话带 `amr=mfa` 时签 `acr = StepUpOptions.Acr`（认证中心与资源服务配置同一个值，下游为 `urn:abroker:loa:2`）；
+  - 会话带 `amr=mfa` 时签 `acr = StepUpOptions.Acr`（认证中心与资源服务配置同一个值，下游配置自己的 URI 值）；
   - 去向为访问令牌与 id_token；`amr` 签成字符串数组，`auth_time` 签成整数秒；
   - 刷新与交换保留源凭据的 `acr`、`auth_time`（令牌来源带 `acr` 时原样保留，不按当前配置重写），令牌交换不再剥离 `auth_time`。
 - **授权端点**：保留现有分支顺序。

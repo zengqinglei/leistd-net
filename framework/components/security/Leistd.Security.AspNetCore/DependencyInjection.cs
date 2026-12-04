@@ -4,6 +4,8 @@ using Microsoft.Extensions.Options;
 using Leistd.Security.AspNetCore.RequestContext;
 using Leistd.Security.AspNetCore.Cookies;
 using Leistd.Security.AspNetCore.StepUp;
+using Leistd.Security.Errors;
+using Leistd.Localization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Leistd.Security.RequestContext;
@@ -131,6 +133,7 @@ public static class DependencyInjection
         services.TryAddSingleton<ISecondFactorStatus, NoSecondFactorExemption>();
         services.AddHttpContextAccessor();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IAuthorizationHandler, StepUpAuthorizationHandler>());
+        services.AddJsonLocalizationResources(typeof(SecurityErrorCodes).Assembly);
         return services;
     }
 

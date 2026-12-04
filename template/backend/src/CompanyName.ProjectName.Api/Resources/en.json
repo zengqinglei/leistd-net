@@ -202,9 +202,6 @@
     "Security:PasswordToVerifyRequired": "Password to verify cannot be empty.",
     "Security:PasswordTooLong": "The password must be at most {MaximumLength} characters long.",
     "Security:PasswordTooShort": "The password must be at least {MinimumLength} characters long.",
-//#if (RemoteTokenAuth)
-    "Security:StepUpRequired": "Confirm it is you before continuing.",
-//#endif
     "SecurityAlert:EmailChanged:Content": "If you didn't do this, contact your administrator right away.",
     "SecurityAlert:EmailChanged:OldAddressContent": "The email address of your account was changed to another address. If you didn't do this, contact your administrator right away.",
     "SecurityAlert:EmailChanged:OldAddressTitle": "This address is no longer your account's email",
