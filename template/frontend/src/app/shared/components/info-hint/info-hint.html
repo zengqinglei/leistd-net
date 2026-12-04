@@ -1,12 +1,32 @@
-<button
-  type="button"
-  hlmBtn
-  variant="ghost"
-  size="icon-sm"
-  class="text-muted-foreground -my-2"
-  data-testid="info-hint"
-  [attr.aria-label]="text()"
-  [hlmTooltip]="text()"
+<!-- 一个按钮两种打开方式：悬停与键盘聚焦走 Tooltip，点按走 Popover（触屏只有这一种）。Popover 打开期间禁用 Tooltip。 -->
+<hlm-popover
+  class="contents"
+  align="start"
+  [sideOffset]="4"
+  [autoFocus]="false"
+  (stateChanged)="onStateChanged($event)"
 >
-  <ng-icon name="lucideInfo" />
-</button>
+  <button
+    #trigger
+    type="button"
+    hlmBtn
+    hlmPopoverTrigger
+    variant="ghost"
+    size="icon-sm"
+    class="text-muted-foreground -my-2"
+    data-testid="info-hint"
+    [attr.aria-label]="label() ?? text()"
+    [hlmTooltip]="text()"
+    [tooltipDisabled]="open()"
+  >
+    <ng-icon name="lucideInfo" />
+  </button>
+  <hlm-popover-content
+    *hlmPopoverPortal
+    class="w-fit max-w-72 px-3 py-2 text-start text-xs wrap-anywhere"
+    data-testid="info-hint-popover"
+    [appPopoverAria]="label() ?? text()"
+  >
+    {{ text() }}
+  </hlm-popover-content>
+</hlm-popover>

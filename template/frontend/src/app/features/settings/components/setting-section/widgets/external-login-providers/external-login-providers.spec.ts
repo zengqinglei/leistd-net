@@ -33,6 +33,8 @@ function setting(name: string): SettingOutputDto {
     allowsTenantScope: false,
     allowsUserScope: false,
     allowsHostScope: true,
+    // 渠道开关是布尔设置，放在节标题行
+    isBoolean: name.endsWith('.Enabled'),
     canManage: true,
   };
 }
@@ -97,21 +99,31 @@ describe('partitionExternalLoginSettings', () => {
   });
 });
 
-/** 行模板由宿主给出（真实页面里是设置区块的行），这里只渲染设置名，验卡片放了哪些行。 */
+/**
+ * 行模板与一级控件模板由宿主给出（真实页面里是设置区块的行与开关），这里只渲染设置名，验各节放了哪些行、
+ * 开关落在标题行；开关是否开着也由宿主判断。
+ */
 @Component({
   imports: [ExternalLoginProviders],
   template: `
     <ng-template #row let-setting>
       <span data-testid="row">{{ setting.name }}</span>
     </ng-template>
+    <ng-template #lead let-setting let-labelledBy="labelledBy">
+      <span data-testid="lead" [attr.aria-labelledby]="labelledBy">{{ setting.name }}</span>
+    </ng-template>
     <app-external-login-providers
       [providers]="providers()"
       [rowTemplate]="row"
+      [leadTemplate]="lead"
+      [isOn]="isOn"
       [revision]="revision()"
     />
   `,
 })
 class TestHost {
+  readonly on = signal(true);
+  readonly isOn = (): boolean => this.on();
   readonly providers = signal<ExternalLoginProviderSettings[]>(
     partitionExternalLoginSettings([
       setting('ExternalLogin.Github.Enabled'),
@@ -213,7 +225,13 @@ describe('ExternalLoginProviders', () => {
 
   afterEach(() => fixture.destroy());
 
-  it('renders one card per provider with its own rows, labelled by display name', async () => {
+  function leadOf(name: string): HTMLElement | null {
+    return cardOf(name).querySelector<HTMLElement>(
+      '[data-testid="setting-section-heading"] [data-testid="lead"]',
+    );
+  }
+
+  it('renders one section per provider with the switch in its heading and the rest as rows', async () => {
     await render({ providers: [] });
 
     expect(
@@ -221,11 +239,27 @@ describe('ExternalLoginProviders', () => {
         (card) => card.querySelector('h4')?.textContent?.trim(),
       ),
     ).toEqual(['GitHub', 'Google']);
-    expect(rowsOf('github')).toEqual([
-      'ExternalLogin.Github.Enabled',
-      'ExternalLogin.Github.ClientId',
-    ]);
-    expect(rowsOf('google')).toEqual(['ExternalLogin.Google.Enabled']);
+    expect(leadOf('github')?.textContent?.trim()).toBe('ExternalLogin.Github.Enabled');
+    // 开关以节名为名
+    expect(leadOf('github')?.getAttribute('aria-labelledby')).toBe(
+      cardOf('github').querySelector('h4')?.id,
+    );
+    expect(rowsOf('github')).toEqual(['ExternalLogin.Github.ClientId']);
+    expect(leadOf('google')?.textContent?.trim()).toBe('ExternalLogin.Google.Enabled');
+    expect(rowsOf('google')).toEqual([]);
+  });
+
+  // 开关关着：只剩标题行（节名、徽章、开关），凭据、行与回调地址都不渲染
+  it('leaves only the heading row while the provider switch is off', async () => {
+    await render({ providers: [provider({ hasClientSecret: true })] });
+    fixture.componentInstance.on.set(false);
+    await settle();
+
+    expect(leadOf('github')).not.toBeNull();
+    expect(stateOf('github')).toBe(text('off', 'Off'));
+    expect(rowsOf('github')).toEqual([]);
+    expect(callbackOf('github')).toBeNull();
+    expect(cardOf('github').querySelector('[data-testid="external-login-credentials"]')).toBeNull();
   });
 
   // 新增的提供方前端没登记展示名时退回设置名里的原文，不能显示成空标题
@@ -237,14 +271,14 @@ describe('ExternalLoginProviders', () => {
     await settle();
 
     expect(cardOf('gitee').querySelector('h4')?.textContent?.trim()).toBe('Gitee');
-    expect(rowsOf('gitee')).toEqual(['ExternalLogin.Gitee.Enabled']);
+    expect(leadOf('gitee')?.textContent?.trim()).toBe('ExternalLogin.Gitee.Enabled');
   });
 
   // 首次加载：状态位放徽章形骨架，不放裸 spinner（刷新按钮里的 spinner 属于按钮）
   it('shows the rows with a state skeleton but no state while loading', async () => {
     await render(new Subject<ExternalLoginStatusOutputDto>());
 
-    expect(rowsOf('github')).toHaveLength(2);
+    expect(rowsOf('github')).toHaveLength(1);
     expect(
       cardOf('github').querySelector('[data-testid="external-login-state-loading"]'),
     ).not.toBeNull();
@@ -261,8 +295,8 @@ describe('ExternalLoginProviders', () => {
     const errors = host().querySelectorAll('[data-testid="external-login-status-error"]');
     expect(errors).toHaveLength(1);
     expect(errors[0].textContent).toContain('The status service is unavailable.');
-    expect(rowsOf('github')).toHaveLength(2);
-    expect(rowsOf('google')).toHaveLength(1);
+    expect(rowsOf('github')).toHaveLength(1);
+    expect(leadOf('google')).not.toBeNull();
     expect(stateOf('github')).toBeNull();
     expect(callbackOf('github')).toBeNull();
     expect(cardOf('github').querySelector('[data-testid="external-login-credentials"]')).toBeNull();
@@ -298,7 +332,7 @@ describe('ExternalLoginProviders', () => {
     expect(stateOf('github')).toBe(text('off', 'Off'));
     expect(stateOf('google')).toBe(text('off', 'Off'));
     expect(hintOf('github')).toBeNull();
-    // 回调地址在开启之前就要拿去提供方登记，且落在自己的卡片上
+    // 回调地址落在自己的节上
     expect(callbackOf('google')).toBe('https://cb/google');
     expect(callbackOf('github')).toBe('https://id.example.test/api/v1/external-auth/github/signin');
   });
@@ -360,8 +394,8 @@ describe('ExternalLoginProviders', () => {
     );
   }
 
-  // 机密设置不回显：密钥来自部署配置时口令框显示"未设置"，未启用的提供方也要能看出凭据已配置
-  it('shows credentials from deployment as set while the provider is off', async () => {
+  // 机密设置不回显：密钥来自部署配置时机密行显示"未设置"，靠这一行看出凭据已配置
+  it('shows credentials from deployment as set', async () => {
     await render({ providers: [provider({ hasClientSecret: true })] });
 
     expect(stateOf('github')).toBe(text('off', 'Off'));
@@ -385,6 +419,25 @@ describe('ExternalLoginProviders', () => {
 
     expect(credentialOf('github', 'client-id')).toBe(text(idKey, english[idKey]));
     expect(credentialOf('github', 'client-secret')).toBe(text(secretKey, english[secretKey]));
+  });
+
+  // 回调地址是只读输入组：单行省略，悬停看全文，复制按钮在框内右侧
+  it('shows the callback URL on one line with its full text on hover', async () => {
+    const url = 'https://id.example.test/api/v1/external-auth/github/signin';
+    await render({ providers: [provider()] });
+
+    const value = cardOf('github').querySelector<HTMLElement>(
+      '[data-testid="external-login-callback-url"]',
+    )!;
+    const group = value.closest<HTMLElement>('[data-slot="input-group"]')!;
+    expect(getComputedStyle(value).whiteSpace).toBe('nowrap');
+    expect(getComputedStyle(value).textOverflow).toBe('ellipsis');
+    expect(group.getAttribute('title')).toBe(url);
+    expect(
+      group.contains(
+        cardOf('github').querySelector('[data-testid="external-login-copy-callback"]'),
+      ),
+    ).toBe(true);
   });
 
   it('copies the callback URL of the clicked card', async () => {

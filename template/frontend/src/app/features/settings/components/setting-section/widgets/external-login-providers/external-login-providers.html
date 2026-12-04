@@ -51,18 +51,22 @@
       </div>
     }
 
-    <!-- 渠道分区纵向排列：面板列上限 768px，并排时每节不足 380px，节内还要再排设置行。 -->
+    <!-- 渠道节纵向排列，节间留大间距：面板列上限 768px，并排时每节不足 380px，节内还要再排设置行。 -->
     <div class="flex flex-col gap-10">
       @for (card of cards(); track card.key) {
-        <!-- 每个渠道一节，不套卡片：标题行（渠道名与生效状态）下一条实线，行间只留白 -->
+        @let headingId = 'external-login-' + card.key;
+        @let on = !card.lead || isOn()(card.lead);
+        <!-- 每个渠道一节，与其他分组的节同一套标题行：节名、生效徽章（开关与凭据的综合结果，开关本身表达不了）、
+             开关；标题行下一条实线，行间只留白 -->
         <section
           class="flex min-w-0 flex-col gap-5"
           data-testid="external-login-provider"
           [attr.data-provider]="card.key"
+          [attr.aria-labelledby]="headingId"
         >
-          <header class="flex flex-col gap-1 border-b pb-3">
-            <div class="flex items-center justify-between gap-3">
-              <h4 class="min-w-0 truncate text-sm leading-none font-semibold">{{ card.label }}</h4>
+          <app-setting-section-heading [heading]="card.label" [headingId]="headingId">
+            <!-- 生效徽章接在节名后面；投影到具名槽的内容要有单一根元素 -->
+            <span appSectionStatus class="inline-flex items-center">
               @if (card.status; as status) {
                 @switch (status.state) {
                   @case ('active') {
@@ -108,93 +112,118 @@
                   data-testid="external-login-state-loading"
                 ></div>
               }
-            </div>
-            @if (card.status; as status) {
-              <div class="text-muted-foreground flex flex-col gap-1 text-sm">
-                <!-- 只给"是否已配置"，不含凭据内容；部署提供的密钥在口令框里显示"未设置"，靠这一行看出已配置。
-                   文字写明状态，颜色不是唯一信息。 -->
-                <dl
-                  class="flex flex-wrap gap-x-4 gap-y-1 text-xs"
-                  data-testid="external-login-credentials"
-                >
-                  <div class="flex gap-1" data-testid="external-login-client-id">
-                    <dt>{{ t('settings.externalLoginProviders.clientId') }}</dt>
-                    <dd [class.text-foreground]="status.hasClientId">
-                      {{
-                        status.hasClientId
-                          ? t('settings.externalLoginProviders.configured')
-                          : t('settings.externalLoginProviders.notConfigured')
-                      }}
-                    </dd>
-                  </div>
-                  <div class="flex gap-1" data-testid="external-login-client-secret">
-                    <dt>{{ t('settings.externalLoginProviders.clientSecret') }}</dt>
-                    <dd [class.text-foreground]="status.hasClientSecret">
-                      {{
-                        status.hasClientSecret
-                          ? t('settings.externalLoginProviders.configured')
-                          : t('settings.externalLoginProviders.notConfigured')
-                      }}
-                    </dd>
-                  </div>
-                </dl>
-                @if (status.hint) {
-                  <p class="text-warning text-xs" data-testid="external-login-hint">
-                    {{ t(status.hint) }}
-                  </p>
-                }
-              </div>
+            </span>
+            @if (card.lead; as lead) {
+              <ng-container
+                *ngTemplateOutlet="
+                  leadTemplate();
+                  context: { $implicit: lead, labelledBy: headingId, name: card.label }
+                "
+              />
             }
-          </header>
+          </app-setting-section-heading>
 
-          <div class="flex flex-col gap-5">
+          @if (card.status?.hint; as hint) {
+            <!-- 开着没生效时说出缺什么；已关闭仍在提供时说明本实例还没跟上 -->
+            <p class="text-warning text-xs" data-testid="external-login-hint">{{ t(hint) }}</p>
+          }
+
+          @if (on) {
+            @if (card.status; as status) {
+              <!-- 只给"是否已配置"，不含凭据内容；部署提供的密钥在机密行显示"未设置"，靠这一行看出已配置。
+                   文字写明状态，颜色不是唯一信息。 -->
+              <dl
+                class="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs"
+                data-testid="external-login-credentials"
+              >
+                <div class="flex gap-1" data-testid="external-login-client-id">
+                  <dt>{{ t('settings.externalLoginProviders.clientId') }}</dt>
+                  <dd [class.text-foreground]="status.hasClientId">
+                    {{
+                      status.hasClientId
+                        ? t('settings.externalLoginProviders.configured')
+                        : t('settings.externalLoginProviders.notConfigured')
+                    }}
+                  </dd>
+                </div>
+                <div class="flex gap-1" data-testid="external-login-client-secret">
+                  <dt>{{ t('settings.externalLoginProviders.clientSecret') }}</dt>
+                  <dd [class.text-foreground]="status.hasClientSecret">
+                    {{
+                      status.hasClientSecret
+                        ? t('settings.externalLoginProviders.configured')
+                        : t('settings.externalLoginProviders.notConfigured')
+                    }}
+                  </dd>
+                </div>
+              </dl>
+            }
+
             <!-- 行由设置区块的行模板渲染：控件、校验、即改即存与恢复默认都与其他分组同一份实现；
-                 列表写法与普通分组相同（单列、左右排、行间只留白）。 -->
+                 列表写法与普通分组相同（单列、左右排、行间只留白）。回调地址是列表的最后一行。 -->
             <div hlmFieldGroup class="gap-5">
               @for (setting of card.settings; track setting.name) {
                 <ng-container *ngTemplateOutlet="rowTemplate(); context: { $implicit: setting }" />
               }
+              @if (card.status; as status) {
+                @let callbackLabelId = 'external-login-callback-' + card.key;
+                @let copyLabel =
+                  isCopied(card)
+                    ? t('settings.externalLoginProviders.copied')
+                    : t('settings.externalLoginProviders.copyCallbackUrl');
+                <hlm-field orientation="responsive">
+                  <div hlmFieldContent class="min-w-0">
+                    <div class="flex min-w-0 items-center gap-1 @md/field-group:min-h-9">
+                      <span hlmFieldLabel class="min-w-0" [id]="callbackLabelId">{{
+                        t('settings.externalLoginProviders.callbackUrl')
+                      }}</span>
+                      <app-info-hint
+                        class="shrink-0"
+                        [text]="
+                          t('settings.externalLoginProviders.callbackUrlHint', {
+                            provider: card.label,
+                          })
+                        "
+                        [label]="
+                          t('settings.hintLabel', {
+                            name: t('settings.externalLoginProviders.callbackUrl'),
+                          })
+                        "
+                      />
+                    </div>
+                  </div>
+                  <!-- 只读值用只读输入组：单行省略、悬停看全文，复制按钮放在框内右侧。外面再包一层：Field 会把
+                       直接子项的宽度改成 auto，固定宽度要落在里层 -->
+                  <div class="flex min-w-0">
+                    <div
+                      hlmInputGroup
+                      class="bg-muted dark:bg-muted flex-1 @md/field-group:w-64 @md/field-group:flex-none"
+                      [attr.aria-labelledby]="callbackLabelId"
+                      [attr.title]="status.callbackUrl"
+                    >
+                      <span
+                        class="min-w-0 flex-1 truncate px-2.5 font-mono text-xs"
+                        data-testid="external-login-callback-url"
+                        >{{ status.callbackUrl }}</span
+                      >
+                      <div hlmInputGroupAddon align="inline-end">
+                        <button
+                          hlmInputGroupButton
+                          size="icon-xs"
+                          data-testid="external-login-copy-callback"
+                          [attr.aria-label]="copyLabel"
+                          [hlmTooltip]="copyLabel"
+                          (click)="copy(card, status.callbackUrl)"
+                        >
+                          <ng-icon [name]="isCopied(card) ? 'lucideCheck' : 'lucideCopy'" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </hlm-field>
+              }
             </div>
-
-            @if (card.status; as status) {
-              <!-- 列表的最后一项：地址太长，标签在上（字段标签同款），地址框与右侧图标按钮在下，按钮与恢复按钮同列 -->
-              <div class="flex flex-col gap-2">
-                <span class="text-sm leading-snug font-medium">
-                  {{ t('settings.externalLoginProviders.callbackUrl') }}
-                </span>
-                <!-- 长地址在框内折行，不撑宽面板。复制按钮放在框外右侧，与设置行的恢复按钮同一列、同一写法：
-                     框的最小高度同输入框，按钮与它垂直居中 -->
-                <div class="flex items-center gap-2">
-                  <code
-                    class="border-border bg-muted flex min-h-9 min-w-0 flex-1 items-center rounded-md border px-2.5 py-1.5 pointer-coarse:min-h-11 font-mono text-xs leading-5 break-all select-all"
-                    data-testid="external-login-callback-url"
-                    >{{ status.callbackUrl }}</code
-                  >
-                  <button
-                    hlmBtn
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    class="shrink-0"
-                    data-testid="external-login-copy-callback"
-                    [attr.aria-label]="
-                      isCopied(card)
-                        ? t('settings.externalLoginProviders.copied')
-                        : t('settings.externalLoginProviders.copyCallbackUrl')
-                    "
-                    [hlmTooltip]="
-                      isCopied(card)
-                        ? t('settings.externalLoginProviders.copied')
-                        : t('settings.externalLoginProviders.copyCallbackUrl')
-                    "
-                    (click)="copy(card, status.callbackUrl)"
-                  >
-                    <ng-icon [name]="isCopied(card) ? 'lucideCheck' : 'lucideCopy'" size="16" />
-                  </button>
-                </div>
-              </div>
-            }
-          </div>
+          }
         </section>
       }
     </div>

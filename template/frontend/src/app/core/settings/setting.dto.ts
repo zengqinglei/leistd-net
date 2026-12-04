@@ -29,10 +29,15 @@ export interface SettingOutputDto {
   maximum?: number | null;
   /** 布尔型设置：值只能是 `'true'` / `'false'`，渲染成开关。 */
   isBoolean?: boolean;
-  /** 机密设置（加密落库）：各层的值都不下发，渲染成只写的口令框。 */
+  /** 机密设置（加密落库）：各层的值都不下发，渲染成只读的已设置/未设置，替换在弹窗里输入。 */
   isSecret?: boolean;
   /** 机密设置在可写的那一层是否已经设过值。 */
   hasSecretValue?: boolean;
+  /**
+   * 可写层机密值的最后 4 个字符，供设置页认出配的是哪一把；只有定义声明了下发尾号、值足够长且能解密时才有，
+   * 其余情况不带这个字段（服务端省掉值为 null 的属性）。
+   */
+  secretSuffix?: string | null;
   /**
    * 候选值（后端定义的 `WithAllowedValues`），设置页据此渲染下拉；不限取值的设置不带这个字段
    * （服务端省掉值为 null 的属性）。文案见设置页的声明表。

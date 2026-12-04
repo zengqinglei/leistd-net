@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { userEvent } from 'vitest/browser';
 
-import { expectTouchTarget, setCoarsePointer } from '../../utils/coarse-pointer.testing';
+import { expectTouchTarget, setCoarsePointer, tapAt } from '../../utils/coarse-pointer.testing';
 import { focusWithKeyboard } from '../../utils/keyboard-focus.testing';
 import { parkPointer } from '../../utils/pointer.testing';
 import { InfoHint } from './info-hint';
@@ -43,7 +43,10 @@ class TitleRow {}
 })
 class Paragraph {}
 
-/** 补充说明对鼠标与键盘可用：悬停或聚焦时紧贴图标显示，Escape 收起；触屏目标不小于 44px。 */
+/**
+ * 说明对鼠标与键盘走 Tooltip：悬停或聚焦时紧贴图标显示，Escape 收起；点按（含触屏，Tooltip 不响应触摸）打开同文的
+ * Popover，再点一次、点别处或 Escape 收起，打开期间不出 Tooltip。触屏目标不小于 44px。
+ */
 describe('InfoHint', () => {
   async function render(): Promise<HTMLButtonElement> {
     const fixture = TestBed.createComponent(Host);
@@ -54,6 +57,7 @@ describe('InfoHint', () => {
   }
 
   const tooltip = () => document.querySelector('[role="tooltip"]');
+  const popover = () => document.querySelector('[data-testid="info-hint-popover"]');
   // 移到页面别处：不用 unhover，它把指针挪去的位置可能正好落在说明上
   const elsewhere = () => document.querySelector<HTMLElement>('[data-testid="elsewhere"]')!;
 
@@ -125,6 +129,47 @@ describe('InfoHint', () => {
 
     expect(rect('app-info-hint').width).toBeLessThanOrEqual(44);
     expect(rect('[data-testid="after"]').top).toBe(rect('[data-testid="before"]').top);
+  });
+
+  // 鼠标点按：悬停时已出的 Tooltip 收起，换成同文的 Popover；再点一次收起
+  it('swaps the tooltip for a popover with the same text on click', async () => {
+    const button = await render();
+
+    await userEvent.hover(button);
+    await vi.waitFor(() => expect(tooltip()?.textContent).toContain('Applies everywhere'));
+    await userEvent.click(button);
+
+    await vi.waitFor(() => expect(popover()?.textContent).toContain('Applies everywhere'));
+    await vi.waitFor(() => expect(tooltip()).toBeNull());
+    // 打开期间悬停也不再出 Tooltip
+    await userEvent.hover(elsewhere());
+    await userEvent.hover(button);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(tooltip()).toBeNull();
+
+    await userEvent.click(button);
+    await vi.waitFor(() => expect(popover()).toBeNull());
+    await parkPointer();
+  });
+
+  // 触屏点按打开 Popover（Tooltip 不响应触摸），点别处收起；Escape 同样收起
+  it('opens the popover on a touch tap and closes it on an outside tap or Escape', async () => {
+    // 上一个用例的物理指针还停在图标的位置：先移开，免得新图标一出现就收到悬停
+    await parkPointer();
+    await setCoarsePointer(true);
+    const button = await render();
+
+    await tapAt(button, 0, 0);
+    await vi.waitFor(() => expect(popover()?.textContent).toContain('Applies everywhere'));
+    expect(tooltip()).toBeNull();
+
+    await tapAt(elsewhere(), 0, 0);
+    await vi.waitFor(() => expect(popover()).toBeNull());
+
+    await tapAt(button, 0, 0);
+    await vi.waitFor(() => expect(popover()).not.toBeNull());
+    await userEvent.keyboard('{Escape}');
+    await vi.waitFor(() => expect(popover()).toBeNull());
   });
 
   it('names the button with the hint for screen readers', async () => {
