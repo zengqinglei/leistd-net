@@ -49,13 +49,15 @@ public sealed class ForwardedHeadersConfigurationTests
 
     /// <summary>默认只信环回：其他来源自报的协议与客户端地址一律不采信。</summary>
     /// <remarks>放宽成"私网默认可信"或清空信任表，这条会红：任何能直连 API 的客户端都能自报 HTTPS 与 IP。</remarks>
-    [Fact]
-    public async Task Forwarded_headers_from_an_unregistered_source_are_ignored_by_default()
+    [Theory]
+    [InlineData("198.51.100.9")]
+    [InlineData("10.0.0.5")]
+    public async Task Forwarded_headers_from_an_unregistered_source_are_ignored_by_default(string source)
     {
-        var request = await ForwardAsync([], IPAddress.Parse("198.51.100.9"), "203.0.113.7");
+        var request = await ForwardAsync([], IPAddress.Parse(source), "203.0.113.7");
 
         Assert.Equal("http", request.Request.Scheme);
-        Assert.Equal(IPAddress.Parse("198.51.100.9"), request.Connection.RemoteIpAddress);
+        Assert.Equal(IPAddress.Parse(source), request.Connection.RemoteIpAddress);
     }
 
     /// <summary>云负载均衡直连 Pod 时来源在 VPC 网段，可能不在 RFC1918 内；登记该网段后协议与客户端地址被采信。</summary>
@@ -72,12 +74,13 @@ public sealed class ForwardedHeadersConfigurationTests
     }
 
     /// <summary>
-    /// 部署文档里的"只信紧邻一跳"不需要改代码：填 <c>0.0.0.0/0</c> 与 <c>::/0</c> 即可，IPv4 映射的 IPv6 来源同样命中；
+    /// 部署文档里的"只信紧邻一跳"不需要改代码：填 <c>0.0.0.0/0</c> 与 <c>::/0</c> 即可，IPv4、IPv4 映射的 IPv6 与原生 IPv6 来源都命中；
     /// <c>ForwardLimit = 1</c> 只取最右一项，客户端自填在左边的地址不被采信。
     /// </summary>
     [Theory]
     [InlineData("11.0.30.40")]
     [InlineData("::ffff:11.0.30.40")]
+    [InlineData("2001:db8::40")]
     public async Task Trusting_any_immediate_hop_takes_only_the_rightmost_forwarded_address(string source)
     {
         var request = await ForwardAsync(

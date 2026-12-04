@@ -230,10 +230,8 @@
 **调整**（取舍原则第 4 条：宿主的显式选择写进文档）：
 
 - `template/docs/deploy/configuration.md` 按部署形态写明该登记什么：
-  - 同机环回：不用配置；
-  - 容器网络：Docker 子网；
-  - Ingress：Pod 网段；
-  - 云负载均衡：负载均衡子网或 VPC 网段，可能不属于 RFC1918。
+  - 优先登记代理的确切地址或代理专用网段：同机环回不用配置；云负载均衡填它所在的子网，可能不属于 RFC1918；
+  - 只能登记共用网段（Docker 子网、Pod 网段）时，先用防火墙或 NetworkPolicy 把 API 入站限定给代理。
 - “只信紧邻一跳”写成显式选择：填 `0.0.0.0/0` 与 `::/0`，并列出四条前提：
   - API 只能被紧邻代理访问；
   - 代理对 `X-Forwarded-For` 是追加；
@@ -242,7 +240,7 @@
 - 文档再补三条：
   - 模板下不用 `ASPNETCORE_FORWARDEDHEADERS_ENABLED`；
   - 排障时把 `Microsoft.AspNetCore.HttpOverrides` 日志调到 Debug；
-  - `X-Forwarded-Host` 由代理覆盖或剥离：ALB 不处理该头，子域名多租户或未固定 `OAuth:Issuer` 时要在前面加一层会覆盖它的代理。
+  - `X-Forwarded-Host` 在 API 的每条入站路径上都由代理覆盖或剥离（Nginx 用 `$http_host` 保留外部端口）；ALB 不处理该头，前面要再加一层会覆盖它的代理，并限制 ALB 只接收这层代理的请求。
 - 新增 `ForwardedHeadersConfigurationTests`（无条件生成），断言三点：
   - 默认配置下非环回来源的转发头不被采信；
   - 登记 `11.0.0.0/16` 后被采信；
