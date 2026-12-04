@@ -113,13 +113,13 @@
 
 - **定义**：`ISettingDefinition` 新增“下发尾号”标记，用链式 `WithSecretSuffix()` 设置。
   - 新成员带默认实现，已有的实现不受影响。
-  - 只能用在 `IsEncrypted` 的定义上，否则首次访问定义时抛出，与 `IsShared` 的校验方式一致。
+  - 只能用在 `IsEncrypted` 且不允许用户层的定义上，否则首次访问定义时抛出，与 `IsShared` 的校验方式一致。允许用户层时个人页与系统页各有一层，尾号取不准是哪一层，也会把组织层的尾号发给只能改个人值的人。
 - **读出**：设置页用例（`SettingManagementService.GetAsync`）对同时满足三个条件的行，用写入时的同一个保护器解密，取最后 4 个字符填进 `SettingOutputDto.SecretSuffix`：
   - 开启了尾号；
-  - 可写层有值；
+  - 租户层（宿主上下文下为进程级）有值；
   - 值长度至少 12（保证至少 8 位不可见）。
 
-  `SecretSuffix` 追加在记录参数末尾，可选、默认空。
+  `SecretSuffix` 是记录体内的 `init` 属性，不进主构造参数，原有构造与解构签名不变。
 - **解不开时**：只捕获 `SettingDecryptionException`，这一行的尾号为空，界面照常显示“已设置”。解密点已记固定事件号，不再另记。
 - **不变的部分**：
   - 存储契约（`ISettingStore`）与 EF 模型（`SettingRecord`）不变，写入路径不变，不需要迁移；
