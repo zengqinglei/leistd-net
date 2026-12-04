@@ -53,9 +53,13 @@ const WRITING_OVERRIDES: Record<string, Writing> = {
   zh: ISO_DASHED,
 };
 
+/** 日历日（后端 DateOnly）的传输写法。 */
+const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
 /**
  * 管道与需要同一写法的非模板调用方（如日期区间输入框）共用的渲染入口。
  * 两处各写一份，列表里的时间与筛选框里的日期迟早写成两种样子。
+ * `YYYY-MM-DD` 按日历日显示，不随时区换算；其余值是时刻，按 `timeZone` 渲染。
  */
 export function formatAppDate(
   value: string | number | Date | null | undefined,
@@ -67,13 +71,22 @@ export function formatAppDate(
     return '';
   }
 
+  const writing = writingFor(locale);
+  const options = optionsFor(format, writing);
+
+  // `YYYY-MM-DD` 是日历日（后端 DateOnly）而不是时刻：`new Date` 按 UTC 零点解析，再按 UTC 以西的
+  // 时区渲染会早一天。按 UTC 解析也按 UTC 渲染；往返比对拦下 2 月 31 日这类会被顺延的日期
+  if (typeof value === 'string' && CALENDAR_DATE.test(value)) {
+    const day = new Date(`${value}T00:00:00Z`);
+    return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value)
+      ? render(day, writing, options, 'UTC')
+      : '';
+  }
+
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) {
     return '';
   }
-
-  const writing = writingFor(locale);
-  const options = optionsFor(format, writing);
 
   // 设置里存了当前运行时不认识的时区（时区数据库更名等）时退回浏览器时区，
   // 不要让一个偏好设置把整张列表打成空白；判定与按时区请求数据的地方共用

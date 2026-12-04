@@ -123,9 +123,9 @@ export function sumByGroups(series: readonly number[], groups: readonly WeekGrou
   return groups.map((group) => group.indexes.reduce((sum, index) => sum + (series[index] ?? 0), 0));
 }
 
-/** 日历日（不是时刻）的月日：日历日没有时区，按 UTC 零点交给 `formatAppDate`。 */
+/** 日历日的月日：`formatAppDate` 按日历日显示 `YYYY-MM-DD`，不随时区换算。 */
 function monthDayOf(date: string, locale: string | undefined): string {
-  return formatAppDate(`${date}T00:00:00Z`, 'monthDay', 'UTC', locale);
+  return formatAppDate(date, 'monthDay', undefined, locale);
 }
 
 function offsetName(
