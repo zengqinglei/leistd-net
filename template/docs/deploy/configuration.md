@@ -152,7 +152,10 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
 <!--#else-->
 - 未配置 `ConnectionStrings:Redis` 不阻止单实例启动（此时须配 `DataProtection:KeysPath`），分布式锁回落到进程内并输出 Warning；纯 API 为机密设置注册 Data Protection，不注册浏览器会话。多副本必须配置 Redis。
 <!--#endif-->
-- TLS 在网关或 ingress 终结时，所有形态（含 Standalone）都须配置 `ForwardedHeaders:KnownProxies` / `KnownNetworks` 还原原始协议与主机。
+- TLS 在网关、ingress 或负载均衡终结时，所有形态（含 Standalone）都须在 `ForwardedHeaders:KnownNetworks` / `KnownProxies` 登记紧邻本服务的那一跳，否则转发头被忽略（默认只信环回）。同机反向代理经环回转发不用配置；容器网络填 Docker 子网；Kubernetes ingress 填 Pod 网段；云负载均衡直连 Pod 时填它所在的子网或 VPC 网段，可能不在 RFC1918 内，不要按私网猜。来源不确定时把 `Logging:LogLevel:Microsoft.AspNetCore.HttpOverrides` 调到 `Debug`，按 "Unknown proxy" 日志里的地址登记。
+  - 只信紧邻一跳（`KnownNetworks` 填 `0.0.0.0/0` 与 `::/0`）仅在以下都成立时使用：API 端口只有紧邻代理能访问；代理对 `X-Forwarded-For` 追加而不是透传；代理覆盖 `X-Forwarded-Proto` 与 `X-Forwarded-Host`。
+  - `X-Forwarded-Host` 决定请求主机（子域名解析与生成的绝对地址），代理须覆盖或剥离客户端自带的值（Nginx：`proxy_set_header X-Forwarded-Host $host`）；不处理该头的负载均衡（如 AWS ALB）前面再加一层会覆盖它的代理。
+  - 不要设置 `ASPNETCORE_FORWARDEDHEADERS_ENABLED`：它会另插一个不限来源的转发头中间件。
 <!--#if (SpaFrontend)-->
   浏览器写请求的 Origin 校验同样依赖这些转发头；来源拒绝返回 Problem Details，Warning 日志给出收到的 Origin 与计算出的本源。
 <!--#endif-->
