@@ -173,6 +173,8 @@ export interface SettingConfirmation {
  * 写入前要确认的关键项。关闭一级开关、切换模式类一级下拉总会确认（通用说明）；登记在这里的项按登记的条件确认，
  * 一级设置登记后以这里的条件与说明为准。确认与普通写入共用排队，取消时控件回到原值。
  */
+// 条件块全部裁掉时对象为空，prettier 会要求并成 `{}`：固定写法，各生成形态都成立
+// prettier-ignore
 export const SETTING_CONFIRMATIONS: Readonly<Partial<Record<string, SettingConfirmation>>> = {
   //#if (LocalIdentity)
   [SETTINGS.security.requireTwoFactor]: { message: 'settings.confirmations.requireTwoFactor' },

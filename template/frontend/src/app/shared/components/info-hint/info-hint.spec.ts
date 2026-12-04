@@ -161,7 +161,8 @@ describe('InfoHint', () => {
 
     await tapAt(button, 0, 0);
     await vi.waitFor(() => expect(popover()?.textContent).toContain('Applies everywhere'));
-    expect(tooltip()).toBeNull();
+    // 点按可能让按钮带上 focus-visible、先弹出 Tooltip；浮层打开后它按收起延迟关闭，不与浮层并存
+    await vi.waitFor(() => expect(tooltip()).toBeNull());
 
     await tapAt(elsewhere(), 0, 0);
     await vi.waitFor(() => expect(popover()).toBeNull());
