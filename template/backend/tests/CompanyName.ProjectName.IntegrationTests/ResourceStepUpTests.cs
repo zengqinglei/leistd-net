@@ -152,6 +152,38 @@ public sealed class ResourceStepUpTests
         Assert.True(allowed.IsSuccessStatusCode, await allowed.Content.ReadAsStringAsync());
     }
 
+    [Fact]
+    public async Task A_bearer_token_carrying_home_sub_is_looked_up_by_the_host_account_and_a_machine_token_is_a_plain_forbidden()
+    {
+        using var rsa = RSA.Create(2048);
+        var key = new RsaSecurityKey(rsa) { KeyId = "step-up-test" };
+        var queried = new List<(string Tenant, Guid UserId)>();
+        using var production = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        await using var host = WithSecondFactor(production, true, queried).WithWebHostBuilder(builder => builder
+            .UseSetting("Authentication:Audience", Audience)
+            .ConfigureTestServices(services => services.Configure<OpenIddictValidationOptions>(options =>
+            {
+                options.Configuration = new OpenIddictConfiguration { Issuer = new Uri(Issuer) };
+                options.Configuration.SigningKeys.Add(key);
+            })));
+        var memberId = Guid.CreateVersion7();
+        var homeId = Guid.CreateVersion7();
+        var tenantId = ProjectWebApplicationFactory.NewTenantId();
+        await GrantAsync(host.Services, tenantId, memberId, PermissionConstant.Users.ManageRoles);
+
+        // 上游工作区交换来的令牌：本服务没有工作区功能也按完成认证的宿主账号查询
+        using var exchanged = Bearer(host, Token(key, memberId.ToString(), tenantId, acr: null, homeUserId: homeId));
+        using (var challenged = await ReplaceRolesAsync(exchanged, memberId))
+            Assert.Equal(HttpStatusCode.Unauthorized, challenged.StatusCode);
+        Assert.Equal(("host", homeId), Assert.Single(queried));
+
+        // 机器主体没有用户标识：不查 Identity、不豁免，由其余授权要求按原规则拒绝
+        using var machine = Bearer(host, Token(key, "client:orders-machine", tenantId, acr: null));
+        using var forbidden = await ReplaceRolesAsync(machine, memberId);
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        Assert.Single(queried);
+    }
+
     private static WebApplicationFactory<Program> WithSecondFactor(WebApplicationFactory<Program> factory, bool hasSecondFactor,
         List<(string Tenant, Guid UserId)>? queried = null) =>
         factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
@@ -181,14 +213,18 @@ public sealed class ResourceStepUpTests
         return client;
     }
 
-    private static string Token(SecurityKey key, Guid subjectId, Guid? tenantId, string? acr)
+    private static string Token(SecurityKey key, Guid subjectId, Guid? tenantId, string? acr) =>
+        Token(key, subjectId.ToString(), tenantId, acr);
+
+    private static string Token(SecurityKey key, string subject, Guid? tenantId, string? acr, Guid? homeUserId = null)
     {
         var claims = new Dictionary<string, object>
         {
-            [CustomClaimTypes.Subject] = subjectId.ToString(), ["jti"] = Guid.NewGuid().ToString(),
+            [CustomClaimTypes.Subject] = subject, ["jti"] = Guid.NewGuid().ToString(),
             ["auth_time"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
         };
         if (acr is not null) claims["acr"] = acr;
+        if (homeUserId is { } home) claims["home_sub"] = home.ToString();
         if (tenantId is { } tenant) claims[CustomClaimTypes.TenantId] = tenant.ToString();
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {

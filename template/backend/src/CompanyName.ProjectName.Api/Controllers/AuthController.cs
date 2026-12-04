@@ -133,21 +133,21 @@ public sealed class AuthController(
 
 #if (OpenIddictServer)
     /// <summary>二次验证（step-up）：本人此刻能用的第二步方式。授权端点要求多因素而会话不满足时，页面据此开始。</summary>
-    /// <remarks>方式与登录第二步一致；开着第二步却一种都用不了时按登录的原因拒绝。</remarks>
-    [Authorize]
+    /// <remarks>方式与登录第二步一致；开着第二步却一种都用不了时按登录的原因拒绝。step-up 端点只认会话 Cookie：升级的是这枚 Cookie 的会话。</remarks>
+    [Authorize(AuthenticationSchemes = AuthenticationSchemeNames.SessionCookie)]
     [HttpGet("step-up")]
     public Task<TwoFactorLoginOutputDto> GetStepUpAsync(CancellationToken cancellationToken)
         => authService.BeginStepUpAsync(cancellationToken);
 
     /// <summary>二次验证：取用通行密钥验证的断言选项。</summary>
-    [Authorize]
+    [Authorize(AuthenticationSchemes = AuthenticationSchemeNames.SessionCookie)]
     [HttpPost("step-up/passkey-options")]
     public Task<PasskeyOptionsOutputDto> BeginStepUpPasskeyAsync(CancellationToken cancellationToken)
         => authService.BeginStepUpPasskeyAsync(cancellationToken);
 #if (Email)
 
     /// <summary>二次验证：把验证码发到本人的邮箱。</summary>
-    [Authorize]
+    [Authorize(AuthenticationSchemes = AuthenticationSchemeNames.SessionCookie)]
     [HttpPost("step-up/email-code")]
     public Task<TwoFactorEmailCodeOutputDto> SendStepUpEmailCodeAsync(CancellationToken cancellationToken)
         => authService.SendStepUpEmailCodeAsync(cancellationToken);
@@ -155,7 +155,7 @@ public sealed class AuthController(
 
     /// <summary>二次验证：提交一种第二因子，通过后当前会话就地升为多因素（认证时刻为此刻）。</summary>
     /// <remarks>只接受第二因子，失败计入登录锁定，与登录第二步一致。</remarks>
-    [Authorize]
+    [Authorize(AuthenticationSchemes = AuthenticationSchemeNames.SessionCookie)]
     [HttpPost("step-up")]
     public async Task StepUpAsync([FromBody] TwoFactorLoginInputDto input, CancellationToken cancellationToken)
     {

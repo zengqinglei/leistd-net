@@ -23,7 +23,7 @@ namespace CompanyName.ProjectName.Api.Controllers;
 public sealed class ResourceAuthController(IUserAppService userAppService) : BaseController
 {
 #if (ResourceBrowserSession)
-    /// <summary>发起 OIDC 登录；<paramref name="stepUp"/> 为 true 时是已登录本人的二次验证。</summary>
+    /// <summary>发起 OIDC 登录；<paramref name="stepUp"/> 为 true 时是已登录本人的二次验证，<paramref name="popup"/> 表示在小窗里完成。</summary>
     /// <remarks>
     /// 二次验证要求已有资源会话：原会话的用户与租户写进受保护的 state，回调时比对（见 <see cref="ResourceStepUpChallenge"/>）；
     /// 本次挑战带上 <c>max_age</c> 与多因素 <c>acr_values</c>（后者在重定向事件里写入），认证中心据此只要求第二因子。
@@ -36,6 +36,7 @@ public sealed class ResourceAuthController(IUserAppService userAppService) : Bas
         [FromServices] IOptions<ClaimTypeOptions> claimTypes,
         string returnUrl = "/workspace",
         bool stepUp = false,
+        bool popup = false,
         CancellationToken cancellationToken = default)
     {
         var properties = new OpenIdConnectChallengeProperties
@@ -46,7 +47,7 @@ public sealed class ResourceAuthController(IUserAppService userAppService) : Bas
         {
             var session = await HttpContext.AuthenticateAsync(AuthenticationSchemeNames.SessionCookie);
             if (!session.Succeeded) return Unauthorized();
-            ResourceStepUpChallenge.Begin(properties, session.Principal, claimTypes.Value);
+            ResourceStepUpChallenge.Begin(properties, session.Principal, claimTypes.Value, popup);
             properties.MaxAge = (await stepUpPolicies.GetAsync(cancellationToken)).MaxAge;
         }
 

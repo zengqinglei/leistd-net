@@ -8,6 +8,7 @@ using CompanyName.ProjectName.Application.Shared;
 using Leistd.Security.AspNetCore.Cookies;
 using Leistd.Timing;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.Net.Http.Headers;
 using Microsoft.AspNetCore.Authentication.Cookies;
 
 namespace CompanyName.ProjectName.Api.Auth.Sessions;
@@ -63,7 +64,7 @@ public sealed class SessionCookieIssuer(
     /// <summary>本人刚出示了第二因子：当前会话就地升为多因素（写入 <c>amr=mfa</c>）。</summary>
     /// <remarks>
     /// 直接改写服务端票据而不重新签入：浏览器手里的 Cookie 照旧有效，同时在途的请求不会因引用换版而掉线；
-    /// 会话期限不变（按会话行，见签入事件）。请求不是凭会话 Cookie 来的（例如 Bearer）时什么也不做。
+    /// 会话期限不变（按会话行，见签入事件）。请求不是凭会话 Cookie 认证的（带 Authorization 头时走 Bearer）时什么也不做。
     /// </remarks>
     /// <param name="httpContext">当前请求。</param>
     /// <param name="authenticatedNow">
@@ -72,6 +73,8 @@ public sealed class SessionCookieIssuer(
     /// </param>
     public async Task UpgradeToMultiFactorAsync(HttpContext httpContext, bool authenticatedNow)
     {
+        // 带 Authorization 头的请求由 Bearer 认证（见智能方案），出示因子的不是这枚 Cookie 的主人
+        if (httpContext.Request.Headers.ContainsKey(HeaderNames.Authorization)) return;
         var result = await httpContext.AuthenticateAsync(AuthenticationSchemeNames.SessionCookie);
         if (!result.Succeeded ||
             !result.Properties.Items.TryGetValue(DistributedTicketStore.TicketKeyProperty, out var key) || key is null)

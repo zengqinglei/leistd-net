@@ -21,7 +21,7 @@ const VERIFY = 'Verify';
 const REOPEN = 'Reopen';
 const CANCEL = 'Cancel';
 //#endif
-const POPUP_URL = '/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete';
+const POPUP_URL = '/api/v1/auth/login?stepUp=true&popup=true&returnUrl=/auth/step-up-complete';
 
 /** 经服务真实打开 `StepUpDialog`，同时覆盖对话框本身：按钮、小窗与 BroadcastChannel 完成。 */
 describe('StepUpService', () => {

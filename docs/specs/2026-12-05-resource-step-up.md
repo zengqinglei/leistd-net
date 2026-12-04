@@ -58,7 +58,7 @@ status: 进行中
   - 主体装配的公共逻辑统一复制 `acr`、`amr`、`auth_time`，覆盖普通授权码、刷新、令牌交换、工作区签发和已有 `home_sub` 的各条路径；
   - 会话带 `amr=mfa` 时签 `acr = StepUpOptions.Acr`（认证中心与资源服务配置同一个值，下游为 `urn:abroker:loa:2`）；
   - 去向为访问令牌与 id_token；`amr` 签成字符串数组，`auth_time` 签成整数秒；
-  - 刷新与交换保留源凭据的 `acr`、`auth_time`，令牌交换不再剥离 `auth_time`。
+  - 刷新与交换保留源凭据的 `acr`、`auth_time`（令牌来源带 `acr` 时原样保留，不按当前配置重写），令牌交换不再剥离 `auth_time`。
 - **授权端点**：保留现有分支顺序。
   1. 先处理无会话，以及 `prompt=login`、`max_age=0` 的重新认证证明（不变）。
   2. 再对有效会话判定 step-up：请求的 `acr_values`（按空格分隔）含多因素值时，会话为多因素且满足 `max_age` 则照常签发；否则按登录第二步的方式解析器判定：有可用方式的进 `/auth/step-up?returnUrl=`；没有方式且没有拒绝原因的进 `/auth/two-factor-setup?returnUrl=`；有拒绝原因的按现有登录的拒绝处理。
@@ -66,6 +66,7 @@ status: 进行中
   4. 静默请求：缺登录回 `login_required`；已有会话、但需要登记或升阶的回 `interaction_required`。
 - **`/auth/step-up`**：
   - 端点 `POST /api/v1/auth/step-up`（含取可用方式、通行密钥选项、发邮件码的端点）只接受第二因子，方式与登录第二步一致；
+  - 只认会话 Cookie（升级的是这枚 Cookie 的会话）；带 Authorization 头的请求不升级 Cookie；
   - 失败计入登录锁定；
   - 成功后在同一会话上原地升级服务端票据（同一 Cookie、同一会话、同一期限），`auth_time` 为此刻并写入 `amr=mfa`；不用 `ReissueAsync`：换发会让浏览器手里的 Cookie 立即失效，进行中的请求会变成 401；成功时重置失败计数，与登录成功一致；
   - 前端页面复用登录第二步的组件。
@@ -90,11 +91,11 @@ status: 进行中
   - 带 Authorization 头的调用 `ChallengeStepUpAsync`；
   - 否则抛 `BusinessException(Security:StepUpRequired)`，异常映射为 403；
   - 其余拒绝按原规则处理；只差二次验证时不补记失败的操作记录（不是越权，重发后会成功）。
-- **无因子豁免**：资源服务经现有 Identity 机器客户端实现 `ISecondFactorStatus`。按 `{tenant}/{userId}` 查询，工作区主体按 `home_sub` 对应的宿主账号查询；查询失败照常抛出，不当作豁免。
+- **无因子豁免**：资源服务经现有 Identity 机器客户端实现 `ISecondFactorStatus`。按 `{tenant}/{userId}` 查询；令牌带 `home_sub` 时按宿主账号查询，不按本服务是否启用工作区裁剪（纯 Bearer 下游也会收到上游交换来的工作区令牌）；机器主体没有用户标识，不查询、不豁免；查询失败照常抛出，不当作豁免。
 - **示例端点**：资源形态的成员角色分配端点标注 `[RequireStepUp]`（`RequireFactor=false`）。
 - **前端**（ResourceBrowserSession）：
   - `http-error-interceptor` 识别 `Security:StepUpRequired`，交给 `StepUpService`；并发请求共用同一次验证，完成后各自重发一次，重发仍被拒时把错误交回调用方，取消时原错误照常抛出；
-  - 对话框文案为「确认是你本人」。点「验证」时在同一次点击里调用 `window.open('/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete', …, 'popup')`；
+  - 对话框文案为「确认是你本人」。点「验证」时在同一次点击里调用 `window.open('/api/v1/auth/login?stepUp=true&popup=true&returnUrl=/auth/step-up-complete', …, 'popup')`，登录入口据 `popup` 向认证中心传 `display=popup`；
   - 回调页 `/auth/step-up-complete` 经 `BroadcastChannel` 通知后关闭自己；
   - `window.open` 返回 null 时退回整页跳转：returnUrl 为当前页，原请求由用户重做；
   - 对话框保留「重新打开 / 取消」。

@@ -10,7 +10,7 @@ import { StepUpContext, StepUpDialog } from './step-up-dialog';
 /** 小窗完成验证后，回调页经这个频道通知发起页。 */
 export const STEP_UP_CHANNEL = 'step-up';
 
-const POPUP_URL = '/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete';
+const POPUP_URL = '/api/v1/auth/login?stepUp=true&popup=true&returnUrl=/auth/step-up-complete';
 
 /**
  * 二次验证（step-up）：服务端以 `Security:StepUpRequired` 拒绝时，由 HTTP 错误拦截器交到这里。

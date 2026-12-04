@@ -159,6 +159,8 @@ internal static class RemoteTokenAuthenticationExtensions
                 if (ResourceStepUpChallenge.IsStepUp(context.Properties))
                     context.ProtocolMessage.AcrValues = context.HttpContext.RequestServices
                         .GetRequiredService<IOptionsMonitor<StepUpOptions>>().CurrentValue.Acr;
+                if (ResourceStepUpChallenge.IsPopup(context.Properties))
+                    context.ProtocolMessage.Display = "popup";
                 return Task.CompletedTask;
             };
             options.Events.OnRemoteFailure = context =>
