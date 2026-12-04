@@ -30,7 +30,7 @@ import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { lastValueFrom } from 'rxjs';
+import { Observable, lastValueFrom } from 'rxjs';
 
 import { API_ERROR_CODES } from '../../../../core/errors/api-error-codes';
 import {
@@ -45,6 +45,7 @@ import {
   WebAuthnFailure,
 } from '../../../../core/webauthn/webauthn-error';
 import { OtpCodeInput } from '../../../../shared/components/otp-code-input/otp-code-input';
+import { PasskeyOptionsOutputDto } from '../../../../shared/dtos/account-security.dto';
 import { TwoFactorMethod } from '../../../../shared/dtos/auth.dto';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
@@ -80,6 +81,18 @@ export function twoFactorPromptOf(context: TwoFactorLoginOutputDto): TwoFactorPr
     maskedEmail: context.maskedEmail ?? null,
     rememberDeviceDays: context.rememberDeviceDays,
   };
+}
+
+/** 第二步的服务端入口：登录第二步与二次验证共用本组件，只是入口不同。 */
+export interface TwoFactorChallengeApi {
+  /** 提交一种方式的凭证；通过即完成。 */
+  complete(input: TwoFactorLoginInputDto): Observable<void>;
+  /** 取用通行密钥验证的断言选项。 */
+  beginPasskey(): Observable<PasskeyOptionsOutputDto>;
+  //#if (Email)
+  /** 把验证码发到本人的邮箱。 */
+  sendEmailCode(): ReturnType<AccountService['sendTwoFactorEmailCode']>;
+  //#endif
 }
 
 /**
@@ -166,6 +179,14 @@ export class TwoFactorChallenge {
 
   /** 待完成登录的可用方式。 */
   readonly prompt = input.required<TwoFactorPrompt>();
+  /** 服务端入口；默认是登录第二步（凭临时 Cookie），二次验证页换成自己的入口。 */
+  readonly api = input<TwoFactorChallengeApi>({
+    complete: (value) => this.accountService.completeTwoFactorLogin(value),
+    beginPasskey: () => this.accountService.beginTwoFactorPasskey(),
+    //#if (Email)
+    sendEmailCode: () => this.accountService.sendTwoFactorEmailCode(),
+    //#endif
+  });
   /**
    * 宿主页正在收尾（读当前用户、建立会话上下文或整页离开）。`completed` 不等收尾完成：
    * 本组件的验证请求一回来就复位，没有这一项的话，按钮会在页面跳走前恢复可点。
@@ -303,7 +324,7 @@ export class TwoFactorChallenge {
     this.sendingEmail.set(true);
     this.error.set(null);
     try {
-      const result = await lastValueFrom(this.accountService.sendTwoFactorEmailCode());
+      const result = await lastValueFrom(this.api().sendEmailCode());
       this.emailSent.set(true);
       this.resend.start(result.retryAfterSeconds);
     } catch (error) {
@@ -331,7 +352,7 @@ export class TwoFactorChallenge {
 
         this.submittedValue = this.value();
         try {
-          await lastValueFrom(this.accountService.completeTwoFactorLogin(this.loginInput()));
+          await lastValueFrom(this.api().complete(this.loginInput()));
           this.completed.emit();
         } catch (error) {
           const code = error instanceof ApplicationHttpError ? error.code : undefined;
@@ -379,11 +400,9 @@ export class TwoFactorChallenge {
     this.error.set(null);
     this.passkeyFailure.set(null);
     try {
-      const { options } = await lastValueFrom(this.accountService.beginTwoFactorPasskey());
+      const { options } = await lastValueFrom(this.api().beginPasskey());
       const passkey = await getPasskey(options);
-      await lastValueFrom(
-        this.accountService.completeTwoFactorLogin({ passkey, ...this.rememberDeviceInput() }),
-      );
+      await lastValueFrom(this.api().complete({ passkey, ...this.rememberDeviceInput() }));
       this.completed.emit();
     } catch (error) {
       const code = error instanceof ApplicationHttpError ? error.code : undefined;

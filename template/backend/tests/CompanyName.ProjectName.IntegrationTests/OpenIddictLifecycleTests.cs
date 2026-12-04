@@ -1,17 +1,13 @@
 #if (OpenIddictServer)
-using Leistd.Security.AspNetCore.Cookies;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Buffers.Text;
 using System.Security.Claims;
 using System.Text.Json;
-using CompanyName.ProjectName.Application.Shared;
 using CompanyName.ProjectName.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.Extensions.Options;
 using System.Net.Http.Json;
 using CompanyName.ProjectName.Application.OpenApplications.Dtos;
 using CompanyName.ProjectName.Application.Auth.Options;
@@ -21,6 +17,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using OpenIddict.Abstractions;
 using Leistd.Security.OpenIddict.Server.Pruning;
@@ -461,26 +458,9 @@ public sealed class OpenIddictLifecycleTests(ProjectWebApplicationFactory factor
     private static string RequestUriOf(HttpClient browser, string url) =>
         QueryHelpers.ParseQuery(new Uri(browser.BaseAddress!, url).Query)["request_uri"].ToString();
 
-    private AuthenticationTicket ReadCookie(string cookie)
-    {
-        var cookieOptions = factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
-            .Get(AuthenticationSchemeNames.SessionCookie);
-        var value = cookie.Split(';')[0].Split('=', 2)[1];
-        var reference = cookieOptions.TicketDataFormat.Unprotect(value)!;
-        return cookieOptions.SessionStore!.RetrieveAsync(reference.Principal.FindFirst("Microsoft.AspNetCore.Authentication.Cookies-SessionId")!.Value).GetAwaiter().GetResult()!;
-    }
+    private AuthenticationTicket ReadCookie(string cookie) => SessionCookieTickets.Read(factory, cookie);
 
-    private string CookieOf(AuthenticationTicket ticket)
-    {
-        var cookieOptions = factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
-            .Get(AuthenticationSchemeNames.SessionCookie);
-        var key = ticket.Properties.Items[DistributedTicketStore.TicketKeyProperty]!;
-        cookieOptions.SessionStore!.RenewAsync(key, ticket).GetAwaiter().GetResult();
-        var reference = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim("Microsoft.AspNetCore.Authentication.Cookies-SessionId", key)], AuthenticationSchemeNames.SessionCookie)),
-            ticket.Properties, AuthenticationSchemeNames.SessionCookie);
-        return cookieOptions.Cookie.Name + "=" + cookieOptions.TicketDataFormat.Protect(reference);
-    }
+    private string CookieOf(AuthenticationTicket ticket) => SessionCookieTickets.Write(factory, ticket);
 
     [Theory]
     [InlineData(false)]

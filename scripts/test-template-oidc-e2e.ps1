@@ -260,7 +260,7 @@ function Invoke-Http(
             $raw = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
             $data = try { ConvertFrom-Json -InputObject $raw -AsHashtable -ErrorAction Stop } catch { $raw }
             $location = if ($response.Headers.Location) { $response.Headers.Location.ToString() } else { $null }
-            return @{ Status = [int]$response.StatusCode; Data = $data; Location = $location; Cookies = @(if ($response.Headers.Contains("Set-Cookie")) { $response.Headers.GetValues("Set-Cookie") }) }
+            return @{ Status = [int]$response.StatusCode; Data = $data; Location = $location; Cookies = @(if ($response.Headers.Contains("Set-Cookie")) { $response.Headers.GetValues("Set-Cookie") }); Authenticate = $response.Headers.WwwAuthenticate.ToString() }
         }
         finally { $response.Dispose() }
     }
@@ -497,6 +497,7 @@ using Microsoft.AspNetCore.Authentication;
 using Leistd.Security.Users;
 using Leistd.Security.Clients;
 using Leistd.MultiTenancy.Context;
+using Leistd.Security.AspNetCore.StepUp;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 namespace E2E.__NAME__.Api;
@@ -514,6 +515,13 @@ public sealed class E2EProbeController : ControllerBase
             ? expires.ToUnixTimeSeconds() : (long?)null;
         return new { userId = user.Id, tenantId = tenant.Id, clientId = client.ClientId, homeUserId = User.FindFirst("home_sub")?.Value, actor = User.FindFirst("act")?.Value, tokenId = User.FindFirst("jti")?.Value, expiresAt __SESSION_SETTINGS__ };
     }
+    [RequireStepUp(RequireFactor = true)]
+    [HttpGet("step-up")]
+    public object StepUp() => new { done = true };
+
+    [RequireStepUp]
+    [HttpGet("step-up-exempt")]
+    public object StepUpExempt() => new { done = true };
 __MACHINE_PROBE__
 }
 '@
@@ -1325,6 +1333,30 @@ function Test-S14 {
     Assert-Http "signout-gap-me-old-cookie" 401 ($urls.orders + "/api/v1/auth/me") -Headers @{ Cookie = $cookie } | Out-Null
 }
 
+# S15 资源服务二次验证（step-up）：管理员只用口令登录、没有第二因子。
+# Bearer 调用回 RFC 9470 的 401；浏览器会话回 403 加错误码；无因子豁免经机器端点跨进程查询 Identity；
+# 带 stepUp 的登录入口发出 acr_values 与 max_age，Identity 对没有因子的会话转去登记页
+function Test-S15 {
+    $script:sharedSession = (Get-TenantToken $sharedTenant).Session
+    $token = Get-CodeToken $admin "openid profile orders-api"
+    $bearer = Assert-Http "step-up-bearer" 401 ($urls.orders + "/api/e2e/step-up") -Token $token
+    Assert-Value "step-up-bearer-error" $true ($bearer.Authenticate -like '*error="insufficient_user_authentication"*acr_values="mfa"*max_age=900*')
+    Assert-Http "step-up-bearer-exempt" 200 ($urls.orders + "/api/e2e/step-up-exempt") -Token $token | Out-Null
+
+    $cookie = New-ResourceBrowserCookie
+    $browser = Assert-Http "step-up-browser" 403 ($urls.orders + "/api/e2e/step-up") -Headers @{ Cookie = $cookie }
+    Assert-Value "step-up-browser-code" "Security:StepUpRequired" $browser.Data.code
+    Assert-Http "step-up-browser-exempt" 200 ($urls.orders + "/api/e2e/step-up-exempt") -Headers @{ Cookie = $cookie } | Out-Null
+
+    $challenge = Assert-Http "step-up-challenge" 302 ($urls.orders + "/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete") -Headers @{ Cookie = $cookie }
+    $parameters = Read-Query $challenge.Location
+    Assert-Value "step-up-acr-values" "mfa" $parameters.acr_values
+    Assert-Value "step-up-max-age" "900" $parameters.max_age
+    $authorize = Assert-CachedHttp "step-up-authorize" 302 $challenge.Location -Session $sharedSession
+    Assert-Value "step-up-enrollment" "/auth/two-factor-setup" ([Uri]::new([Uri]$urls.idp, $authorize.Location)).AbsolutePath
+    Assert-Http "step-up-requires-session" 401 ($urls.orders + "/api/v1/auth/login?stepUp=true&returnUrl=/workspace") | Out-Null
+}
+
 function Invoke-Scenario([string]$Name, [scriptblock]$Action) {
     Write-Host "Running $Name"
     try {
@@ -1365,6 +1397,7 @@ try {
     Invoke-Scenario "S11" { Test-S11 }
     Invoke-Scenario "S12" { Test-S12 }
     Invoke-Scenario "S14" { Test-S14 }
+    Invoke-Scenario "S15" { Test-S15 }
     if ($IncludeExpiryWait) { Invoke-Scenario "S13" { Test-S13 } }
     else { Write-Skipped "S13" "故障恢复与截止的真实到期仅在 -IncludeExpiryWait 快速档验证。" }
     if ($IncludeExpiryWait) {

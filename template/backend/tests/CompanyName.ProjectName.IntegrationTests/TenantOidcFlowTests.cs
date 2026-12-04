@@ -235,6 +235,20 @@ public sealed class TenantOidcFlowTests(ProjectWebApplicationFactory factory)
         // 源令牌没申请 profile、email；Resource 投影要的资料仍从身份库取来
         Assert.Equal("admin", issued.GetProperty("preferred_username").GetString());
         Assert.Equal($"admin@{tenantName}.example.com", issued.GetProperty("email").GetString());
+        // 认证时刻与方式随交换保留：下游服务的二次验证判定与直接调用一致
+        Assert.Equal(original.GetProperty("auth_time").GetInt64(), issued.GetProperty("auth_time").GetInt64());
+        Assert.False(issued.TryGetProperty("acr", out _));
+        var (multiFactorStatus, multiFactorBody) = await ExchangeAsync(host, exchanger, Resign(host, source.AccessToken, claims =>
+        {
+            claims["amr"] = new JsonArray("mfa");
+            claims["acr"] = "mfa";
+        }));
+        Assert.True(multiFactorStatus == HttpStatusCode.OK, multiFactorBody);
+        using var multiFactor = JsonDocument.Parse(multiFactorBody);
+        var multiFactorIssued = Payload(multiFactor.RootElement.GetProperty("access_token").GetString()!);
+        Assert.Equal("mfa", multiFactorIssued.GetProperty("acr").GetString());
+        Assert.Equal(["mfa"], multiFactorIssued.GetProperty("amr").EnumerateArray().Select(value => value.GetString()));
+        Assert.Equal(original.GetProperty("auth_time").GetInt64(), multiFactorIssued.GetProperty("auth_time").GetInt64());
     }
 
     /// <summary>

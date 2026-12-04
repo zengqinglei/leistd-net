@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using CompanyName.ProjectName.Application.OpenApplications.Dtos;
 #if (TenantWorkspace)
+using CompanyName.ProjectName.Application.Auth.SignIn;
 using CompanyName.ProjectName.Application.Roles.Dtos;
 #endif
 using CompanyName.ProjectName.Domain.Auth.Entities;
@@ -80,8 +81,13 @@ public sealed class OpenApplicationSessionBindingTests(ProjectWebApplicationFact
             $"/api/v1/tenants/{tenantId}/staff/roles"))!;
         (await admin.Client.PostAsJsonAsync($"/api/v1/tenants/{tenantId}/staff", new
         { HomeUserId = homeId, RoleIds = new[] { roles.Single(role => role.Name == "Admin").Id } })).EnsureSuccessStatusCode();
+        // 本人会话经过了多因素认证：工作区令牌与其后的下游交换都带上同一份认证时刻与方式
+        SessionCookieTickets.Change(factory, other.Cookie, identity => identity.AddClaim(MultiFactorClaims.Create()));
         var tokens = await AuthorizeAsync(resource, other.Cookie, secret);
         Assert.Null(Claim(tokens.AccessToken, "sid"));
+        var authenticatedAt = Claim(tokens.AccessToken, "auth_time");
+        Assert.NotNull(authenticatedAt);
+        Assert.Equal("mfa", Claim(tokens.AccessToken, "acr"));
         Dictionary<string, string> Exchange(string token, string? workspace) => new()
         {
             ["grant_type"] = GrantTypes.TokenExchange, ["client_id"] = resource, ["client_secret"] = secret,
@@ -96,6 +102,9 @@ public sealed class OpenApplicationSessionBindingTests(ProjectWebApplicationFact
         Assert.Null(Claim(entered.AccessToken!, "act"));
         Assert.Null(entered.RefreshToken);
         Assert.Null(Claim(entered.AccessToken!, "sid"));
+        Assert.Equal(authenticatedAt, Claim(entered.AccessToken!, "auth_time"));
+        Assert.Equal("mfa", Claim(entered.AccessToken!, "acr"));
+        Assert.Equal("[\"mfa\"]", Claim(entered.AccessToken!, "amr"));
         var workspaceExpiry = long.Parse(Claim(entered.AccessToken!, "exp")!, System.Globalization.CultureInfo.InvariantCulture);
         var workspaceIssued = long.Parse(Claim(entered.AccessToken!, "iat")!, System.Globalization.CultureInfo.InvariantCulture);
         Assert.InRange(workspaceExpiry - workspaceIssued, 1, 300);
@@ -103,6 +112,8 @@ public sealed class OpenApplicationSessionBindingTests(ProjectWebApplicationFact
         var downstream = await TokenAsync(Exchange(entered.AccessToken!, null));
         Assert.Equal(HttpStatusCode.OK, downstream.Status);
         Assert.NotNull(Claim(downstream.AccessToken!, "act"));
+        Assert.Equal(authenticatedAt, Claim(downstream.AccessToken!, "auth_time"));
+        Assert.Equal("mfa", Claim(downstream.AccessToken!, "acr"));
         using var delegated = Browser();
         delegated.DefaultRequestHeaders.Authorization = new("Bearer", downstream.AccessToken);
         using var rejectedMachineCall = await delegated.GetAsync($"/api/v1/internal/administrators/{tenantId}/{homeId}");

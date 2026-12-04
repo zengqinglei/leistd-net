@@ -3,6 +3,8 @@ using Leistd.Security.AspNetCore.BrowserOrigins;
 using Microsoft.Extensions.Options;
 using Leistd.Security.AspNetCore.RequestContext;
 using Leistd.Security.AspNetCore.Cookies;
+using Leistd.Security.AspNetCore.StepUp;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Leistd.Security.RequestContext;
 using Leistd.Security.Claims;
@@ -95,6 +97,40 @@ public static class DependencyInjection
         if (configure is not null) options.Configure(configure);
         services.AddSingleton<IValidateOptions<BrowserOriginProtectionOptions>>(new BrowserOriginProtectionOptionsValidator(configSectionPath));
         options.ValidateOnStart();
+        return services;
+    }
+
+    /// <summary>注册二次验证（step-up）：判定参数、统一处理器与两个端口的默认实现。</summary>
+    /// <example>
+    /// <code>
+    /// builder.Services.AddStepUp();
+    ///
+    /// [HttpPost("transfers"), RequireStepUp(RequireFactor = true)]
+    /// public Task TransferAsync(TransferInput input) =&gt; ...;
+    ///
+    /// app.MapPost("/members/{id}/roles", AssignAsync).RequireStepUp();
+    /// </code>
+    /// </example>
+    /// <remarks>
+    /// 先绑定后应用委托，启动校验 <c>Acr</c> 非空、<c>MaxAge</c> 为正。端口默认实现：策略读 <see cref="StepUpOptions"/>，
+    /// 第二因子状态一律视为已有（不豁免）；宿主先或后登记自己的实现都会生效。拒绝时的回应由宿主的授权结果处理器决定，
+    /// 见 <see cref="StepUpExtensions.FindStepUpChallenge"/>。
+    /// </remarks>
+    public static IServiceCollection AddStepUp(this IServiceCollection services,
+        Action<StepUpOptions>? configure = null,
+        string configSectionPath = StepUpOptions.SectionName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(configSectionPath);
+        var options = services.AddOptions<StepUpOptions>().BindConfiguration(configSectionPath);
+        if (configure is not null) options.Configure(configure);
+        options.Validate(value => !string.IsNullOrWhiteSpace(value.Acr), $"{configSectionPath}:Acr is required.")
+            .Validate(value => value.MaxAge > TimeSpan.Zero, $"{configSectionPath}:MaxAge must be positive.")
+            .ValidateOnStart();
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<IStepUpPolicyProvider, OptionsStepUpPolicyProvider>();
+        services.TryAddSingleton<ISecondFactorStatus, NoSecondFactorExemption>();
+        services.AddHttpContextAccessor();
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IAuthorizationHandler, StepUpAuthorizationHandler>());
         return services;
     }
 

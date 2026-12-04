@@ -1481,4 +1481,46 @@ describe('mock passkeys', () => {
     expect(result.recoveryCodes).toHaveLength(10);
   });
 });
+//#if (OpenIddictServer)
+
+/** 二次验证：要求已登录，方式与校验沿用登录第二步；通过后会话仍是本人。 */
+describe('mock step-up', () => {
+  const methods = AUTH_API['GET /api/v1/auth/step-up'] as Handler;
+  const stepUp = AUTH_API['POST /api/v1/auth/step-up'] as Handler;
+  const demo = USERS.find((u) => u.username === 'demo')!;
+  const headers = new HttpHeaders();
+
+  beforeEach(() => {
+    demo.twoFactorEnabled = true;
+    setMockSessionUserId(demo.id);
+  });
+
+  afterEach(() => {
+    setMockSessionUserId(null);
+    demo.twoFactorEnabled = false;
+  });
+
+  it('requires a session', () => {
+    setMockSessionUserId(null);
+
+    expect(rejectionOf(() => methods({ headers })).status).toBe(401);
+  });
+
+  it('verifies a second factor and keeps the same user signed in', () => {
+    const context = methods({ headers }) as {
+      defaultTwoFactorMethod: string;
+      rememberDeviceDays: number;
+    };
+    expect(context.defaultTwoFactorMethod).toBe('authenticator');
+    expect(context.rememberDeviceDays).toBe(0);
+
+    expect(rejectionOf(() => stepUp({ headers, body: { code: '000000' } })).error.code).toBe(
+      'Auth:TwoFactorCodeInvalid',
+    );
+    stepUp({ headers, body: { code: '123456' } });
+
+    expect(getMockSessionUserId()).toBe(demo.id);
+  });
+});
+//#endif
 //#endif

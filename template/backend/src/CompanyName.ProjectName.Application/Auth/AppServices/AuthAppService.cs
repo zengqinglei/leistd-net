@@ -34,6 +34,9 @@ using CompanyName.ProjectName.Domain.Users.Entities;
 using Leistd.Ddd.Application.AppServices;
 using Leistd.EventBus.Abstractions;
 using Leistd.Security.Users;
+#if (OpenIddictServer)
+using Leistd.Security.RequestContext;
+#endif
 using Microsoft.Extensions.Logging;
 
 using CompanyName.ProjectName.Domain.Users.ValueObjects;
@@ -89,7 +92,11 @@ internal sealed class AuthAppService(
     IDistributedLock distributedLock,
     IUnitOfWorkManager unitOfWorkManager,
     IAccountPreferenceStore preferenceStore,
-    ILogger<AuthAppService> logger) : BaseAppService(), IAuthAppService
+    ILogger<AuthAppService> logger
+#if (OpenIddictServer)
+    , IRequestClientInfo clientInfo
+#endif
+    ) : BaseAppService(), IAuthAppService
 {
     public async Task<SessionLoginResult> AuthenticateSessionAsync(
         LoginInputDto input,
@@ -180,16 +187,34 @@ internal sealed class AuthAppService(
         return outcome;
     }
 
-    /// <summary>登录第二步：校验验证码或恢复码，通过后签发会话。</summary>
+    /// <summary>登录第二步：校验验证码或恢复码，通过后签发多因素会话。</summary>
+    public Task<(ClaimsPrincipal Principal, RememberedDevice? Device, int RememberDeviceDays)> CompleteTwoFactorLoginAsync(
+        string? challengeToken,
+        TwoFactorLoginInputDto input,
+        CancellationToken cancellationToken = default) =>
+        CompleteSecondStepAsync(challengeToken, input, async (user, challenge, usedMethod, token) =>
+        {
+            await RecordLoginSucceededAsync(user, token);
+            var principal = await sessionIssuer.SignInAsync(user, additionalClaims: [MultiFactorClaims.Create()],
+                cancellationToken: token, keepSignedIn: challenge.KeepSignedIn);
+            var days = input.RememberDevice && usedMethod is (TwoFactorMethod.Authenticator or TwoFactorMethod.Passkey)
+                ? (await loginSecurityPolicy.GetAsync(token)).RememberDeviceDays
+                : 0;
+            var device = days > 0 ? new RememberedDevice(user.Id, user.TenantId, user.SecurityStamp, clock.Now) : null;
+            return (principal, device, days);
+        }, cancellationToken);
+
+    /// <summary>校验第二步的一种凭证，通过后在凭据锁内执行 <paramref name="completed"/>：登录第二步与二次验证共用。</summary>
     /// <remarks>
     /// <para>锁定中的账号不校验验证码，与第一步同理：否则锁定期间照样能一个个试。</para>
     /// <para>输错计入账号的登录失败次数：第二步的 10⁶ 空间只靠单个挑战的尝试上限挡不住——
     /// 知道密码的人可以反复走第一步领新挑战。</para>
     /// </remarks>
-    public async Task<(ClaimsPrincipal Principal, RememberedDevice? Device, int RememberDeviceDays)> CompleteTwoFactorLoginAsync(
+    private async Task<T> CompleteSecondStepAsync<T>(
         string? challengeToken,
         TwoFactorLoginInputDto input,
-        CancellationToken cancellationToken = default)
+        Func<User, TwoFactorChallenge, TwoFactorMethod, CancellationToken, Task<T>> completed,
+        CancellationToken cancellationToken)
     {
         var token = challengeToken ?? throw TwoFactorChallengeExpired();
         var challenge = await twoFactorChallengeStore.GetAsync(token, cancellationToken);
@@ -308,15 +333,65 @@ internal sealed class AuthAppService(
                 cancellationToken);
         }
 
-        await RecordLoginSucceededAsync(user, cancellationToken);
-        var principal = await sessionIssuer.SignInAsync(user, cancellationToken: cancellationToken,
-            keepSignedIn: challenge.KeepSignedIn);
-        var days = input.RememberDevice && usedMethod is (TwoFactorMethod.Authenticator or TwoFactorMethod.Passkey)
-            ? (await loginSecurityPolicy.GetAsync(cancellationToken)).RememberDeviceDays
-            : 0;
-        var device = days > 0 ? new RememberedDevice(user.Id, user.TenantId, user.SecurityStamp, now) : null;
-        return (principal, device, days);
+        return await completed(user, challenge, usedMethod, cancellationToken);
     }
+#if (OpenIddictServer)
+
+    /// <summary>二次验证：本人此刻能用的方式；同一会话没有仍有效的挑战时新建一个。</summary>
+    /// <remarks>
+    /// 方式与登录第二步一致（同一个解析器，不带"第一步经邮箱"的来路）；开着第二步却一种都用不了时按登录的原因拒绝，
+    /// 一种都没设置时以 <see cref="AuthErrorCodes.TwoFactorMethodUnavailable"/> 拒绝（授权端点会先送去登记）。
+    /// 已有挑战不重建：重新读取不清零输错次数。
+    /// </remarks>
+    public async Task<TwoFactorLoginOutputDto> BeginStepUpAsync(CancellationToken cancellationToken = default)
+    {
+        var sessionId = currentUser.GetSessionId() ?? throw TwoFactorChallengeExpired();
+        var user = await GetCurrentUserEntityAsync(cancellationToken);
+        SessionIssuer.EnsureAllowed(user, clock.Now);
+        var methods = await twoFactorMethods.ResolveForSignInAsync(user, false, cancellationToken);
+        sessionIssuer.ThrowIfRefused(user, methods);
+        if (methods.DefaultMethod is not { } defaultMethod)
+        {
+            throw TwoFactorMethodUnavailable();
+        }
+
+        var challenge = await twoFactorChallengeStore.GetAsync(TwoFactorChallengeStore.StepUpToken(sessionId), cancellationToken);
+        if (challenge is null || challenge.UserId != user.Id || !user.HasSecurityStamp(challenge.SecurityStamp))
+        {
+            await twoFactorChallengeStore.CreateStepUpAsync(sessionId, user.Id, user.TenantId, user.SecurityStamp, cancellationToken);
+        }
+
+        return new TwoFactorLoginOutputDto
+        {
+            TwoFactorMethods = methods.Methods,
+            DefaultTwoFactorMethod = defaultMethod,
+            MaskedEmail = methods.MaskedEmail
+        };
+    }
+
+    /// <summary>二次验证：取通行密钥断言选项。</summary>
+    public Task<PasskeyOptionsOutputDto> BeginStepUpPasskeyAsync(CancellationToken cancellationToken = default) =>
+        BeginTwoFactorPasskeyAsync(CurrentStepUpToken(), cancellationToken);
+#if (Email)
+
+    /// <summary>二次验证：把验证码发到本人的邮箱。</summary>
+    public Task<TwoFactorEmailCodeOutputDto> SendStepUpEmailCodeAsync(CancellationToken cancellationToken = default) =>
+        SendTwoFactorEmailCodeAsync(CurrentStepUpToken(), cancellationToken);
+#endif
+
+    /// <summary>二次验证：校验一种第二因子；失败与登录第二步一样计入锁定，通过与登录成功一样清零失败次数并记下这次认证。
+    /// 会话升为多因素由调用方负责。</summary>
+    public Task CompleteStepUpAsync(TwoFactorLoginInputDto input, CancellationToken cancellationToken = default) =>
+        CompleteSecondStepAsync(CurrentStepUpToken(), input, async (user, _, _, token) =>
+        {
+            user.RecordLoginSuccess(clock.Now, clientInfo.IpAddress);
+            await userRepository.UpdateAsync(user, token);
+            return true;
+        }, cancellationToken);
+
+    private string? CurrentStepUpToken() =>
+        currentUser.GetSessionId() is { } sessionId ? TwoFactorChallengeStore.StepUpToken(sessionId) : null;
+#endif
 
 #if (Email)
     /// <summary>登录第二步：把验证码发到本人的已验证邮箱。</summary>
@@ -575,7 +650,9 @@ internal sealed class AuthAppService(
         user.ConfirmPasswordByIndependentFactor();
         await userRepository.UpdateAsync(user, cancellationToken);
         await RecordLoginSucceededAsync(user, cancellationToken);
-        var principal = await sessionIssuer.SignInAsync(user, cancellationToken: cancellationToken, keepSignedIn: input.KeepSignedIn);
+        // 通行密钥带用户验证，一次即是多因素
+        var principal = await sessionIssuer.SignInAsync(user, additionalClaims: [MultiFactorClaims.Create()],
+            cancellationToken: cancellationToken, keepSignedIn: input.KeepSignedIn);
         await unit.CompleteAsync(cancellationToken);
         return principal;
     }

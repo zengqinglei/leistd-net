@@ -6,7 +6,9 @@ using Microsoft.Extensions.Options;
 using Leistd.Authorization.Definitions;
 using CompanyName.ProjectName.Api;
 using CompanyName.ProjectName.Api.Auth.Authorization;
+using CompanyName.ProjectName.Infrastructure.Users;
 using Leistd.Security.AspNetCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.Authorization;
 using System.Security.Claims;
 #endif
@@ -83,6 +85,10 @@ public sealed class AuthenticationModeTests(ProjectWebApplicationFactory factory
         // 这里只看自然人断言：成员状态的判定要查库，由 ResourceMemberAccessTests 在真实宿主上验证，此处判为满足
         services.Remove(services.Single(descriptor => descriptor.ImplementationType == typeof(LocalMemberAccessHandler)));
         services.AddSingleton<IAuthorizationHandler, SatisfiedLocalMember>();
+        // 授权会解析全部处理器：二次验证的选项绑定配置、无因子豁免查询 Identity，这里给空配置与 HTTP 边界的替身（这两条策略不含二次验证）
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddSingleton<IIdentitySecondFactorsApi>(new StubIdentitySecondFactorsApi(
+            (_, _, _) => Task.FromResult(StubIdentitySecondFactorsApi.Status(true))));
         await using var provider = services.BuildServiceProvider();
         var options = provider.GetRequiredService<IOptions<AuthorizationOptions>>().Value;
         var authorization = provider.GetRequiredService<IAuthorizationService>();

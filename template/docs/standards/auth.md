@@ -52,6 +52,18 @@
 <!--#elseif (IncludeNotifications)-->
 - 实时连接：通知 Hub 的握手按默认策略判定，禁用后重连被拒；它没有客户端可调用的方法，连接中途不复评，已建立的连接仍收到通知推送，直到断线重连或页面关闭。`CloseOnAuthenticationExpiration` 只在令牌到期时断开，不感知禁用。
 <!--#endif-->
+
+### 资源服务的二次验证
+
+高风险端点标注 `[RequireStepUp]`（Minimal API 用 `.RequireStepUp()`），要求近期完成过多因素认证；模板以成员角色分配（`PUT /api/v1/users/{id}/roles`、`POST /api/v1/users/batch/assign-roles`）为例。判定在授权阶段、业务代码执行之前：访问令牌的 `acr` 等于 `Leistd:Security:StepUp:Acr`（默认 `mfa`，须与 Identity 一致）且 `auth_time` 在 `MaxAge`（默认 15 分钟）内即放行。
+
+- 不满足时由 `ApiAuthorizationResultHandler` 按调用方式回应：带 Authorization 头回 RFC 9470 的 401（`WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values=..., max_age=...`），否则回 403 ProblemDetails，`code` 为 `Security:StepUpRequired`。同时缺权限、成员被拒或未登录时按原规则回应，不发二次验证挑战。
+- 无因子豁免：默认 `RequireFactor = false`，本人在 Identity 没有可用的第二因子时放行（经机器客户端查询 `GET /api/v1/internal/users/{tenant}/{userId}/second-factor`，工作区主体按 `home_sub` 的宿主账号查询）；查询失败答 5xx，不当作豁免。资金类操作用 `RequireFactor = true`，不豁免。
+- 模板用默认的 Options 策略，全局一个窗口。需要按租户取窗口时替换 `IStepUpPolicyProvider`；工作区形态下小窗的登录入口运行在本人会话的租户上，可能与工作区租户的窗口不同，宿主须在登录入口按工作区解析租户。
+<!--#if (ResourceBrowserSession)-->
+- 浏览器：HTTP 错误拦截器把 `Security:StepUpRequired` 交给 `StepUpService`，弹出「确认是你本人」；点「验证」在同一次点击里以小窗打开 `GET /api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete`，回调页经 `BroadcastChannel` 通知发起页后关闭，原请求各自重发一次，页面与表单状态不丢。并发请求共用一次验证；重发仍被拒时错误交回调用方，取消时原错误照常抛出。小窗被拦截时整页跳转，回到当前页，原操作由本人重做。
+- 登录入口要求已有资源会话，把原会话的用户与租户写进受保护的 OIDC state，挑战带 `max_age` 与多因素 `acr_values`；回调的用户或租户与原会话不同时不签入（落到 `/auth/sign-in-failed`），原会话不变，发起页不重发。
+<!--#endif-->
 <!--#endif-->
 
 <!--#if (TenantWorkspace)-->
@@ -62,7 +74,7 @@
 - 本人账户、认证与协议端点（`/api/v1/auth/**`、`/api/v1/external-auth/**`、`/connect/**`）忽略工作区；不带工作区保持本人主体。
 - 租户用户只可选自己的租户，越界为 403 `Workspace:Forbidden`。宿主用户须有访问索引、启用的租户及关联账号，否则为 403 `Workspace:Unavailable`，本人会话保持有效。
 - 关联账号不持有口令、邮箱、外部登录或通行密钥；租户管理员可改角色与停用，宿主在租户管理中移除访问。再次授予恢复原关联账号及其历史。
-- Standalone/Identity 每次请求重建关联主体；Resource 浏览器会话用本人令牌交换工作区令牌，在节点按服务端票据键、本人主体与租户缓存。撤销在前者下一个请求、后者最迟 5 分钟生效。
+- Standalone/Identity 每次请求重建关联主体；Resource 浏览器会话用本人令牌交换工作区令牌，在节点按服务端票据键、本人主体、租户与本人访问令牌的摘要缓存（二次验证换发会话后首次请求即换新令牌）。撤销在前者下一个请求、后者最迟 5 分钟生效。
 - Resource 的工作负载客户端须获准交换自身资源的受众与 scope（例如 `aud:orders-api`、`scp:orders-api`），继续沿用 `Leistd:ServiceAuth` 的机密客户端身份。
 - 进入工作区交换不消耗下游委托的一跳，寿命不超过 5 分钟与输入令牌剩余寿命的较小值；访问令牌不含会话标识，结束本人会话阻止后续刷新，已签发令牌在到期前仍可交换。模板 Identity 的交换（工作负载以 client_secret 认证）只在本人凭据不再被接受时答 invalid_grant（Resource 据此答 401 `Authentication:Required`），调用方或目标配置不对答 unauthorized_client / invalid_target / invalid_scope / invalid_request。
 - `GET /api/v1/auth/me/workspaces` 始终返回本人可进入的工作区及其中的 `UserId`，供前端识别当前操作账号；Resource 以本人令牌回源 Identity。Resource 的令牌访问器经官方 `RequestAccessToken` PolicyScheme 将本人请求转给 `Smart`，业务请求转给 `Workspace`。
@@ -217,6 +229,12 @@
 
 请求要求重新认证（`prompt=login`，或 `max_age` 已超过）时，跳转登录页的回跳地址带一份受保护的证明：绑定这一个 `request_uri`，只有证明签发之后才开始的会话或待完成登录（即一次新的口令或外部登录）能兑现它，签发前就已存在的都不行，更早的待完成登录连同临时 Cookie 作废。判据是会话开始时间与挑战签发时间（完整精度），不是只到秒的 `auth_time` 或 Cookie 签发时间。证明只抵消 `prompt=login` 与 `max_age=0` 的"每次都要认证"；正数 `max_age` 在回跳时仍按当前认证年龄判断。登录、第二步验证与外部登录都回到同一地址；没有新认证就回跳会再次要求登录，证明挪给别的请求无效。
 
+**多因素（`acr_values`）**：会话经过多因素认证时（完成登录第二步、通行密钥登录、二次验证通过、在设置页启用身份验证器或登记通行密钥；记住设备跳过第二步的不算），会话主体带 `amr=mfa`。上面的无会话与重新认证分支不变，之后对有效会话：请求的 `acr_values`（按空格分隔）含 `Leistd:Security:StepUp:Acr`（默认 `mfa`，资源服务配同一个值）时，会话须是多因素且满足 `max_age` 才签发，否则按登录第二步的方式解析器分流——有因子的去 `/auth/step-up`，没有任何因子的去设置页 `/auth/two-factor-setup`，`returnUrl` 都是同一个缓存请求；静默请求回 `interaction_required`。这类请求的正数 `max_age` 超期只要第二因子，不要求重新登录。
+
+- 二次验证页复用登录第二步的组件，端点 `GET /api/v1/auth/step-up`（可用方式，开着第二步却一种都用不了时按登录的原因拒绝）、`POST .../step-up/passkey-options`、`POST .../step-up/email-code`、`POST /api/v1/auth/step-up`；只收第二因子，输错计入登录失败与锁定。通过后当前会话就地升为多因素、`auth_time` 取此刻（改写服务端票据，Cookie 与会话期限不变），整页回到授权请求。设置页的登记只把会话升为多因素，不改 `auth_time`。
+- 签发：授权码、刷新、令牌交换与工作区令牌统一按源凭据（会话或被换的令牌）写 `auth_time`（整数秒）、`amr`（字符串数组）与 `acr`（源带 `amr=mfa` 时为配置的多因素值），进访问令牌与 id_token；刷新与交换保留源凭据的认证时刻，不因换令牌而显得刚认证过（`AuthenticationContextClaims`）。
+- 资源服务的无因子豁免查 `GET /api/v1/internal/users/{tenant}/{userId}/second-factor`（只认机器策略，租户契约同内置管理员查询），口径同上：没有可用方式且没有拒绝原因才回 `hasSecondFactor: false`。
+
 退出时，`id_token_hint` 中的会话标识（`sid`）与当前 Identity 会话一致才直接退出并回到登记的退出回调；没有 hint、hint 属于别的会话时转到确认页 `/auth/logout-confirm`（RP-Initiated Logout 1.0 §2）。确认页的地址只有 `request_uri` 与受保护的确认凭据，后者绑定该退出请求与当前会话的用户、租户、会话标识，有效 10 分钟。页面经 `GET /api/v1/auth/logout-confirmation` 核对凭据并取得 antiforgery 令牌，确认时整页 POST 到 `/connect/logout`。提交时绑定不符须重新确认。重载页且凭据失效时显示退出失效页，只提供 Identity 首页。旧确认页无法结束新会话。取消会保留 Identity 会话，依赖方已清除的会话不会恢复。没有会话时直接回到退出回调。
 
 开放应用的"会话绑定"（`sessionBound`，创建与更新都必须显式给值，缺失或 null 返回 400）决定授权是否跟随签发时的 Identity 会话：
@@ -262,7 +280,7 @@ Google 使用微软官方 AddGoogle（UserInfo v3）；GitHub 使用 aspnet-cont
 
 登录入口 `GET /api/v1/auth/login?returnUrl=...` 仅接受站内路径。后台 401 等页签可见再登录，保留深链。挑战 302，授权码经查询串回到 `/api/v1/auth/signin`。两端登录时限及 nonce 均为 1 小时。回调失败到 `/auth/sign-in-failed`，由用户重试。`POST /api/v1/auth/logout` 先删本服务端票据（旧 Cookie 立即失效），再以表单携带 `id_token_hint` 发往 Identity，hint 不进地址栏；会话标识匹配时免确认退出，否则先确认。退出回调按官方默认回应用根 `/`，根路径须可匿名显示（模板为公开首页）。项目若把根设为受保护入口，应由守卫直接发起登录、不先渲染 `/auth/login`，或自行设置 `SignedOutRedirectUri`。`/auth/login` 仅作手动入口与 Mock 退出落点。退出表单依赖一段内联脚本自动提交（禁用脚本时显示提交按钮）；宿主若加内容安全策略，要放行这段脚本或接受手动提交。
 
-有 Authorization 头的请求只选官方 Bearer 验证，失败不回退到 Cookie；无头时选 Cookie。角色与租户取已验证访问令牌的声明，不能假定 ID token 具有资源声明：会话主体在登录（登录回调的 `OnTokenValidated`）与续期时都由同一处按访问令牌的验证结果构建：保留验证结果中的声明（签发方放进访问令牌的 `acr`、`amr`、`auth_time` 也在其中），只出现在 id_token 里的声明不进会话。这个 OIDC 处理器不做声明映射，默认 `ClaimActions` 已清空；不要往里加映射，需要额外声明时由签发方放进访问令牌。需要重新认证时，用官方 `OpenIdConnectChallengeProperties` 的 `MaxAge` 与 `Prompt` 发起挑战；它们只要求 Identity 重新验证身份，不是多因素或升级认证——那需要 Identity 把 `amr`/`acr` 签发进访问令牌，模板没有内置。`OnValidatePrincipal` 在过期前一分钟于服务端刷新，同一会话由分布式锁串行化，采用最新 refresh token。明确拒绝、坏响应、验签失败或主体不一致注销会话；认证中心不可达时可沿用当前主体至 `expires_at + SessionCookie:RefreshGracePeriod`（默认 1 小时），每会话 30 秒重试一次，远端续期整体超时 10 秒。截止只限制故障回落：正常签发方仍可接受有效 refresh token 续期，辅助节流记录丢失不能重开宽限。超限且不可达则注销；恢复后成功续期无需重新登录。请求取消与失锁照常传播，锁和票据存储失败不算认证中心不可达。宽限不会延长访问令牌，Token Exchange 可能失败而本地会话继续；分区时 Identity 撤销的生效受此窗口限制，本地成员停用仍即时生效。访问令牌保存在服务器，框架提供的 `IUserAccessTokenAccessor` 为下游 Token Exchange 提供经过验证的请求令牌。
+有 Authorization 头的请求只选官方 Bearer 验证，失败不回退到 Cookie；无头时选 Cookie。角色与租户取已验证访问令牌的声明，不能假定 ID token 具有资源声明：会话主体在登录（登录回调的 `OnTokenValidated`）与续期时都由同一处按访问令牌的验证结果构建：保留验证结果中的声明（签发方放进访问令牌的 `acr`、`amr`、`auth_time` 也在其中），只出现在 id_token 里的声明不进会话。这个 OIDC 处理器不做声明映射，默认 `ClaimActions` 已清空；不要往里加映射，需要额外声明时由签发方放进访问令牌。需要重新认证时，用官方 `OpenIdConnectChallengeProperties` 的 `MaxAge` 与 `Prompt` 发起挑战；它们只要求 Identity 重新验证身份。多因素升级走 `GET /api/v1/auth/login?stepUp=true`，挑战另带 `acr_values`，见[资源服务的二次验证](#资源服务的二次验证)。`OnValidatePrincipal` 在过期前一分钟于服务端刷新，同一会话由分布式锁串行化，采用最新 refresh token。明确拒绝、坏响应、验签失败或主体不一致注销会话；认证中心不可达时可沿用当前主体至 `expires_at + SessionCookie:RefreshGracePeriod`（默认 1 小时），每会话 30 秒重试一次，远端续期整体超时 10 秒。截止只限制故障回落：正常签发方仍可接受有效 refresh token 续期，辅助节流记录丢失不能重开宽限。超限且不可达则注销；恢复后成功续期无需重新登录。请求取消与失锁照常传播，锁和票据存储失败不算认证中心不可达。宽限不会延长访问令牌，Token Exchange 可能失败而本地会话继续；分区时 Identity 撤销的生效受此窗口限制，本地成员停用仍即时生效。访问令牌保存在服务器，框架提供的 `IUserAccessTokenAccessor` 为下游 Token Exchange 提供经过验证的请求令牌。
 
 访问令牌按只签名的 JWT 本地验签（issuer、audience、签名、有效期），本服务不持有解密凭据；签发方若改为加密令牌或 introspection，这里要同步配置。
 

@@ -180,6 +180,7 @@ public static class DependencyInjection
         services.TryAddTransient<IUserAppService, UserAppService>();
 #if (OpenIddictServer)
         services.TryAddTransient<IAdministratorAppService, AdministratorAppService>();
+        services.TryAddTransient<ISecondFactorStatusAppService, SecondFactorStatusAppService>();
 #endif
 
         services.TryAddTransient<IRoleAppService, RoleAppService>();

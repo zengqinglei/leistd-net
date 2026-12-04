@@ -8,6 +8,8 @@ using Leistd.ServiceClient.AspNetCore;
 using Leistd.Security.OpenIddict.Validation;
 #if (ResourceBrowserSession)
 using System.Text;
+using Leistd.Security.AspNetCore.StepUp;
+using Leistd.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -153,6 +155,10 @@ internal static class RemoteTokenAuthenticationExtensions
                 // 显式退出之后，SSO 可能尚未结束：同一浏览器发起的下一次登录（包括其他标签页因 401 自动发起的）须重新认证
                 if (ResourceSignOutMarker.IsSet(context.HttpContext))
                     context.ProtocolMessage.Prompt = OpenIdConnectPrompt.Login;
+                // 二次验证：要求多因素；max_age 已由登录入口放进本次挑战的属性
+                if (ResourceStepUpChallenge.IsStepUp(context.Properties))
+                    context.ProtocolMessage.AcrValues = context.HttpContext.RequestServices
+                        .GetRequiredService<IOptionsMonitor<StepUpOptions>>().CurrentValue.Acr;
                 return Task.CompletedTask;
             };
             options.Events.OnRemoteFailure = context =>
@@ -177,8 +183,17 @@ internal static class RemoteTokenAuthenticationExtensions
             options.Events.OnTokenValidated = async context =>
             {
                 // tenant_id 等资源声明在签发方的访问令牌中，不能假定 ID token 也带这些字段。
-                context.Principal = await ResourceSessionRefresher.ValidateAccessTokenAsync(context.HttpContext,
+                var principal = await ResourceSessionRefresher.ValidateAccessTokenAsync(context.HttpContext,
                     context.TokenEndpointResponse!.AccessToken, context.HttpContext.RequestAborted);
+                // 二次验证回来的必须是发起时的同一个人：认证中心的当前用户已换成别人时不签入，原会话不变
+                if (ResourceStepUpChallenge.IsStepUp(context.Properties) && !ResourceStepUpChallenge.Matches(context.Properties!,
+                        principal, context.HttpContext.RequestServices.GetRequiredService<IOptions<ClaimTypeOptions>>().Value))
+                {
+                    context.Fail("The step-up sign-in returned a different user.");
+                    return;
+                }
+
+                context.Principal = principal;
                 context.Properties!.IsPersistent = false;
             };
             // 登录挑战用官方默认的 302（参数本可公开）；只有退出以自动提交的表单 POST 发往 Identity，

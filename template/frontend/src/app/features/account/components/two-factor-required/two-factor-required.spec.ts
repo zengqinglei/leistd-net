@@ -123,6 +123,32 @@ describe('TwoFactorRequired', () => {
 
   afterEach(() => fixture.destroy());
 
+  function description(): string {
+    return (fixture.nativeElement as HTMLElement)
+      .querySelector('[data-testid="two-factor-required-description"]')!
+      .textContent!.trim();
+  }
+
+  // 授权请求要求多因素而送来登记的会话不受组织强制：不说组织要求，只说明这次操作需要
+  it('tells only a restricted session that the organization requires two-factor authentication', async () => {
+    expect(description()).toBe(
+      'This action requires two-factor authentication. Turn on a verification method first.',
+    );
+
+    fixture.destroy();
+    auth.currentUser = () => ({
+      hasPassword: true,
+      isTwoFactorEnabled: false,
+      twoFactorSetupRequired: true,
+    });
+    fixture = TestBed.createComponent(TwoFactorRequired);
+    await fixture.whenStable();
+
+    expect(description()).toBe(
+      'Your organization requires two-factor authentication. Set it up to continue.',
+    );
+  });
+
   it('starts at the setup step and cannot be cancelled', () => {
     expect(setup()).toBeDefined();
     // 受限会话只能到这里：可取消的话就退回一个哪儿也去不了的状态

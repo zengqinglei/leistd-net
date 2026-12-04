@@ -11,9 +11,6 @@ import {
 import { Observable, of, throwError } from 'rxjs';
 
 import { authGuard } from '../../../core/guards/auth-guard';
-//#if (OpenIddictServer)
-import { FullPageNavigationService } from '../../../core/routing/full-page-navigation-service';
-//#endif
 import { AuthService } from '../../../core/services/auth-service';
 import { AuthorizationService } from '../../../core/services/authorization-service';
 import { SessionContextService } from '../../../core/services/session-context-service';
@@ -128,33 +125,24 @@ describe('twoFactorSetupGuard', () => {
   }
   //#if (OpenIddictServer)
 
-  // 授权端点不是前端路由：整页回到服务端，原样带回缓存的授权请求；
-  // 离开前不建立会话上下文（不应用账户偏好），授权端点自会重新校验会话
-  it('returns to an authorization request with a full page load', async () => {
+  // 授权请求要求多因素而本人没有第二因子：授权端点把不受限的会话送来登记，留在设置页、不建立会话上下文；
+  // 登记成功后由设置页整页回到授权端点
+  it('lets an authorization request send an unrestricted session to set up a second factor', async () => {
     serverSays(false);
-    const leave = vi
-      .spyOn(TestBed.inject(FullPageNavigationService), 'replace')
-      .mockImplementation(() => undefined);
     const target =
       '/connect/authorize?client_id=resource&request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3Aabc';
 
-    expect(await activate(target)).toBe(false);
-    expect(leave).toHaveBeenCalledWith(target);
+    expect(await activate(target)).toBe(true);
     expect(loadUser).toHaveBeenCalledTimes(1);
     expect(establish).not.toHaveBeenCalled();
   });
 
-  // 受限与否仍要重新读：一看到授权端点就离开，会在授权端点与设置页之间来回跳
-  it('keeps a restricted session on the page even when an authorization request awaits', async () => {
+  it('keeps a restricted session on the page when an authorization request awaits', async () => {
     serverSays(true);
-    const leave = vi
-      .spyOn(TestBed.inject(FullPageNavigationService), 'replace')
-      .mockImplementation(() => undefined);
 
     expect(await activate('/connect/authorize?client_id=resource&request_uri=urn%3Aabc')).toBe(
       true,
     );
-    expect(leave).not.toHaveBeenCalled();
   });
   //#endif
 

@@ -191,6 +191,7 @@
   "twoFactorRequired": {
     "title": "启用两步验证",
     "description": "你所在的组织要求启用两步验证，完成设置后才能继续使用。",
+    "actionDescription": "此操作需要两步验证，请先启用一种验证方式。",
     "signOut": "退出登录",
     "passkeyHint": "使用指纹、面容或屏幕锁，一步即可完成，下次还能免密码登录。",
     "createPasskey": "创建通行密钥",

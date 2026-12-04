@@ -1,0 +1,46 @@
+using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.IdentityModel.JsonWebTokens;
+using CompanyName.ProjectName.Application.Auth.SignIn;
+using OpenIddict.Abstractions;
+using static OpenIddict.Abstractions.OpenIddictConstants;
+
+namespace CompanyName.ProjectName.Api.Auth.OpenIddict;
+
+/// <summary>认证上下文声明（<c>auth_time</c>、<c>amr</c>、<c>acr</c>）的唯一签发规则：授权码、刷新、令牌交换与工作区令牌都经这里。</summary>
+/// <remarks>
+/// <para>来源是这次签发所凭的凭据：授权端点是会话 Cookie 主体，令牌端点是授权码、刷新令牌或被交换的令牌主体。
+/// 刷新与交换因此保留源凭据的认证时刻与方式，不会因为换了一枚令牌就显得刚认证过，也不会丢掉多因素。</para>
+/// <para>来源带 <c>amr=mfa</c> 时签 <c>acr</c> 为配置的多因素值（<c>Leistd:Security:StepUp:Acr</c>，资源服务按同一个值判定）。
+/// 三者都进访问令牌与 id_token：<c>amr</c> 签成字符串数组，<c>auth_time</c> 签成整数秒。</para>
+/// </remarks>
+internal static class AuthenticationContextClaims
+{
+    /// <summary>按 <paramref name="source"/> 重写 <paramref name="target"/> 上的认证上下文声明。</summary>
+    /// <param name="source">这次签发所凭的会话或令牌主体。</param>
+    /// <param name="target">即将签发的主体。</param>
+    /// <param name="multiFactorAcr">多因素认证对应的 <c>acr</c> 值。</param>
+    public static void Apply(ClaimsPrincipal source, ClaimsPrincipal target, string multiFactorAcr)
+    {
+        var identity = (ClaimsIdentity)target.Identity!;
+        identity.RemoveClaims(Claims.AuthenticationTime);
+        identity.RemoveClaims(Claims.AuthenticationMethodReference);
+        identity.RemoveClaims(Claims.AuthenticationContextReference);
+
+        if (long.TryParse(source.GetClaim(Claims.AuthenticationTime), out var authenticatedAt))
+            identity.SetClaim(Claims.AuthenticationTime, authenticatedAt);
+
+        // 会话 Cookie 上是一个声明，令牌里的数组读回来是每个元素一个声明
+        var methods = source.GetClaims(Claims.AuthenticationMethodReference);
+        if (!methods.IsDefaultOrEmpty)
+            // 只有一个值时也签成数组（OIDC Core §2）：声明值类型标为 JSON 数组
+            identity.AddClaim(new Claim(Claims.AuthenticationMethodReference,
+                JsonSerializer.Serialize(methods.Distinct(StringComparer.Ordinal)), JsonClaimValueTypes.JsonArray));
+        if (methods.Contains(MultiFactorClaims.MultiFactorMethod))
+            identity.SetClaim(Claims.AuthenticationContextReference, multiFactorAcr);
+
+        foreach (var claim in identity.Claims.Where(claim => claim.Type is Claims.AuthenticationTime
+                     or Claims.AuthenticationMethodReference or Claims.AuthenticationContextReference))
+            claim.SetDestinations(Destinations.AccessToken, Destinations.IdentityToken);
+    }
+}

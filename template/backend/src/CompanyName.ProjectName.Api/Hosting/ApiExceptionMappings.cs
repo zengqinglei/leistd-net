@@ -21,6 +21,10 @@ internal static class ApiExceptionMappings
         UserExceptionMappings.Configure(options);
         RoleExceptionMappings.Configure(options);
         AppSettingExceptionMappings.Configure(options);
+#if (RemoteTokenAuth)
+        // 授权结果处理器对浏览器会话抛出；Bearer 调用方改收 RFC 9470 的 401，不经这里
+        options.MapCode(Leistd.Security.Errors.SecurityErrorCodes.StepUpRequired, StatusCodes.Status403Forbidden);
+#endif
     }
 
     internal static void Map(GlobalExceptionOptions options, int statusCode, params string[] codes)
