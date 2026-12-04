@@ -43,6 +43,19 @@ public interface ISettingDefinition
     /// </remarks>
     bool IsEncrypted { get; set; }
 
+    /// <summary>设置页是否下发机密值的尾 4 位，默认 <see langword="false"/>；何时为空见 <see cref="Dtos.SettingOutputDto.SecretSuffix"/>。</summary>
+    /// <remarks>
+    /// <para>用于机器生成的高熵密钥（如 OAuth client secret），管理员据此核对配的是哪一把；人设口令不要开启，尾 4 位会缩小猜测空间。
+    /// 只能用于 <see cref="IsEncrypted"/> 的设置，否则首次访问定义时抛出 <see cref="InvalidOperationException"/>。</para>
+    /// <para>接口默认实现恒为 <see langword="false"/>，赋值抛出 <see cref="NotSupportedException"/>；
+    /// <see cref="ISettingDefinitionContext.Add"/> 返回的定义支持赋值。</para>
+    /// </remarks>
+    bool IsSecretSuffixVisible
+    {
+        get => false;
+        set => throw new NotSupportedException($"Setting '{Name}' does not support exposing a secret suffix.");
+    }
+
     /// <summary>值的类型，写入时据此校验。</summary>
     /// <remarks>默认 <see cref="SettingValueType.Text"/>；界面也据此渲染控件。</remarks>
     SettingValueType ValueType { get; set; }

@@ -20,6 +20,7 @@ public sealed class SettingDefinitionManager(IEnumerable<ISettingDefinitionProvi
         }
 
         ValidateShared(context.GetAll());
+        ValidateSecretSuffix(context.GetAll());
         return context;
     }, LazyThreadSafetyMode.ExecutionAndPublication);
 
@@ -39,6 +40,20 @@ public sealed class SettingDefinitionManager(IEnumerable<ISettingDefinitionProvi
             throw new InvalidOperationException(
                 "Only non-encrypted settings that allow the tenant scope can be shared with other services: "
                 + string.Join("; ", invalid) + ".");
+        }
+    }
+
+    // 尾号从解密后的明文截取，只对机密设置有意义；非机密设置的值本就整值下发
+    private static void ValidateSecretSuffix(IReadOnlyList<ISettingDefinition> definitions)
+    {
+        var invalid = definitions
+            .Where(definition => definition.IsSecretSuffixVisible && !definition.IsEncrypted)
+            .Select(definition => $"'{definition.Name}'")
+            .ToList();
+        if (invalid.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "Only encrypted settings can expose a secret suffix: " + string.Join(", ", invalid) + ".");
         }
     }
 

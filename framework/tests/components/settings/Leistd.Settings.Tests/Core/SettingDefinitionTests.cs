@@ -89,6 +89,22 @@ public class SettingDefinitionTests
             manager.GetAll().Where(d => d.IsShared).Select(d => d.Name).Order());
     }
 
+    // 尾号从解密后的明文截取：非机密设置开启它没有意义，就地失败而不是静默忽略
+    [Fact]
+    public void Only_encrypted_settings_can_expose_a_secret_suffix()
+    {
+        var manager = Build(new DelegateProvider(c =>
+        {
+            c.Add("Github.ClientId", scopes: SettingScopes.Host).WithSecretSuffix();
+            c.Add("Github.ClientSecret", scopes: SettingScopes.Host).WithSecretSuffix().IsEncrypted = true;
+        }));
+
+        var error = Assert.Throws<InvalidOperationException>(() => manager.GetAll());
+
+        Assert.Contains("'Github.ClientId'", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Github.ClientSecret", error.Message, StringComparison.Ordinal);
+    }
+
     // 重名会让后注册的那份定义静默失效，读取时表现为"默认值不对"，所以就地失败。
     // 定义是惰性汇总的，容器不会主动实例化管理器，因此这个失败发生在第一次访问定义时，
     // 而不是宿主启动时——测试也只能这样触发它。

@@ -262,6 +262,28 @@ public sealed class ExternalLoginSettingsTests
         Assert.Equal(redirectUri, providers[0].GetProperty("callbackUrl").GetString());
     }
 
+    // client secret 由供应商生成：设置页给尾 4 位供管理员核对是哪一把，值本身不下发；没设过的不给尾号
+    [Fact]
+    public async Task The_settings_page_shows_only_the_last_four_characters_of_a_stored_client_secret()
+    {
+        using var factory = new ProjectWebApplicationFactory();
+        using var admin = await ProjectWebApplicationFactory.LoginAsync(factory, "admin", ProjectWebApplicationFactory.TestAdminPassword);
+        await WriteAsync(admin.Client, SettingConstant.ExternalLogin.GithubClientSecret, "runtime-secret-5a7c");
+
+        using var response = await admin.Client.GetAsync("/api/v1/settings");
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.DoesNotContain("runtime-secret", body);
+
+        using var document = JsonDocument.Parse(body);
+        var settings = document.RootElement.EnumerateArray().ToList();
+        var github = settings.Single(item => item.GetProperty("name").GetString() == SettingConstant.ExternalLogin.GithubClientSecret);
+        Assert.True(github.GetProperty("hasSecretValue").GetBoolean());
+        Assert.Equal("5a7c", github.GetProperty("secretSuffix").GetString());
+        var google = settings.Single(item => item.GetProperty("name").GetString() == SettingConstant.ExternalLogin.GoogleClientSecret);
+        Assert.False(google.TryGetProperty("secretSuffix", out var suffix) && suffix.ValueKind != JsonValueKind.Null);
+    }
+
     [Fact]
     public async Task Status_behind_a_trusted_proxy_reports_the_public_https_callback()
     {
