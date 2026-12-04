@@ -90,6 +90,7 @@
     "emptyFilteredHint": "调整搜索关键字"
   },
   "detailTitle": "租户详情",
+  "copyId": "复制租户 ID",
   "detailSectionIdentity": "标识",
   "detailSectionConnections": "数据库连接",
   "detailSecretHint": "连接串加密存储、接口从不返回；保存即整串覆盖。",

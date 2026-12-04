@@ -65,6 +65,7 @@
             size="icon-sm"
             class="@4xl/header:hidden"
             [attr.aria-label]="t('layout.commandPalette.search')"
+            [hlmTooltip]="t('layout.commandPalette.search')"
             data-testid="header-search-icon"
             (click)="commandPalette.open()"
           >
@@ -94,6 +95,7 @@
               size="icon-sm"
               class="@3xl/header:hidden"
               [attr.aria-label]="t('layout.commandPalette.search')"
+              [hlmTooltip]="t('layout.commandPalette.search')"
               (click)="commandPalette.open()"
             >
               <ng-icon name="lucideSearch" />

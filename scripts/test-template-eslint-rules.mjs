@@ -87,6 +87,9 @@ const inlineTemplate = (template) => `import { Component } from '@angular/core';
 export class Demo {}
 `;
 const spinnerWaiver = '<!-- eslint-disable-next-line local/spinner-placement -- 整页处理 -->';
+const iconButton = 'local/icon-button-tooltip';
+const iconName = 'accessible name';
+const iconTooltip = 'Give icon buttons an hlmTooltip';
 
 /**
  * @type {{ name: string, file: string, code: string, rule: string, message?: string, expect: 'report' | 'clean' }[]}
@@ -289,6 +292,23 @@ export class Demo {}
   { name: 'spinner 合法：链接内', file: `${feature}/demo.html`, code: '<a hlmBtn href="/next">@if (busy) {<hlm-spinner />}Next</a>', rule: spinner, expect: 'clean' },
   { name: 'spinner 例外：外置模板局部关闭', file: `${feature}/demo.html`, code: `<div>\n  ${spinnerWaiver}\n  <hlm-spinner />\n</div>`, rule: spinner, expect: 'clean' },
   { name: 'spinner 例外：内联模板局部关闭', file: `${feature}/demo.ts`, code: inlineTemplate(`<div>\n  ${spinnerWaiver}\n  <hlm-spinner />\n</div>`), rule: spinner, expect: 'clean' },
+
+  // 图标按钮：要有可访问名称与 Tooltip；关闭、口令显隐、行展开三类只要求名称
+  { name: '图标按钮 违规：缺 Tooltip', file: `${feature}/demo.html`, code: `<button hlmBtn size="icon-sm" [attr.aria-label]="t('common.edit')"><ng-icon name="lucidePencil" /></button>`, rule: iconButton, message: iconTooltip, expect: 'report' },
+  { name: '图标按钮 违规：缺名称', file: `${feature}/demo.html`, code: `<button hlmBtn size="icon" [hlmTooltip]="t('common.edit')"><ng-icon name="lucidePencil" /></button>`, rule: iconButton, message: iconName, expect: 'report' },
+  { name: '图标按钮 违规：输入组按钮', file: `${feature}/demo.html`, code: `<button hlmInputGroupButton size="icon-xs" aria-label="Copy"><ng-icon name="lucideCopy" /></button>`, rule: iconButton, message: iconTooltip, expect: 'report' },
+  { name: '图标按钮 违规：组件内联模板', file: `${feature}/demo.ts`, code: inlineTemplate('<button hlmBtn size="icon-sm" aria-label="Search"><ng-icon name="lucideSearch" /></button>'), rule: iconButton, message: iconTooltip, expect: 'report' },
+  { name: '图标按钮 违规：例外也要名称', file: `${feature}/demo.html`, code: '<button hlmBtn size="icon-sm" [attr.aria-expanded]="open"><ng-icon name="lucideChevronRight" /></button>', rule: iconButton, message: iconName, expect: 'report' },
+  { name: '图标按钮 合法：名称与 Tooltip', file: `${feature}/demo.html`, code: `<button hlmBtn size="icon-sm" [attr.aria-label]="t('common.edit')" [hlmTooltip]="t('common.edit')"><ng-icon name="lucidePencil" /></button>`, rule: iconButton, message: iconTooltip, expect: 'clean' },
+  { name: '图标按钮 合法：sr-only 文字作名称', file: `${feature}/demo.html`, code: '<button hlmBtn size="icon" hlmTooltip="Edit"><span class="sr-only">Edit</span><ng-icon name="lucidePencil" /></button>', rule: iconButton, message: iconName, expect: 'clean' },
+  { name: '图标按钮 合法：带文字的按钮不检查', file: `${feature}/demo.html`, code: '<button hlmBtn size="sm"><ng-icon name="lucidePencil" />Edit</button>', rule: iconButton, message: iconTooltip, expect: 'clean' },
+  { name: '图标按钮 例外：弹窗关闭（hlmDialogClose）', file: `${feature}/demo.html`, code: '<button hlmBtn size="icon-sm" hlmDialogClose><span class="sr-only">Close</span><ng-icon name="lucideX" /></button>', rule: iconButton, message: iconTooltip, expect: 'clean' },
+  { name: '图标按钮 例外：app-dialog-close 的 requestClose()', file: `${feature}/demo.ts`, code: inlineTemplate('<button hlmBtn size="icon-sm" (click)="requestClose()"><span class="sr-only">Close</span><ng-icon name="lucideX" /></button>'), rule: iconButton, message: iconTooltip, expect: 'clean' },
+  { name: '图标按钮 例外：口令显隐', file: `${feature}/demo.html`, code: `<button hlmInputGroupButton size="icon-sm" [attr.aria-label]="shown ? 'Hide' : 'Show'"><ng-icon [name]="shown ? 'lucideEyeOff' : 'lucideEye'" /></button>`, rule: iconButton, message: iconTooltip, expect: 'clean' },
+  { name: '图标按钮 例外：行展开', file: `${feature}/demo.html`, code: '<button hlmBtn size="icon-sm" aria-label="Details" [attr.aria-expanded]="open"><ng-icon name="lucideChevronRight" /></button>', rule: iconButton, message: iconTooltip, expect: 'clean' },
+  { name: '图标按钮 范围外：libs/ui 生成代码', file: 'libs/ui/demo/src/lib/hlm-demo.ts', code: inlineTemplate('<button hlmInputGroupButton size="icon-xs" aria-label="Clear"><ng-icon name="lucideX" /></button>'), rule: iconButton, message: iconTooltip, expect: 'clean' },
+  { name: '图标按钮 范围外：spec 内联夹具', file: `${feature}/demo.spec.ts`, code: inlineTemplate('<button hlmBtn size="icon" aria-label="icon">+</button>'), rule: iconButton, message: iconTooltip, expect: 'clean' },
+  { name: '图标按钮 违规：例外只看语义，lucideX 清除按钮仍要 Tooltip', file: `${feature}/demo.html`, code: '<button hlmBtn size="icon-sm" aria-label="Clear" (click)="clear()"><ng-icon name="lucideX" /></button>', rule: iconButton, message: iconTooltip, expect: 'report' },
 ];
 
 const failures = [];

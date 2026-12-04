@@ -29,6 +29,7 @@ import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import { CopyableId } from '../../../../../../shared/components/copyable-id/copyable-id';
 import { StatusDot } from '../../../../../../shared/directives/status-dot';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
@@ -46,8 +47,8 @@ import {
 } from '../../webhook-display';
 
 /**
- * 投递详情抽屉（右侧 Sheet，窄屏占满）：标题区（事件类型与状态、订阅与可复制的事件 id、重发）→ 未成功时的结果与下一步
- * → 概要（列全表格各列）→ 调用记录（倒序，逐次展开看头部与响应或错误）→ 请求（最近一次尝试的头部快照与格式化的请求体）。
+ * 投递详情抽屉（右侧 Sheet，窄屏占满）：头部（事件类型与状态、订阅与可复制的事件 id、重发）→ 未成功时的结果与下一步
+ * → 摘要字段面板（列全表格各列）→ 调用记录（倒序，逐次展开看头部与响应或错误）→ 请求（最近一次尝试的头部快照与格式化的请求体）。
  * 调用记录排在请求之前：排查时先看哪次失败，再看发出的内容。
  * 打开与关闭由父页面按查询参数 `delivery` 驱动。`closed` 在退场动画结束、焦点已按 CDK 还原之后发出
  * （关闭按钮、Esc 与随导航关闭都会发），父页面据此收掉参数并回焦入口。
@@ -62,6 +63,7 @@ import {
     HlmButton,
     HlmSkeleton,
     HlmSpinner,
+    CopyableId,
     StatusDot,
     AppDate,
     AppNumber,
@@ -93,7 +95,6 @@ export class WebhookDeliverySheet {
   //#else
   protected readonly t = englishText(ENGLISH);
   //#endif
-  protected readonly eventIdClipboard = injectCopyToClipboard();
   protected readonly payloadClipboard = injectCopyToClipboard();
 
   readonly open = input(false);
@@ -163,13 +164,6 @@ export class WebhookDeliverySheet {
       }
       return { deliveryId, ids };
     });
-  }
-
-  copyEventId(): void {
-    const eventId = this.delivery()?.eventId;
-    if (eventId) {
-      void this.eventIdClipboard.copy(eventId).then((copied) => copied && this.notifyCopied());
-    }
   }
 
   copyPayload(): void {

@@ -576,6 +576,61 @@ describe('DistributedEvents page', () => {
     expect(refresh.querySelector('hlm-spinner')).toBeNull();
   });
 
+  it('requests the status snapshot apart from the list and only on first load, tab switch, refresh and writes', async () => {
+    await setup(true, null, { status: 'deadLettered' });
+    expect(service.getStatus).toHaveBeenCalledTimes(1);
+    component.update({ keyword: 'order' });
+    await settle();
+    component.changePage(1);
+    await settle();
+    expect(service.getOutboxList).toHaveBeenCalledTimes(3);
+    expect(service.getStatus).toHaveBeenCalledTimes(1);
+    component.setView('inbox');
+    await settle();
+    expect(service.getStatus).toHaveBeenCalledTimes(2);
+    component.reload();
+    await settle();
+    expect(service.getStatus).toHaveBeenCalledTimes(3);
+    component.setView('outbox');
+    await settle();
+    component.update({ status: 'deadLettered' });
+    await settle();
+    confirm.open.mockImplementationOnce(async (options: DistributedEventRecoveryOptions) => {
+      options.action!().subscribe();
+      return true;
+    });
+    await component.recover('filter');
+    await settle();
+    expect(service.getStatus).toHaveBeenCalledTimes(5);
+  });
+
+  it('shows a one-digit spinner in every tab count until the first snapshot and keeps old counts on refresh', async () => {
+    const pending = new Subject<Dto.DistributedEventStatusOutputDto>();
+    const stub = mockService();
+    stub.getStatus.mockReturnValueOnce(pending);
+    await setup(true, null, {}, stub);
+    const counts = () =>
+      Array.from(host().querySelectorAll('[role=tab] [data-testid=event-tab-count]'));
+    // 三个记录页签都放转圈，列表照常先到
+    expect(counts()).toHaveLength(3);
+    expect(counts().every((count) => count.querySelector('hlm-spinner'))).toBe(true);
+    expect(host().querySelector(`[data-record-id="${OUTBOX.id}"]`)).not.toBeNull();
+    pending.next(STATUS);
+    pending.complete();
+    await settle();
+    expect(counts().map((count) => count.textContent?.trim())).toEqual(['1', '0', '0']);
+    const refreshing = new Subject<Dto.DistributedEventStatusOutputDto>();
+    service.getStatus.mockReturnValueOnce(refreshing);
+    component.reload();
+    await settle();
+    expect(component.statusLoading()).toBe(true);
+    expect(counts().map((count) => count.textContent?.trim())).toEqual(['1', '0', '0']);
+    refreshing.next({ ...STATUS, deadLettered: 3 });
+    refreshing.complete();
+    await settle();
+    expect(counts()[0].textContent?.trim()).toBe('3');
+  });
+
   it('filters status with a single-choice toggle group that clears on a second click', async () => {
     await setup(true);
     // 发件箱状态依次是待发送、已发送、死信

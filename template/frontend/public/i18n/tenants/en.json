@@ -90,6 +90,7 @@
     "emptyFilteredHint": "Adjust the search keyword"
   },
   "detailTitle": "Tenant detail",
+  "copyId": "Copy tenant ID",
   "detailSectionIdentity": "Identity",
   "detailSectionConnections": "Database connections",
   "detailSecretHint": "The connection string is stored encrypted and never returned; saving replaces it in full.",

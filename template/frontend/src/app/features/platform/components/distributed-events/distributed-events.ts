@@ -7,7 +7,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Params, Router } from '@angular/router';
 //#if (IncludeLocalization)
 import { TranslocoDirective, TranslocoService, translateSignal } from '@jsverse/transloco';
@@ -42,6 +42,7 @@ import {
   finalize,
   forkJoin,
   interval,
+  merge,
   of,
   startWith,
   switchMap,
@@ -209,7 +210,13 @@ export class DistributedEvents {
   readonly loadedCutoff = signal<string | null>(null);
   readonly rows = signal<EventRow[]>([]);
   readonly totalCount = signal(0);
+  /**
+   * 状态快照（页签计数、指标卡与传输行）与列表分开请求：只在首屏、切换视图、写操作后与手动刷新时取，
+   * 搜索、筛选与翻页不重取；刷新与失败都保留旧值，首屏未到时页签计数位显示小转圈。
+   */
   readonly status = signal<Dto.DistributedEventStatusOutputDto | null>(null);
+  readonly statusLoading = signal(false);
+  private readonly statusRefresh = new Subject<void>();
   readonly catalog = signal<Dto.DistributedEventCatalogOutputDto[]>([]);
   readonly loading = signal(false);
   readonly loadError = signal<string | null>(null);
@@ -323,7 +330,6 @@ export class DistributedEvents {
                       input as Dto.GetDistributedEventRejectionsInputDto,
                     );
           return forkJoin({
-            status: this.service.getStatus(),
             catalog: this.service.getCatalog(),
             list: list$,
           }).pipe(
@@ -331,7 +337,6 @@ export class DistributedEvents {
               loadedKey = key;
               this.loadedCutoff.set(String(input['before']));
               this.now.set(Date.now());
-              this.status.set(result.status);
               this.catalog.set(result.catalog);
               if (this.view() === 'catalog') {
                 const catalog = result.catalog
@@ -383,6 +388,22 @@ export class DistributedEvents {
               return of(null);
             }),
             finalize(() => this.loading.set(false)),
+          );
+        }),
+        takeUntilDestroyed(this.owner),
+      )
+      .subscribe();
+    merge(toObservable(this.view), this.statusRefresh)
+      .pipe(
+        switchMap(() => {
+          this.statusLoading.set(true);
+          return this.service.getStatus().pipe(
+            tap((status) => {
+              this.now.set(Date.now());
+              this.status.set(status);
+            }),
+            catchError(() => of(null)),
+            finalize(() => this.statusLoading.set(false)),
           );
         }),
         takeUntilDestroyed(this.owner),
@@ -475,6 +496,7 @@ export class DistributedEvents {
   reload(): void {
     this.cutoff.set(new Date().toISOString());
     this.refresh.next();
+    this.statusRefresh.next();
     this.detailVersion.update((version) => version + 1);
   }
   openRecord(id: string): void {
@@ -646,6 +668,7 @@ export class DistributedEvents {
                 }),
               );
               this.refresh.next();
+              this.statusRefresh.next();
               this.detailVersion.update((version) => version + 1);
             }),
           );
@@ -695,6 +718,7 @@ export class DistributedEvents {
             direction: null,
           });
           this.refresh.next();
+          this.statusRefresh.next();
         },
         error: (error: unknown) => toast.error(applicationErrorMessage(error)),
       });

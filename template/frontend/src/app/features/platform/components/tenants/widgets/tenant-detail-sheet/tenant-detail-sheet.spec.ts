@@ -18,7 +18,7 @@ import { setCoarsePointer } from '../../../../../../shared/utils/coarse-pointer.
 import { TenantConnectionDto } from '../../../../dtos/tenant-connection.dto';
 import { TenantOutputDto } from '../../../../dtos/tenant.dto';
 import { TenantConnectionService } from '../../../../services/tenant-connection-service';
-import { TenantDetailDialog } from './tenant-detail-dialog';
+import { TenantDetailSheet } from './tenant-detail-sheet';
 
 import type { Mock, MockedObject } from 'vitest';
 
@@ -26,9 +26,9 @@ import type { Mock, MockedObject } from 'vitest';
  * 连接段的用例钉住：换租户或关闭时取消慢查询、空列表显式说明不分库、`expectedVersion`
  * 首次登记传 null 而修改传读到的版本、连接串从不预填。断言落在渲染结果与请求参数上。
  */
-describe('TenantDetailDialog', () => {
-  let fixture: ComponentFixture<TenantDetailDialog>;
-  let component: TenantDetailDialog;
+describe('TenantDetailSheet', () => {
+  let fixture: ComponentFixture<TenantDetailSheet>;
+  let component: TenantDetailSheet;
   let pending: Map<string, Subject<TenantConnectionDto[]>>;
   let requested: string[];
   let setConnection: Mock;
@@ -64,7 +64,7 @@ describe('TenantDetailDialog', () => {
     confirm.open.mockImplementation(acceptConfirmAction);
 
     TestBed.configureTestingModule({
-      imports: [TenantDetailDialog],
+      imports: [TenantDetailSheet],
       providers: [
         provideZonelessChangeDetection(),
         provideHttpClient(),
@@ -90,7 +90,7 @@ describe('TenantDetailDialog', () => {
       ],
     });
 
-    fixture = TestBed.createComponent(TenantDetailDialog);
+    fixture = TestBed.createComponent(TenantDetailSheet);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('canManage', true);
     await fixture.whenStable();
@@ -107,7 +107,7 @@ describe('TenantDetailDialog', () => {
     await fixture.whenStable();
   }
 
-  // 弹窗内容经 *hlmDialogPortal 渲染到 CDK 浮层里，不在组件宿主元素内——
+  // 抽屉内容经 *hlmSheetPortal 渲染到 CDK 浮层里，不在组件宿主元素内——
   // 断言得看 document，否则永远拿到空串（那会让所有断言都"通过"成假的）。
   const dialogHost = () => document.querySelector('[role="dialog"]') as HTMLElement | null;
   const text = () => dialogHost()?.textContent ?? '';
@@ -164,27 +164,31 @@ describe('TenantDetailDialog', () => {
     expect(
       dialogHost()!.querySelector('[data-testid="tenant-connections-loading"]'),
     ).not.toBeNull();
-    expect(dialogHost()!.querySelector('[data-dialog-body] hlm-spinner')).toBeNull();
+    expect(
+      dialogHost()!.querySelector('[data-testid="tenant-detail-body"] hlm-spinner'),
+    ).toBeNull();
 
     await resolve('t-a', []);
     expect(dialogHost()!.querySelector('[data-testid="tenant-connections-loading"]')).toBeNull();
     expect(text()).toContain(label('tenants.connectionsEmpty'));
   });
 
-  // 骨架按连接行的结构占位：带边框、右侧有两个按钮位，行高与交付后的连接行一致
+  // 骨架按连接列表的结构占位：同一个单层边框列表、右侧有两个按钮位，行高与交付后的连接行一致
   async function expectSkeletonMatchesRow(): Promise<void> {
     await setUp();
     await open(tenant('t-a', 'acme'));
-    const skeleton = dialogHost()!.querySelector<HTMLElement>(
+    const list = dialogHost()!.querySelector<HTMLElement>(
       '[data-testid="tenant-connections-loading"] [aria-hidden="true"]',
     )!;
-    expect(skeleton.classList).toContain('border');
+    expect(list.classList).toContain('border');
+    // 列表分隔线挂在除末行外各行的下边，拿末行与交付后的唯一一行比
+    const skeleton = list.lastElementChild as HTMLElement;
     expect(skeleton.lastElementChild!.querySelectorAll('[hlmSkeleton]')).toHaveLength(2);
     const skeletonHeight = skeleton.offsetHeight;
 
     await resolve('t-a', [connectionOf('t-a', 'default')]);
     const row = dialogHost()!.querySelector<HTMLElement>(
-      '[data-testid="tenant-connections"] > div',
+      '[data-testid="tenant-connections"] > li',
     )!;
     expect(row.offsetHeight).toBe(skeletonHeight);
   }
@@ -469,7 +473,7 @@ describe('TenantDetailDialog', () => {
     await open(tenant('t-a', 'acme'));
 
     expect(requested).toEqual([]);
-    // 连接段与编辑按钮都不该出现（弹窗自带的关闭按钮不算）
+    // 连接段与编辑按钮都不该出现（自带的关闭按钮不算）
     expect(text()).not.toContain(label('tenants.detailSectionConnections'));
     const labels = [...(dialogHost()?.querySelectorAll('button') ?? [])].map((button) =>
       (button.textContent ?? '').trim(),
@@ -535,7 +539,7 @@ describe('TenantDetailDialog', () => {
     await userEvent.fill(document.getElementById('tenant-connection-name')!, 'billing');
     confirm.open.mockResolvedValueOnce(false);
     document
-      .querySelector<HTMLElement>('hlm-dialog-content')!
+      .querySelector<HTMLElement>('hlm-sheet-content')!
       .dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
       );
@@ -543,5 +547,42 @@ describe('TenantDetailDialog', () => {
     expect(confirm.open).toHaveBeenCalledOnce();
     expect(component.open()).toBe(true);
     expect(document.getElementById('tenant-connection-name')).not.toBeNull();
+  });
+  // 查看一条记录用抽屉：头部是名称、状态与可复制的租户 ID，摘要在字段面板里，连接是单层边框列表
+  it('opens as a sheet with a header, a summary field panel and a single-bordered connection list', async () => {
+    await setUp();
+    await openWith(tenant('t-a', 'acme'), [
+      connectionOf('t-a', 'default', 3),
+      connectionOf('t-a', 'billing', 1),
+    ]);
+
+    const host = dialogHost()!;
+    expect(host.querySelector('[data-slot="sheet-content"]')).not.toBeNull();
+    expect(host.querySelector('[data-slot="dialog-content"]')).toBeNull();
+    expect(host.querySelector('[hlmSheetTitle]')?.textContent?.trim()).toBe('ACME');
+    expect(host.querySelector('[data-testid="tenant-detail-status"]')?.textContent?.trim()).toBe(
+      label('tenants.active'),
+    );
+    const meta = host.querySelector('[data-testid="tenant-detail-meta"]')!;
+    expect(meta.querySelector('app-copyable-id')?.textContent).toContain('t-a');
+    expect(meta.querySelector('button')?.getAttribute('aria-label')).toBe(label('tenants.copyId'));
+
+    const summary = host.querySelector('[data-testid="tenant-detail-summary"]')!;
+    expect(summary.classList).toContain('field-panel');
+    expect(summary.textContent).toContain('acme');
+    // 没有描述的字段写「-」
+    expect(summary.textContent).toContain('-');
+
+    const connections = host.querySelector('[data-testid="tenant-connections"]')!;
+    expect(connections.tagName).toBe('UL');
+    expect(connections.classList).toContain('border');
+    expect(connections.querySelectorAll(':scope > li')).toHaveLength(2);
+    // 行本身不再各带边框（按钮自带的描边不算）
+    expect(connections.querySelector('li.border, div.border')).toBeNull();
+    // 分区标题在块外，不画线，也不用大写小字
+    for (const heading of Array.from(host.querySelectorAll('section h3'))) {
+      expect(heading.classList).not.toContain('uppercase');
+      expect(heading.closest('.border-b')).toBeNull();
+    }
   });
 });

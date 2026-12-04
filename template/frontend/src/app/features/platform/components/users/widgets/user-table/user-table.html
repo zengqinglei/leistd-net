@@ -230,6 +230,7 @@
                                   class="sm:data-inline-only:hidden"
                                   [attr.data-inline-only]="hasMenuOnlyActions() ? null : ''"
                                   [attr.aria-label]="t('common.actions')"
+                                  [hlmTooltip]="t('common.actions')"
                                   [hlmDropdownMenuTrigger]="rowMenu"
                                 >
                                   @if (resettingTwoFactorId() === row.original.id) {

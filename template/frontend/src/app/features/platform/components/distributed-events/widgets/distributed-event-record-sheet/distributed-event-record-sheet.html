@@ -10,7 +10,7 @@
       [closeLabel]="t('distributedEvents.close')"
       data-testid="event-detail"
     >
-      <div hlmSheetHeader class="border-b pe-12">
+      <div hlmSheetHeader class="pe-12">
         <div class="flex min-w-0 items-start justify-between gap-3">
           <div class="flex min-w-0 flex-col gap-2">
             <div class="flex min-w-0 flex-wrap items-center gap-2">
@@ -51,20 +51,10 @@
                 }}</span>
                 @if (current.record.eventId) {
                   <span aria-hidden="true">·</span>
-                  <span class="flex min-w-0 items-center gap-1">
-                    <code class="min-w-0 font-mono break-all">{{ current.record.eventId }}</code>
-                    <button
-                      hlmBtn
-                      variant="ghost"
-                      size="icon-xs"
-                      class="shrink-0"
-                      [attr.aria-label]="t('distributedEvents.copyId')"
-                      [hlmTooltip]="t('distributedEvents.copyId')"
-                      (click)="clipboard.copy(current.record.eventId!)"
-                    >
-                      <ng-icon [name]="clipboard.copied() ? 'lucideCheck' : 'lucideCopy'" />
-                    </button>
-                  </span>
+                  <app-copyable-id
+                    [value]="current.record.eventId"
+                    [label]="t('distributedEvents.copyId')"
+                  />
                 }
               </div>
             }
@@ -124,8 +114,10 @@
         </div>
         <p hlmSheetDescription class="sr-only">{{ t('distributedEvents.detailHelp') }}</p>
       </div>
+      <!-- 正文：异常提示 → 摘要字段面板 → 分区（标题在块外、不画线，组内 gap-3、组间 gap-8）；
+       每块只有一层框：只读事实进字段面板，列表与载荷各自带框（frontend-lists.md §4） -->
       <div
-        class="relative flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4"
+        class="relative flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-4 pb-4"
         data-testid="event-detail-body"
         [attr.aria-busy]="detailLoading() && detail() ? true : null"
       >
@@ -149,29 +141,26 @@
           </div>
         }
         @if (catalogDetail(); as item) {
+          <h3 class="sr-only">{{ t('distributedEvents.overview') }}</h3>
+          <dl
+            class="field-panel grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm"
+            data-testid="event-detail-summary"
+          >
+            @for (field of catalogFields(); track field[0]) {
+              <dt class="text-muted-foreground">
+                {{ t('distributedEvents.field.' + field[0]) }}
+              </dt>
+              <dd class="min-w-0 wrap-anywhere">
+                {{
+                  isDate(field[0]) && field[1]
+                    ? ($any(field[1]) | appDate: 'full' : displayTimeZone() : displayLocale())
+                    : fieldValue(field[1])
+                }}
+              </dd>
+            }
+          </dl>
           <section class="flex flex-col gap-3">
-            <h3 class="border-b pb-3 text-sm font-semibold">
-              {{ t('distributedEvents.overview') }}
-            </h3>
-            <dl class="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-              @for (field of catalogFields(); track field[0]) {
-                <dt class="text-muted-foreground">
-                  {{ t('distributedEvents.field.' + field[0]) }}
-                </dt>
-                <dd class="min-w-0 wrap-anywhere">
-                  {{
-                    isDate(field[0]) && field[1]
-                      ? ($any(field[1]) | appDate: 'full' : displayTimeZone() : displayLocale())
-                      : fieldValue(field[1])
-                  }}
-                </dd>
-              }
-            </dl>
-          </section>
-          <section class="flex flex-col gap-3">
-            <h3 class="border-b pb-3 text-sm font-semibold">
-              {{ t('distributedEvents.relatedRecords') }}
-            </h3>
+            <h3 class="text-sm font-semibold">{{ t('distributedEvents.relatedRecords') }}</h3>
             <ul class="flex flex-col divide-y rounded-md border" data-testid="event-catalog-links">
               @for (link of catalogLinks(); track link.labelKey) {
                 <li class="flex items-center justify-between gap-3 px-3 py-1.5 text-sm">
@@ -213,55 +202,57 @@
               </div>
             </div>
           }
+          <h3 class="sr-only">{{ t('distributedEvents.overview') }}</h3>
+          <dl
+            class="field-panel grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm"
+            data-testid="event-detail-summary"
+          >
+            @for (field of detailFields(); track field[0]) {
+              <dt class="text-muted-foreground">
+                {{ t('distributedEvents.field.' + field[0]) }}
+              </dt>
+              <dd class="min-w-0 wrap-anywhere">
+                @if (field[0] === 'status') {
+                  <span hlmBadge appStatusDot [variant]="badge(detail.record)">{{
+                    t(stateLabel(detail.record))
+                  }}</span>
+                } @else if (field[0] === 'reason') {
+                  <span>{{ reasonLabel($any(field[1])) }}</span><code
+                    class="text-muted-foreground block font-mono text-xs"
+                    >{{ field[1] }}</code
+                  >
+                } @else {
+                  <span [class.font-mono]="!isDate(field[0])">{{
+                    isDate(field[0]) && field[1]
+                      ? ($any(field[1]) | appDate: 'full' : displayTimeZone() : displayLocale())
+                      : fieldValue(field[1])
+                  }}</span>
+                }
+              </dd>
+            }
+          </dl>
           <section class="flex flex-col gap-3">
-            <h3 class="border-b pb-3 text-sm font-semibold">
-              {{ t('distributedEvents.overview') }}
-            </h3>
-            <dl class="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-              @for (field of detailFields(); track field[0]) {
-                <dt class="text-muted-foreground">
-                  {{ t('distributedEvents.field.' + field[0]) }}
-                </dt>
-                <dd class="min-w-0 wrap-anywhere">
-                  @if (field[0] === 'status') {
-                    <span hlmBadge appStatusDot [variant]="badge(detail.record)">{{
-                      t(stateLabel(detail.record))
-                    }}</span>
-                  } @else if (field[0] === 'reason') {
-                    <span>{{ reasonLabel($any(field[1])) }}</span><code
-                      class="text-muted-foreground block font-mono text-xs"
-                      >{{ field[1] }}</code
-                    >
-                  } @else {
-                    <span [class.font-mono]="!isDate(field[0])">{{
-                      isDate(field[0]) && field[1]
-                        ? ($any(field[1]) | appDate: 'full' : displayTimeZone() : displayLocale())
-                        : fieldValue(field[1])
-                    }}</span>
-                  }
-                </dd>
-              }
-            </dl>
-          </section>
-          <section class="flex flex-col gap-3">
-            <h3 class="border-b pb-3 text-sm font-semibold">
-              {{ t('distributedEvents.headers') }}
-            </h3>
-            <dl class="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-2 font-mono text-xs">
-              @for (header of detailHeaders(); track header[0]) {
-                <dt class="wrap-anywhere text-muted-foreground">{{ header[0] }}</dt>
-                <dd class="min-w-0 wrap-anywhere">{{ header[1] }}</dd>
-              } @empty {
-                <dd>—</dd>
-              }
-            </dl>
+            <h3 class="text-sm font-semibold">{{ t('distributedEvents.headers') }}</h3>
+            <!-- 字段面板空时不渲染，只写占位 -->
+            @if (detailHeaders().length) {
+              <dl
+                class="field-panel grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-2 font-mono text-xs"
+              >
+                @for (header of detailHeaders(); track header[0]) {
+                  <dt class="wrap-anywhere text-muted-foreground">{{ header[0] }}</dt>
+                  <dd class="min-w-0 wrap-anywhere">{{ header[1] }}</dd>
+                }
+              </dl>
+            } @else {
+              <p class="text-muted-foreground text-sm">—</p>
+            }
           </section>
           @if (detailCoordinates().length) {
             <section class="flex flex-col gap-3">
-              <h3 class="border-b pb-3 text-sm font-semibold">
-                {{ t('distributedEvents.coordinates') }}
-              </h3>
-              <dl class="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-2 font-mono text-xs">
+              <h3 class="text-sm font-semibold">{{ t('distributedEvents.coordinates') }}</h3>
+              <dl
+                class="field-panel grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-2 font-mono text-xs"
+              >
                 @for (item of detailCoordinates(); track item[0]) {
                   <dt class="text-muted-foreground wrap-anywhere">{{ item[0] }}</dt>
                   <dd class="min-w-0 wrap-anywhere">{{ item[1] }}</dd>
@@ -271,7 +262,7 @@
           }
           @if (canManage() && payloadEnabled()) {
             <section class="flex flex-col gap-3" data-testid="event-payload">
-              <div class="flex min-h-8 items-center justify-between gap-3 border-b pb-3">
+              <div class="flex min-h-8 items-center justify-between gap-3">
                 <h3 class="text-sm font-semibold">
                   {{
                     t(

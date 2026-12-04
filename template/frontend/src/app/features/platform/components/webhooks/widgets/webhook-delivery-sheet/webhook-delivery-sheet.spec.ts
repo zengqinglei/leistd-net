@@ -123,23 +123,34 @@ describe('WebhookDeliverySheet', () => {
     expect(meta.querySelector('button[aria-label]')).not.toBeNull();
   });
 
-  it('orders the sections as overview, attempts and request with underlined headings', async () => {
+  it('puts the summary in a field panel and titles the later sections outside their boxes without underlines', async () => {
     await open(DELIVERY);
+
+    // 摘要是正文里的第一块：字段面板，只有读屏标题
+    const overview = sheet().querySelector<HTMLElement>(
+      '[data-testid="webhook-delivery-overview"]',
+    )!;
+    expect(overview.tagName).toBe('DL');
+    expect(overview.classList).toContain('field-panel');
+    expect(overview.classList).toContain('grid-cols-[8rem_minmax(0,1fr)]');
+    const summaryHeading = overview.previousElementSibling as HTMLElement;
+    expect(summaryHeading.textContent?.trim()).toBe(TEXT.overview);
+    expect(summaryHeading.classList).toContain('sr-only');
 
     const headings = [...sheet().querySelectorAll<HTMLElement>('section > h3')];
     expect(headings.map((heading) => heading.textContent?.trim())).toEqual([
-      TEXT.overview,
       TEXT.attempts,
       TEXT.request,
     ]);
     for (const heading of headings) {
-      expect(heading.classList).toContain('border-b');
-      expect(heading.classList).toContain('pb-3');
+      expect(heading.classList).not.toContain('border-b');
+      expect(heading.parentElement!.classList).toContain('gap-3');
     }
-    const overview = sheet().querySelector<HTMLElement>(
-      '[data-testid="webhook-delivery-overview"]',
-    )!;
-    expect(overview.classList).toContain('grid-cols-[8rem_minmax(0,1fr)]');
+    // 分区之间 gap-8；调用记录是单层边框列表
+    expect(overview.parentElement!.classList).toContain('gap-8');
+    const attempts = sheet().querySelector<HTMLElement>('[data-testid="webhook-attempts"]')!;
+    expect(attempts.classList).toContain('border');
+    expect(attempts.closest('.field-panel')).toBeNull();
   });
 
   it('tops a failed delivery with a destructive alert naming the status code and the next step', async () => {

@@ -300,6 +300,98 @@ const spinnerPlacement = {
   },
 };
 
+/*
+ * 图标按钮（frontend-ui.md 第 2.5 节）：静态 `size="icon…"` 的 `hlmBtn` / `hlmInputGroupButton` 要有
+ * 可访问名称（`aria-label` 或子元素里的 `sr-only` 文字）和 `hlmTooltip`，悬停与键盘聚焦都能看到含义。
+ * 三类按钮含义是通行约定、状态本身可见，只要求名称、不要求 Tooltip，判定集中在下表，不按文件豁免。
+ * libs/ui 是 Spartan 生成代码（输入框内的清除、日历、下拉按钮与内置关闭），按官方原样维护，不在本规则范围。
+ */
+const iconButtonTooltipExceptions = [
+  // 弹窗与抽屉的关闭 ×：Helm 的 hlmDialogClose / hlmSheetClose，以及 app-dialog-close 调 requestClose() 的按钮
+  (/** @type {any} */ node) =>
+    hasAttribute(node, 'hlmDialogClose') ||
+    hasAttribute(node, 'hlmSheetClose') ||
+    (node.outputs ?? []).some(
+      (/** @type {any} */ output) =>
+        output.name === 'click' && /^\s*requestClose\(\)\s*$/.test(output.handler?.source ?? ''),
+    ),
+  // 口令显隐：图标在 lucideEye / lucideEyeOff 之间切换
+  (/** @type {any} */ node) =>
+    descendants(node).some(
+      (/** @type {any} */ child) =>
+        child.name === 'ng-icon' &&
+        (child.inputs ?? []).some(
+          (/** @type {any} */ input) =>
+            input.name === 'name' && /lucideEye/.test(input.value?.source ?? ''),
+        ),
+    ),
+  // 行展开箭头：模板里绑定了 [attr.aria-expanded]
+  (/** @type {any} */ node) => hasAttribute(node, 'aria-expanded'),
+];
+
+/** 静态属性或绑定（`[x]`、`[attr.x]`）里有名为 `name` 的项。 */
+function hasAttribute(/** @type {any} */ node, /** @type {string} */ name) {
+  return [...(node.attributes ?? []), ...(node.inputs ?? [])].some(
+    (/** @type {any} */ attribute) => attribute.name === name,
+  );
+}
+
+/** 元素的全部后代元素（穿过 @if/@for 等控制流块）。 */
+function descendants(/** @type {any} */ node) {
+  /** @type {any[]} */
+  const found = [];
+  const visit = (/** @type {any} */ current) => {
+    for (const key of ['children', 'branches', 'cases']) {
+      for (const child of current?.[key] ?? []) {
+        if (child.name !== undefined && Array.isArray(child.attributes)) found.push(child);
+        visit(child);
+      }
+    }
+    if (current?.empty) visit(current.empty);
+  };
+  visit(node);
+  return found;
+}
+
+const iconButtonTooltip = {
+  meta: {
+    type: 'suggestion',
+    schema: [],
+    messages: {
+      label:
+        'Give icon buttons an accessible name: aria-label (static, [attr.aria-label] or [aria-label]) or sr-only text (frontend-ui.md §2.5).',
+      tooltip:
+        'Give icon buttons an hlmTooltip so the meaning shows on hover and keyboard focus; only dialog close, password visibility and row expand buttons are exempt (frontend-ui.md §2.5).',
+    },
+  },
+  create(context) {
+    return {
+      'Element, Element$1'(node) {
+        const button = hasAttribute(node, 'hlmBtn') || hasAttribute(node, 'hlmInputGroupButton');
+        const size = (node.attributes ?? []).find(
+          (/** @type {any} */ attribute) => attribute.name === 'size',
+        );
+        if (!button || !/^icon(-|$)/.test(size?.value ?? '')) return;
+        const named =
+          hasAttribute(node, 'aria-label') ||
+          descendants(node).some((child) =>
+            (child.attributes ?? []).some(
+              (/** @type {any} */ attribute) =>
+                attribute.name === 'class' && /(^|\s)sr-only(\s|$)/.test(attribute.value),
+            ),
+          );
+        if (!named) context.report({ node, messageId: 'label' });
+        if (
+          !hasAttribute(node, 'hlmTooltip') &&
+          !iconButtonTooltipExceptions.some((exempt) => exempt(node))
+        ) {
+          context.report({ node, messageId: 'tooltip' });
+        }
+      },
+    };
+  },
+};
+
 /** 提交按钮保持可点，字段错误由提交入口统一展示。 */
 const noInvalidDisabled = {
   meta: {
@@ -467,13 +559,25 @@ export default defineConfig(
     extends: [...angular.configs.templateRecommended, ...angular.configs.templateAccessibility],
     plugins: {
       local: {
-        rules: { 'no-invalid-disabled': noInvalidDisabled, 'spinner-placement': spinnerPlacement },
+        rules: {
+          'icon-button-tooltip': iconButtonTooltip,
+          'no-invalid-disabled': noInvalidDisabled,
+          'spinner-placement': spinnerPlacement,
+        },
       },
     },
     rules: {
       'no-restricted-syntax': ['error', ...templateClassSyntax],
+      'local/icon-button-tooltip': 'error',
       'local/no-invalid-disabled': 'error',
       'local/spinner-placement': 'error',
+    },
+  },
+  {
+    // Spartan 生成代码按官方原样维护，见 iconButtonTooltip 的说明；spec 的内联模板是测量与交互夹具，不是界面
+    files: ['libs/ui/**/*.html', '**/*.spec.ts/*.html'],
+    rules: {
+      'local/icon-button-tooltip': 'off',
     },
   },
 );

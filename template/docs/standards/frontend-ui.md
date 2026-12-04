@@ -26,9 +26,9 @@
 ### 2.2 样式方案
 
 - 布局与微调**必须**优先用 Tailwind CSS v4 原子类；自定义样式必须沿用 Spartan 主题的 CSS 变量与 `.dark` class。
-- 页面只用语义令牌，不写 `blue-*`、hex 等色值。换品牌改 `frontend/src/styles.css`：亮暗同色相、中性略带品牌彩度；`--input` 控件边界比装饰线 `--border` 深，聚焦由 `--ring` 强调。ToggleGroup 默认变体的分段样式见[Spartan 维护](./frontend-spartan.md)。
+- 页面只用语义令牌，不写 `blue-*`、hex 等色值。换品牌改 `frontend/src/styles.css`：亮暗同色相、中性略带品牌彩度；`--input` 控件边界比装饰线 `--border` 深，聚焦由 `--ring` 强调。
   - 例外只有三类：图像遮罩及其上文字（`bg-black/25 text-white`）、二维码底色（`bg-white`，扫码需浅底）、第三方品牌标识 SVG 的官方色值
-- 居中或带 `text-balance` 的标题与导语加 `break-keep wrap-anywhere`：中文优先在标点和空格处换行，超长连续文本才在内部断开以免溢出；正文段落不加
+- 居中或带 `text-balance` 的标题与导语加 `break-keep wrap-anywhere`，正文段落不加
 <!--#if (LocalIdentity)-->
 - 登录、注册、强制两步验证共用 `frontend/src/app/features/account/components/auth-shell`，同次登录外观一致。五五分栏：左栏贴边，固定深色 `hero-*`（亮暗同色），有标识、居中两行标题、导语、三条不随参数变化的亮点及底部信任语；右栏放主题/语言开关与居中表单，不套卡片。lg 以下隐藏品牌面板，标识移到表单栏顶部。
 <!--#endif-->
@@ -37,7 +37,7 @@
 
 徽章变体限 `default`、`secondary`、`destructive`、`success`、`warning`、`outline`。`success` 表示启用、已验证、成功；状态用 `appStatusDot`，圆点随字色。分类只用 `secondary` 且无圆点。
 
-状态列完整单行。失败、拒绝、受限有原因时传 `app-status-badge` 的 `reason`，悬停、聚焦或触屏点按查看。进行中无提示，不另设原因列。完整原因放详情正文顶部 `hlmAlert`，页头徽章不带。
+状态列完整单行。失败、拒绝、受限有原因时传 `app-status-badge` 的 `reason`，悬停、聚焦或触屏点按查看。进行中无提示，不另设原因列。完整原因放详情正文的 `hlmAlert`，页头徽章不带。
 
 ### 2.4 组件设计
 
@@ -47,27 +47,26 @@
 
 - 跨页图标尺寸、文案一致；对齐须用浏览器实测。
 - 图标使用 `@ng-icons` + lucide：模板写 `<ng-icon name="lucideXxx">`，并在组件级用 `provideIcons({ lucideXxx })` 按需注册。
+- 图标按钮（`size="icon*"`）配 `aria-label` 与 `hlmTooltip`；弹窗关闭、口令显隐、行展开不加 Tooltip。
 <!--#if (IncludeNotifications)-->
 - 通知图标从 `frontend/src/app/core/services/notification-service.ts` 的映射派生 `NOTIFICATION_ICONS`，使用方整组注册。
 <!--#endif-->
 
 ### 2.6 视觉规范
 
-字号按下表职责分层，不用 `text-[10px]` 等档外值；`ng-icon`、`hlm-spinner` 上的 `text-*` 是图标尺寸，不受此限。卡片描述也用正文的14px。
+字号按下表分层，不用档外值（`ng-icon`、`hlm-spinner` 的 `text-*` 是图标尺寸）；卡片描述用正文14px。
 
 | 档位 | 用途 | 写法 |
 | --- | --- | --- |
 | 24px | 页面标题（有则一个） | `text-2xl font-semibold tracking-tight` |
-| 16px | 面板标题、卡片标题 | `text-base font-medium` |
+| 16px | 面板、卡片标题；弹窗、抽屉标题默认即此档 | `text-base font-medium` |
 | 14px | 分区标题 | `text-sm font-semibold` |
 | 14px | 正文、表格、按钮、输入 | `text-sm` |
 | 12px | 辅助说明、时间戳、徽章 | `text-xs` |
 | 30px | 仪表盘与指标卡的大数字 | `text-3xl` + `tabular-nums` |
 
 - 营销页（着陆页、认证页品牌面板）可用 `text-4xl` 到 `text-6xl` 的展示字号、光晕、同心细环与渐变字，仍不用任意值。应用内仅工作台欢迎区例外：问候与搜索背后可有顶部居中的主色淡光晕（约12%），数据区仍用普通表面。
-- 列表页可从工具栏开始，因为面包屑与标签页已说明位置。
 - 字重只用 400 / 500 / 600，不用 `font-bold` / `font-extrabold`。
-- card、dialog、sheet 标题组件默认即 16px 档，不再手加 `font-semibold`。
 - 输入框的 `text-base md:text-sm` 不要改：iOS Safari 遇到小于 16px 的输入框会在聚焦时放大页面。
 
 圆角三档，由元素的角色决定：
@@ -81,14 +80,22 @@
 嵌套块默认用 `md`。内卡与 `xl` 外框的间距只有 4px 时，内卡用 `lg`（外圆角减 4px，保持同心）。菜单项、清除按钮跟随组件。
 
 - **当前项用中性色，不用品牌色**：侧栏菜单沿用 Spartan 的 `data-active` 样式（`sidebar-accent` 底），细描边由 `styles.css` 统一补；顶栏导航沿用 navigation-menu 的默认当前态；抽屉与设置面板里的 ghost 按钮挂 `aria-[current=page]:bg-muted`。品牌色留给主操作、焦点环与链接。
-- **页头一行同高32px**：照 shadcn 官方站点页头，页头及着陆页、认证页工具条的按钮用 `sm` / `icon-sm`，与默认头像、Logo、侧栏触发器同高，头像触发器按钮与头像同大；项间 `gap-3`，比官方 `gap-2` 略宽，是本模板的有意取舍。默认36px档留给表单与内容区，触屏44px由组件补足。
+- **页头一行同高32px**：照 shadcn 官方站点页头，页头及着陆页、认证页工具条的按钮用 `sm` / `icon-sm`，与默认头像、Logo、侧栏触发器同高，头像触发器按钮与头像同大；项间 `gap-3`，比官方 `gap-2` 略宽。默认36px档留给表单与内容区，触屏44px由组件补足。
 - **间距**：兄弟元素之间用 `flex` / `grid` + `gap-*`，不用 `space-y-*` 与逐个元素的外边距。页面外框统一 `p-4 sm:p-6`。
 - **暗色**：表面分五层逐级提亮（`sidebar` < `background` < `card` < `popover` < `muted`），不用纯黑；层级都在 `styles.css` 里定好，页面不写 `dark:` 颜色覆盖。
 - **空态与首次加载失败用 Spartan Empty**，区分暂无数据、筛选无匹配与读取失败，重试放 content；表格用 colspan 单元格，保留错误语义。
 
 ### 2.7 弹窗生命周期
 
-弹窗与抽屉（Sheet）同用本节；抽屉用 `hlmSheetHeader`/`hlmSheetFooter`，只读抽屉沿用默认的遮罩点击关闭。业务弹窗静态 `disableClose`、禁外点并隐藏内置关闭钮，由 `app-dialog-close` 的 `requestClose()` 统一处理遮罩点击、Esc、关闭与取消：无修改直接关，dirty/集合变化时确认放弃，busy 时拒绝用户退出。确认类对话框（`ConfirmService`、确认身份）要求明确作答，点遮罩不关；自写的确认类对话框给 `app-dialog-close` 设 `[closeOnBackdrop]="false"`。成功、父级强制关闭和销毁直接关闭；凭据不确认，关闭即清空。浏览器后退/前进视为离开页面：弹窗与抽屉随导航关闭（CDK 默认 `closeOnNavigation`），不经 `requestClose()` 确认，进行中的写请求照常完成；模板不提供路由级未保存守卫。抽屉打开状态的恢复见[列表与表格规范](./frontend-lists.md#2-数据表格)。
+弹窗与抽屉（Sheet）同用本节；抽屉用 `hlmSheetHeader`/`hlmSheetFooter`，只读抽屉沿用默认的遮罩点击关闭。业务弹窗静态 `disableClose`、禁外点并隐藏内置关闭钮，由 `app-dialog-close` 的 `requestClose()` 统一处理遮罩点击、Esc、关闭与取消：无修改直接关，dirty/集合变化时确认放弃，busy 时拒绝用户退出。确认类对话框（`ConfirmService`、确认身份）要求明确作答，点遮罩不关；自写的确认类对话框给 `app-dialog-close` 设 `[closeOnBackdrop]="false"`。成功、父级强制关闭和销毁直接关闭；凭据不确认，关闭即清空。浏览器后退/前进视为离开页面：弹窗与抽屉随导航关闭（CDK 默认 `closeOnNavigation`），不经 `requestClose()` 确认，进行中的写请求照常完成；模板不提供路由级未保存守卫。
+
+| 场景 | 组件与宽度 |
+| --- | --- |
+| 查看一条记录的完整信息 | Sheet，窄屏占满、`sm:max-w-2xl` |
+| 确认、短表单、密钥 | Dialog `sm:max-w-md` |
+| 多字段表单 | Dialog `sm:max-w-2xl`，带列表 64rem |
+
+Dialog 另加 `min-w-[min(档位,calc(100vw_-_2rem))]`；字段平铺 `gap-4`，不包框。
 
 同步内容聚焦主输入；异步先聚焦标题，`appDialogFocus` 仅在焦点仍留在标题时迁入输入。关闭后回焦业务入口，验证菜单项销毁及弹窗接力场景。正文标 `data-dialog-body`，限高、单层滚动；页脚在正文外且不收缩，服务动态打开的公共弹窗同样适用；自定义关闭按钮不占布局位置。打开后内容会变（异步加载、切换形态、增减字段）的弹窗定高、保持居中，取容纳各状态的最小档（`h-96`/`h-120`/`h-160`），加载、失败、空态按 §1 占满正文；内容固定的短弹窗自适应。
 

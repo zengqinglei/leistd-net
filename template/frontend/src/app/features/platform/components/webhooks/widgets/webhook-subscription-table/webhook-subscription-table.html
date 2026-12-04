@@ -133,6 +133,7 @@
                                       !subscription.isEnabled || busyId() === subscription.id
                                     "
                                     [attr.aria-label]="t('webhooks.action.sendTest')"
+                                    [hlmTooltip]="t('webhooks.action.sendTest')"
                                     (click)="sendTest.emit(subscription.id)"
                                   >
                                     @if (busyId() === subscription.id) {
@@ -149,6 +150,7 @@
                                   align="end"
                                   [disabled]="busyId() === subscription.id"
                                   [attr.aria-label]="t('common.actions')"
+                                  [hlmTooltip]="t('common.actions')"
                                   [hlmDropdownMenuTrigger]="rowMenu"
                                 >
                                   <ng-icon name="lucideEllipsis" />

@@ -3,61 +3,82 @@
 <!--#else-->
 <ng-container>
 <!--#endif-->
-  <hlm-dialog
+  <!-- 查看一条记录的完整信息用抽屉（frontend-ui.md §2.7）。连接段可编辑，退出统一经 app-dialog-close：
+   根静态 disableClose、禁外点、隐藏内置关闭钮，遮罩点击、Esc、关闭按钮在有未保存的连接时先确认 -->
+  <hlm-sheet
+    side="right"
     disableClose
     [closeOnOutsidePointerEvents]="false"
     [state]="open() ? 'open' : 'closed'"
     (stateChanged)="open.set($event === 'open')"
   >
-    <!-- 宽度用 min-w 定：弹窗挂在按内容撑开的浮层里，只写 max-w 撑不开（不设下限约 282px）。
-       写法与 open-application-edit-dialog 一致，42rem 小一档；同时约束高度，连接条数不受限。 -->
-    <hlm-dialog-content
+    <hlm-sheet-content
       appImeGuard
-      *hlmDialogPortal
+      *hlmSheetPortal
       [showCloseButton]="false"
       (keydown.escape)="closeGuard.requestClose($event)"
-      class="h-160 min-w-[min(42rem,calc(100vw_-_2rem))] sm:max-w-2xl"
+      class="data-[side=right]:w-full data-[side=right]:sm:max-w-2xl"
+      data-testid="tenant-detail"
     >
-      <hlm-dialog-header>
-        <h2 hlmDialogTitle>{{ t('tenants.detailTitle') }}</h2>
-      </hlm-dialog-header>
+      <div hlmSheetHeader class="gap-2 pe-12">
+        @if (tenant(); as current) {
+          <!-- 头部：名称与状态，下一行是租户名与可复制的租户 ID -->
+          <div class="flex min-w-0 flex-wrap items-center gap-2">
+            <h2 hlmSheetTitle class="min-w-0 wrap-anywhere">
+              {{ current.displayName || current.name }}
+            </h2>
+            <span
+              hlmBadge
+              appStatusDot
+              data-testid="tenant-detail-status"
+              [variant]="current.isActive ? 'success' : 'secondary'"
+              >{{ current.isActive ? t('tenants.active') : t('tenants.inactive') }}</span
+            >
+          </div>
+          <div
+            class="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-1 text-xs"
+            data-testid="tenant-detail-meta"
+          >
+            <span class="min-w-0 font-mono wrap-anywhere">{{ current.name }}</span>
+            <span aria-hidden="true">·</span>
+            <app-copyable-id [value]="current.id" [label]="t('tenants.copyId')" />
+          </div>
+        } @else {
+          <h2 hlmSheetTitle>{{ t('tenants.detailTitle') }}</h2>
+        }
+        <p hlmSheetDescription class="sr-only">{{ t('tenants.detailTitle') }}</p>
+      </div>
 
       @if (tenant(); as current) {
-        <div data-dialog-body class="flex flex-col gap-4 py-2">
-          <section class="flex flex-col gap-2">
-            <h3 class="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-              {{ t('tenants.detailSectionIdentity') }}
-            </h3>
-            <dl class="grid grid-cols-[minmax(6rem,auto)_1fr] items-start gap-x-4 gap-y-2 text-sm">
-              <dt class="text-muted-foreground">{{ t('tenants.fieldName') }}</dt>
-              <dd class="min-w-0 font-medium">{{ current.name }}</dd>
+        <!-- 正文：摘要字段面板 → 连接分区（标题在块外、不画线）；连接是单层边框列表，不再框中套框 -->
+        <div
+          class="relative flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-4 pb-4"
+          data-testid="tenant-detail-body"
+        >
+          <h3 class="sr-only">{{ t('tenants.detailSectionIdentity') }}</h3>
+          <dl
+            class="field-panel grid grid-cols-[8rem_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2 text-sm"
+            data-testid="tenant-detail-summary"
+          >
+            <dt class="text-muted-foreground">{{ t('tenants.fieldName') }}</dt>
+            <dd class="min-w-0 font-mono wrap-anywhere">{{ current.name }}</dd>
 
-              <dt class="text-muted-foreground">{{ t('tenants.fieldDisplayName') }}</dt>
-              <dd class="min-w-0">{{ current.displayName || '-' }}</dd>
+            <dt class="text-muted-foreground">{{ t('tenants.fieldDisplayName') }}</dt>
+            <dd class="min-w-0 wrap-anywhere">{{ current.displayName || '-' }}</dd>
 
-              <dt class="text-muted-foreground">{{ t('tenants.fieldDescription') }}</dt>
-              <dd class="min-w-0 break-words">{{ current.description || '-' }}</dd>
+            <dt class="text-muted-foreground">{{ t('tenants.fieldDescription') }}</dt>
+            <dd class="min-w-0 wrap-anywhere">{{ current.description || '-' }}</dd>
 
-              <dt class="text-muted-foreground">{{ t('tenants.colStatus') }}</dt>
-              <dd class="min-w-0">
-                {{ current.isActive ? t('tenants.active') : t('tenants.inactive') }}
-              </dd>
-
-              <dt class="text-muted-foreground">{{ t('tenants.colCreatedAt') }}</dt>
-              <dd class="text-muted-foreground min-w-0">
-                {{ current.creationTime | appDate: 'full' : displayTimeZone() : displayLocale() }}
-              </dd>
-            </dl>
-          </section>
+            <dt class="text-muted-foreground">{{ t('tenants.colCreatedAt') }}</dt>
+            <dd class="min-w-0 tabular-nums">
+              {{ current.creationTime | appDate: 'full' : displayTimeZone() : displayLocale() }}
+            </dd>
+          </dl>
 
           @if (canManage()) {
-            <hlm-separator />
-
             <section class="flex flex-col gap-3">
-              <div class="flex items-center justify-between gap-3">
-                <h3 class="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-                  {{ t('tenants.detailSectionConnections') }}
-                </h3>
+              <div class="flex min-h-8 items-center justify-between gap-3">
+                <h3 class="text-sm font-semibold">{{ t('tenants.detailSectionConnections') }}</h3>
                 @if (editorMode() === 'idle' && connections()) {
                   <button
                     hlmBtn
@@ -80,7 +101,7 @@
               }
 
               @if (connectionsError(); as error) {
-                <!-- 连接段单独降级：标识段照常呈现，不因一个副请求失败把整个详情打空；
+                <!-- 连接段单独降级：摘要照常呈现，不因一个副请求失败把整个详情打空；
                 重取失败时已列出的连接保留在下方 -->
                 <div class="flex flex-col items-start gap-2" role="alert">
                   <p class="text-destructive text-sm">{{ error }}</p>
@@ -97,49 +118,53 @@
                 </div>
               }
               @if (connections(); as list) {
-                <div
-                  class="flex flex-col gap-2"
-                  data-testid="tenant-connections"
-                  [attr.aria-busy]="connectionsLoading() ? true : null"
-                >
-                  @for (connection of list; track connection.name) {
-                    <div
-                      class="border-border flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm"
-                    >
-                      <div class="flex min-w-0 flex-col">
-                        <span class="truncate font-mono">{{ connection.name }}</span>
-                        <span class="text-muted-foreground text-xs">
-                          {{ t('tenants.fieldConnectionVersion') }}: {{ connection.version }}
-                        </span>
-                      </div>
-                      <div class="flex shrink-0 items-center gap-2">
-                        <button
-                          hlmBtn
-                          size="sm"
-                          variant="outline"
-                          type="button"
-                          (click)="startEdit(connection)"
-                        >
-                          {{ t('tenants.changeConnectionString') }}
-                        </button>
-                        <button
-                          hlmBtn
-                          size="sm"
-                          variant="ghost"
-                          type="button"
-                          (click)="removeConnection(connection)"
-                        >
-                          {{ t('common.delete') }}
-                        </button>
-                      </div>
-                    </div>
-                  } @empty {
-                    <!-- 空列表须显式说明不分库，否则与漏登记无法区分。 -->
-                    <p class="text-muted-foreground text-sm">
-                      {{ t('tenants.connectionsEmpty') }}
-                    </p>
-                  }
-                </div>
+                @if (list.length) {
+                  <ul
+                    class="flex flex-col divide-y rounded-md border text-sm"
+                    data-testid="tenant-connections"
+                    [attr.aria-busy]="connectionsLoading() ? true : null"
+                  >
+                    @for (connection of list; track connection.name) {
+                      <li class="flex items-center justify-between gap-3 px-3 py-2">
+                        <div class="flex min-w-0 flex-col">
+                          <span class="truncate font-mono">{{ connection.name }}</span>
+                          <span class="text-muted-foreground text-xs">
+                            {{ t('tenants.fieldConnectionVersion') }}: {{ connection.version }}
+                          </span>
+                        </div>
+                        <div class="flex shrink-0 items-center gap-2">
+                          <button
+                            hlmBtn
+                            size="sm"
+                            variant="outline"
+                            type="button"
+                            (click)="startEdit(connection)"
+                          >
+                            {{ t('tenants.changeConnectionString') }}
+                          </button>
+                          <button
+                            hlmBtn
+                            size="sm"
+                            variant="ghost"
+                            type="button"
+                            (click)="removeConnection(connection)"
+                          >
+                            {{ t('common.delete') }}
+                          </button>
+                        </div>
+                      </li>
+                    }
+                  </ul>
+                } @else {
+                  <!-- 空列表须显式说明不分库，否则与漏登记无法区分。 -->
+                  <p
+                    class="text-muted-foreground text-sm"
+                    data-testid="tenant-connections"
+                    [attr.aria-busy]="connectionsLoading() ? true : null"
+                  >
+                    {{ t('tenants.connectionsEmpty') }}
+                  </p>
+                }
 
                 @if (editorMode() !== 'idle') {
                   <form
@@ -235,29 +260,23 @@
                   <p class="text-destructive text-sm" role="alert">{{ error }}</p>
                 }
               } @else if (connectionsLoading()) {
-                <!-- 首次加载：按连接行的结构占位（带边框，左侧名称与版本，右侧两个操作按钮） -->
-                <div
-                  class="flex flex-col gap-2"
-                  role="status"
-                  aria-live="polite"
-                  data-testid="tenant-connections-loading"
-                >
+                <!-- 首次加载：按连接列表的结构占位（单层边框，左侧名称与版本，右侧两个操作按钮） -->
+                <div role="status" aria-live="polite" data-testid="tenant-connections-loading">
                   <span class="sr-only">{{ t('app.startup.loading') }}</span>
-                  @for (row of [0, 1]; track row) {
-                    <div
-                      class="border-border flex items-center justify-between gap-3 rounded-md border px-3 py-2"
-                      aria-hidden="true"
-                    >
-                      <div class="flex min-w-0 flex-col gap-1.5">
-                        <div hlmSkeleton class="h-4 w-28 max-w-full"></div>
-                        <div hlmSkeleton class="h-3.5 w-16 max-w-full"></div>
-                      </div>
-                      <div class="flex shrink-0 items-center gap-2">
-                        <div hlmSkeleton class="h-8 w-36 rounded-md pointer-coarse:h-11"></div>
-                        <div hlmSkeleton class="h-8 w-16 rounded-md pointer-coarse:h-11"></div>
-                      </div>
-                    </div>
-                  }
+                  <ul class="flex flex-col divide-y rounded-md border" aria-hidden="true">
+                    @for (row of [0, 1]; track row) {
+                      <li class="flex items-center justify-between gap-3 px-3 py-2">
+                        <div class="flex min-w-0 flex-col gap-1.5">
+                          <div hlmSkeleton class="h-4 w-28 max-w-full"></div>
+                          <div hlmSkeleton class="h-3.5 w-16 max-w-full"></div>
+                        </div>
+                        <div class="flex shrink-0 items-center gap-2">
+                          <div hlmSkeleton class="h-8 w-36 rounded-md pointer-coarse:h-11"></div>
+                          <div hlmSkeleton class="h-8 w-16 rounded-md pointer-coarse:h-11"></div>
+                        </div>
+                      </li>
+                    }
+                  </ul>
                 </div>
               }
             </section>
@@ -265,7 +284,7 @@
         </div>
       }
 
-      <hlm-dialog-footer>
+      <div hlmSheetFooter class="border-t sm:flex-row sm:justify-end">
         @if (canManage()) {
           <button
             [disabled]="closeGuard.busy()"
@@ -285,13 +304,13 @@
         >
           {{ t('common.close') }}
         </button>
-      </hlm-dialog-footer>
+      </div>
       <app-dialog-close
         #closeGuard="appDialogClose"
         [dirty]="editorMode() !== 'idle' && connectionForm().dirty()"
         [busy]="submitting() || removingConnection() !== null"
         (dismissed)="open.set(false)"
       />
-    </hlm-dialog-content>
-  </hlm-dialog>
+    </hlm-sheet-content>
+  </hlm-sheet>
 </ng-container>
