@@ -25,6 +25,7 @@ import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSeparator } from '@spartan-ng/helm/separator';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTextarea } from '@spartan-ng/helm/textarea';
+import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { firstValueFrom, Observable } from 'rxjs';
 
 import { DialogClose } from '../../../../../../core/components/dialog-close/dialog-close';
@@ -98,6 +99,7 @@ function isAbsoluteHttpUrl(value: string): boolean {
     HlmTextarea,
     ...HlmDialogImports,
     ...HlmFieldImports,
+    ...HlmTooltipImports,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif

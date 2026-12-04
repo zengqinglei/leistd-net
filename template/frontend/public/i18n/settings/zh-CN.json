@@ -1,5 +1,91 @@
 {
-  "reset": "恢复默认",
+  "hintLabel": "说明：{{name}}",
+  "restore": {
+    "system": "恢复默认（{{value}}）",
+    "account": "跟随组织（{{value}}）"
+  },
+  "booleanValue": {
+    "on": "开启",
+    "off": "关闭"
+  },
+  "units": {
+    "minutes": "分钟",
+    "seconds": "秒",
+    "days": "天",
+    "attemptsZeroNever": "次（0 = 不锁定）",
+    "daysZeroNever": "天（0 = 不记住）"
+  },
+  "sections": {
+    //#if (LocalIdentity)
+    "selfSignUp": {
+      "title": "自助注册"
+    },
+    "lockout": {
+      "title": "登录锁定"
+    },
+    "twoFactor": {
+      "title": "两步验证"
+    },
+    "sessions": {
+      "title": "会话"
+    },
+    //#endif
+    //#if (Email)
+    "smtp": {
+      "title": "SMTP 发信"
+    },
+    "sender": {
+      "title": "发件人"
+    },
+    //#endif
+    "logging": {
+      "title": "日志"
+    },
+    "telemetryExport": {
+      "title": "遥测导出",
+      "category": "OTLP"
+    },
+    //#if (IncludeOperationRecords)
+    "auditRetention": {
+      "title": "操作记录"
+    },
+    //#endif
+    //#if (IncludeNotifications)
+    "notificationRetention": {
+      "title": "通知"
+    },
+    //#endif
+    "other": {
+      "title": "其他"
+    }
+  },
+  "confirm": {
+    "offTitle": "关闭「{{name}}」？",
+    "changeTitle": "修改「{{name}}」？",
+    "off": "关闭",
+    "offMessage": "关闭后对应能力立即停用；已保存的下级设置保留，重新开启即可恢复。",
+    "changeMessage": "切换后下级设置按新的取值显示；已保存的值保留。"
+  },
+  "confirmations": {
+    //#if (ExternalLogin)
+    "externalLoginOff": "关闭后登录页不再显示这个渠道的按钮，只用它登录的人将无法登录，直到重新开启；已保存的凭据保留。",
+    //#endif
+    "requireTwoFactor": "这会改变所有人的登录要求：开启后，还没设置两步验证的人下次登录时必须先设置；关闭后不再强制。"
+  },
+  "secret": {
+    "set": "已设置",
+    "unset": "未设置",
+    "setAction": "设置 {{name}}",
+    "replace": "替换 {{name}}",
+    "clearAction": "清除 {{name}}",
+    "setTitle": "设置 {{name}}",
+    "replaceTitle": "替换 {{name}}",
+    "dialogDescription": "新值保存后立即生效，原值不可找回。",
+    "newValue": "新值",
+    "clearTitle": "清除 {{name}}？",
+    "clearMessage": "清除后这一层不再保存值，读取回落到部署配置；依赖它的功能可能停用，直到重新设置。",
+    "clear": "清除"
+  },
   "empty": "此分组下没有可配置项",
   "loadFailed": "设置加载失败",
   "timeZoneSearch": "搜索城市或 UTC 偏移",
@@ -90,14 +176,9 @@
     //#endif
     "Operations": "日志详细程度、请求日志与遥测导出"
   },
-  "secretSet": "已设置（输入新值即替换）",
-  "secretUnset": "未设置",
   "testSaveFirst": "本组有设置没有保存成功，请先修正再测试",
   "telemetryTest": {
-    "title": "测试遥测导出",
-    "description": "用已保存的导出地址与认证头发一次空的追踪导出",
-    "run": "测试",
-    "running": "测试中…",
+    "action": "测试遥测导出连接",
     "passed": "遥测导出可用",
     "passedDescription": "导出地址接受了这次导出",
     "failed": "遥测导出测试未通过",
@@ -125,18 +206,20 @@
     "pending": "已启用且凭据齐全，本实例还没跟上，约 30 秒后刷新再看。",
     "stopping": "已关闭，本实例仍在提供，约 30 秒后刷新再看。",
     "callbackUrl": "回调地址",
+    "callbackUrlHint": "在 {{provider}} 的 OAuth 应用里把这个地址登记为回调地址。",
     "copyCallbackUrl": "复制回调地址",
     "copied": "已复制",
     "loadFailed": "外部登录状态加载失败"
   },
   //#endif
   "emailTest": {
+    "action": "发送测试邮件",
     "title": "发送测试邮件",
     "description": "用已保存的设置发一封邮件，确认连得上服务器并能送达",
     "recipient": "收件人",
     "send": "发送",
-    "sent": "测试邮件已发出",
-    "sentDescription": "已投递到 {{to}}，请到收件箱查看",
+    "passed": "测试邮件已发出",
+    "passedDescription": "已投递到 {{to}}，请到收件箱查看",
     "failed": "测试邮件没有发出",
     "failure": {
       "unreachable": "连不上 SMTP 服务器，或它暂时不可用。请检查主机、端口与 TLS 设置，或稍后重试",

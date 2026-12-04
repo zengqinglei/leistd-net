@@ -49,4 +49,13 @@ public static class SettingDefinitionExtensions
         definition.AllowedValues = allowed;
         return definition;
     }
+
+    /// <summary>在设置页下发机密值的尾 4 位，见 <see cref="ISettingDefinition.IsSecretSuffixVisible"/>。</summary>
+    /// <param name="definition">机密设置的定义。</param>
+    public static ISettingDefinition WithSecretSuffix(this ISettingDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        definition.IsSecretSuffixVisible = true;
+        return definition;
+    }
 }

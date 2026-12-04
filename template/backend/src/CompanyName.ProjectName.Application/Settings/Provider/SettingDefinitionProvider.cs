@@ -128,7 +128,7 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
             SettingConstant.Registration.CaptchaExpiryMinutes,
             defaultValue: registration.CaptchaExpiryMinutes.ToString(CultureInfo.InvariantCulture),
             scopes: SettingScopes.Tenant,
-            displayName: "Captcha lifetime (minutes)",
+            displayName: "Captcha lifetime",
             group: SettingConstant.Groups.Registration)
             .AsInteger(1, 60)
             .IsVisibleToClients = true;
@@ -138,7 +138,7 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
             SettingConstant.Registration.EmailCodeExpiryMinutes,
             defaultValue: registration.EmailCodeExpiryMinutes.ToString(CultureInfo.InvariantCulture),
             scopes: SettingScopes.Tenant,
-            displayName: "Email code lifetime (minutes)",
+            displayName: "Email code lifetime",
             group: SettingConstant.Groups.Registration)
             .AsInteger(1, 60)
             .IsVisibleToClients = true;
@@ -147,7 +147,7 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
             SettingConstant.Registration.EmailCodeSendIntervalSeconds,
             defaultValue: registration.EmailCodeSendIntervalSeconds.ToString(CultureInfo.InvariantCulture),
             scopes: SettingScopes.Tenant,
-            displayName: "Email code send interval (seconds)",
+            displayName: "Email code send interval",
             group: SettingConstant.Groups.Registration)
             .AsInteger(1, 3600)
             .IsVisibleToClients = true;
@@ -167,7 +167,7 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
             SettingConstant.Security.LockoutMaxFailedAttempts,
             defaultValue: SettingConstant.Security.DefaultLockoutMaxFailedAttempts.ToString(CultureInfo.InvariantCulture),
             scopes: SettingScopes.Tenant,
-            displayName: "Lock the account after this many failed sign-ins (0 = never)",
+            displayName: "Failed sign-ins before lockout",
             group: SettingConstant.Groups.Security)
             .AsInteger(0, 100)
             .IsVisibleToClients = true;
@@ -176,7 +176,7 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
             SettingConstant.Security.LockoutDurationMinutes,
             defaultValue: SettingConstant.Security.DefaultLockoutDurationMinutes.ToString(CultureInfo.InvariantCulture),
             scopes: SettingScopes.Tenant,
-            displayName: "Lockout duration (minutes)",
+            displayName: "Lockout duration",
             group: SettingConstant.Groups.Security)
             .AsInteger(1, 1440)
             .IsVisibleToClients = true;
@@ -235,13 +235,18 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
 #if (ExternalLogin)
 
         // 外部登录也是进程级的：认证方案与回调地址整个部署共用。开关默认值取部署基线（模板基线为关闭）；
-        // 客户端密钥是机密设置，没有默认值，未设置时用配置里的密钥
+        // 客户端密钥是机密设置，没有默认值，未设置时用配置里的密钥。它由供应商生成、熵足够高，
+        // 设置页下发尾 4 位供管理员核对配的是哪一把
         AddExternalLogin(context, SettingConstant.ExternalLogin.GithubEnabled, "Enable GitHub sign-in").AsBoolean();
         AddExternalLogin(context, SettingConstant.ExternalLogin.GithubClientId, "GitHub client ID");
-        AddExternalLogin(context, SettingConstant.ExternalLogin.GithubClientSecret, "GitHub client secret").IsEncrypted = true;
+        AddExternalLogin(context, SettingConstant.ExternalLogin.GithubClientSecret, "GitHub client secret")
+            .WithSecretSuffix()
+            .IsEncrypted = true;
         AddExternalLogin(context, SettingConstant.ExternalLogin.GoogleEnabled, "Enable Google sign-in").AsBoolean();
         AddExternalLogin(context, SettingConstant.ExternalLogin.GoogleClientId, "Google client ID");
-        AddExternalLogin(context, SettingConstant.ExternalLogin.GoogleClientSecret, "Google client secret").IsEncrypted = true;
+        AddExternalLogin(context, SettingConstant.ExternalLogin.GoogleClientSecret, "Google client secret")
+            .WithSecretSuffix()
+            .IsEncrypted = true;
 #endif
 #if (Email)
 
@@ -250,7 +255,8 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
         AddEmail(context, SettingConstant.Email.SmtpPort, "SMTP port").AsInteger(1, 65535);
         AddEmail(context, SettingConstant.Email.SmtpEnableSsl, "Use TLS").AsBoolean();
         AddEmail(context, SettingConstant.Email.SmtpUsername, "SMTP username");
-        // 口令是机密设置：加密落库，界面只写不读；没有默认值，未设置时发信端用配置里的口令
+        // 口令是机密设置：加密落库，界面只写不读；没有默认值，未设置时发信端用配置里的口令。
+        // 人设口令不下发尾号：尾 4 位会缩小猜测空间
         AddEmail(context, SettingConstant.Email.SmtpPassword, "SMTP password").IsEncrypted = true;
         AddEmail(context, SettingConstant.Email.DefaultFromAddress, "Sender address");
         AddEmail(context, SettingConstant.Email.DefaultFromName, "Sender name");
@@ -299,7 +305,7 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
         context.Add(
             SettingConstant.Audit.RetentionDays,
             scopes: SettingScopes.Host,
-            displayName: "Operation record retention (days)",
+            displayName: "Operation record retention",
             group: SettingConstant.Groups.Retention)
             .AsInteger(30, 3650)
             .IsVisibleToClients = true;
@@ -319,7 +325,7 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
         context.Add(
             SettingConstant.NotificationRetention.ReadDays,
             scopes: SettingScopes.Host,
-            displayName: "Read notification retention (days)",
+            displayName: "Read notification retention",
             group: SettingConstant.Groups.Retention)
             .AsInteger(1, 3650)
             .IsVisibleToClients = true;
@@ -327,7 +333,7 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
         context.Add(
             SettingConstant.NotificationRetention.UnreadDays,
             scopes: SettingScopes.Host,
-            displayName: "Unread notification retention (days)",
+            displayName: "Unread notification retention",
             group: SettingConstant.Groups.Retention)
             .AsInteger(1, 3650)
             .IsVisibleToClients = true;

@@ -6,6 +6,7 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideMonitor, lucideMoon, lucideSun } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
 import { HlmButton } from '@spartan-ng/helm/button';
+import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 
 //#if (!IncludeLocalization)
 import { englishText } from '../../../shared/utils/english-text';
@@ -26,7 +27,7 @@ import { ThemeService } from '../../services/theme-service';
   providers: [provideIcons({ lucideSun, lucideMonitor, lucideMoon })],
   // prettier-ignore
   imports: [
-    HlmButton, NgIcon,
+    HlmButton, NgIcon, ...HlmTooltipImports,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif

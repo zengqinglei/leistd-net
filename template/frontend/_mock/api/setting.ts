@@ -320,6 +320,20 @@ function getExternalLoginStatus(): ExternalLoginStatusOutputDto {
 }
 
 //#endif
+/**
+ * 机密设置的尾号：与真实后端一样只对声明了尾号的定义、可写层的值至少 12 个字符时下发最后 4 个字符，
+ * 其余情况不带这个字段（值为 null 的属性不下发）。
+ */
+function secretSuffixOf(
+  definition: MockSettingDefinition,
+  tenantKey: string,
+): { secretSuffix?: string } {
+  const value = definition.secretSuffix
+    ? TENANT_SETTING_VALUES.get(`${tenantKey}:${definition.name}`)
+    : undefined;
+  return value && value.length >= 12 ? { secretSuffix: value.slice(-4) } : {};
+}
+
 /** 设置中心 Mock API（对应设置组件映射的 /api/v1/settings 端点）。 */
 export const SETTING_API = {
   //#if (IncludeLocalization)
@@ -369,6 +383,7 @@ export const SETTING_API = {
         isSecret: definition.isSecret ?? false,
         hasSecretValue:
           !!definition.isSecret && TENANT_SETTING_VALUES.has(`${tenantKey}:${definition.name}`),
+        ...secretSuffixOf(definition, tenantKey),
         canManage: manageable,
       }));
   },

@@ -50,7 +50,7 @@ import {
   UpdateTenantInputDto,
 } from '../../dtos/tenant.dto';
 import { TenantService } from '../../services/tenant-service';
-import { TenantDetailDialog } from './widgets/tenant-detail-dialog/tenant-detail-dialog';
+import { TenantDetailSheet } from './widgets/tenant-detail-sheet/tenant-detail-sheet';
 import { TenantEditDialog } from './widgets/tenant-edit-dialog/tenant-edit-dialog';
 //#if (TenantWorkspace)
 import { TenantStaffSheet } from './widgets/tenant-staff-sheet/tenant-staff-sheet';
@@ -72,7 +72,7 @@ import { TenantTable } from './widgets/tenant-table/tenant-table';
     //#if (TenantWorkspace)
     TenantStaffSheet,
     //#endif
-    TenantDetailDialog,
+    TenantDetailSheet,
     TenantEditDialog,
     //#if (IncludeLocalization)
     TranslocoDirective,
@@ -140,7 +140,7 @@ export class Tenants {
   readonly editDialogOpen = signal(false);
   readonly editingTenant = signal<TenantOutputDto | null>(null);
 
-  readonly detailDialogOpen = signal(false);
+  readonly detailSheetOpen = signal(false);
   readonly detailTenant = signal<TenantOutputDto | null>(null);
 
   // 操作入口按权限裁剪；前端隐藏只影响体验，后端仍逐个请求校验。
@@ -229,7 +229,7 @@ export class Tenants {
 
   openDetail(tenant: TenantOutputDto): void {
     this.detailTenant.set(tenant);
-    this.detailDialogOpen.set(true);
+    this.detailSheetOpen.set(true);
   }
 
   /** 详情里点「编辑」：详情已自行关闭，这里只负责接力打开编辑。 */

@@ -27,31 +27,42 @@
           </div>
         }
         <!--#if (ExternalLogin)-->
-        <!-- 外部登录按渠道各成一节；不符合命名约定的设置照常作为普通行列在后面。 -->
+        <!-- 外部登录按渠道各成一节（同一套标题行）；不符合命名约定的设置归入后面的「其他」节。 -->
         @if (group.externalLoginProviders.length > 0) {
           <app-external-login-providers
             [providers]="group.externalLoginProviders"
             [rowTemplate]="settingRow"
+            [leadTemplate]="leadControl"
+            [isOn]="isLeadOn"
             [revision]="externalLoginRevision()"
           />
-        }
+          @if (group.rows.length > 0) {
+            <ng-container
+              *ngTemplateOutlet="
+                sectionBlock;
+                context: { $implicit: { key: 'other', rows: group.rows, category: false } }
+              "
+            />
+          }
+        } @else if (group.sections; as sections) {
+        <!--#else-->
+        @if (group.sections; as sections) {
         <!--#endif-->
-        @if (group.preferencesUnavailable) {
-          <p class="text-muted-foreground text-sm" data-testid="preferences-unavailable">
-            {{ t('settings.preferences.unavailable') }}
-          </p>
-        }
-        @if (group.rows.length > 0) {
-          <ng-container *ngTemplateOutlet="rowList; context: { $implicit: group.rows }" />
-        }
-        <!-- 测试区在配置块下方：测的是整组配置，不挂在某个输入框上。结果只用提示给出，不留历史 -->
-        <!--#if (Email)-->
-        @if (group.emailTest) {
-          <app-email-test [settle]="settleEmailGroup" />
-        }
-        <!--#endif-->
-        @if (telemetryTestTarget(group.rows); as target) {
-          <ng-container *ngTemplateOutlet="telemetryTest; context: { $implicit: target.group }" />
+          <!-- 节间留大间距；每节一条标题行，标题行下一条实线 -->
+          <div class="flex flex-col gap-10">
+            @for (section of sections; track section.key) {
+              <ng-container *ngTemplateOutlet="sectionBlock; context: { $implicit: section }" />
+            }
+          </div>
+        } @else {
+          @if (group.preferencesUnavailable) {
+            <p class="text-muted-foreground text-sm" data-testid="preferences-unavailable">
+              {{ t('settings.preferences.unavailable') }}
+            </p>
+          }
+          @if (group.rows.length > 0) {
+            <ng-container *ngTemplateOutlet="rowList; context: { $implicit: group.rows }" />
+          }
         }
       </section>
     } @empty {
@@ -102,45 +113,163 @@
           [attr.aria-labelledby]="node.setting.name + '-label'"
         >
           <ng-container *ngTemplateOutlet="rowNodes; context: { $implicit: children }" />
-          <!-- 测试区测的是这一块子项：作为子项块的最后一项，与子项同一缩进，随被测的行一起出现 -->
-          @if (telemetryTestTarget(children); as target) {
-            <ng-container *ngTemplateOutlet="telemetryTest; context: { $implicit: target.group }" />
-          }
         </div>
       }
     }
   </ng-template>
 
-  <!-- 遥测导出测试区：出现位置由 telemetryTestTarget 决定（导出地址行所在那一层的末尾） -->
-  <ng-template #telemetryTest let-group>
-    <app-setting-test-panel
-      icon="lucideActivity"
-      data-testid="telemetry-test"
-      [heading]="t('settings.telemetryTest.title')"
-      [description]="t('settings.telemetryTest.description')"
+  <!-- 一节：标题行（节名、类别、测试按钮、一级控件）下一条实线；有一级设置时节内是它此刻显示的下级，
+     关闭时只剩标题行，下级不渲染、值不变。节的可访问名取节名。 -->
+  <ng-template #sectionBlock let-section>
+    @let headingId = 'setting-section-' + section.key;
+    @let body = sectionBodyOf(section, scope());
+    <section
+      class="flex min-w-0 flex-col gap-5"
+      data-testid="setting-section"
+      [attr.data-section]="section.key"
+      [attr.aria-labelledby]="headingId"
     >
-      <button
-        hlmBtn
-        type="button"
-        variant="outline"
-        data-testid="telemetry-test-run"
-        [disabled]="telemetryTesting()"
-        (click)="testTelemetryExport(group)"
+      @let title = t('settings.sections.' + section.key + '.title');
+      <app-setting-section-heading
+        [heading]="title"
+        [headingId]="headingId"
+        [category]="section.category ? t('settings.sections.' + section.key + '.category') : ''"
       >
-        @if (telemetryTesting()) {
-          <hlm-spinner class="text-base" data-icon="inline-start" />
-          {{ t('settings.telemetryTest.running') }}
-        } @else {
-          <ng-icon name="lucideActivity" data-icon="inline-start" />
-          {{ t('settings.telemetryTest.run') }}
+        <!-- 一级设置的说明跟在节名后面，同一段文字以隐藏描述关联到一级控件。投影到具名槽的内容要有单一根元素 -->
+        @if (section.lead && hintKeyOf(section.lead.setting, scope()); as hint) {
+          <span appSectionStatus class="inline-flex items-center">
+            <app-info-hint
+              data-testid="setting-hint"
+              [text]="t(hint)"
+              [label]="t('settings.hintLabel', { name: title })"
+            />
+            <span class="sr-only" [id]="hintIdOf(section.lead.setting)">{{ t(hint) }}</span>
+          </span>
         }
-      </button>
-    </app-setting-test-panel>
+        @if (testOf(section, scope()); as test) {
+          @let action = t(test.texts + '.action');
+          <!-- 测试是动作：描边图标按钮、主色图标；进行中换转圈，不禁用（禁用会把焦点弹走），重复点击不再外呼 -->
+          <button
+            hlmBtn
+            type="button"
+            variant="outline"
+            size="icon"
+            class="text-primary hover:text-primary"
+            data-testid="setting-section-test"
+            [attr.aria-label]="action"
+            [attr.aria-busy]="testing().has(section.key) || null"
+            [hlmTooltip]="action"
+            (click)="runTest(section.key, test)"
+          >
+            @if (testing().has(section.key)) {
+              <hlm-spinner class="text-base" />
+            } @else {
+              <ng-icon [name]="test.icon" />
+            }
+          </button>
+        }
+        @if (section.lead; as lead) {
+          <ng-container
+            *ngTemplateOutlet="
+              leadControl;
+              context: { $implicit: lead.setting, labelledBy: headingId, name: title }
+            "
+          />
+        }
+      </app-setting-section-heading>
+      @if (section.lead) {
+        @if (body.length > 0) {
+          <div
+            hlmFieldGroup
+            class="gap-5"
+            data-testid="setting-children"
+            [attr.data-parent]="section.lead.setting.name"
+          >
+            <ng-container *ngTemplateOutlet="rowNodes; context: { $implicit: body }" />
+          </div>
+        }
+      } @else if (body.length > 0) {
+        <ng-container *ngTemplateOutlet="rowList; context: { $implicit: body }" />
+      }
+    </section>
   </ng-template>
 
-  <!-- 一行设置的渲染：普通分组与外部登录的提供方卡片共用，控件、校验与即改即存只有这一份。
-     左边是标签（其后接生效范围与写入状态）与说明，右边是控件与恢复按钮。输入类控件在列表够宽时固定宽度、右端对齐，
-     不够宽时落到标签下方；开关没有宽度，始终左右排。每项只有一个 Field，开关经 aria-describedby 显式关联描述。 -->
+  <!-- 一级控件（节标题行右侧）：开关或模式下拉，可访问名取节名；关闭开关、切换模式先确认。
+     写入状态接在控件左边（与设置行的状态同一写法，失败带原因并保留），控件经 aria-describedby 读到它。
+     外部登录的渠道节经输入复用同一份。 -->
+  <ng-template #leadControl let-setting let-labelledBy="labelledBy" let-name="name">
+    @if (stateOf(setting, scope()); as state) {
+      <span
+        class="inline-flex max-w-56 min-w-0 items-center gap-1 text-xs leading-4"
+        data-testid="setting-lead-state"
+        [id]="descriptionIdOf(setting)"
+        [class]="
+          state.status === 'error'
+            ? 'text-destructive'
+            : state.status === 'saved'
+              ? 'text-success'
+              : 'text-muted-foreground'
+        "
+        [attr.role]="state.status === 'error' ? 'alert' : 'status'"
+      >
+        @switch (state.status) {
+          @case ('saving') {
+            <!-- eslint-disable-next-line local/spinner-placement -- 自动保存进度：随一级控件显示，没有按钮 -->
+            <hlm-spinner class="text-[10px]" />
+            {{ t('settings.saving') }}
+          }
+          @case ('saved') {
+            <ng-icon name="lucideCircleCheck" size="12" class="shrink-0" />
+            {{ setting.allowsHostScope ? t('settings.savedEverywhere') : t('settings.saved') }}
+          }
+          @default {
+            <ng-icon name="lucideCircleX" size="12" class="shrink-0" />
+            {{ state.messageKey ? t(state.messageKey) : state.message }}
+          }
+        }
+      </span>
+    }
+    @if (isBoolean(setting)) {
+      <hlm-switch
+        #leadSwitch
+        [forceInvalid]="isInvalid(setting, scope())"
+        [inputId]="setting.name"
+        [checked]="isChecked(setting, scope())"
+        [aria-labelledby]="labelledBy"
+        [aria-describedby]="leadDescribedByOf(setting, scope())"
+        [attr.data-testid]="'setting-switch-' + setting.name"
+        (checkedChange)="onToggle(setting, scope(), $event, name, leadSwitch)"
+      />
+    } @else if (choicesOf(setting); as choices) {
+      <hlm-select
+        #leadSelect="brnSelect"
+        class="w-40 shrink-0 @md/panel:w-64"
+        [value]="draftOf(setting, scope())"
+        [itemToString]="labelFnOf(setting)"
+        [attr.data-testid]="'setting-select-' + setting.name"
+        (valueChange)="onSelect(setting, scope(), $event, name, leadSelect)"
+      >
+        <hlm-select-trigger
+          [forceInvalid]="isInvalid(setting, scope())"
+          [buttonId]="setting.name"
+          [aria-labelledby]="labelledBy"
+          class="w-full"
+        >
+          <hlm-select-value [placeholder]="labelOf(setting, inheritedOf(setting, scope()))" />
+        </hlm-select-trigger>
+        <hlm-select-content *hlmSelectPortal>
+          @for (choice of choices; track choice) {
+            <hlm-select-item [value]="choice">{{ labelOf(setting, choice) }}</hlm-select-item>
+          }
+        </hlm-select-content>
+      </hlm-select>
+    }
+  </ng-template>
+
+  <!-- 一行设置的渲染：普通分组与外部登录的渠道节共用，控件、校验与即改即存只有这一份。
+     左边是名称（其后接说明图标、生效范围与写入状态），右边是控件；偏离回落值时控件左侧按需出现“恢复默认”。
+     输入类控件在列表够宽时固定宽度、右端对齐，不够宽时落到标签下方；开关没有宽度，始终左右排。
+     每项只有一个 Field，开关经 aria-describedby 显式关联描述。 -->
   <ng-template #settingRow let-setting>
     <!-- 语言与时区的继承来源：占位只写生效值，来源写在标签后面（见 inheritedSourceOf） -->
     @let sourceLabels =
@@ -170,16 +299,38 @@
               : '@md/field-group:min-h-9 @md/field-group:pointer-coarse:min-h-11'
           "
         >
-          <label hlmFieldLabel [id]="setting.name + '-label'" [for]="setting.name">{{
-            setting.displayName
-          }}</label>
-          @if (showsRowHostScope(setting)) {
-            <!-- 混有其他层级的分组里，进程级的那几项在标签旁说明生效范围与延迟 -->
-            <app-info-hint
-              data-testid="setting-host-scope-hint"
-              [text]="t('settings.hostScope.hint')"
-            />
-          }
+          <!-- 名称单行，放不下时省略，悬停或聚焦（截断时名称可聚焦）显示全名；说明收进名称后的信息图标，
+             不另起一行。机密行没有输入框，名称经 id 给只读值组命名。 -->
+          @let hint = hintKeyOf(setting, scope());
+          <span class="flex max-w-full min-w-0 items-center gap-1">
+            <label
+              hlmFieldLabel
+              class="min-w-0"
+              [id]="setting.name + '-label'"
+              [for]="setting.isSecret ? undefined : setting.name"
+              [hlmTooltip]="setting.displayName"
+              [appTruncatedTooltip]="nameText"
+              #nameTip="appTruncatedTooltip"
+              [attr.tabindex]="nameTip.truncated() ? 0 : null"
+              ><span #nameText class="min-w-0 truncate">{{ setting.displayName }}</span></label
+            >
+            @if (hint) {
+              <app-info-hint
+                class="shrink-0"
+                data-testid="setting-hint"
+                [text]="t(hint)"
+                [label]="t('settings.hintLabel', { name: setting.displayName })"
+              />
+            }
+            @if (showsRowHostScope(setting)) {
+              <!-- 混有其他层级的分组里，进程级的那几项在标签旁说明生效范围与延迟 -->
+              <app-info-hint
+                class="shrink-0"
+                data-testid="setting-host-scope-hint"
+                [text]="t('settings.hostScope.hint')"
+              />
+            }
+          </span>
           @if (stateOf(setting, scope()); as state) {
             @if (state.status === 'error') {
               <!-- 失败必须带原因；错误与说明使用同一稳定 id，让各类控件均能读到本行反馈。 -->
@@ -224,8 +375,16 @@
             </hlm-field-description>
           }
         </div>
+        <!-- 说明与单位以隐藏描述留在 Field 里，经 Field 自动关联到控件（开关显式关联）：读屏不打开图标也能读到 -->
         @if (hintKeyOf(setting, scope()); as hint) {
-          <p class="text-muted-foreground text-xs">{{ t(hint) }}</p>
+          <hlm-field-description class="sr-only" [id]="hintIdOf(setting)">{{
+            t(hint)
+          }}</hlm-field-description>
+        }
+        @if (unitKeyOf(setting); as unit) {
+          <hlm-field-description class="sr-only" [id]="unitIdOf(setting)">{{
+            t(unit)
+          }}</hlm-field-description>
         }
         @if (isBoolean(setting)) {
           <!-- 开关没有宽度：字段错误接在说明下面 -->
@@ -238,7 +397,20 @@
         class="flex flex-col gap-1"
         [class]="isBoolean(setting) ? 'self-center' : '@md/field-group:self-center'"
       >
-        <div class="flex items-center gap-2">
+        <div class="flex items-center justify-end gap-3">
+          <!-- 恢复默认：只在偏离回落值时出现，放在控件左侧、不预留位置，控件位置不变；文案写出回落值 -->
+          @if (restoreLabelOf(setting, scope(), sourceLabels); as restoreLabel) {
+            <button
+              hlmBtn
+              type="button"
+              variant="link"
+              class="h-auto shrink-0 p-0 text-xs pointer-coarse:min-h-11"
+              [attr.data-testid]="'setting-restore-' + setting.name"
+              (click)="restore(setting, scope())"
+            >
+              {{ restoreLabel }}
+            </button>
+          }
           @if (customControlOf(setting); as control) {
             <!-- 项目自己的控件：只渲染控件本身，宽度与输入类控件一致 -->
             <div class="min-w-0 flex-1 @md/field-group:w-64 @md/field-group:flex-none">
@@ -251,12 +423,13 @@
             </div>
           } @else if (isBoolean(setting)) {
             <hlm-switch
+              #rowSwitch
               [forceInvalid]="isInvalid(setting, scope())"
               [inputId]="setting.name"
               [checked]="isChecked(setting, scope())"
               [aria-describedby]="switchDescribedByOf(setting, scope())"
               [attr.data-testid]="'setting-switch-' + setting.name"
-              (checkedChange)="onToggle(setting, scope(), $event)"
+              (checkedChange)="onToggle(setting, scope(), $event, setting.displayName, rowSwitch)"
             />
           } @else if (isTimeZone(setting)) {
             <hlm-combobox
@@ -325,11 +498,12 @@
             </hlm-combobox>
           } @else if (choicesOf(setting); as choices) {
             <hlm-select
+              #rowSelect="brnSelect"
               class="flex-1 @md/field-group:w-64 @md/field-group:flex-none"
               [value]="draftOf(setting, scope())"
               [itemToString]="labelFnOf(setting)"
               [attr.data-testid]="'setting-select-' + setting.name"
-              (valueChange)="onSelect(setting, scope(), $event)"
+              (valueChange)="onSelect(setting, scope(), $event, setting.displayName, rowSelect)"
             >
               <hlm-select-trigger
                 [forceInvalid]="isInvalid(setting, scope())"
@@ -349,9 +523,103 @@
                 }
               </hlm-select-content>
             </hlm-select>
+          } @else if (setting.isSecret) {
+            <!-- 机密只写不读：只读输入组（值区灰底），有尾号写 ••••••••尾号，否则写已设置/未设置；
+               替换与清除是框内右侧的图标按钮，替换在弹窗里输入新值（从不回填），清除先危险确认 -->
+            @let secretLabels =
+              { set: t('settings.secret.set'), unset: t('settings.secret.unset') };
+            <div
+              hlmInputGroup
+              class="bg-muted dark:bg-muted flex-1 @md/field-group:w-64 @md/field-group:flex-none"
+              [attr.aria-labelledby]="setting.name + '-label'"
+              [attr.aria-describedby]="hintKeyOf(setting, scope()) ? hintIdOf(setting) : null"
+              [attr.data-testid]="'setting-secret-' + setting.name"
+            >
+              <span
+                class="min-w-0 flex-1 truncate px-2.5 text-sm"
+                data-testid="setting-secret-value"
+                [class]="
+                  setting.hasSecretValue && setting.secretSuffix
+                    ? 'font-mono'
+                    : 'text-muted-foreground'
+                "
+                >{{ secretTextOf(setting, secretLabels) }}</span
+              >
+              <div hlmInputGroupAddon align="inline-end">
+                @let editLabel =
+                  t(
+                    setting.hasSecretValue
+                      ? 'settings.secret.replace'
+                      : 'settings.secret.setAction',
+                    {
+                      name: setting.displayName,
+                    }
+                  );
+                <button
+                  hlmInputGroupButton
+                  size="icon-xs"
+                  [attr.data-testid]="'setting-secret-edit-' + setting.name"
+                  [attr.aria-label]="editLabel"
+                  [hlmTooltip]="editLabel"
+                  (click)="editSecret(setting, scope())"
+                >
+                  <ng-icon name="lucidePencil" />
+                </button>
+                @if (setting.hasSecretValue) {
+                  @let clearLabel = t('settings.secret.clearAction', { name: setting.displayName });
+                  <button
+                    hlmInputGroupButton
+                    size="icon-xs"
+                    class="text-destructive hover:text-destructive"
+                    [attr.data-testid]="'setting-secret-clear-' + setting.name"
+                    [attr.aria-label]="clearLabel"
+                    [hlmTooltip]="clearLabel"
+                    (click)="clearSecret(setting, scope())"
+                  >
+                    <ng-icon name="lucideTrash2" />
+                  </button>
+                }
+              </div>
+            </div>
+          } @else if (unitKeyOf(setting); as unit) {
+            <!-- 单位与零值含义是输入框尾部的附加块：块宽统一、长文案在块内折行，总宽仍与其他输入类控件一致。
+               附加块只给视觉，读屏经 Field 的隐藏描述读到同一段文字 -->
+            <div
+              hlmInputGroup
+              class="flex-1 @md/field-group:w-64 @md/field-group:flex-none"
+              [attr.data-testid]="'setting-unit-group-' + setting.name"
+            >
+              <input
+                hlmInputGroupInput
+                [id]="setting.name"
+                [type]="inputTypeOf(setting)"
+                [attr.min]="setting.minimum"
+                [attr.max]="setting.maximum"
+                [attr.inputmode]="isNumeric(setting) ? 'numeric' : null"
+                autocomplete="off"
+                spellcheck="false"
+                autocapitalize="off"
+                [attr.data-testid]="'setting-input-' + setting.name"
+                [formField]="fieldOf(setting, scope())"
+                [placeholder]="systemOrInheritedValue(setting, scope())"
+                (input)="onInput(setting, scope(), $event)"
+                (change)="onCommit(setting, scope(), $event)"
+              />
+              <div
+                hlmInputGroupAddon
+                align="inline-end"
+                class="bg-muted w-28 shrink-0 self-stretch justify-start rounded-e-md border-s ps-2.5 py-0"
+                aria-hidden="true"
+                data-testid="setting-unit"
+              >
+                <span hlmInputGroupText class="text-xs leading-tight whitespace-normal">{{
+                  t(unit)
+                }}</span>
+              </div>
+            </div>
           } @else {
             <!-- 值经 [formField] 绑定到表单。数值型把上下界交给浏览器（值域以服务端为准）。用 change 提交；
-             与本行其他控件一样不随写入禁用（见 write）：提交时光标常在框里，禁用会弹走焦点。值多为主机名、密钥、标识，
+             与本行其他控件一样不随写入禁用（见 write）：提交时光标常在框里，禁用会弹走焦点。值多为主机名、地址、标识，
              关闭拼写检查与自动大写。 -->
             <input
               [forceInvalid]="isInvalid(setting, scope())"
@@ -362,34 +630,16 @@
               [attr.min]="setting.minimum"
               [attr.max]="setting.maximum"
               [attr.inputmode]="isNumeric(setting) ? 'numeric' : null"
-              [attr.autocomplete]="setting.isSecret ? 'new-password' : 'off'"
+              autocomplete="off"
               spellcheck="false"
               autocapitalize="off"
               [attr.data-testid]="'setting-input-' + setting.name"
               [formField]="fieldOf(setting, scope())"
-              [placeholder]="
-                setting.isSecret
-                  ? setting.hasSecretValue
-                    ? t('settings.secretSet')
-                    : t('settings.secretUnset')
-                  : systemOrInheritedValue(setting, scope())
-              "
+              [placeholder]="systemOrInheritedValue(setting, scope())"
               (input)="onInput(setting, scope(), $event)"
               (change)="onCommit(setting, scope(), $event)"
             />
           }
-          <button
-            type="button"
-            hlmBtn
-            size="icon-sm"
-            variant="ghost"
-            [attr.data-testid]="'setting-reset-' + setting.name"
-            [attr.aria-label]="t('settings.reset')"
-            [hlmTooltip]="t('settings.reset')"
-            (click)="reset(setting, scope())"
-          >
-            <ng-icon name="lucideRotateCcw" size="16" />
-          </button>
         </div>
         @if (!isBoolean(setting)) {
           <ng-container *ngTemplateOutlet="fieldError" />

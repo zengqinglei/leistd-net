@@ -70,17 +70,17 @@ export class SettingService {
   }
 
   /**
-   * 用当前生效的导出地址与认证头发一次空的追踪导出（宿主，运维分组权限）。通过时无正文；
-   * 不通过时以 422 返回原因码（`AppSetting:TelemetryExport*`）。纯探测，不留记录。
+   * 用当前生效的地址与认证头向遥测导出端点发一次空导出（宿主）。通过时无正文，不通过时以 422 返回原因码；
+   * 纯探测，不留记录。
    */
   testTelemetryExport(): Observable<void> {
     return this.http.post<void>(`${this.baseUrl}/telemetry/test`, null);
   }
-  //#if (LocalIdentity)
+  //#if (Email)
 
-  /** 用当前生效的发信参数发一封测试邮件（宿主）。 */
-  sendTestEmail(to: string): Observable<void> {
-    return this.http.post<void>(`${this.baseUrl}/email/test`, { to });
+  /** 用当前生效的发信参数发一封测试邮件（宿主）。不通过时以 422 返回原因码；真实发信，记操作记录。 */
+  sendTestEmail(input: { to: string }): Observable<void> {
+    return this.http.post<void>(`${this.baseUrl}/email/test`, input);
   }
   //#endif
   //#if (ExternalLogin)

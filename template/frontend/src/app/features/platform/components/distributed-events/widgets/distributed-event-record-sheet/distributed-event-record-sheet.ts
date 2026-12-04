@@ -34,6 +34,7 @@ import { Observable, catchError, finalize, of, switchMap, tap } from 'rxjs';
 
 import { applicationErrorMessage } from '../../../../../../core/errors/application-http-error';
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import { CopyableId } from '../../../../../../shared/components/copyable-id/copyable-id';
 import { DialogLoading } from '../../../../../../shared/components/dialog-loading/dialog-loading';
 import { StatusDot } from '../../../../../../shared/directives/status-dot';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
@@ -92,6 +93,7 @@ const CATALOG_LINK_FIELDS = ['pendingOutbox', 'pendingInbox', 'deadLettered', 'f
     ...HlmSheetImports,
     HlmSpinner,
     ...HlmTooltipImports,
+    CopyableId,
     DialogLoading,
     StatusDot,
     AppDate,
@@ -127,8 +129,7 @@ export class DistributedEventRecordSheet {
   private readonly preferences = inject(AccountPreferencesService);
   protected readonly displayTimeZone = this.preferences.timeZone;
   protected readonly displayLocale = this.preferences.displayLocale;
-  /** 事件 ID、载荷与记录 ID 各用一份复制状态，"已复制"反馈互不串到别的按钮上。 */
-  protected readonly clipboard = injectCopyToClipboard();
+  /** 载荷与记录 ID 各用一份复制状态（事件 ID 由 app-copyable-id 自带），"已复制"反馈互不串到别的按钮上。 */
   protected readonly payloadClipboard = injectCopyToClipboard();
   private readonly recordClipboard = injectCopyToClipboard();
   //#if (IncludeLocalization)

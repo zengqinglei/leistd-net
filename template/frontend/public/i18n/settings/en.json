@@ -1,5 +1,91 @@
 {
-  "reset": "Reset to default",
+  "hintLabel": "About {{name}}",
+  "restore": {
+    "system": "Reset to default ({{value}})",
+    "account": "Follow organization ({{value}})"
+  },
+  "booleanValue": {
+    "on": "On",
+    "off": "Off"
+  },
+  "units": {
+    "minutes": "minutes",
+    "seconds": "seconds",
+    "days": "days",
+    "attemptsZeroNever": "attempts (0 = never lock)",
+    "daysZeroNever": "days (0 = never remember)"
+  },
+  "sections": {
+    //#if (LocalIdentity)
+    "selfSignUp": {
+      "title": "Self sign-up"
+    },
+    "lockout": {
+      "title": "Sign-in lockout"
+    },
+    "twoFactor": {
+      "title": "Two-factor authentication"
+    },
+    "sessions": {
+      "title": "Sessions"
+    },
+    //#endif
+    //#if (Email)
+    "smtp": {
+      "title": "SMTP sending"
+    },
+    "sender": {
+      "title": "Sender"
+    },
+    //#endif
+    "logging": {
+      "title": "Logging"
+    },
+    "telemetryExport": {
+      "title": "Telemetry export",
+      "category": "OTLP"
+    },
+    //#if (IncludeOperationRecords)
+    "auditRetention": {
+      "title": "Operation records"
+    },
+    //#endif
+    //#if (IncludeNotifications)
+    "notificationRetention": {
+      "title": "Notifications"
+    },
+    //#endif
+    "other": {
+      "title": "Other"
+    }
+  },
+  "confirm": {
+    "offTitle": "Turn off {{name}}?",
+    "changeTitle": "Change {{name}}?",
+    "off": "Turn off",
+    "offMessage": "This stops it right away. Settings under it are kept and come back when you turn it on again.",
+    "changeMessage": "Settings under it follow the new value. Saved values are kept."
+  },
+  "confirmations": {
+    //#if (ExternalLogin)
+    "externalLoginOff": "The sign-in page stops showing this provider. People who only sign in with it can't sign in until it is turned back on. Saved credentials are kept.",
+    //#endif
+    "requireTwoFactor": "This changes how everyone signs in: when on, people without two-factor authentication must set it up at their next sign-in; when off, it is no longer required."
+  },
+  "secret": {
+    "set": "Set",
+    "unset": "Not set",
+    "setAction": "Set {{name}}",
+    "replace": "Replace {{name}}",
+    "clearAction": "Clear {{name}}",
+    "setTitle": "Set {{name}}",
+    "replaceTitle": "Replace {{name}}",
+    "dialogDescription": "The new value takes effect as soon as it is saved. The old value cannot be recovered.",
+    "newValue": "New value",
+    "clearTitle": "Clear {{name}}?",
+    "clearMessage": "This level no longer keeps a value and reads fall back to the deployment configuration. Features that need it may stop working until it is set again.",
+    "clear": "Clear"
+  },
   "empty": "No configurable items in this section",
   "loadFailed": "Couldn't load settings",
   "timeZoneSearch": "Search city or UTC offset",
@@ -90,14 +176,9 @@
     //#endif
     "Operations": "Log detail, request logging and telemetry export"
   },
-  "secretSet": "Set (type a new value to replace it)",
-  "secretUnset": "Not set",
   "testSaveFirst": "Some settings in this group weren't saved. Fix them, then test again",
   "telemetryTest": {
-    "title": "Test telemetry export",
-    "description": "Sends an empty trace export with the saved endpoint and headers",
-    "run": "Test",
-    "running": "Testing…",
+    "action": "Test the telemetry export connection",
     "passed": "Telemetry export works",
     "passedDescription": "The endpoint accepted the export",
     "failed": "Telemetry export test failed",
@@ -125,18 +206,20 @@
     "pending": "Enabled and configured, but this instance has not picked it up yet. Refresh in about 30 seconds.",
     "stopping": "Turned off, but this instance still offers it. Refresh in about 30 seconds.",
     "callbackUrl": "Callback URL",
+    "callbackUrlHint": "Register this address as the callback URL in {{provider}}'s OAuth app.",
     "copyCallbackUrl": "Copy callback URL",
     "copied": "Copied",
     "loadFailed": "Couldn't load the sign-in status"
   },
   //#endif
   "emailTest": {
+    "action": "Send a test email",
     "title": "Send a test email",
     "description": "Sends an email with the saved settings to confirm the server can be reached and mail gets through",
     "recipient": "Recipient",
     "send": "Send",
-    "sent": "Test email sent",
-    "sentDescription": "Delivered to {{to}}. Check the inbox",
+    "passed": "Test email sent",
+    "passedDescription": "Delivered to {{to}}. Check the inbox",
     "failed": "The test email wasn't sent",
     "failure": {
       "unreachable": "Couldn't reach the SMTP server, or it's temporarily unavailable. Check the host, port and TLS setting, or try again later",

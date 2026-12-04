@@ -2,10 +2,14 @@ using Leistd.ExceptionHandling;
 using Leistd.Security.Users;
 using Leistd.Settings.Definitions;
 using Leistd.Settings.Errors;
+using Leistd.Settings.Exceptions;
+using Leistd.Settings.Resolution;
 using Leistd.Settings.Stores;
 using Leistd.Settings.Dtos;
 using Leistd.Settings.Options;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Leistd.Settings.Management;
@@ -17,8 +21,19 @@ internal sealed class SettingManagementService(
     ISettingManager settingManager,
     ICurrentUser currentUser,
     IOptions<SettingManagementOptions> options,
-    IStringLocalizerFactory? localizerFactory = null) : ISettingManagementService
+    IStringLocalizerFactory? localizerFactory = null,
+    IDataProtectionProvider? dataProtectionProvider = null,
+    IOptions<SettingEncryptionOptions>? encryptionOptions = null,
+    ILogger<SettingManagementService>? logger = null) : ISettingManagementService
 {
+    // 至少 8 个字符不可见，尾号才不至于暴露密钥的大半
+    private const int SecretSuffixMinimumLength = 12;
+    private const int SecretSuffixLength = 4;
+
+    // 与写入入口同一判定、同一用途，写入的密文这里才解得开
+    private readonly IDataProtector? _protector =
+        DefaultSettingProvider.CreateProtector(encryptionOptions, dataProtectionProvider);
+
     public async Task<IReadOnlyList<SettingOutputDto>> GetAsync(CancellationToken cancellationToken = default)
     {
         var tenantValues = await settingStore.GetAllAsync(SettingScopes.Tenant, userId: null, cancellationToken);
@@ -85,6 +100,7 @@ internal sealed class SettingManagementService(
 
         var group = string.IsNullOrWhiteSpace(definition.Group) ? options.Value.DefaultGroup : definition.Group;
         var secret = definition.IsEncrypted;
+        var storedSecret = secret ? tenantValue ?? userValue : null;
 
         return new SettingOutputDto(
             definition.Name,
@@ -101,8 +117,30 @@ internal sealed class SettingManagementService(
             definition.ValueType == SettingValueType.Integer ? definition.Maximum : null,
             definition.ValueType == SettingValueType.Boolean,
             secret,
-            secret && (tenantValue ?? userValue) is not null,
-            definition.AllowedValues);
+            storedSecret is not null,
+            definition.AllowedValues)
+        {
+            // 开启尾号的定义不允许用户层（定义阶段已校验），尾号只来自租户层或进程级的值
+            SecretSuffix = definition.IsSecretSuffixVisible && tenantValue is not null
+                ? SecretSuffixOf(definition.Name, tenantValue)
+                : null
+        };
+    }
+
+    private string? SecretSuffixOf(string name, string storedValue)
+    {
+        string plain;
+        try
+        {
+            plain = DefaultSettingProvider.Decrypt(_protector, name, storedValue, logger);
+        }
+        catch (SettingDecryptionException)
+        {
+            // 解密处已记 4201；这一行只是不给尾号，设置页其余照常
+            return null;
+        }
+
+        return plain.Length >= SecretSuffixMinimumLength ? plain[^SecretSuffixLength..] : null;
     }
 
     private ISettingDefinition EnsureVisibleToClients(string name)

@@ -617,6 +617,25 @@ describe('external login settings mock', () => {
     expect(responses).not.toContain('mock-google-client-secret');
   });
 
+  // 与后端 WithSecretSuffix 一致：外部登录密钥只下发至少 12 个字符的覆盖值的尾 4 位；短值、清除后与未声明尾号的机密不带
+  it('gives the last four characters of a long client secret and nothing else', () => {
+    const suffixOf = (name: string) =>
+      (api['GET /api/v1/settings'](request()) as (SettingRow & { secretSuffix?: string })[]).find(
+        (row) => row.name === name,
+      )?.secretSuffix;
+
+    set('ExternalLogin.Github.ClientSecret', 'gh-secret-value-4f2a');
+    expect(suffixOf('ExternalLogin.Github.ClientSecret')).toBe('4f2a');
+
+    set('ExternalLogin.Github.ClientSecret', 'short-4f2a');
+    expect(suffixOf('ExternalLogin.Github.ClientSecret')).toBeUndefined();
+
+    set('ExternalLogin.Github.ClientSecret', null);
+    expect(suffixOf('ExternalLogin.Github.ClientSecret')).toBeUndefined();
+    // 部署提供的密钥不是覆盖值，同样不带
+    expect(suffixOf('ExternalLogin.Google.ClientSecret')).toBeUndefined();
+  });
+
   // 部署提供的密钥不算设置的覆盖值：设置行显示"未设置"，状态端点照样报告已配置
   it('reports a deployment secret as configured although the setting has no value', () => {
     const rows = api['GET /api/v1/settings'](request()) as (SettingRow & {

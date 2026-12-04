@@ -50,6 +50,7 @@ UNTRANSLATED_ALLOWED = {
     ('zh-CN', 'openApp', 'appType.web'): '应用类型的通用叫法',
     ('zh-CN', 'openApp', 'field.clientId'): 'OAuth 协议字段名',
     ('zh-CN', 'settings', 'externalLoginProviders.clientId'): 'OAuth 协议字段名',
+    ('zh-CN', 'settings', 'sections.telemetryExport.category'): '协议名（OTLP）',
     ('zh-CN', 'backend', 'Client ID'): 'OAuth 协议字段名',
 }
 

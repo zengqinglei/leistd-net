@@ -31,7 +31,7 @@ import { SessionContextService } from '../../core/services/session-context-servi
 import { SettingService } from '../../core/settings/setting-service';
 //#endif
 import { SettingOutputDto } from '../../core/settings/setting.dto';
-import { SettingDependency } from './setting-choices';
+import { SettingDependency, SettingSectionDeclaration } from './setting-choices';
 
 /** 一行设置及挂在它下面的子项（见 {@link buildSettingTree}）。 */
 export interface SettingRowNode {
@@ -112,6 +112,51 @@ function switchOf(
  */
 export function shownChildren(node: SettingRowNode, parentValue: string): SettingRowNode[] {
   return node.children.filter((child) => child.shownWhen?.(parentValue) ?? true);
+}
+
+/** 「其他」节的节键：分组里不属于任何声明的节的顶层设置。 */
+export const OTHER_SECTION = 'other';
+
+/** 分组里的一节：标题行上的一级设置（有时），以及节内的顶层行（有一级设置时为空，下级取它的子项）。 */
+export interface SettingSectionNodes {
+  key: string;
+  lead?: SettingRowNode;
+  rows: SettingRowNode[];
+  category: boolean;
+}
+
+/**
+ * 按声明把一个分组的顶层行分节（见 `SETTING_SECTIONS`）：节按声明顺序，成员按下发顺序；一级设置与成员只认顶层行，
+ * 不在顶层的（已挂到别的上级下）随上级显示。剩下的顶层行归入最后的「其他」节。分组里一个声明的节都不在时返回
+ * `null`：不分节，行照常平铺。
+ */
+export function sectionRows(
+  roots: readonly SettingRowNode[],
+  declarations: readonly SettingSectionDeclaration[],
+): SettingSectionNodes[] | null {
+  const byName = new Map(roots.map((node) => [node.setting.name, node]));
+  const taken = new Set<SettingRowNode>();
+  const sections: SettingSectionNodes[] = [];
+  for (const { key, lead, members, category } of declarations) {
+    const leadNode = lead === undefined ? undefined : byName.get(lead);
+    const memberNames = new Set(members ?? []);
+    const rows = roots.filter((node) => memberNames.has(node.setting.name));
+    if (!leadNode && rows.length === 0) {
+      continue;
+    }
+
+    [leadNode, ...rows].forEach((node) => node && taken.add(node));
+    sections.push({ key, lead: leadNode, rows, category: category === true });
+  }
+
+  if (sections.length === 0) {
+    return null;
+  }
+
+  const others = roots.filter((node) => !taken.has(node));
+  return others.length > 0
+    ? [...sections, { key: OTHER_SECTION, rows: others, category: false }]
+    : sections;
 }
 
 /**

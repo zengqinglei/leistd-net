@@ -36,6 +36,8 @@ internal sealed class SettingDefinition : ISettingDefinition
 
     public bool IsEncrypted { get; set; }
 
+    public bool IsSecretSuffixVisible { get; set; }
+
     public SettingValueType ValueType { get; set; }
 
     public int? Minimum { get; set; }

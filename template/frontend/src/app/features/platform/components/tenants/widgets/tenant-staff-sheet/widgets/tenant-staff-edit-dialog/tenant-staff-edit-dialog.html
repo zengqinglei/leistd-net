@@ -38,7 +38,7 @@
         </p>
       </hlm-dialog-header>
       <form #accessFormRoot novalidate (submit)="$event.preventDefault(); save()">
-        <div data-dialog-body class="flex flex-col gap-5">
+        <div data-dialog-body class="flex flex-col gap-4">
           @if (member(); as person) {
             <!-- 修改角色时写明对象：关联账号是后端返回的真实用户名 -->
             <div

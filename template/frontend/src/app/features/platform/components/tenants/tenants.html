@@ -83,8 +83,8 @@
     </div>
   </div>
 
-  <app-tenant-detail-dialog
-    [(open)]="detailDialogOpen"
+  <app-tenant-detail-sheet
+    [(open)]="detailSheetOpen"
     [tenant]="detailTenant()"
     [canManage]="canUpdate()"
     (edit)="onDetailEdit($event)"

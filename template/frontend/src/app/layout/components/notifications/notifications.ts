@@ -20,6 +20,7 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmPopoverImports } from '@spartan-ng/helm/popover';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
+import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { defer, interval } from 'rxjs';
 
 import { applicationErrorMessage } from '../../../core/errors/application-http-error';
@@ -58,6 +59,7 @@ import { resolveDisplayTimeZone } from '../../../shared/utils/zoned-time';
     HlmSkeleton,
     RelativeTimeLabel,
     ...HlmPopoverImports,
+    ...HlmTooltipImports,
     PopoverAria,
     NotificationItem,
     //#if (IncludeLocalization)

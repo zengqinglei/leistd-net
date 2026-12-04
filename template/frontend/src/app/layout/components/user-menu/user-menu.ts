@@ -15,6 +15,7 @@ import { HlmAvatarImports } from '@spartan-ng/helm/avatar';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmSidebarImports, HlmSidebarService } from '@spartan-ng/helm/sidebar';
+import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 
 import { AuthService } from '../../../core/services/auth-service';
 import { LayoutService } from '../../../core/services/layout-service';
@@ -51,6 +52,7 @@ interface UserMenuItem {
     HlmButton,
     ...HlmDropdownMenuImports,
     ...HlmSidebarImports,
+    ...HlmTooltipImports,
   ],
   // prettier-ignore
   providers: [
@@ -75,6 +77,7 @@ interface UserMenuItem {
           [hlmDropdownMenuTrigger]="userMenu"
           align="end"
           [attr.aria-label]="user.displayName || user.username"
+          [hlmTooltip]="user.displayName || user.username"
         >
           <hlm-avatar>
             <img

@@ -87,50 +87,63 @@
         (navigate)="jump($event.view, $event.status)"
       />
 
-      <hlm-tabs class="border-b" [tab]="view()" (tabActivated)="setView($event)">
-        <hlm-tabs-list
-          variant="line"
-          class="justify-start"
-          [attr.aria-label]="t('distributedEvents.views')"
-        >
-          <button class="px-2 text-xs sm:px-3 sm:text-sm" hlmTabsTrigger="outbox">
+      <!-- 内容视图用 Tabs 默认变体，满宽等分。异常计数取自单独的状态请求，一组都显示或都不显示：
+       首屏未到时计数位是一位宽的小转圈，刷新时保留旧值（frontend-lists.md §3） -->
+      <hlm-tabs [tab]="view()" (tabActivated)="setView($event)">
+        <hlm-tabs-list class="w-full" [attr.aria-label]="t('distributedEvents.views')">
+          <button class="text-xs sm:text-sm" hlmTabsTrigger="outbox">
             {{ t('distributedEvents.view.outbox') }}
             @if (status(); as snapshot) {
               <span
                 hlmBadge
-                variant="secondary"
+                variant="outline"
+                data-testid="event-tab-count"
                 [hlmTooltip]="t('distributedEvents.deadLettered')"
                 >{{ snapshot.deadLettered || 0 | appNumber: 'integer' : displayLocale() }}</span
               >
+            } @else if (statusLoading()) {
+              <span hlmBadge variant="outline" data-testid="event-tab-count">
+                <hlm-spinner class="text-[length:--spacing(2.5)]" aria-hidden="true" />
+              </span>
             }
           </button>
-          <button class="px-2 text-xs sm:px-3 sm:text-sm" hlmTabsTrigger="inbox">
+          <button class="text-xs sm:text-sm" hlmTabsTrigger="inbox">
             {{ t('distributedEvents.view.inbox') }}
             @if (status(); as snapshot) {
               <span
                 hlmBadge
-                variant="secondary"
+                variant="outline"
+                data-testid="event-tab-count"
                 [hlmTooltip]="t('distributedEvents.failedInbox')"
                 >{{ snapshot.failedInbox || 0 | appNumber: 'integer' : displayLocale() }}</span
               >
+            } @else if (statusLoading()) {
+              <span hlmBadge variant="outline" data-testid="event-tab-count">
+                <hlm-spinner class="text-[length:--spacing(2.5)]" aria-hidden="true" />
+              </span>
             }
           </button>
           @if (isHost()) {
-            <button class="px-2 text-xs sm:px-3 sm:text-sm" hlmTabsTrigger="rejections">
+            <button class="text-xs sm:text-sm" hlmTabsTrigger="rejections">
               {{ t('distributedEvents.view.rejections') }}
               @if (status(); as snapshot) {
                 <span
                   hlmBadge
-                  variant="secondary"
+                  variant="outline"
+                  data-testid="event-tab-count"
                   [hlmTooltip]="t('distributedEvents.pendingRejections')"
                   >{{
                     snapshot.pendingRejections || 0 | appNumber: 'integer' : displayLocale()
                   }}</span
                 >
+              } @else if (statusLoading()) {
+                <span hlmBadge variant="outline" data-testid="event-tab-count">
+                  <hlm-spinner class="text-[length:--spacing(2.5)]" aria-hidden="true" />
+                </span>
               }
             </button>
           }
-          <button class="px-2 text-xs sm:px-3 sm:text-sm" hlmTabsTrigger="catalog">
+          <button class="text-xs sm:text-sm" hlmTabsTrigger="catalog">
             {{ t('distributedEvents.view.catalog') }}
           </button>
         </hlm-tabs-list>
@@ -173,18 +186,21 @@
               />
             </hlm-input-group>
             @if (view() !== 'catalog') {
-              <!-- 状态 ≤4 项，用单选分段快捷切换；再点一次取消即为全部 -->
-              <hlm-toggle-group
-                type="single"
-                [value]="statusFilter()"
-                [attr.aria-label]="t('distributedEvents.field.status')"
-                data-testid="event-status-filter"
-                (valueChange)="setFilter('status', $any($event) || null)"
-              >
-                @for (state of states(); track state) {
-                  <button hlmToggleGroupItem [value]="state">{{ stateText(state) }}</button>
-                }
-              </hlm-toggle-group>
+              <!-- 状态 ≤4 项，用单选描边分段快捷切换，再点一次取消即为全部；窄屏独占一行，放不下时组内横滑 -->
+              <div class="w-full overflow-x-auto sm:w-auto sm:overflow-visible">
+                <hlm-toggle-group
+                  type="single"
+                  variant="outline"
+                  [value]="statusFilter()"
+                  [attr.aria-label]="t('distributedEvents.field.status')"
+                  data-testid="event-status-filter"
+                  (valueChange)="setFilter('status', $any($event) || null)"
+                >
+                  @for (state of states(); track state) {
+                    <button hlmToggleGroupItem [value]="state">{{ stateText(state) }}</button>
+                  }
+                </hlm-toggle-group>
+              </div>
             }
             @for (key of facetKeys(); track key) {
               <app-faceted-filter

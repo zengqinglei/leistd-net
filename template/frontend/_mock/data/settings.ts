@@ -23,6 +23,11 @@ export interface MockSettingDefinition {
   isBoolean?: boolean;
   /** 机密设置：值不下发，只报告是否设过。 */
   isSecret?: boolean;
+  /**
+   * 机密设置下发尾号（与后端定义的 `WithSecretSuffix()` 一致）：机器生成的高熵密钥开启，人设口令不开启。
+   * 可写层的值至少 12 个字符时下发最后 4 个字符。
+   */
+  secretSuffix?: boolean;
   /** 候选值（与后端定义的 `WithAllowedValues` 一致）：界面据此渲染下拉，写入不在其中的值被拒绝。 */
   allowedValues?: readonly string[];
 }
@@ -66,7 +71,7 @@ function externalLoginSetting(
     allowsUserScope: false,
     allowsHostScope: true,
     ...(kind === 'boolean' ? { isBoolean: true } : {}),
-    ...(kind === 'secret' ? { isSecret: true } : {}),
+    ...(kind === 'secret' ? { isSecret: true, secretSuffix: true } : {}),
   };
 }
 
@@ -129,7 +134,7 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
   //#if (LocalIdentity)
   {
     name: 'Registration.CaptchaExpiryMinutes',
-    displayName: 'Captcha lifetime (minutes)',
+    displayName: 'Captcha lifetime',
     group: 'Registration',
     defaultValue: '5',
     allowsTenantScope: true,
@@ -141,7 +146,7 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
   //#if (LocalIdentity)
   {
     name: 'Security.LockoutMaxFailedAttempts',
-    displayName: 'Lock the account after this many failed sign-ins (0 = never)',
+    displayName: 'Failed sign-ins before lockout',
     group: 'Security',
     defaultValue: '5',
     allowsTenantScope: true,
@@ -153,7 +158,7 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
   //#if (LocalIdentity)
   {
     name: 'Security.LockoutDurationMinutes',
-    displayName: 'Lockout duration (minutes)',
+    displayName: 'Lockout duration',
     group: 'Security',
     defaultValue: '15',
     allowsTenantScope: true,
@@ -371,7 +376,7 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
   //#if (IncludeOperationRecords)
   {
     name: 'Audit.RetentionDays',
-    displayName: 'Operation record retention (days)',
+    displayName: 'Operation record retention',
     group: 'Retention',
     defaultValue: '365',
     allowsTenantScope: false,
@@ -394,7 +399,7 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
   },
   {
     name: 'Notifications.ReadRetentionDays',
-    displayName: 'Read notification retention (days)',
+    displayName: 'Read notification retention',
     group: 'Retention',
     defaultValue: '90',
     allowsTenantScope: false,
@@ -405,7 +410,7 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
   },
   {
     name: 'Notifications.UnreadRetentionDays',
-    displayName: 'Unread notification retention (days)',
+    displayName: 'Unread notification retention',
     group: 'Retention',
     defaultValue: '365',
     allowsTenantScope: false,
@@ -510,13 +515,13 @@ export const SETTING_TEXTS_ZH_CN: Readonly<Record<string, string>> = {
   'Setting:Registration.EnableEmailVerification': '要求邮箱验证',
   //#endif
   //#if (LocalIdentity)
-  'Setting:Registration.CaptchaExpiryMinutes': '图形验证码有效期（分钟）',
+  'Setting:Registration.CaptchaExpiryMinutes': '图形验证码有效期',
   //#endif
   //#if (LocalIdentity)
-  'Setting:Security.LockoutMaxFailedAttempts': '连续登录失败多少次后锁定（0 为不锁定）',
+  'Setting:Security.LockoutMaxFailedAttempts': '连续登录失败锁定次数',
   //#endif
   //#if (LocalIdentity)
-  'Setting:Security.LockoutDurationMinutes': '锁定时长（分钟）',
+  'Setting:Security.LockoutDurationMinutes': '锁定时长',
   //#endif
   //#if (LocalIdentity)
   'Setting:Security.RequireTwoFactor': '要求所有人启用两步验证',

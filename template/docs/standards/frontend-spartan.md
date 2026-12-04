@@ -7,7 +7,7 @@
 - **加组件**：`ng g @spartan-ng/cli:ui --name=<comp>`，把对应 helm 组件生成到 `frontend/libs/ui/`。
 - **风格**：`components.json` 的 `style` 为 `vega`。结构与间距只用 Vega，不照搬其他风格示例；字号、颜色等有意调整须在本文登记理由。
 - **先用样式表，再改组件**：能用语义 token 或 `frontend/src/styles.css` 里按 `data-slot`、状态属性写的规则实现的调整，不改 helm。由样式表承担的调整以 `styles.css` 及其注释为准。每条覆盖的注释写依据：按 Vega 算出的数值或上游缺陷，不写沿用某风格时期。只有样式表区分不了（按尺寸档位改高度）、要新增变体或改组件模板时才改 helm，并在下表登记。
-- 样式表登记：dialog/sheet 标题统一 16px 以区分 14px 正文；分段控件（ToggleGroup 默认变体）借用 Tabs 的灰轨道与浮起当前项，保留切换按钮组语义；失败字段只标控件边框和错误文案，标签保留正文色；侧栏当前项描边区分同色悬停；`@theme` 定义 `--font-mono`（Geist Mono），预设留给应用定义，缺省时落回正文字体。实现以 `styles.css` 为准。
+- 样式表登记：dialog/sheet 标题统一 16px 以区分 14px 正文；失败字段只标控件边框和错误文案，标签保留正文色；侧栏当前项描边区分同色悬停；`@theme` 定义 `--font-mono`（Geist Mono），预设留给应用定义，缺省时落回正文字体。实现以 `styles.css` 为准。
 - 日期范围选择器在 `app.config.ts` 用官方 `provideHlmDateRangePickerConfig` 设为单月（上游 1.11.2 起默认两个月）：模板的时间筛选结束日都不晚于今天，第二个月多为不可选日期，手机上两个月竖叠要在弹层内滚动；需要并排多月的位置单独传 `numberOfMonths`。
 - Sheet 关闭文案由调用处通过官方 `closeLabel` 传入；工作区导航与设置外壳读取共享读屏词条。
 - 覆盖 helm 带变体前缀的默认类时写同一前缀，并覆盖到同前缀的每一项，否则被属性选择器压住、`cn` 也不合并：Sheet 默认 `data-[side=right]:w-3/4 data-[side=right]:sm:max-w-sm`，官方示例 `w-[400px] sm:w-[540px] sm:max-w-none` 不生效；应写 `data-[side=right]:w-[400px] data-[side=right]:sm:w-[540px] data-[side=right]:sm:max-w-none`。

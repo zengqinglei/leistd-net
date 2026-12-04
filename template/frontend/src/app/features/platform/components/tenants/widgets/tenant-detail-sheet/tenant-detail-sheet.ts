@@ -16,11 +16,11 @@ import { FormField, form, maxLength, required, validate } from '@angular/forms/s
 //#if (IncludeLocalization)
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 //#endif
+import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
-import { HlmSeparator } from '@spartan-ng/helm/separator';
+import { HlmSheetImports } from '@spartan-ng/helm/sheet';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { firstValueFrom, catchError, EMPTY, finalize, Subscription, tap } from 'rxjs';
@@ -30,7 +30,9 @@ import { applicationErrorMessage } from '../../../../../../core/errors/applicati
 import { ConfirmService } from '../../../../../../core/feedback/confirm-service';
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
 import { injectFormSubmission } from '../../../../../../core/validation/form-submission';
+import { CopyableId } from '../../../../../../shared/components/copyable-id/copyable-id';
 import { ImeGuard } from '../../../../../../shared/directives/ime-guard';
+import { StatusDot } from '../../../../../../shared/directives/status-dot';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
@@ -53,33 +55,36 @@ interface ConnectionEditorModel {
 }
 
 /**
- * 租户详情。标识来自列表已有的租户对象；数据库连接另行请求，失败只让连接段降级。
+ * 租户详情抽屉（右侧 Sheet，窄屏占满）：头部（名称与状态、可复制的租户 ID）→ 摘要字段面板 → 数据库连接。
+ * 标识来自列表已有的租户对象；数据库连接另行请求，失败只让连接段降级。
  *
  * 连接是一张表：每个服务可登记一条，名字是使用方 DbContext 的连接名；一条都没有即不单独分库，
  * 空列表须显式说明，否则与漏登记无法区分。连接串只写，从不预填或读回。{@link canManage} 为假时
  * 不发连接请求（需要 `App.Tenants.Update`），也不渲染连接段与编辑按钮。
  */
 @Component({
-  selector: 'app-tenant-detail-dialog',
+  selector: 'app-tenant-detail-sheet',
   // prettier-ignore
   imports: [ImeGuard, DialogClose,
     AppDate,
+    CopyableId,
     FormField,
+    HlmBadge,
     HlmButton,
     HlmInput,
-    HlmSeparator,
     HlmSkeleton,
     HlmSpinner,
-    ...HlmDialogImports,
+    StatusDot,
+    ...HlmSheetImports,
     ...HlmFieldImports,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif
   ],
-  templateUrl: './tenant-detail-dialog.html',
+  templateUrl: './tenant-detail-sheet.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class TenantDetailDialog {
+export class TenantDetailSheet {
   private readonly connectionRoot = viewChild.required<ElementRef<HTMLElement>>('connectionRoot');
   // 仅防确认流程重入，不驱动行内禁用或 spinner。
   readonly removingConnection = signal<string | null>(null);
@@ -173,7 +178,7 @@ export class TenantDetailDialog {
       onCleanup(() => subscription.unsubscribe());
     });
 
-    // 换租户或开关弹窗时收起编辑器：留着它，下次打开就会把上一个租户的连接名
+    // 换租户或开关抽屉时收起编辑器：留着它，下次打开就会把上一个租户的连接名
     // 摆在表单里，还可能带着刚才敲进去一半的连接串。
     effect(() => {
       this.tenant();
@@ -197,7 +202,7 @@ export class TenantDetailDialog {
           this.connectionsError.set(applicationErrorMessage(error));
           return EMPTY;
         }),
-        // 取消订阅时也会走到这里，因此关掉弹窗不会把加载态留在 true
+        // 取消订阅时也会走到这里，因此关掉抽屉不会把加载态留在 true
         finalize(() => this.connectionsLoading.set(false)),
       )
       .subscribe();
@@ -351,11 +356,11 @@ export class TenantDetailDialog {
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
   'tenants.detailTitle': 'Tenant detail',
+  'tenants.copyId': 'Copy tenant ID',
   'tenants.detailSectionIdentity': 'Identity',
   'tenants.fieldName': 'Name',
   'tenants.fieldDisplayName': 'Display name',
   'tenants.fieldDescription': 'Description',
-  'tenants.colStatus': 'Status',
   'tenants.active': 'Active',
   'tenants.inactive': 'Inactive',
   'tenants.colCreatedAt': 'Created at',

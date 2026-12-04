@@ -1,4 +1,5 @@
 import { inject, InjectionToken, InputSignal, Signal, Type } from '@angular/core';
+import { Observable } from 'rxjs';
 
 import {
   AccountPreferencesService,
@@ -8,9 +9,16 @@ import {
 import { LANG_OPTIONS, SUPPORTED_LANGS } from '../../core/services/language-service';
 //#endif
 import { THEME_MODES } from '../../core/services/theme-service';
+import { SettingService } from '../../core/settings/setting-service';
 import { SETTINGS } from '../../core/settings/setting.constants';
 import { SettingOutputDto } from '../../core/settings/setting.dto';
 import { AccountPreferenceField } from '../../shared/dtos/account-preferences.dto';
+//#if (Email)
+import {
+  EmailTest,
+  EmailTestTarget,
+} from './components/setting-section/widgets/email-test/email-test';
+//#endif
 
 /*
  * 设置页的声明表：项目在设置页上的差异只写在这个文件里，通用的设置分区组件不出现任何设置名。
@@ -41,13 +49,201 @@ export const SETTING_VALUE_DESCRIPTIONS: Readonly<Partial<Record<string, string>
 };
 
 /**
- * 显示名说不清写法或效果的设置，在标签下方给一句固定说明（词条键）。后端设置定义不承载界面说明，
+ * 显示名说不清写法或效果的设置，在名称后的信息图标里给一句固定说明（词条键）。后端设置定义不承载界面说明，
  * 没有登记的设置没有说明。
  */
 export const SETTING_DESCRIPTIONS: Readonly<Partial<Record<string, string>>> = {
   [SETTINGS.telemetry.exportEnabled]: 'settings.settingHints.telemetryExportEnabled',
   [SETTINGS.telemetry.exportEndpoint]: 'settings.settingHints.telemetryExportEndpoint',
   [SETTINGS.telemetry.exportHeaders]: 'settings.settingHints.telemetryExportHeaders',
+};
+
+/**
+ * 系统设置分组里的一节。有一级设置（`lead`，开关或模式下拉）的节把它放在标题行，节内只有它的下级，
+ * 关闭时只剩标题行；没有总开关的节列出成员（`members`，顶层设置名）。节名取 `settings.sections.{key}.title`，
+ * 有类别时取 `.category`。
+ */
+export interface SettingSectionDeclaration {
+  key: string;
+  /** 一级设置名：有下级（命名约定或显式依赖）的开关或下拉。与 `members` 二选一。 */
+  lead?: string;
+  /** 成员设置名，按后端下发顺序显示。 */
+  members?: readonly string[];
+  /** 标题后带类别小字（如遥测导出的 OTLP）。 */
+  category?: boolean;
+}
+
+/**
+ * 系统设置的分节，按显示顺序。节落在其设置所在的分组里，设置不在页面上的节不出现。分组里不属于任何节的顶层设置
+ * 归入最后的「其他」节；分组里一个声明的节都没有时不出节标题，行照常平铺。带下级的一级设置都要登记成节
+ * （`setting-choices.spec.ts` 核对）。外部登录按渠道自动分节，不在这里登记。个人设置页不分节。
+ */
+export const SETTING_SECTIONS: readonly SettingSectionDeclaration[] = [
+  //#if (LocalIdentity)
+  { key: 'selfSignUp', lead: SETTINGS.registration.enabled },
+  {
+    key: 'lockout',
+    members: [SETTINGS.security.lockoutMaxFailedAttempts, SETTINGS.security.lockoutDurationMinutes],
+  },
+  {
+    key: 'twoFactor',
+    // 条件块裁掉后数组变短，prettier 会要求并成一行：固定多行写法，两种生成形态都成立
+    // prettier-ignore
+    members: [
+      SETTINGS.security.requireTwoFactor,
+      //#if (Email)
+      SETTINGS.security.allowEmailTwoFactor,
+      //#endif
+      SETTINGS.security.rememberDeviceDays,
+    ],
+  },
+  {
+    key: 'sessions',
+    members: [SETTINGS.security.allowKeepSignedIn, SETTINGS.security.sessionIdleTimeoutDays],
+  },
+  //#endif
+  //#if (Email)
+  {
+    key: 'smtp',
+    members: [
+      SETTINGS.email.smtpHost,
+      SETTINGS.email.smtpPort,
+      SETTINGS.email.smtpEnableSsl,
+      SETTINGS.email.smtpUsername,
+      SETTINGS.email.smtpPassword,
+    ],
+  },
+  { key: 'sender', members: [SETTINGS.email.defaultFromAddress, SETTINGS.email.defaultFromName] },
+  //#endif
+  {
+    key: 'logging',
+    members: [SETTINGS.logging.minimumLevel, SETTINGS.logging.requestLogging],
+  },
+  { key: 'telemetryExport', lead: SETTINGS.telemetry.exportEnabled, category: true },
+  //#if (IncludeOperationRecords)
+  {
+    key: 'auditRetention',
+    members: [SETTINGS.auditRetention.enabled, SETTINGS.auditRetention.days],
+  },
+  //#endif
+  //#if (IncludeNotifications)
+  {
+    key: 'notificationRetention',
+    members: [
+      SETTINGS.notificationRetention.enabled,
+      SETTINGS.notificationRetention.readDays,
+      SETTINGS.notificationRetention.unreadDays,
+    ],
+  },
+  //#endif
+];
+
+/**
+ * 数值设置的单位与零值含义（词条键），显示在输入框尾部的附加块里，读屏经控件的描述读到。附加块等宽，
+ * 长文案在块内折行。
+ */
+export const SETTING_UNITS: Readonly<Partial<Record<string, string>>> = {
+  //#if (LocalIdentity)
+  [SETTINGS.registration.captchaExpiryMinutes]: 'settings.units.minutes',
+  //#if (Email)
+  [SETTINGS.registration.emailCodeExpiryMinutes]: 'settings.units.minutes',
+  [SETTINGS.registration.emailCodeSendIntervalSeconds]: 'settings.units.seconds',
+  //#endif
+  [SETTINGS.security.lockoutMaxFailedAttempts]: 'settings.units.attemptsZeroNever',
+  [SETTINGS.security.lockoutDurationMinutes]: 'settings.units.minutes',
+  [SETTINGS.security.rememberDeviceDays]: 'settings.units.daysZeroNever',
+  [SETTINGS.security.sessionIdleTimeoutDays]: 'settings.units.days',
+  //#endif
+  //#if (IncludeOperationRecords)
+  [SETTINGS.auditRetention.days]: 'settings.units.days',
+  //#endif
+  //#if (IncludeNotifications)
+  [SETTINGS.notificationRetention.readDays]: 'settings.units.days',
+  [SETTINGS.notificationRetention.unreadDays]: 'settings.units.days',
+  //#endif
+};
+
+/** 关键项的确认：改成满足 `when` 的值（不给时任何改动）之前先弹确认，`message` 为说明影响的词条键。 */
+export interface SettingConfirmation {
+  when?: (value: string) => boolean;
+  message: string;
+}
+
+/**
+ * 写入前要确认的关键项。关闭一级开关、切换模式类一级下拉总会确认（通用说明）；登记在这里的项按登记的条件确认，
+ * 一级设置登记后以这里的条件与说明为准。确认与普通写入共用排队，取消时控件回到原值。
+ */
+// 条件块全部裁掉时对象为空，prettier 会要求并成 `{}`：固定写法，各生成形态都成立
+// prettier-ignore
+export const SETTING_CONFIRMATIONS: Readonly<Partial<Record<string, SettingConfirmation>>> = {
+  //#if (LocalIdentity)
+  [SETTINGS.security.requireTwoFactor]: { message: 'settings.confirmations.requireTwoFactor' },
+  //#endif
+  //#if (ExternalLogin)
+  [SETTINGS.externalLogin.githubEnabled]: {
+    when: (value) => value !== 'true',
+    message: 'settings.confirmations.externalLoginOff',
+  },
+  [SETTINGS.externalLogin.googleEnabled]: {
+    when: (value) => value !== 'true',
+    message: 'settings.confirmations.externalLoginOff',
+  },
+  //#endif
+};
+
+/**
+ * 节标题行上的测试：用当前生效的值调用测试端点，结果只用提示给出。被测设置不在页面上（如开关关着）时不出按钮；
+ * 测试前先等被测设置所在分组的写入落定。
+ */
+export interface SettingTest {
+  /** 被测设置名。 */
+  setting: string;
+  /**
+   * 发起测试：调用 {@link SettingService} 上对应的方法（请求地址写成字面量，端点与 Mock 的对应关系可以静态核对）。
+   * 通过时无正文，不通过时以 422 返回原因码；`target` 是弹窗给出的测试对象，没有弹窗时为 `null`。
+   */
+  run: (settings: SettingService, target: object | null) => Observable<void>;
+  /** 图标：探测连接用 `lucidePlugZap`，真实发送用 `lucideSend`。 */
+  icon: 'lucidePlugZap' | 'lucideSend';
+  /** 词条前缀：`.action` 写测什么（提示与可访问名），`.passed`、`.passedDescription`、`.failed` 用于结果提示。 */
+  texts: string;
+  /** 原因码 → 词条键，码与后端逐字一致；不在表里的码用归一化后的通用原因。 */
+  failures: Readonly<Partial<Record<string, string>>>;
+  /** 要填测试对象时先开的弹窗组件：关闭时给出请求正文（也是通过提示的参数），取消时不给。 */
+  target?: Type<unknown>;
+}
+
+/** 各节的测试（节键 → 测试）。 */
+export const SETTING_TESTS: Readonly<Partial<Record<string, SettingTest>>> = {
+  //#if (Email)
+  smtp: {
+    setting: SETTINGS.email.smtpHost,
+    run: (settings, target) => settings.sendTestEmail(target as EmailTestTarget),
+    icon: 'lucideSend',
+    texts: 'settings.emailTest',
+    failures: {
+      'AppSetting:TestEmailUnreachable': 'settings.emailTest.failure.unreachable',
+      'AppSetting:TestEmailAuthRejected': 'settings.emailTest.failure.authRejected',
+      'AppSetting:TestEmailRejected': 'settings.emailTest.failure.rejected',
+      'AppSetting:TestEmailFailed': 'settings.emailTest.failure.sendFailed',
+    },
+    target: EmailTest,
+  },
+  //#endif
+  telemetryExport: {
+    setting: SETTINGS.telemetry.exportEndpoint,
+    run: (settings) => settings.testTelemetryExport(),
+    icon: 'lucidePlugZap',
+    texts: 'settings.telemetryTest',
+    failures: {
+      'AppSetting:TelemetryExportNotConfigured': 'settings.telemetryTest.failure.notConfigured',
+      'AppSetting:TelemetryExportUnavailable': 'settings.telemetryTest.failure.unavailable',
+      'AppSetting:TelemetryExportAuthRejected': 'settings.telemetryTest.failure.authRejected',
+      'AppSetting:TelemetryExportUnreachable': 'settings.telemetryTest.failure.unreachable',
+      'AppSetting:TelemetryExportUnexpectedStatus':
+        'settings.telemetryTest.failure.unexpectedStatus',
+    },
+  },
 };
 
 /**
