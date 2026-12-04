@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>列表工具栏、抽屉与弹窗 · 效果图</title>
+<style>
+  :root {
+    --background: #fff; --foreground: #0a0a0a; --muted: #f5f5f5; --muted-foreground: #737373;
+    --border: #e5e5e5; --input: #d4d4d4; --primary: #171717; --primary-foreground: #fafafa;
+    --accent: #f5f5f5; --destructive: #dc2626; --success: #16a34a; --warning: #d97706; --brand: #2563eb;
+  }
+  .dark {
+    --background: #0a0a0a; --foreground: #fafafa; --muted: #262626; --muted-foreground: #a3a3a3;
+    --border: #262626; --input: #404040; --primary: #fafafa; --primary-foreground: #171717;
+    --accent: #262626; --destructive: #f87171; --success: #4ade80; --warning: #fbbf24; --brand: #60a5fa;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 ui-sans-serif, system-ui, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+    background: var(--background); color: var(--foreground); }
+  button, input { font: inherit; color: inherit; }
+  svg { width: 16px; height: 16px; flex: none; }
+  .bar { position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
+    padding: 10px 24px; border-bottom: 1px solid var(--border); background: var(--background); }
+  .bar strong { font-weight: 600; margin-right: 8px; }
+  .seg { display: inline-flex; border: 1px solid var(--input); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; background: none; padding: 4px 10px; cursor: pointer; font-size: 12px; }
+  .seg button[aria-pressed="true"] { background: var(--muted); font-weight: 500; }
+  .seg-label { font-size: 12px; color: var(--muted-foreground); }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; gap: 48px; }
+  h2.demo { margin: 0 0 4px; font-size: 16px; font-weight: 500; }
+  p.demo { margin: 0 0 16px; color: var(--muted-foreground); font-size: 12px; }
+  .frame { border: 1px dashed var(--input); border-radius: 12px; padding: 20px; }
+  .frame.narrow { width: 390px; }
+  /* 页签：Spartan Tabs 默认灰底 */
+  .tabs { display: inline-flex; height: 36px; padding: 3px; border-radius: 8px; background: var(--muted); gap: 2px; }
+  .tabs button { border: 0; background: none; border-radius: 6px; padding: 0 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    color: var(--muted-foreground); font-weight: 500; }
+  .tabs button[aria-selected="true"] { background: var(--background); color: var(--foreground); box-shadow: 0 1px 2px rgb(0 0 0 / .08); }
+  .tabs.full { display: flex; width: 100%; }
+  .tabs.full button { flex: 1; justify-content: center; }
+  .count-badge { font-size: 12px; padding: 0 6px; border-radius: 999px; background: var(--accent); }
+  .tabs button[aria-selected="true"] .count-badge { background: var(--muted); }
+  /* 工具栏 */
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
+  .toolbar .left { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+  .toolbar .right { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+  .input { height: 36px; border: 1px solid var(--input); border-radius: 6px; background: transparent; padding: 0 10px; }
+  .search { width: 240px; display: flex; align-items: center; gap: 6px; color: var(--muted-foreground); }
+  /* 分段：ToggleGroup outline 官方变体 */
+  .tg { display: inline-flex; height: 36px; border: 1px solid var(--input); border-radius: 6px; overflow: hidden; }
+  .tg button { border: 0; border-left: 1px solid var(--input); background: none; padding: 0 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .tg button:first-child { border-left: 0; }
+  .tg button[aria-pressed="true"] { background: var(--accent); font-weight: 500; }
+  .num { font-variant-numeric: tabular-nums; color: var(--muted-foreground); font-size: 12px; }
+  .tg button[aria-pressed="true"] .num { color: var(--foreground); }
+  .mini-spin { width: 8px; height: 8px; border: 1.5px solid var(--muted-foreground); border-right-color: transparent; border-radius: 999px;
+    display: inline-block; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .btn { height: 36px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--input); background: none; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .btn.solid { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
+  .btn.dashed { border-style: dashed; }
+  .btn.sm { height: 32px; padding: 0 10px; }
+  .btn.link { border: 0; color: var(--brand); padding: 0 6px; height: 28px; }
+  .ibtn { width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--input);
+    border-radius: 6px; background: none; cursor: pointer; position: relative; }
+  .ibtn.ghost { border-color: transparent; }
+  .ibtn.sm { width: 32px; height: 32px; }
+  .ibtn.xs { width: 28px; height: 28px; }
+  [data-tip]:hover::after, [data-tip]:focus-visible::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%;
+    transform: translateX(-50%); white-space: nowrap; background: var(--primary); color: var(--primary-foreground); font-size: 12px;
+    padding: 4px 8px; border-radius: 6px; z-index: 30; pointer-events: none; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { font-weight: 500; color: var(--muted-foreground); font-size: 12px; }
+  tr:last-child td { border-bottom: 0; }
+  .badge { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+  .badge.success { color: var(--success); background: color-mix(in srgb, var(--success) 12%, transparent); }
+  .badge.destructive { color: var(--destructive); background: color-mix(in srgb, var(--destructive) 12%, transparent); }
+  .badge.warning { color: var(--warning); background: color-mix(in srgb, var(--warning) 14%, transparent); }
+  .badge.secondary { color: var(--muted-foreground); background: var(--muted); }
+  .dot { width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
+  /* 抽屉 */
+  .sheet-stage { display: flex; justify-content: flex-end; background: color-mix(in srgb, var(--foreground) 6%, var(--background)); border-radius: 12px; padding: 0; overflow: hidden; }
+  .sheet { width: 672px; max-width: 100%; background: var(--background); border-left: 1px solid var(--border); display: flex; flex-direction: column; min-height: 760px; }
+  .sheet-head { padding: 20px 24px 16px; display: flex; flex-direction: column; gap: 6px; }
+  .sheet-title { display: flex; align-items: center; gap: 8px; }
+  .sheet-title h3 { margin: 0; font-size: 16px; font-weight: 500; }
+  .meta { font-size: 12px; color: var(--muted-foreground); display: flex; align-items: center; gap: 4px; }
+  .mono { font-family: ui-monospace, monospace; }
+  .sheet-body { padding: 0 24px 24px; display: flex; flex-direction: column; gap: 32px; flex: 1; }
+  .field-panel { border-radius: 8px; padding: 16px; background: color-mix(in srgb, var(--muted) 70%, transparent);
+    display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 10px 16px; margin: 0; }
+  .field-panel dt { color: var(--muted-foreground); }
+  .field-panel dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .group { display: flex; flex-direction: column; gap: 12px; }
+  .group h4 { margin: 0; font-size: 14px; font-weight: 600; }
+  .list { border: 1px solid var(--border); border-radius: 8px; }
+  .item { padding: 12px 14px; border-top: 1px solid var(--border); display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; }
+  .item:first-child { border-top: 0; }
+  .item .t { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+  .item .acts { grid-row: 1; grid-column: 2; display: flex; align-items: center; gap: 2px; }
+  .item .d { grid-column: 1 / -1; color: var(--muted-foreground); }
+  .item .time { grid-column: 1 / -1; font-size: 12px; color: var(--muted-foreground); }
+  pre { margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; overflow: auto; }
+  .sheet-foot { border-top: 1px solid var(--border); padding: 12px 24px; display: flex; justify-content: flex-end; gap: 8px; }
+  /* 弹窗 */
+  .dialog-stage { display: flex; justify-content: center; padding: 32px; border-radius: 12px; background: color-mix(in srgb, var(--foreground) 6%, var(--background)); }
+  .dialog { width: 512px; background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+  .dialog h3 { margin: 0; font-size: 16px; font-weight: 500; }
+  .dialog .sub { margin: -10px 0 0; color: var(--muted-foreground); }
+  .dlg-fields { display: flex; flex-direction: column; gap: 16px; }
+  .dlg-fields label { display: block; font-weight: 500; margin-bottom: 6px; }
+  .dlg-fields .input { width: 100%; }
+  .hint { font-size: 12px; color: var(--muted-foreground); margin-top: 4px; }
+  .dlg-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+  .tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--muted); color: var(--muted-foreground); margin-left: 6px; font-weight: 400; }
+  .bad { outline: 2px solid color-mix(in srgb, var(--destructive) 40%, transparent); outline-offset: 4px; }
+  .note { color: var(--muted-foreground); font-size: 12px; }
+  .note ol { margin: 6px 0 0; padding-left: 18px; }
+  @media (max-width: 1100px) { .two { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-plus-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/><path d="M12 8v8"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+</svg>
+
+<div class="bar">
+  <strong>列表工具栏、抽屉与弹窗 · 效果图</strong>
+  <span class="seg-label">分段计数</span>
+  <span class="seg" data-toggle="counts"><button aria-pressed="false" data-v="loading">首屏加载中</button><button aria-pressed="true" data-v="loaded">已返回</button></span>
+  <span class="seg-label">主题</span>
+  <span class="seg" data-toggle="theme"><button aria-pressed="true" data-v="">亮</button><button aria-pressed="false" data-v="dark">暗</button></span>
+</div>
+
+<div class="wrap">
+  <!-- 一、列表页 -->
+  <section>
+    <h2 class="demo">一、列表页：满宽页签切内容、描边分段切行</h2>
+    <p class="demo">页签用 Tabs 默认灰底、满宽等分（不再用 line 变体）；工具栏：搜索 → 描边分段（ToggleGroup outline）→ 分面筛选 → 右组（日期、刷新、主操作）；同一行控件都是 36px。计数一组要么都有要么都没有，取自一次聚合请求，搜索与翻页不重算；首屏未到时数字位是一位宽的小转圈，刷新时保留旧值。</p>
+    <div class="frame">
+      <div class="tabs full" role="tablist">
+        <button role="tab" aria-selected="false">订阅</button>
+        <button role="tab" aria-selected="true">投递记录</button>
+      </div>
+      <div class="toolbar">
+        <div class="left">
+          <div class="input search"><svg><use href="#i-search"/></svg>搜索事件或地址</div>
+          <div class="tg" role="group" aria-label="状态">
+            <button aria-pressed="true">全部 <span class="num" data-n="1,284"></span></button>
+            <button aria-pressed="false">成功 <span class="num" data-n="1,262"></span></button>
+            <button aria-pressed="false">失败 <span class="num" data-n="19"></span></button>
+            <button aria-pressed="false">重试中 <span class="num" data-n="3"></span></button>
+          </div>
+          <button class="btn sm dashed" style="height:36px"><svg><use href="#i-plus-circle"/></svg>订阅</button>
+        </div>
+        <div class="right">
+          <button class="btn">近 7 天</button>
+          <button class="ibtn" data-tip="刷新" aria-label="刷新"><svg><use href="#i-refresh"/></svg></button>
+        </div>
+      </div>
+      <table>
+        <thead><tr><th>事件</th><th>订阅</th><th>状态</th><th>尝试</th><th>时间</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">order.created</td><td>ERP 同步</td><td><span class="badge destructive"><span class="dot"></span>失败</span></td><td>3</td><td>2026-12-05 10:42</td></tr>
+          <tr><td class="mono">customer.updated</td><td>客户门户</td><td><span class="badge success"><span class="dot"></span>成功</span></td><td>1</td><td>2026-12-05 10:40</td></tr>
+          <tr><td class="mono">order.paid</td><td>ERP 同步</td><td><span class="badge warning"><span class="dot"></span>重试中</span></td><td>2</td><td>2026-12-05 10:31</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div style="display:flex; gap:24px; margin-top:16px; flex-wrap:wrap; align-items:flex-start">
+      <div class="frame narrow">
+        <p class="demo" style="margin-bottom:8px">390 宽：分段独占一行，放不下时组内横滑</p>
+        <div class="input search" style="width:100%"><svg><use href="#i-search"/></svg>搜索事件或地址</div>
+        <div style="overflow-x:auto; margin-top:8px"><div class="tg" style="width:max-content">
+          <button aria-pressed="true">全部 <span class="num" data-n="1,284"></span></button>
+          <button aria-pressed="false">成功 <span class="num" data-n="1,262"></span></button>
+          <button aria-pressed="false">失败 <span class="num" data-n="19"></span></button>
+          <button aria-pressed="false">重试中 <span class="num" data-n="3"></span></button>
+        </div></div>
+        <div class="toolbar" style="margin-top:8px"><div class="left"><button class="btn sm dashed" style="height:36px"><svg><use href="#i-plus-circle"/></svg>订阅</button></div>
+          <div class="right"><button class="ibtn" data-tip="刷新" aria-label="刷新"><svg><use href="#i-refresh"/></svg></button></div></div>
+      </div>
+      <div class="frame" style="flex:1; min-width:320px">
+        <p class="demo" style="margin-bottom:8px">内容视图页签带异常计数（分布式事件运维）：异常数是徽章，计数与列表分开请求，搜索、翻页不重算</p>
+        <div class="tabs full" role="tablist">
+          <button role="tab" aria-selected="true">发件箱 <span class="count-badge num" data-n="2"></span></button>
+          <button role="tab" aria-selected="false">收件箱</button>
+          <button role="tab" aria-selected="false">拒收 <span class="count-badge num" data-n="5"></span></button>
+          <button role="tab" aria-selected="false">事件目录</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 二、抽屉 -->
+  <section>
+    <h2 class="demo">二、记录抽屉：头部 → 摘要字段面板 → 分区（标题在块外）→ 单层边框列表 → 底部操作</h2>
+    <p class="demo">一个区块只一层框：只读事实进字段面板（rounded-lg、p-4、bg-muted/70），列表与代码块保留各自边框，分区标题不画下划线；组内 gap-3，组间 gap-8。列表项三行：标题与徽章、右侧至多 2 个链接按钮其余收进 ⋯；描述；时间。</p>
+    <div class="sheet-stage">
+      <div class="sheet" role="dialog" aria-label="投递详情">
+        <div class="sheet-head">
+          <div class="sheet-title"><h3>order.created</h3><span class="badge destructive"><span class="dot"></span>失败</span>
+            <button class="ibtn ghost xs" style="margin-left:auto" data-tip="关闭" aria-label="关闭"><svg><use href="#i-x"/></svg></button></div>
+          <div class="meta"><span class="mono">dlv_01JE8Q3K9V2M</span>
+            <button class="ibtn ghost xs" data-tip="复制 ID" aria-label="复制 ID"><svg><use href="#i-copy"/></svg></button></div>
+        </div>
+        <div class="sheet-body">
+          <dl class="field-panel">
+            <dt>订阅</dt><dd>ERP 同步</dd>
+            <dt>目标地址</dt><dd class="mono">https://erp.example.com/hooks/orders</dd>
+            <dt>创建时间</dt><dd>2026-12-05 10:41:58</dd>
+            <dt>最后尝试</dt><dd>2026-12-05 10:42:31</dd>
+            <dt>下次重试</dt><dd>-</dd>
+          </dl>
+          <div class="group">
+            <h4>尝试记录</h4>
+            <div class="list">
+              <div class="item">
+                <div class="t">第 3 次 <span class="badge destructive">HTTP 500</span></div>
+                <div class="acts"><button class="btn link">查看响应</button><button class="btn link">重新投递</button>
+                  <button class="ibtn ghost xs" data-tip="更多操作" aria-label="更多操作"><svg><use href="#i-more"/></svg></button></div>
+                <div class="d">Internal Server Error · 耗时 1.2 秒</div>
+                <div class="time">2026-12-05 10:42:31</div>
+              </div>
+              <div class="item">
+                <div class="t">第 2 次 <span class="badge destructive">超时</span></div>
+                <div class="acts"><button class="btn link">查看响应</button></div>
+                <div class="d">10 秒内未响应</div>
+                <div class="time">2026-12-05 10:42:11</div>
+              </div>
+            </div>
+          </div>
+          <div class="group">
+            <h4>载荷</h4>
+            <pre>{
+  "id": "evt_01JE8Q3K7S",
+  "type": "order.created",
+  "data": { "orderId": "SO-20261205-0042", "amount": 1280.00 }
+}</pre>
+          </div>
+        </div>
+        <div class="sheet-foot"><button class="btn">关闭</button><button class="btn solid">重新投递</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 三、弹窗 -->
+  <section>
+    <h2 class="demo">三、弹窗：字段平铺 gap-4，不包框、不画分隔线</h2>
+    <p class="demo">左为方案；右为要改掉的写法（框里套框、分区标题用 uppercase 小字），来自模板租户详情弹窗的现状。查看一条记录的完整信息改用抽屉（Sheet），弹窗只留短表单、确认与预览。</p>
+    <div class="two">
+      <div class="dialog-stage"><div class="dialog">
+        <h3>编辑用户</h3><p class="sub">修改基本信息，保存后立即生效。</p>
+        <div class="dlg-fields">
+          <div><label>用户名</label><input class="input" value="zhangsan" /></div>
+          <div><label>显示名</label><input class="input" value="张三" /></div>
+          <div><label>邮箱</label><input class="input" value="zhangsan@example.com" /><div class="hint">用于登录与接收通知</div></div>
+        </div>
+        <div class="dlg-foot"><button class="btn">取消</button><button class="btn solid">保存</button></div>
+      </div></div>
+      <div class="dialog-stage"><div class="dialog bad">
+        <h3>租户详情 <span class="tag">现状</span></h3>
+        <div style="font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted-foreground)">CONNECTIONS</div>
+        <div style="border:1px solid var(--border); border-radius:6px; padding:12px">
+          <div style="border:1px solid var(--border); border-radius:6px; padding:10px">Default · PostgreSQL</div>
+          <div style="border:1px solid var(--border); border-radius:6px; padding:10px; margin-top:8px">Reporting · PostgreSQL</div>
+        </div>
+        <div style="border-bottom:1px solid var(--border); padding-bottom:12px">名称　Acme</div>
+      </div></div>
+    </div>
+  </section>
+
+  <section class="note">
+    <b>未出图的两项</b>
+    <ol>
+      <li>整页详情页（满宽灰底页签 + 卡片分区 + 右栏一张卡）：模板没有整页详情页，规则暂不进模板，模板加入首个整页详情时再评估。</li>
+      <li>宽屏策略页撑满：模板没有策略/统计类多卡页面；平台仪表盘已按容器宽度排列不限宽，设置面板保留 max-w-3xl（单列设置行过宽难以对照标签与控件）。</li>
+    </ol>
+  </section>
+</div>
+
+<script>
+  const nums = document.querySelectorAll('.num[data-n]');
+  function setCounts(state) {
+    nums.forEach((n) => { n.innerHTML = state === 'loading' ? '<span class="mini-spin" aria-hidden="true"></span>' : n.dataset.n; });
+  }
+  setCounts('loaded');
+  document.querySelectorAll('[data-toggle]').forEach((group) => group.addEventListener('click', (e) => {
+    const btn = e.target.closest('button'); if (!btn) return;
+    group.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+    if (group.dataset.toggle === 'theme') document.documentElement.classList.toggle('dark', btn.dataset.v === 'dark');
+    else setCounts(btn.dataset.v);
+  }));
+  document.querySelectorAll('.tg, .tabs').forEach((g) => g.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const attr = g.classList.contains('tabs') ? 'aria-selected' : 'aria-pressed';
+    g.querySelectorAll('button').forEach((x) => x.setAttribute(attr, String(x === b)));
+  }));
+</script>
+</body>
+</html>
