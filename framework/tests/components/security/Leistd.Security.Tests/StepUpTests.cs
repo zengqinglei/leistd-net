@@ -82,12 +82,14 @@ public sealed class StepUpTests
         Assert.Equal(expected, response.StatusCode);
     }
 
-    [Fact]
-    public async Task A_disabled_policy_allows_every_signed_in_user()
+    [Theory]
+    [InlineData("/minimal", HttpStatusCode.OK)]
+    [InlineData("/funding", HttpStatusCode.Forbidden)]
+    public async Task A_disabled_policy_waives_only_endpoints_that_do_not_require_a_factor(string path, HttpStatusCode expected)
     {
         await using var app = await StartAsync(configure: options => options.Enabled = false);
-        using var response = await SendAsync(app, "/funding", acr: null, authAgeSeconds: null);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var response = await SendAsync(app, path, acr: null, authAgeSeconds: null);
+        Assert.Equal(expected, response.StatusCode);
     }
 
     [Fact]

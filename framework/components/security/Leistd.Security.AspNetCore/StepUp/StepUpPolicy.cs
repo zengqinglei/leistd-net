@@ -8,7 +8,7 @@ namespace Leistd.Security.AspNetCore.StepUp;
 public sealed record StepUpPolicy
 {
     /// <summary>创建策略。</summary>
-    /// <param name="enabled">为 false 时放行。</param>
+    /// <param name="enabled">为 false 时不要求第二因子的端点放行。</param>
     /// <param name="maxAge">多因素认证保持新鲜的时长，须为正。</param>
     public StepUpPolicy(bool enabled, TimeSpan maxAge)
     {
@@ -17,7 +17,7 @@ public sealed record StepUpPolicy
         MaxAge = TimeSpan.FromSeconds(Math.Ceiling(maxAge.TotalSeconds));
     }
 
-    /// <summary>为 false 时放行。</summary>
+    /// <summary>为 false 时不要求第二因子的端点放行。</summary>
     public bool Enabled { get; }
 
     /// <summary>多因素认证保持新鲜的时长，整秒。</summary>

@@ -178,7 +178,7 @@ app.MapPost("/transfers", TransferAsync).RequireStepUp(requireFactor: true);
 
 `[RequireStepUp]` 本身就是 `[Authorize]`：单独标注也要求已登录；与其他 `[Authorize(Policy = ...)]` 叠加时，各项要求同时生效。按以下顺序判定：
 
-1. 策略关闭时放行。
+1. 策略关闭时，`RequireFactor=false` 的端点放行；`RequireFactor=true` 的端点（如资金类）不受开关影响，照常判定。
 2. `acr` 等于配置值、且 `auth_time` 距今不超过窗口时放行。
 3. `RequireFactor=false`、且 `ISecondFactorStatus` 说本人没有第二因子时放行（无因子豁免）。
 4. 否则要求保持未满足，请求在业务代码执行之前被拒，前端可以安全地重发。
@@ -189,7 +189,7 @@ app.MapPost("/transfers", TransferAsync).RequireStepUp(requireFactor: true);
 | --- | --- | --- |
 | Acr | `mfa` | 认证中心为多因素认证签发的 `acr` 值，须与认证中心一致；不能为空 |
 | MaxAge | 15 分钟 | 多因素认证保持新鲜的时长；须为正 |
-| Enabled | true | 为 false 时标注的端点只要求已登录 |
+| Enabled | true | 为 false 时 `RequireFactor=false` 的端点只要求已登录；`RequireFactor=true` 的端点不受影响 |
 
 两个端口都有默认实现，宿主登记自己的实现即可替换（先登记或后登记都生效）：
 
