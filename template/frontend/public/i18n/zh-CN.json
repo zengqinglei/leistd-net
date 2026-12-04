@@ -18,6 +18,17 @@
     "emptyDescription": "请联系该工作区管理员分配本系统角色。"
   },
   //#endif
+  //#if (ResourceBrowserSession)
+  "stepUp": {
+    "title": "确认是你本人",
+    "description": "这项操作需要再次验证身份。验证在新窗口中完成，当前页面的内容会保留。",
+    "waiting": "请在新窗口中完成验证，完成后这里会自动继续。",
+    "verify": "验证",
+    "reopen": "重新打开",
+    "completeTitle": "验证完成",
+    "completeDescription": "可以关闭此窗口，回到原来的页面。"
+  },
+  //#endif
   "common": {
     "unsavedChanges": "放弃尚未保存的修改？",
     "discardChanges": "放弃修改",

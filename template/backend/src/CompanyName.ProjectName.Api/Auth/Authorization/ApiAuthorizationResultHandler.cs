@@ -1,5 +1,6 @@
 #if (RemoteTokenAuth)
 using Leistd.ExceptionHandling;
+using Leistd.Security.AspNetCore.StepUp;
 #endif
 using Leistd.OperationRecords.AspNetCore.Extensions;
 using Microsoft.AspNetCore.Authorization;
@@ -20,6 +21,9 @@ namespace CompanyName.ProjectName.Api.Auth.Authorization;
 /// <para><b>本地成员被拒带错误码。</b>授权拒绝通常只有 403 状态码；唯独 <see cref="LocalMemberAccessRequirement"/>
 /// 的拒绝（本服务停用了该成员、或没有成员行）要让界面区分"没有这项权限"与"整个人在本服务不可用"，
 /// 因此转成带 <c>User:*</c> 错误码的业务异常，由全局异常处理按映射写出 403 ProblemDetails。认证失败仍是 401，不经这里。</para>
+/// <para><b>只差二次验证时按调用方式回应。</b>未满足的要求全部是 step-up 时（缺权限、成员被拒都不算），
+/// 带 <c>Authorization</c> 头的调用方收到 RFC 9470 的 401 挑战，浏览器会话收到 <c>Security:StepUpRequired</c> 的 403，
+/// 前端据此弹窗完成验证后重发。这不是越权，不补记失败的操作记录。</para>
 #endif
 /// </remarks>
 public sealed class ApiAuthorizationResultHandler : IAuthorizationMiddlewareResultHandler
@@ -34,6 +38,20 @@ public sealed class ApiAuthorizationResultHandler : IAuthorizationMiddlewareResu
     {
         if (authorizeResult.Forbidden)
         {
+#if (RemoteTokenAuth)
+            // 只差二次验证不是越权：前端验证后会重发同一请求，不记失败的操作记录
+            if (context.FindStepUpChallenge(authorizeResult) is { } challenge)
+            {
+                if (context.Request.Headers.ContainsKey("Authorization"))
+                {
+                    await context.ChallengeStepUpAsync(challenge);
+                    return;
+                }
+
+                throw new BusinessException(challenge.ErrorCode, "Recent multi-factor authentication is required.");
+            }
+
+#endif
             // 记不记由端点上的 [OperationRecordAction] 决定；没打注解就什么都不做。
             await context.RecordDeniedOperationAsync();
 #if (RemoteTokenAuth)

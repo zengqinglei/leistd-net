@@ -711,6 +711,9 @@
             "backend/src/CompanyName.ProjectName.Application/Users/AppServices/ResourceAdminBootstrapAppService.cs",
             "backend/src/CompanyName.ProjectName.Infrastructure/Users/IIdentityAdministratorsApi.cs",
             "backend/src/CompanyName.ProjectName.Infrastructure/Users/IdentityAdministrator*.cs",
+            "backend/src/CompanyName.ProjectName.Infrastructure/Users/IIdentitySecondFactorsApi.cs",
+            "backend/src/CompanyName.ProjectName.Infrastructure/Users/IdentitySecondFactorsClientOptions.cs",
+            "backend/src/CompanyName.ProjectName.Api/Auth/Authorization/IdentitySecondFactorStatus.cs",
             "backend/src/CompanyName.ProjectName.Infrastructure/AccountPreferences/**",
             "backend/src/CompanyName.ProjectName.Application/Settings/Preferences/RemoteAccountPreferenceStore.cs",
             "backend/src/CompanyName.ProjectName.Domain/Users/Abstractions/**",
@@ -727,6 +730,8 @@
             "backend/tests/CompanyName.ProjectName.IntegrationTests/ResourceAdminBootstrapTests.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/ResourceAutomaticAdminTests.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/Fixtures/StubIdentityAdministratorsApi.cs",
+            "backend/tests/CompanyName.ProjectName.IntegrationTests/Fixtures/StubIdentitySecondFactorsApi.cs",
+            "backend/tests/CompanyName.ProjectName.IntegrationTests/ResourceStepUpTests.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/ResourceMemberAccessTests.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/SigningKeyRotationTests.cs"
           ]
@@ -812,6 +817,12 @@
             "backend/src/CompanyName.ProjectName.Application/Users/AppServices/*AdministratorAppService.cs",
             "backend/src/CompanyName.ProjectName.Application/Users/Dtos/AdministratorStatusOutputDto.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/InternalAdministratorTests.cs",
+            "backend/src/CompanyName.ProjectName.Api/Controllers/InternalUserSecondFactorController.cs",
+            "backend/src/CompanyName.ProjectName.Application/Auth/AppServices/*SecondFactorStatusAppService.cs",
+            "backend/src/CompanyName.ProjectName.Application/Auth/Dtos/SecondFactorStatusOutputDto.cs",
+            "backend/tests/CompanyName.ProjectName.IntegrationTests/StepUpTests.cs",
+            "backend/tests/CompanyName.ProjectName.IntegrationTests/Fixtures/SessionCookieTickets.cs",
+            "frontend/src/app/features/account/components/step-up/**",
             "docs/operations/runbooks/token-certificate-rotation.md",
             "backend/src/CompanyName.ProjectName.Api/Controllers/ConnectController.cs",
             "backend/src/CompanyName.ProjectName.Api/Controllers/OpenApplicationController.cs",
@@ -849,6 +860,7 @@
             "backend/tests/CompanyName.ProjectName.IntegrationTests/OpenIddictLifecycleTests.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/TenantOidcFlowTests.cs",
             "backend/tests/CompanyName.ProjectName.UnitTests/Api/ConnectInteractionProtectorTests.cs",
+            "backend/tests/CompanyName.ProjectName.UnitTests/Api/AuthenticationContextClaimsTests.cs",
             "backend/tests/CompanyName.ProjectName.UnitTests/Api/OAuthServerOptionsValidatorTests.cs",
             "backend/tests/CompanyName.ProjectName.UnitTests/Application/OAuthResourceOptionsValidatorTests.cs"
           ]
@@ -880,8 +892,10 @@
           "exclude": [
             "backend/src/CompanyName.ProjectName.Api/Auth/Sessions/ResourceSessionRefresher.cs",
             "backend/src/CompanyName.ProjectName.Api/Auth/Sessions/ResourceSignOutMarker.cs",
+            "backend/src/CompanyName.ProjectName.Api/Auth/Sessions/ResourceStepUpChallenge.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/ResourceBrowserSessionTests.cs",
             "frontend/src/app/core/components/sign-in-failed/**",
+            "frontend/src/app/core/components/step-up/**",
             "frontend/public/i18n/signInFailed/**"
           ]
         },

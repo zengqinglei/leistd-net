@@ -619,6 +619,35 @@ function getTwoFactorLogin(req: MockRequest): TwoFactorLoginOutputDto {
     maskedEmail: options.maskedEmail,
   };
 }
+//#if (OpenIddictServer)
+
+/**
+ * 二次验证：Mock 下沿用登录第二步的挑战与校验（为当前用户新开一个），通过后会话仍是本人，等同于后端把同一会话升为多因素。
+ * 一种方式都没有时与后端一样以 `Auth:TwoFactorMethodUnavailable` 拒绝。
+ */
+function beginStepUp(req: MockRequest): TwoFactorLoginOutputDto {
+  const user = requireCurrentMockUser();
+  const tenantKey = getRequestScope(req);
+  const options = twoFactorOptions(user, tenantKey);
+  if (!options.defaultMethod) {
+    throw twoFactorMethodUnavailable();
+  }
+  endPendingSignIn();
+  rememberPending(crypto.randomUUID(), {
+    userId: user.id,
+    tenantKey,
+    expiresAt: Date.now() + TWO_FACTOR_CHALLENGE_LIFETIME_MS,
+    remainingAttempts: TWO_FACTOR_CHALLENGE_MAX_ATTEMPTS,
+    firstFactorViaEmail: false,
+  });
+  return {
+    rememberDeviceDays: 0,
+    twoFactorMethods: options.methods,
+    defaultTwoFactorMethod: options.defaultMethod,
+    maskedEmail: options.maskedEmail,
+  };
+}
+//#endif
 //#if (Email)
 /** 登录第二步限频键 → 占着发送间隔的那封邮件挑战：间隔内再发时沿用它。 */
 const signInEmailChallenges = new Map<string, string>();
@@ -2110,6 +2139,23 @@ export const AUTH_API = {
     return 'ok';
   },
   'POST /api/v1/auth/two-factor/passkey-options': (req: MockRequest) => beginTwoFactorPasskey(req),
+  //#if (OpenIddictServer)
+  'GET /api/v1/auth/step-up': (req: MockRequest) => beginStepUp(req),
+  'POST /api/v1/auth/step-up': (req: MockRequest) => {
+    requireCurrentMockUser();
+    return completeTwoFactorLogin(req);
+  },
+  'POST /api/v1/auth/step-up/passkey-options': (req: MockRequest) => {
+    requireCurrentMockUser();
+    return beginTwoFactorPasskey(req);
+  },
+  //#if (Email)
+  'POST /api/v1/auth/step-up/email-code': (req: MockRequest) => {
+    requireCurrentMockUser();
+    return sendTwoFactorEmailCode(req);
+  },
+  //#endif
+  //#endif
   'POST /api/v1/auth/passkey-login/options': (req: MockRequest) => beginPasskeySignIn(req),
   'POST /api/v1/auth/passkey-login': (req: MockRequest) => completePasskeySignIn(req),
   //#if (Email)

@@ -15,6 +15,7 @@
 | OpenIddict 远端公钥轮换 | 引用 `Leistd.Security.OpenIddict.Validation` |
 | OpenIddict 交换令牌期限或存储维护 | 引用 `Leistd.Security.OpenIddict.Server` |
 | ASP.NET Core 宿主，需要从 `HttpContext` 取真实身份 | 引用 `Leistd.Security.AspNetCore` 并注册 |
+| 敏感端点要求近期完成多因素认证（step-up） | `AddStepUp()` 后用 `[RequireStepUp]` / `.RequireStepUp()` 标注 |
 
 ## 安装
 
@@ -158,6 +159,67 @@ app.UseBrowserOriginProtection();
 单值 http(s) Origin 只接受本源或原生 CORS 的显式、允许凭据、非通配许可。`Origin: null`、多值和非法来源拒绝；端点禁用 CORS、内联策略或命名策略优先于默认。无 Origin 时仅 `Sec-Fetch-Site: same-origin/none` 放行，其余值或多值拒绝；两头均缺的非浏览器客户端放行。Origin 拒绝不能被 Fetch Metadata 覆盖。
 
 Authorization 或成功 Bearer 均不豁免。跨源浏览器 Bearer 写请求也须得到允许凭据的 CORS 许可，否则403；模板部署通过 `Cors:AllowedOrigins` 明确允许源。Hub 选择 `AllMethodPaths`，CORS 本身不限制 WebSocket。拒绝直接返回403，由宿主状态码管道补充错误正文。此入口不发行防伪令牌，也不替代原生认证或表单 antiforgery；代理信任、外部源和部署由宿主确定。[微软 WebSocket 指南](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/websockets?view=aspnetcore-10.0#websocket-origin-restriction)。
+
+### 二次验证（step-up）
+
+资源服务的敏感端点要求近期完成过多因素认证。判定依据是 OIDC 标准声明 `acr` 与 `auth_time`，由认证中心签进访问令牌；资源服务按访问令牌的声明构建主体，不做映射。
+
+```csharp
+builder.Services.AddStepUp();
+```
+
+<!-- no-compile: 控制器与端点委托为示意 -->
+```csharp
+[HttpPost("members/{id}/roles"), RequireStepUp]
+public Task AssignRolesAsync(Guid id, AssignRolesInput input) => ...;
+
+app.MapPost("/transfers", TransferAsync).RequireStepUp(requireFactor: true);
+```
+
+`[RequireStepUp]` 本身就是 `[Authorize]`：单独标注也要求已登录；与其他 `[Authorize(Policy = ...)]` 叠加时，各项要求同时生效。按以下顺序判定：
+
+1. 策略关闭时放行。
+2. `acr` 等于配置值、且 `auth_time` 距今不超过窗口时放行。
+3. `RequireFactor=false`、且 `ISecondFactorStatus` 说本人没有第二因子时放行（无因子豁免）。
+4. 否则要求保持未满足，请求在业务代码执行之前被拒，前端可以安全地重发。
+
+`StepUpOptions` 默认绑定 `Leistd:Security:StepUp`，支持配置委托和 `configSectionPath`；先绑定后应用委托，启动校验：
+
+| 属性 | 默认 | 契约 |
+| --- | --- | --- |
+| Acr | `mfa` | 认证中心为多因素认证签发的 `acr` 值，须与认证中心一致；不能为空 |
+| MaxAge | 15 分钟 | 多因素认证保持新鲜的时长；须为正 |
+| Enabled | true | 为 false 时标注的端点只要求已登录 |
+
+两个端口都有默认实现，宿主登记自己的实现即可替换（先登记或后登记都生效）：
+
+| 端口 | 默认 | 何时替换 |
+| --- | --- | --- |
+| `IStepUpPolicyProvider` | 读 `StepUpOptions` | 窗口或开关要按租户取值，例如读认证中心的共享设置 |
+| `ISecondFactorStatus` | 一律视为已有第二因子（不豁免） | 需要无因子豁免时，按认证中心的实时状态查询；查询失败应抛出，不当作豁免 |
+
+`StepUpPolicy` 构造时把窗口向上取到整秒；资源侧判定、OIDC 挑战的 `max_age` 与下面的 RFC 9470 挑战头都只用这一个值。
+
+拒绝时怎样回应由宿主决定，框架不占用宿主唯一的 `IAuthorizationMiddlewareResultHandler`。在宿主的结果处理器里调用：
+
+<!-- no-compile: 结果处理器片段 -->
+```csharp
+if (context.FindStepUpChallenge(authorizeResult) is { } challenge)
+{
+    if (context.Request.Headers.Authorization.Count > 0)
+    {
+        await context.ChallengeStepUpAsync(challenge);   // 401，WWW-Authenticate 按 RFC 9470
+        return;
+    }
+    // 浏览器会话：按宿主的异常处理写出 403，错误码为 challenge.ErrorCode（Security:StepUpRequired）
+}
+```
+
+- `FindStepUpChallenge` 只在未满足的要求全部是 step-up 时返回挑战参数；同时缺权限、成员被拒或未登录时返回 null，按原规则回应。
+- Bearer 调用方收到 `Bearer error="insufficient_user_authentication", acr_values="…", max_age=…`（[RFC 9470](https://www.rfc-editor.org/rfc/rfc9470.html)）。
+- 浏览器会话的错误码是 `SecurityErrorCodes.StepUpRequired`（`Security:StepUpRequired`），默认中英文案随包分发，宿主资源里的同名词条优先。
+
+完成验证的方式（认证中心如何只要第二因子、前端如何用小窗验证后重发）属于宿主与认证中心的约定，不在本组件内。
 
 ### OpenIddict 集成
 

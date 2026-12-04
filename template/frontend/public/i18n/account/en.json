@@ -191,6 +191,7 @@
   "twoFactorRequired": {
     "title": "Turn on two-factor authentication",
     "description": "Your organization requires two-factor authentication. Set it up to continue.",
+    "actionDescription": "This action requires two-factor authentication. Turn on a verification method first.",
     "signOut": "Sign out",
     "passkeyHint": "Use your fingerprint, face or screen lock. It takes one step and also signs you in without a password next time.",
     "createPasskey": "Create a passkey",

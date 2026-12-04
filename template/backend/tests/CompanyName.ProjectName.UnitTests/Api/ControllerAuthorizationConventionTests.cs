@@ -37,6 +37,8 @@ public class ControllerAuthorizationConventionTests
         new(ExemptionKind.SelfService, "POST connect/userinfo", "OIDC userinfo，按访问令牌返回本人资料"),
         new(ExemptionKind.SelfService, "* api/v1/auth/me/**", "本人资料、会话与两步验证"),
         new(ExemptionKind.SelfService, "POST api/v1/auth/change-password", "修改本人密码，需验证当前密码"),
+        new(ExemptionKind.SelfService, "POST api/v1/auth/step-up", "本人的二次验证，只收本人的第二因子"),
+        new(ExemptionKind.SelfService, "POST api/v1/auth/step-up/**", "本人的二次验证：取通行密钥选项、发邮箱验证码"),
         new(ExemptionKind.SelfService, "POST api/v1/auth/end-impersonation", "结束模拟，回到发起人本人"),
         new(ExemptionKind.SelfService, "POST api/v1/external-auth/{provider}/link/complete", "绑定本人的外部账号"),
         new(ExemptionKind.SelfService, "DELETE api/v1/external-auth/links/{id:guid}", "解绑本人的外部账号"),

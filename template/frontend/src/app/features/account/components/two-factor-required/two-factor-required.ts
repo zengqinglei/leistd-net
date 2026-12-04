@@ -86,6 +86,11 @@ export class TwoFactorRequired {
   protected readonly t = englishText(ENGLISH);
   //#endif
 
+  /** 组织强制的受限会话（守卫进入前已重新读过当前用户）；否则是授权请求要求多因素而送来登记。 */
+  protected readonly restricted = computed(
+    () => this.authService.currentUser()?.twoFactorSetupRequired === true,
+  );
+
   /** 启用成功后的恢复码；为 null 时还在设置那一步。 */
   protected readonly codes = signal<string[] | null>(null);
 
@@ -186,6 +191,8 @@ const ENGLISH: Record<string, string> = {
   'account.twoFactorRequired.title': 'Turn on two-factor authentication',
   'account.twoFactorRequired.description':
     'Your organization requires two-factor authentication. Set it up to continue.',
+  'account.twoFactorRequired.actionDescription':
+    'This action requires two-factor authentication. Turn on a verification method first.',
   'account.twoFactorRequired.signOut': 'Sign out',
   'account.twoFactorRequired.passkeyHint':
     'Use your fingerprint, face or screen lock. It takes one step and also signs you in without a password next time.',

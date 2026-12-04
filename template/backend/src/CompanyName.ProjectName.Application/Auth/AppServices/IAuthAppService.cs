@@ -50,6 +50,23 @@ public interface IAuthAppService : IAppService
     Task<ClaimsPrincipal> CompletePasskeySignInAsync(
         PasskeySignInInputDto input,
         CancellationToken cancellationToken = default);
+#if (OpenIddictServer)
+
+    /// <summary>二次验证（step-up）：本人此刻能用的第二步方式，方式与登录第二步一致。</summary>
+    /// <remarks>开着第二步却一种都用不了时按登录的原因拒绝；一种都没设置时以 <c>Auth:TwoFactorMethodUnavailable</c> 拒绝。</remarks>
+    Task<TwoFactorLoginOutputDto> BeginStepUpAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>二次验证：取用通行密钥验证的断言选项。</summary>
+    Task<PasskeyOptionsOutputDto> BeginStepUpPasskeyAsync(CancellationToken cancellationToken = default);
+#if (Email)
+
+    /// <summary>二次验证：把验证码发到本人的已验证邮箱。</summary>
+    Task<TwoFactorEmailCodeOutputDto> SendStepUpEmailCodeAsync(CancellationToken cancellationToken = default);
+#endif
+
+    /// <summary>二次验证：校验一种第二因子（失败计入登录锁定）；通过后由调用方把当前会话升为多因素。</summary>
+    Task CompleteStepUpAsync(TwoFactorLoginInputDto input, CancellationToken cancellationToken = default);
+#endif
 #if (Email)
 
     /// <summary>登录第二步：把验证码发到本人的已验证邮箱；邮箱方式此刻不能用时以 <c>Auth:TwoFactorMethodUnavailable</c> 拒绝，

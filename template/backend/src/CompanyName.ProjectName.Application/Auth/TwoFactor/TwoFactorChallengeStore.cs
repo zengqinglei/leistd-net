@@ -53,6 +53,31 @@ internal sealed class TwoFactorChallengeStore(
         CancellationToken cancellationToken)
     {
         var token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
+        return (token, await CreateAsync(token, userId, tenantId, securityStamp, firstStep, keepSignedIn, cancellationToken));
+    }
+
+    /// <summary>二次验证（step-up）的挑战引用：按会话推出，只在服务端使用，不交给浏览器。</summary>
+    /// <remarks>会话已证明了是谁，第二步只需与会话绑定；同一会话同一时刻只有一个二次验证挑战。</remarks>
+    public static string StepUpToken(Guid sessionId) => "step-up:" + sessionId.ToString("N");
+
+    /// <summary>为已登录会话的二次验证新建挑战（覆盖同一会话之前的那个）。次数、有效期与登录第二步相同。</summary>
+    public Task<TwoFactorChallenge> CreateStepUpAsync(
+        Guid sessionId,
+        Guid userId,
+        Guid? tenantId,
+        string securityStamp,
+        CancellationToken cancellationToken) =>
+        CreateAsync(StepUpToken(sessionId), userId, tenantId, securityStamp, new SignInFirstStep(false), false, cancellationToken);
+
+    private async Task<TwoFactorChallenge> CreateAsync(
+        string token,
+        Guid userId,
+        Guid? tenantId,
+        string securityStamp,
+        SignInFirstStep firstStep,
+        bool keepSignedIn,
+        CancellationToken cancellationToken)
+    {
         var now = clock.Now;
         var challenge = new TwoFactorChallenge(
             userId, tenantId, securityStamp, now + await LifetimeAsync(cancellationToken), 0,
@@ -60,7 +85,7 @@ internal sealed class TwoFactorChallengeStore(
             ExternalConnectionId: firstStep.ExternalConnectionId,
             IssuedAt: now, KeepSignedIn: keepSignedIn);
         await SaveAsync(token, challenge, cancellationToken);
-        return (token, challenge);
+        return challenge;
     }
 
     /// <summary>取未过期的挑战；已过期或不存在时返回 null。</summary>

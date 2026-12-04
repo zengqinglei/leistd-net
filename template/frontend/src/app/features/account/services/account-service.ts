@@ -94,6 +94,31 @@ export class AccountService {
       params: { request_uri: requestUri, confirmation },
     });
   }
+
+  /**
+   * 二次验证：授权请求要求多因素而当前会话不满足时，本人此刻能用的第二步方式（与登录第二步相同）；
+   * 开着第二步却一种都用不了时按登录的原因拒绝。
+   */
+  getStepUp(): Observable<TwoFactorLoginOutputDto> {
+    return this.http.get<TwoFactorLoginOutputDto>('/api/v1/auth/step-up');
+  }
+
+  /** 二次验证：提交一种第二因子，通过后当前会话升为多因素。 */
+  completeStepUp(data: TwoFactorLoginInputDto): Observable<void> {
+    return this.http.post('/api/v1/auth/step-up', data).pipe(map(() => undefined));
+  }
+
+  /** 二次验证：取用通行密钥验证的断言选项。 */
+  beginStepUpPasskey(): Observable<PasskeyOptionsOutputDto> {
+    return this.http.post<PasskeyOptionsOutputDto>('/api/v1/auth/step-up/passkey-options', {});
+  }
+  //#if (Email)
+
+  /** 二次验证：把验证码发到本人的邮箱。 */
+  sendStepUpEmailCode(): Observable<TwoFactorEmailCodeOutputDto> {
+    return this.http.post<TwoFactorEmailCodeOutputDto>('/api/v1/auth/step-up/email-code', {});
+  }
+  //#endif
   //#endif
   //#if (IncludeMultiTenancy)
 

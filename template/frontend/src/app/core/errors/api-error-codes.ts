@@ -11,6 +11,11 @@ export const API_ERROR_CODES = {
   //#endif
   /** 保存权限授予时版本已过期（他人抢先保存）：重新加载，不静默覆盖。 */
   permissionConcurrencyConflict: 'Permission:ConcurrencyConflict',
+  //#if (ResourceBrowserSession)
+
+  /** 操作要求近期完成多因素认证：弹窗验证后自动重发原请求。 */
+  stepUpRequired: 'Security:StepUpRequired',
+  //#endif
   //#if (LocalIdentity)
 
   /** 连续认证失败触发的临时锁定：与会话失效共用 401，但会话仍有效，拦截器须据此放行。 */

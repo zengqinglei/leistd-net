@@ -873,6 +873,103 @@ public sealed class ResourceBrowserSessionTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await stale.GetAsync("/api/v1/auth/me")).StatusCode);
     }
 
+    [Fact]
+    public async Task Step_up_login_requires_a_session_and_asks_for_multi_factor_within_the_policy_window()
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = Host(factory, issuer);
+        using (var anonymous = await Client(host).GetAsync("/api/v1/auth/login?stepUp=true"))
+            Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        var cookie = await LoginAsync(host, issuer);
+
+        using var challenge = await Client(host, cookie).GetAsync("/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete");
+        using var plain = await Client(host, cookie).GetAsync("/api/v1/auth/login");
+
+        var query = AuthorizationRequest(challenge);
+        Assert.Equal("mfa", query["acr_values"]);
+        Assert.Equal("900", query["max_age"]);
+        var plainQuery = AuthorizationRequest(plain);
+        Assert.False(plainQuery.ContainsKey("acr_values"));
+        Assert.False(plainQuery.ContainsKey("max_age"));
+    }
+
+    /// <summary>小窗里认证中心的当前用户换了人：回调不签入，原会话照旧是原来的人，也不落到通知发起页的完成页。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Step_up_signs_in_only_the_same_user(bool anotherUser)
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = Host(factory, issuer);
+        var cookie = await LoginAsync(host, issuer);
+        var original = issuer.Subject;
+        using var challenge = await Client(host, cookie).GetAsync("/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete");
+        var query = AuthorizationRequest(challenge);
+        issuer.Nonce = query["nonce"];
+        if (anotherUser) issuer.Subject = Guid.NewGuid().ToString();
+        using var request = new HttpRequestMessage(HttpMethod.Get, SignInCallback(query["state"]));
+        request.Headers.Add("Cookie", cookie + "; " + ExternalCookies(challenge));
+
+        using var callback = await Client(host).SendAsync(request);
+
+        string session;
+        if (anotherUser)
+        {
+            Assert.Equal("/auth/sign-in-failed?reason=error", callback.Headers.Location?.OriginalString);
+            Assert.False(callback.Headers.TryGetValues("Set-Cookie", out var issued) && issued.Any(value =>
+                value.StartsWith(ProjectWebApplicationFactory.SessionCookieName + "=", StringComparison.Ordinal)));
+            session = cookie;
+        }
+        else
+        {
+            Assert.Equal("/auth/step-up-complete", callback.Headers.Location?.OriginalString);
+            session = ProjectWebApplicationFactory.AssertSessionCookieContract(callback);
+        }
+        using var me = JsonDocument.Parse(await Client(host, session).GetStringAsync("/api/v1/auth/me"));
+        Assert.Equal(original, me.RootElement.GetProperty("id").GetString());
+    }
+#if (TenantWorkspace)
+
+    /// <summary>升阶后的会话换了本人访问令牌：已预热的工作区缓存不再命中，首次重发就交换出新令牌。</summary>
+    [Fact]
+    public async Task A_new_source_token_after_step_up_exchanges_a_fresh_workspace_token()
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = WorkspaceHost(factory, issuer, TimeProvider.System);
+        using var browser = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true
+        });
+        async Task SignInAsync(string path)
+        {
+            using var challenge = await browser.GetAsync(path);
+            var query = AuthorizationRequest(challenge);
+            issuer.Nonce = query["nonce"];
+            using var callback = await browser.GetAsync(SignInCallback(query["state"]));
+            Assert.Equal(HttpStatusCode.Found, callback.StatusCode);
+        }
+        async Task<string> WorkspaceTokenAsync()
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, AccessTokenProbe.Path);
+            request.Headers.Add("X-Workspace", "acme");
+            using var response = await browser.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return await response.Content.ReadAsStringAsync();
+        }
+        await SignInAsync("/api/v1/auth/login?returnUrl=/workspace");
+        var first = await WorkspaceTokenAsync();
+        Assert.Equal(first, await WorkspaceTokenAsync());
+
+        await SignInAsync("/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete");
+
+        Assert.NotEqual(first, await WorkspaceTokenAsync());
+        Assert.Equal(2, issuer.WorkspaceExchanges);
+    }
+#endif
+
     private static string ExternalCookies(HttpResponseMessage response) =>
         string.Join("; ", response.Headers.GetValues("Set-Cookie").Select(value => value.Split(';')[0]));
 

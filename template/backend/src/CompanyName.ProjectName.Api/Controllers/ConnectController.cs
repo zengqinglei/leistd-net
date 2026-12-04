@@ -12,6 +12,7 @@ using CompanyName.ProjectName.Api.Options;
 using CompanyName.ProjectName.Application.Auth.OAuth;
 using CompanyName.ProjectName.Application.OpenApplications;
 using CompanyName.ProjectName.Application.Auth.Options;
+using Leistd.Security.AspNetCore.StepUp;
 using Leistd.Security.Claims;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Antiforgery;
@@ -44,6 +45,8 @@ public sealed class ConnectController(
     IOptions<OAuthResourceOptions> oauthOptions,
     IOptions<OAuthServerOptions> serverOptions,
     IOptions<ClaimTypeOptions> claimTypes,
+    IOptions<StepUpOptions> stepUpOptions,
+    ISecondFactorStatusAppService secondFactors,
     IOpenIddictApplicationManager applications,
     ConnectInteractionProtector interactions,
     PendingSignInCookie pendingSignIn,
@@ -83,7 +86,11 @@ public sealed class ConnectController(
         var proven = (loginPrompted || request.MaxAge == 0) && result.Succeeded && !string.IsNullOrEmpty(proof) &&
             interactions.IsReauthenticated(proof, request.RequestUri, await sessionAppService.GetCurrentSessionStartTimeAsync(cancellationToken));
         var demanded = loginPrompted || maxAgeExceeded;
-        var reauthenticate = loginPrompted && !proven || maxAgeExceeded && !(proven && request.MaxAge == 0);
+        // 依赖方要求多因素（acr_values 按空格分隔后含配置的多因素值）时，正数 max_age 超期只要第二因子（见下方的二次验证），
+        // 不要求重新登录；prompt=login 与 max_age=0 仍按上面的证明逻辑重新登录
+        var multiFactorRequested = request.GetAcrValues().Contains(stepUpOptions.Value.Acr, StringComparer.Ordinal);
+        var reauthenticate = loginPrompted && !proven ||
+            maxAgeExceeded && !(proven && request.MaxAge == 0) && !(multiFactorRequested && request.MaxAge > 0);
         if (!session.IsValid || result.Principal == null || reauthenticate)
         {
             // 待完成的登录（口令已过、尚待第二步）接回第二步页，回跳仍是同一个缓存请求，各依赖方各带自己的。
@@ -132,14 +139,26 @@ public sealed class ConnectController(
             return Forbid(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
         }
 
+        // 二次验证：要求多因素时，会话须是多因素且满足 max_age（max_age=0 由本请求已兑现的证明满足）才照常签发。
+        // 否则按登录第二步的口径分流：有因子（含开着却此刻用不了、由该页按登录的原因拒绝）去二次验证页，
+        // 没有因子去登记页；两者完成后都把当前会话升为多因素，整页回到同一个缓存请求。静默请求要求交互
+        if (multiFactorRequested &&
+            !(MultiFactorClaims.IsPresent(result.Principal) && (!maxAgeExceeded || proven && request.MaxAge == 0)))
+        {
+            if (request.HasPromptValue(PromptValues.None))
+                return ProtocolError(Errors.InteractionRequired);
+            var page = await secondFactors.HasSecondFactorAsync(userId, cancellationToken)
+                ? "/auth/step-up"
+                : "/auth/two-factor-setup";
+            var returnUrl = AuthorizationReturnUrl(request, string.IsNullOrEmpty(proof) ? null : proof);
+            return Redirect($"{page}?returnUrl={Uri.EscapeDataString(returnUrl)}");
+        }
+
         var principal = await principalFactory.CreateAsync(userId, request.GetScopes(), cancellationToken);
         if (principal == null)
         {
             return Forbid(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
         }
-
-        if (fresh)
-            principal.SetClaim(Claims.AuthenticationTime, authenticatedAt);
         // 会话绑定的客户端：授权码与刷新令牌带上当前 Identity 会话，续期时据此判定会话是否仍有效
         if (await IsSessionBoundAsync(request.ClientId!, cancellationToken))
         {
@@ -147,8 +166,9 @@ public sealed class ConnectController(
                 return Forbid(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
             principal.SetClaim(CustomClaimTypes.SessionId, sessionId);
         }
-        principal.SetDestinations(claim => claim.Type is Claims.AuthenticationTime or CustomClaimTypes.SessionId
+        principal.SetDestinations(claim => claim.Type is CustomClaimTypes.SessionId
             ? [Destinations.IdentityToken] : claim.GetDestinations());
+        AuthenticationContextClaims.Apply(result.Principal, principal, stepUpOptions.Value.Acr);
         return SignIn(principal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 
@@ -251,6 +271,7 @@ public sealed class ConnectController(
             if (principal == null)
                 return ProtocolError(Errors.InvalidGrant);
 
+            AuthenticationContextClaims.Apply(result.Principal, principal, stepUpOptions.Value.Acr);
             return SignIn(principal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
         }
 
@@ -278,6 +299,7 @@ public sealed class ConnectController(
                 var linked = tenant is null ? null : await principalFactory.CreateWorkspaceAsync(subject, tenant.Id,
                     request.GetScopes(), cancellationToken);
                 if (linked is null) return ProtocolError(Errors.InvalidTarget);
+                AuthenticationContextClaims.Apply(subject, linked, stepUpOptions.Value.Acr);
                 linked.SetResources(subject.GetAudiences());
                 linked.SetDestinations(_ => [Destinations.AccessToken]);
                 linked.SetAccessTokenLifetime(TimeSpan.FromMinutes(5));
@@ -301,8 +323,10 @@ public sealed class ConnectController(
             var principal = await principalFactory.CreateFromTokenAsync(subject, request.GetScopes(), cancellationToken);
             if (principal is null) return ProtocolError(Errors.InvalidGrant);
             var identity = (ClaimsIdentity)principal.Identity!;
-            foreach (var claim in identity.Claims.Where(claim => claim.Type is Claims.Role or CustomClaimTypes.IsSuperAdmin or Claims.AuthenticationTime).ToArray())
+            foreach (var claim in identity.Claims.Where(claim => claim.Type is Claims.Role or CustomClaimTypes.IsSuperAdmin).ToArray())
                 identity.RemoveClaim(claim);
+            // 交换出的令牌保留源令牌的认证时刻与方式：下游服务的二次验证判定与直接调用一致
+            AuthenticationContextClaims.Apply(subject, principal, stepUpOptions.Value.Acr);
             identity.SetClaim("act", new JsonObject { [Claims.Subject] = ClientSubject.Format(request.ClientId!) });
             // 用户资料重新取自身份库，目标 scope 不含 profile/email 时仍保留投影所需的资料。
             principal.SetResources(request.GetAudiences());

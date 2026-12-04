@@ -9,8 +9,13 @@
         <ng-icon name="lucideShieldCheck" class="text-primary" />
         {{ t('account.twoFactorRequired.title') }}
       </h1>
-      <p class="text-muted-foreground text-sm">
-        {{ t('account.twoFactorRequired.description') }}
+      <!-- 组织强制的受限会话说明组织要求；授权请求要求多因素而送来登记的，只说明这次操作需要 -->
+      <p class="text-muted-foreground text-sm" data-testid="two-factor-required-description">
+        @if (restricted()) {
+          {{ t('account.twoFactorRequired.description') }}
+        } @else {
+          {{ t('account.twoFactorRequired.actionDescription') }}
+        }
       </p>
     </div>
 

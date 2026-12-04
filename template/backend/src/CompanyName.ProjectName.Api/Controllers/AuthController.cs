@@ -132,6 +132,37 @@ public sealed class AuthController(
     }
 
 #if (OpenIddictServer)
+    /// <summary>二次验证（step-up）：本人此刻能用的第二步方式。授权端点要求多因素而会话不满足时，页面据此开始。</summary>
+    /// <remarks>方式与登录第二步一致；开着第二步却一种都用不了时按登录的原因拒绝。step-up 端点只认会话 Cookie：升级的是这枚 Cookie 的会话。</remarks>
+    [Authorize(AuthenticationSchemes = AuthenticationSchemeNames.SessionCookie)]
+    [HttpGet("step-up")]
+    public Task<TwoFactorLoginOutputDto> GetStepUpAsync(CancellationToken cancellationToken)
+        => authService.BeginStepUpAsync(cancellationToken);
+
+    /// <summary>二次验证：取用通行密钥验证的断言选项。</summary>
+    [Authorize(AuthenticationSchemes = AuthenticationSchemeNames.SessionCookie)]
+    [HttpPost("step-up/passkey-options")]
+    public Task<PasskeyOptionsOutputDto> BeginStepUpPasskeyAsync(CancellationToken cancellationToken)
+        => authService.BeginStepUpPasskeyAsync(cancellationToken);
+#if (Email)
+
+    /// <summary>二次验证：把验证码发到本人的邮箱。</summary>
+    [Authorize(AuthenticationSchemes = AuthenticationSchemeNames.SessionCookie)]
+    [HttpPost("step-up/email-code")]
+    public Task<TwoFactorEmailCodeOutputDto> SendStepUpEmailCodeAsync(CancellationToken cancellationToken)
+        => authService.SendStepUpEmailCodeAsync(cancellationToken);
+#endif
+
+    /// <summary>二次验证：提交一种第二因子，通过后当前会话就地升为多因素（认证时刻为此刻）。</summary>
+    /// <remarks>只接受第二因子，失败计入登录锁定，与登录第二步一致。</remarks>
+    [Authorize(AuthenticationSchemes = AuthenticationSchemeNames.SessionCookie)]
+    [HttpPost("step-up")]
+    public async Task StepUpAsync([FromBody] TwoFactorLoginInputDto input, CancellationToken cancellationToken)
+    {
+        await authService.CompleteStepUpAsync(input, cancellationToken);
+        await sessionCookieIssuer.UpgradeToMultiFactorAsync(HttpContext, authenticatedNow: true);
+    }
+
     /// <summary>读取授权请求失效后可返回的已登记应用首页。</summary>
     [AllowAnonymous]
     [HttpGet("interaction-application")]
@@ -340,14 +371,21 @@ public sealed class AuthController(
         => twoFactorAppService.BeginSetupAsync(input, cancellationToken);
 
     /// <summary>用新验证器上的验证码确认设置（首次启用或换绑），返回新的恢复码。</summary>
-    /// <remarks>受限会话（组织要求两步验证而此前未启用）启用成功后，下一个请求即不再受限：会话与 Cookie 都不变。</remarks>
+    /// <remarks>
+    /// 受限会话（组织要求两步验证而此前未启用）启用成功后，下一个请求即不再受限。
+    /// 本人刚出示了第二因子：当前会话就地升为多因素（Cookie 不变），由授权请求送来登记时回去即可签发多因素令牌。
+    /// </remarks>
     [Authorize]
     [AllowDuringTwoFactorSetup]
     [HttpPost("me/two-factor/enable")]
-    public Task<TwoFactorRecoveryCodesOutputDto> EnableTwoFactorAsync(
+    public async Task<TwoFactorRecoveryCodesOutputDto> EnableTwoFactorAsync(
         [FromBody] EnableTwoFactorInputDto input,
         CancellationToken cancellationToken)
-        => twoFactorAppService.EnableAsync(input, cancellationToken);
+    {
+        var codes = await twoFactorAppService.EnableAsync(input, cancellationToken);
+        await sessionCookieIssuer.UpgradeToMultiFactorAsync(HttpContext, authenticatedNow: false);
+        return codes;
+    }
 
     /// <summary>停用两步验证（有口令的账号要密码与验证码，没有口令的只要验证码）。</summary>
     [Authorize]
@@ -395,14 +433,18 @@ public sealed class AuthController(
         CancellationToken cancellationToken)
         => passkeyAppService.BeginRegistrationAsync(input, cancellationToken);
 
-    /// <summary>完成添加通行密钥；它是第一个独立因子时一并返回新发的恢复码。</summary>
+    /// <summary>完成添加通行密钥；它是第一个独立因子时一并返回新发的恢复码。当前会话就地升为多因素（同启用身份验证器）。</summary>
     [Authorize]
     [AllowDuringTwoFactorSetup]
     [HttpPost("me/two-factor/passkeys")]
-    public Task<PasskeyRegistrationOutputDto> CompletePasskeyRegistrationAsync(
+    public async Task<PasskeyRegistrationOutputDto> CompletePasskeyRegistrationAsync(
         [FromBody] CompletePasskeyRegistrationInputDto input,
         CancellationToken cancellationToken)
-        => passkeyAppService.CompleteRegistrationAsync(input, cancellationToken);
+    {
+        var result = await passkeyAppService.CompleteRegistrationAsync(input, cancellationToken);
+        await sessionCookieIssuer.UpgradeToMultiFactorAsync(HttpContext, authenticatedNow: false);
+        return result;
+    }
 
     /// <summary>确认身份：取用通行密钥确认的断言选项；断言随要求确认的请求一起提交（<c>passkey</c> 字段）。</summary>
     [Authorize]
