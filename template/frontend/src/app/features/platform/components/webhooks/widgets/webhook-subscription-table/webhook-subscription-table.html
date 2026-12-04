@@ -156,38 +156,51 @@
                                   <ng-icon name="lucideEllipsis" />
                                 </button>
                               } @else {
+                                <!-- 只读：sm 起平铺查看投递；<sm 与可管理行一样收进 …，菜单只有这一项 -->
                                 <button
                                   hlmBtn
                                   variant="ghost"
                                   size="icon-sm"
+                                  class="hidden sm:inline-flex"
                                   [hlmTooltip]="t('webhooks.action.viewDeliveries')"
                                   [attr.aria-label]="t('webhooks.action.viewDeliveries')"
                                   (click)="viewDeliveries.emit(subscription.id)"
                                 >
                                   <ng-icon name="lucideList" />
                                 </button>
+                                <button
+                                  hlmBtn
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  align="end"
+                                  class="sm:hidden"
+                                  [attr.aria-label]="t('common.actions')"
+                                  [hlmDropdownMenuTrigger]="rowMenu"
+                                >
+                                  <ng-icon name="lucideEllipsis" />
+                                </button>
                               }
                               <ng-template #rowMenu>
                                 <hlm-dropdown-menu>
                                   <hlm-dropdown-menu-group>
-                                    <!-- 窄屏行内按钮收起，常用项也进菜单 -->
-                                    <button
-                                      hlmDropdownMenuItem
-                                      class="sm:hidden"
-                                      (click)="edit.emit(subscription.id)"
-                                    >
-                                      <ng-icon name="lucidePencil" />
-                                      {{ t('common.edit') }}
-                                    </button>
-                                    <button
-                                      hlmDropdownMenuItem
-                                      class="sm:hidden"
-                                      [disabled]="!subscription.isEnabled"
-                                      (click)="sendTest.emit(subscription.id)"
-                                    >
-                                      <ng-icon name="lucideSend" />
-                                      {{ t('webhooks.action.sendTest') }}
-                                    </button>
+                                    <!-- 窄屏行内按钮收起，常用项也进菜单；sm 起不渲染这些副本 -->
+                                    @if (canManage() && !smViewport()) {
+                                      <button
+                                        hlmDropdownMenuItem
+                                        (click)="edit.emit(subscription.id)"
+                                      >
+                                        <ng-icon name="lucidePencil" />
+                                        {{ t('common.edit') }}
+                                      </button>
+                                      <button
+                                        hlmDropdownMenuItem
+                                        [disabled]="!subscription.isEnabled"
+                                        (click)="sendTest.emit(subscription.id)"
+                                      >
+                                        <ng-icon name="lucideSend" />
+                                        {{ t('webhooks.action.sendTest') }}
+                                      </button>
+                                    }
                                     <button
                                       hlmDropdownMenuItem
                                       (click)="viewDeliveries.emit(subscription.id)"
@@ -195,22 +208,7 @@
                                       <ng-icon name="lucideList" />
                                       {{ t('webhooks.action.viewDeliveries') }}
                                     </button>
-                                    <button
-                                      hlmDropdownMenuItem
-                                      (click)="rotateSecret.emit(subscription.id)"
-                                    >
-                                      <ng-icon name="lucideKeyRound" />
-                                      {{ t('webhooks.action.rotateSecret') }}
-                                    </button>
-                                    @if (subscription.isEnabled) {
-                                      <button
-                                        hlmDropdownMenuItem
-                                        (click)="disable.emit(subscription.id)"
-                                      >
-                                        <ng-icon name="lucidePowerOff" />
-                                        {{ t('webhooks.action.disable') }}
-                                      </button>
-                                    } @else {
+                                    @if (canManage() && !subscription.isEnabled) {
                                       <button
                                         hlmDropdownMenuItem
                                         (click)="enable.emit(subscription)"
@@ -220,15 +218,36 @@
                                       </button>
                                     }
                                   </hlm-dropdown-menu-group>
-                                  <hlm-dropdown-menu-separator />
-                                  <button
-                                    hlmDropdownMenuItem
-                                    variant="destructive"
-                                    (click)="delete.emit(subscription)"
-                                  >
-                                    <ng-icon name="lucideTrash2" />
-                                    {{ t('common.delete') }}
-                                  </button>
+                                  @if (canManage()) {
+                                    <!-- 破坏性项按后果认定：轮换使旧签名密钥失效，停用让待投递记录失败，删除不可恢复 -->
+                                    <hlm-dropdown-menu-separator />
+                                    <button
+                                      hlmDropdownMenuItem
+                                      variant="destructive"
+                                      (click)="rotateSecret.emit(subscription.id)"
+                                    >
+                                      <ng-icon name="lucideKeyRound" />
+                                      {{ t('webhooks.action.rotateSecret') }}
+                                    </button>
+                                    @if (subscription.isEnabled) {
+                                      <button
+                                        hlmDropdownMenuItem
+                                        variant="destructive"
+                                        (click)="disable.emit(subscription.id)"
+                                      >
+                                        <ng-icon name="lucidePowerOff" />
+                                        {{ t('webhooks.action.disable') }}
+                                      </button>
+                                    }
+                                    <button
+                                      hlmDropdownMenuItem
+                                      variant="destructive"
+                                      (click)="delete.emit(subscription)"
+                                    >
+                                      <ng-icon name="lucideTrash2" />
+                                      {{ t('common.delete') }}
+                                    </button>
+                                  }
                                 </hlm-dropdown-menu>
                               </ng-template>
                             </div>

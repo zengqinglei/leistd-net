@@ -32,6 +32,12 @@ export class FullPageNavigationService {
     this.leaving = true;
     this.document.location.replace(url);
   }
+
+  /** 整页重载当前地址：调用方先把地址栏设为目标（如懒加载分块失败后重新加载新版本）。 */
+  reload(): void {
+    this.leaving = true;
+    this.document.location.reload();
+  }
   //#if (ExternalLogin || OpenIddictServer || RemoteTokenAuth)
 
   /** 保留当前历史条目：用户在有意义的页面上主动离开（外部登录与绑定），在提供方页面后退应回到这里。 */

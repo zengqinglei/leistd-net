@@ -151,5 +151,8 @@ public class PermissionDefinitionProvider : IPermissionDefinitionProvider
 #if (IncludeOperationRecords || IncludeNotifications)
         settingsPermission.AddChild(PermissionConstant.Settings.Retention, displayName: "Data retention", side: MultiTenancySides.Host);
 #endif
+#if (RemoteTokenAuth)
+        settingsPermission.AddChild(PermissionConstant.Settings.ServiceConnections, displayName: "Service connections", side: MultiTenancySides.Host);
+#endif
     }
 }

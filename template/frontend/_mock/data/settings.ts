@@ -76,6 +76,30 @@ function externalLoginSetting(
 }
 
 //#endif
+//#if (RemoteTokenAuth)
+/**
+ * 服务连接的一项设置定义：宿主级，非机密项以 Mock 的演示部署基线为默认值（对应真实部署的 `Leistd:ServiceAuth`
+ * 与 `Leistd:ServiceClients:Identity`）。与真实后端一样，部署提供的密钥不作为默认值下发，Mock 也不持有它。
+ */
+function serviceConnectionSetting(
+  name: string,
+  displayName: string,
+  defaultValue: string | null,
+  isSecret = false,
+): MockSettingDefinition {
+  return {
+    name,
+    displayName,
+    group: 'ServiceConnections',
+    defaultValue,
+    allowsTenantScope: false,
+    allowsUserScope: false,
+    allowsHostScope: true,
+    ...(isSecret ? { isSecret: true } : {}),
+  };
+}
+
+//#endif
 export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
   //#if (IncludeLocalization)
   {
@@ -309,6 +333,19 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
     allowsHostScope: true,
   },
   //#endif
+  //#if (RemoteTokenAuth)
+  serviceConnectionSetting(
+    'ServiceConnections.ClientId',
+    'Machine client ID',
+    'mock-resource-worker',
+  ),
+  serviceConnectionSetting('ServiceConnections.ClientSecret', 'Machine client secret', null, true),
+  serviceConnectionSetting(
+    'ServiceConnections.Identity.BaseAddress',
+    'Identity address',
+    'http://localhost:4200/',
+  ),
+  //#endif
   {
     name: 'Logging.MinimumLevel',
     displayName: 'Minimum log level',
@@ -465,6 +502,9 @@ export const SETTING_GROUP_NAMES: Readonly<Record<string, string>> = {
   //#if (IncludeOperationRecords || IncludeNotifications)
   Retention: 'Data retention',
   //#endif
+  //#if (RemoteTokenAuth)
+  ServiceConnections: 'Service connections',
+  //#endif
   //#if (LocalIdentity)
   Registration: 'Registration',
   //#endif
@@ -497,6 +537,11 @@ export const SETTING_TEXTS_ZH_CN: Readonly<Record<string, string>> = {
   'Setting:Telemetry.Export.Enabled': '经 OTLP 导出遥测数据',
   'Setting:Telemetry.Export.Endpoint': 'OTLP 导出地址',
   'Setting:Telemetry.Export.Headers': 'OTLP 认证头',
+  //#if (RemoteTokenAuth)
+  'Setting:ServiceConnections.ClientId': '机器客户端 ID',
+  'Setting:ServiceConnections.ClientSecret': '机器客户端密钥',
+  'Setting:ServiceConnections.Identity.BaseAddress': 'Identity 地址',
+  //#endif
   //#if (IncludeOperationRecords)
   'Setting:Audit.RetentionEnabled': '到期操作记录搬入归档',
   //#endif
@@ -576,6 +621,9 @@ export const SETTING_TEXTS_ZH_CN: Readonly<Record<string, string>> = {
   'SettingGroup:Operations': '运维',
   //#if (IncludeOperationRecords || IncludeNotifications)
   'SettingGroup:Retention': '数据保留',
+  //#endif
+  //#if (RemoteTokenAuth)
+  'SettingGroup:ServiceConnections': '服务连接',
   //#endif
   //#if (LocalIdentity)
   'SettingGroup:Registration': '注册',

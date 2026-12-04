@@ -8,6 +8,7 @@ import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
 import { toast } from '@spartan-ng/brain/sonner';
 import { of, Subject, throwError } from 'rxjs';
+import { page } from 'vitest/browser';
 
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing';
@@ -146,6 +147,34 @@ describe('DistributedEvents page', () => {
     fixture.detectChanges();
   }
   afterEach(() => fixture?.destroy());
+
+  // 主页签铺满内容宽度、触发器等宽；带计数的长标签在窄屏折行而不溢出、不截断（宿主四项、租户三项）
+  it('fills the row with equal-width tabs that wrap instead of overflowing on narrow screens', async () => {
+    await page.viewport(320, 800);
+    onTestFinished(() => page.viewport(1280, 800));
+    for (const tenantId of [null, 'tenant-1']) {
+      TestBed.resetTestingModule();
+      await setup(false, tenantId);
+      await settle();
+      const list = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        'hlm-tabs-list',
+      )!;
+      const triggers = [...list.querySelectorAll<HTMLElement>('[hlmTabsTrigger]')];
+      expect(triggers).toHaveLength(tenantId === null ? 4 : 3);
+      expect(list.getBoundingClientRect().width).toBe(
+        list.parentElement!.getBoundingClientRect().width,
+      );
+      expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
+      const widths = triggers.map((trigger) => trigger.getBoundingClientRect().width);
+      for (const width of widths) expect(width).toBeCloseTo(widths[0], 0);
+      for (const trigger of triggers) {
+        expect(trigger.scrollWidth).toBeLessThanOrEqual(trigger.clientWidth);
+        const label = trigger.querySelector('span')!;
+        expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+      }
+      fixture.destroy();
+    }
+  });
 
   it('shows read-only metadata and hides every management and payload entry point', async () => {
     await setup(false, null, { record: OUTBOX.id });

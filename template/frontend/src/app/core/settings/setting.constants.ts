@@ -67,4 +67,10 @@ export const SETTINGS = {
     googleEnabled: 'ExternalLogin.Google.Enabled',
   },
   //#endif
+  //#if (RemoteTokenAuth)
+  serviceConnections: {
+    clientSecret: 'ServiceConnections.ClientSecret',
+    identityBaseAddress: 'ServiceConnections.Identity.BaseAddress',
+  },
+  //#endif
 } as const;

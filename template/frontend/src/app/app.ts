@@ -22,9 +22,7 @@ import {
   ApplicationHttpError,
   applicationErrorMessage,
 } from './core/errors/application-http-error';
-//#if (IncludeLocalization)
-import { TranslationScopeRecovery } from './core/i18n/translation-scopes';
-//#endif
+import { FirstNavigationRecovery } from './core/routing/first-navigation-recovery';
 import { LayoutService } from './core/services/layout-service';
 import { StartupService } from './core/services/startup-service';
 import { ThemeService } from './core/services/theme-service';
@@ -106,9 +104,10 @@ export class App {
   protected readonly startupService = inject(StartupService);
   // 注入即让主题在启动时生效（ThemeService 构造时注册 effect）。
   protected readonly themeService = inject(ThemeService);
+  // 首次导航失败（词条 scope、懒加载分块）时复用启动失败卡片，重试回到原目标
+  private readonly navigationRecovery = inject(FirstNavigationRecovery);
   //#if (IncludeLocalization)
   private readonly transloco = inject(TranslocoService);
-  private readonly scopeRecovery = inject(TranslationScopeRecovery);
   // 根组件不用 *transloco 结构指令，也不用 translateSignal：前者要等词条到位才渲染内容，
   // 后者在词条加载失败时读取即抛错，而启动失败页恰恰要在词条缺失时照样显示出来。
   protected readonly loadingLabel = this.startupText({
@@ -122,7 +121,7 @@ export class App {
   protected readonly retryLabel = this.startupText({ key: 'common.retry', english: 'Retry' });
   private readonly appName = this.startupText({ key: 'app.name', english: APP_NAME });
   private readonly errorText = computed(() =>
-    this.scopeRecovery.failedUrl()
+    this.navigationRecovery.failedUrl()
       ? {
           key: 'app.startup.unknownError',
           english: 'An unknown error occurred. Please try again later.',
@@ -138,27 +137,22 @@ export class App {
   protected readonly failedHeader = () => 'Application failed to load';
   protected readonly retryLabel = () => 'Retry';
   private readonly appName = () => APP_NAME;
-  protected readonly errorMessage = computed(
-    () => startupErrorText(this.startupService.error()).english,
+  protected readonly errorMessage = computed(() =>
+    this.navigationRecovery.failedUrl()
+      ? 'An unknown error occurred. Please try again later.'
+      : startupErrorText(this.startupService.error()).english,
   );
   //#endif
 
   protected readonly status = computed(() => {
-    //#if (IncludeLocalization)
-    if (this.startupService.status() === 'success' && this.scopeRecovery.failedUrl()) {
+    if (this.startupService.status() === 'success' && this.navigationRecovery.failedUrl()) {
       return 'failed';
     }
-    //#endif
     return this.startupService.status();
   });
-  protected readonly hasFailure = computed(() => {
-    //#if (IncludeLocalization)
-    if (this.scopeRecovery.failedUrl()) {
-      return true;
-    }
-    //#endif
-    return !!this.startupService.error();
-  });
+  protected readonly hasFailure = computed(
+    () => !!this.navigationRecovery.failedUrl() || !!this.startupService.error(),
+  );
 
   private _isRetrying = signal(false);
   public readonly isRetrying = this._isRetrying.asReadonly();
@@ -177,15 +171,11 @@ export class App {
   async onRetryClick(): Promise<void> {
     this._isRetrying.set(true);
     try {
-      //#if (IncludeLocalization)
-      if (this.scopeRecovery.failedUrl()) {
-        await this.scopeRecovery.retry();
+      if (this.navigationRecovery.failedUrl()) {
+        await this.navigationRecovery.retry();
       } else {
         await this.startupService.retry();
       }
-      //#else
-      await this.startupService.retry();
-      //#endif
     } finally {
       this._isRetrying.set(false);
     }

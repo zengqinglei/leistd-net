@@ -187,6 +187,11 @@ public static class PermissionConstant
         /// <summary>数据保留：过期操作记录与通知的清理（进程级）。</summary>
         public const string Retention = Default + ".Retention";
 #endif
+#if (RemoteTokenAuth)
+
+        /// <summary>服务连接：调用 Identity 的机器凭据与地址（进程级）。</summary>
+        public const string ServiceConnections = Default + ".ServiceConnections";
+#endif
     }
 
 #if (IncludeOperationRecords)

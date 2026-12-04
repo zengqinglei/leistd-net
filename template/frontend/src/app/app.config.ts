@@ -5,6 +5,7 @@ import {
   inject,
   provideAppInitializer,
   provideBrowserGlobalErrorListeners,
+  provideEnvironmentInitializer,
   provideZonelessChangeDetection,
 } from '@angular/core';
 import {
@@ -15,6 +16,8 @@ import {
   withHashLocation,
   //#endif
   withInMemoryScrolling,
+  withNavigationErrorHandler,
+  withRouterConfig,
   withViewTransitions,
 } from '@angular/router';
 //#if (IncludeLocalization)
@@ -33,6 +36,9 @@ import { GlobalErrorHandler } from './core/handlers/global-error-handler';
 //#if (IncludeLocalization)
 import { provideAppA11yLabels } from './core/i18n/a11y-labels';
 import { TranslocoHttpLoader } from './core/i18n/transloco-loader';
+//#endif
+import { NavigationErrorService } from './core/routing/navigation-error-service';
+//#if (IncludeLocalization)
 import {
   DEFAULT_LANG,
   provideLanguageFallbackStrategy,
@@ -48,6 +54,10 @@ const routerFeatures: RouterFeatures[] = [
   withComponentInputBinding(),
   withViewTransitions(),
   withInMemoryScrolling({ anchorScrolling: 'enabled', scrollPositionRestoration: 'enabled' }),
+  // 导航失败统一由 NavigationErrorService 处理（分块失败整页重载一次，其余提示一次）；
+  // Promise 解析为 false，不再以拒绝交给全局错误处理器重复提示
+  withNavigationErrorHandler((event) => inject(NavigationErrorService).handle(event)),
+  withRouterConfig({ resolveNavigationPromiseOnError: true }),
   //#if (LocalIdentity)
   ...(environment.useHash ? [withHashLocation()] : []),
   //#endif
@@ -66,6 +76,8 @@ export const appConfig: ApplicationConfig = {
     provideBrowserGlobalErrorListeners(),
     { provide: ErrorHandler, useClass: GlobalErrorHandler },
     provideRouter(routes, ...routerFeatures),
+    // 启动即监听成功导航，清除分块重载标记
+    provideEnvironmentInitializer(() => inject(NavigationErrorService)),
     //#if (IncludeLocalization)
     provideTransloco({
       config: {

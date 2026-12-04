@@ -1548,6 +1548,12 @@ const ENGLISH: Record<string, string> = {
     'OTLP base address, such as https://otel.example.com:4318. Logs, metrics and traces go to /v1/logs, /v1/metrics and /v1/traces under it, over http/protobuf only.',
   'settings.settingHints.telemetryExportHeaders':
     'Authentication headers for the collector or platform, written as key1=value1,key2=value2. Write-only: the saved value is never shown.',
+  //#if (RemoteTokenAuth)
+  'settings.settingHints.serviceClientSecret':
+    'Write-only: the saved value is never shown. When not set, the secret from the deployment configuration is used.',
+  'settings.settingHints.identityBaseAddress':
+    'Base address of Identity for machine calls, such as https://identity.example.com/. Clients created after saving use it.',
+  //#endif
   'settings.testSaveFirst': "Some settings in this group weren't saved. Fix them, then test again",
   'settings.telemetryTest.action': 'Test the telemetry export connection',
   'settings.telemetryTest.passed': 'Telemetry export works',

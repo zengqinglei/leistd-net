@@ -141,6 +141,17 @@ describe('SystemSettings panels', () => {
     expect(panelDescription(host)).toBeNull();
   });
 
+  //#if (!IncludeLocalization)
+  // 不含本地化时后端不翻译分组名：已登记的分组给英文标题，不露出 PascalCase 键名
+  it('shows an English title for a known group without localization', async () => {
+    const host = await render([row('Audit.RetentionDays', 'Retention')]);
+
+    await vi.waitFor(() =>
+      expect(host.querySelector('h3')?.textContent?.trim()).toBe('Data retention'),
+    );
+  });
+
+  //#endif
   // 只有系统设置入口、没有任何分组的管理子权限：面板导航为空，给出说明而不是一片空白
   it('explains that nothing can be managed when no group is manageable', async () => {
     const host = await render([row('Security.RequireTwoFactor', 'Security', false)]);

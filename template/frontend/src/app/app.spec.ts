@@ -48,8 +48,9 @@ import { ApplicationHttpError } from './core/errors/application-http-error';
 import { authGuard } from './core/guards/auth-guard';
 import { permissionGuard } from './core/guards/permission-guard';
 //#if (IncludeLocalization)
-import { resolveTranslationScopes, TranslationScopeRecovery } from './core/i18n/translation-scopes';
+import { resolveTranslationScopes } from './core/i18n/translation-scopes';
 import { provideTranslocoTesting } from './core/i18n/transloco.testing';
+import { FirstNavigationRecovery } from './core/routing/first-navigation-recovery';
 //#endif
 import { AuthService } from './core/services/auth-service';
 import { AuthorizationService } from './core/services/authorization-service';
@@ -473,7 +474,7 @@ describe('App translation scope recovery', () => {
       'An unknown error occurred. Please try again later.',
     );
     expect(host.querySelector('button')!.textContent!.trim()).toBe('Retry');
-    expect(TestBed.inject(TranslationScopeRecovery).failedUrl()).toBe(url);
+    expect(TestBed.inject(FirstNavigationRecovery).failedUrl()).toBe(url);
     expect(TestBed.inject(Location).path(true)).toBe(url);
     loader.restore('users/en');
     host.querySelector('button')!.click();
@@ -482,7 +483,7 @@ describe('App translation scope recovery', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(router.url).toBe(url);
-    expect(TestBed.inject(TranslationScopeRecovery).failedUrl()).toBeNull();
+    expect(TestBed.inject(FirstNavigationRecovery).failedUrl()).toBeNull();
     expect(host.querySelector('h1')).toBeNull();
     expect(host.textContent).toContain('Users');
     expect(TestBed.inject(StartupService).retry).not.toHaveBeenCalled();
@@ -522,7 +523,7 @@ describe('App translation scope recovery', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     const host = fixture.nativeElement as HTMLElement;
-    const recovery = TestBed.inject(TranslationScopeRecovery);
+    const recovery = TestBed.inject(FirstNavigationRecovery);
     expect(router.url).toBe('/');
     expect(recovery.failedUrl()).toBe('/');
     expect(host.querySelector('h1')!.textContent).toBe('Application failed to load');

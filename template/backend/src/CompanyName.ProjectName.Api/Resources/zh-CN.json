@@ -164,6 +164,9 @@
     "Permission:App.Settings.Email": "邮件发送",
     "Permission:App.Settings.Operations": "运维",
     "Permission:App.Settings.Retention": "数据保留",
+//#if (RemoteTokenAuth)
+    "Permission:App.Settings.ServiceConnections": "服务连接",
+//#endif
     "Permissions": "权限",
     "Phone number": "手机号",
     "Recipient": "收件地址",
@@ -259,6 +262,11 @@
     "AppSetting:EmailVerificationKeyMissing": "当前部署无法开启邮箱验证，请联系管理员。",
     "Setting:Logging.MinimumLevel": "最小日志级别",
     "Setting:Logging.RequestLogging": "记录请求完成日志",
+//#if (RemoteTokenAuth)
+    "Setting:ServiceConnections.ClientId": "机器客户端 ID",
+    "Setting:ServiceConnections.ClientSecret": "机器客户端密钥",
+    "Setting:ServiceConnections.Identity.BaseAddress": "Identity 地址",
+//#endif
     "Setting:Telemetry.Export.Enabled": "经 OTLP 导出遥测数据",
     "Setting:Telemetry.Export.Endpoint": "OTLP 导出地址",
     "Setting:Telemetry.Export.Headers": "OTLP 认证头",
@@ -284,6 +292,9 @@
     "Setting:Security.SessionIdleTimeoutDays": "保持登录档的空闲天数",
     "Setting:Security.RememberDeviceDays": "记住两步验证的天数",
     "AppSetting:NotificationRetentionOrder": "未读通知的保留天数不能短于已读通知（{Unread} 天 < {Read} 天）。",
+//#if (RemoteTokenAuth)
+    "AppSetting:ServiceConnectionAddressInvalid": "地址必须是绝对的 http 或 https 地址，不能带凭据、查询串或片段。",
+//#endif
     "AppSetting:TestEmailAuthRejected": "邮件服务器拒绝了登录，请检查用户名和口令。",
     "AppSetting:TestEmailFailed": "测试邮件发送失败，请检查邮件设置和服务端日志。",
     "AppSetting:TestEmailRejected": "邮件服务器拒收了这封信，请检查发件地址和收件人。",
@@ -309,6 +320,9 @@
     "SettingGroup:Registration": "注册",
     "SettingGroup:Retention": "数据保留",
     "SettingGroup:Security": "登录与会话",
+//#if (RemoteTokenAuth)
+    "SettingGroup:ServiceConnections": "服务连接",
+//#endif
     "Sort": "排序",
     "Start date": "开始日期",
     "Start time": "开始时间",

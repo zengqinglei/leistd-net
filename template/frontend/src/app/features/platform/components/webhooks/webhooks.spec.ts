@@ -269,6 +269,23 @@ describe('Webhooks page', () => {
     }
   });
 
+  // 主页签铺满内容宽度，两个触发器等宽平分
+  it('fills the row with two equal-width view tabs', async () => {
+    await setup(manage);
+    const list = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+      '[data-testid="webhook-view"]',
+    )!;
+    const [subscriptions, deliveries] = [...list.querySelectorAll<HTMLElement>('[role="tab"]')];
+
+    expect(list.getBoundingClientRect().width).toBe(
+      list.parentElement!.getBoundingClientRect().width,
+    );
+    expect(subscriptions.getBoundingClientRect().width).toBeCloseTo(
+      deliveries.getBoundingClientRect().width,
+      0,
+    );
+  });
+
   it('jumps to the delivery log of one subscription and scopes the statistics to it', async () => {
     await setup(manage);
     const table = fixture.debugElement.query(By.directive(WebhookSubscriptionTable))

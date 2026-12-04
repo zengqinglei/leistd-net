@@ -49,6 +49,13 @@ describe('FullPageNavigationService', () => {
     expect(location.replace).toHaveBeenCalledExactlyOnceWith('/auth/login?returnUrl=%2Fworkspace');
   });
 
+  it('reloads the current address', () => {
+    service.reload();
+
+    expect(location.reload).toHaveBeenCalledOnce();
+    expect(location.replace).not.toHaveBeenCalled();
+  });
+
   // 从往返缓存恢复的是离开前那一刻的页面：守卫不会重跑，只能整页重载
   it('reloads a page restored from the back/forward cache after it left', () => {
     service.replace('/auth/login');

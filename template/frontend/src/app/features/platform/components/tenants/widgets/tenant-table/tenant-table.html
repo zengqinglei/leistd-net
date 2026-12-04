@@ -76,7 +76,7 @@
                             </div>
                           }
                           @case ('actions') {
-                            <!-- 操作列（5 项 > 3）：桌面端显示 2 个高频操作 + … 溢出菜单；<sm 全部收进菜单省列宽。
+                            <!-- 操作列：桌面端平铺详情与编辑，其余进 … 菜单，停用与删除在分隔线之后；<sm 全部收进菜单。
                              规则见 docs/standards/frontend-lists.md §2。 -->
                             <div class="flex items-center justify-end gap-0.5">
                               <!-- 详情只读，不按修改权限裁剪：能看到这张列表就能看详情。 -->
@@ -125,14 +125,15 @@
                               <ng-template #rowMenu>
                                 <hlm-dropdown-menu>
                                   <hlm-dropdown-menu-group>
-                                    <button
-                                      hlmDropdownMenuItem
-                                      class="sm:hidden"
-                                      (click)="details.emit(row.original)"
-                                    >
-                                      <ng-icon name="lucideInfo" />
-                                      {{ t('common.details') }}
-                                    </button>
+                                    @if (!smViewport()) {
+                                      <button
+                                        hlmDropdownMenuItem
+                                        (click)="details.emit(row.original)"
+                                      >
+                                        <ng-icon name="lucideInfo" />
+                                        {{ t('common.details') }}
+                                      </button>
+                                    }
                                     <!--#if (TenantWorkspace)-->
                                     @if (canStaffAccess()) {
                                       <button
@@ -144,34 +145,19 @@
                                       </button>
                                     }
                                     <!--#endif-->
-                                    @if (canUpdate()) {
-                                      <button
-                                        hlmDropdownMenuItem
-                                        class="sm:hidden"
-                                        (click)="edit.emit(row.original)"
-                                      >
+                                    @if (!smViewport() && canUpdate()) {
+                                      <button hlmDropdownMenuItem (click)="edit.emit(row.original)">
                                         <ng-icon name="lucidePencil" />
                                         {{ t('common.edit') }}
                                       </button>
                                     }
-                                    @if (canUpdate()) {
+                                    @if (canUpdate() && !row.original.isActive) {
                                       <button
                                         hlmDropdownMenuItem
                                         (click)="toggleActive.emit(row.original)"
                                       >
-                                        <ng-icon
-                                          [name]="
-                                            row.original.isActive
-                                              ? 'lucideBan'
-                                              : 'lucideCircleCheck'
-                                          "
-                                        />
-
-                                        {{
-                                          row.original.isActive
-                                            ? t('tenants.deactivate')
-                                            : t('tenants.activate')
-                                        }}
+                                        <ng-icon name="lucideCircleCheck" />
+                                        {{ t('tenants.activate') }}
                                       </button>
                                     }
                                     <!--#if (Impersonation)-->
@@ -204,8 +190,24 @@
                                     }
                                     <!--#endif-->
                                   </hlm-dropdown-menu-group>
-                                  @if (canDelete()) {
+                                  <!-- 破坏性项按后果认定：停用撤销租户全部访问，删除不可恢复 -->
+                                  @if (
+                                    ((canUpdate() && row.original.isActive) || canDelete()) &&
+                                    (!smViewport() || hasDesktopMenuLead(row.original))
+                                  ) {
                                     <hlm-dropdown-menu-separator />
+                                  }
+                                  @if (canUpdate() && row.original.isActive) {
+                                    <button
+                                      hlmDropdownMenuItem
+                                      variant="destructive"
+                                      (click)="toggleActive.emit(row.original)"
+                                    >
+                                      <ng-icon name="lucideBan" />
+                                      {{ t('tenants.deactivate') }}
+                                    </button>
+                                  }
+                                  @if (canDelete()) {
                                     <button
                                       hlmDropdownMenuItem
                                       variant="destructive"

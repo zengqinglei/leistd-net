@@ -118,6 +118,10 @@
     "Critical": "只记录导致服务无法继续工作的故障。几乎等于关掉日志。"
   },
   "settingHints": {
+    //#if (RemoteTokenAuth)
+    "serviceClientSecret": "只写不回显；未设置时使用部署配置里的密钥。",
+    "identityBaseAddress": "本服务以机器身份调用 Identity 的基地址，如 https://identity.example.com/；保存后新建的客户端即用新地址。",
+    //#endif
     "telemetryExportEnabled": "经 OTLP 把日志、指标与追踪发送到 Collector 或观测平台。",
     "telemetryExportEndpoint": "OTLP 基地址，如 https://otel.example.com:4318；日志、指标、追踪分别发到其下的 /v1/logs、/v1/metrics、/v1/traces，只支持 http/protobuf。",
     "telemetryExportHeaders": "Collector 或观测平台的认证头，写法 key1=value1,key2=value2。只写不回显。"
@@ -170,6 +174,9 @@
     //#endif
     //#if (IncludeOperationRecords || IncludeNotifications)
     "Retention": "过期数据保留多久、何时清理",
+    //#endif
+    //#if (RemoteTokenAuth)
+    "ServiceConnections": "本服务调用 Identity 的机器凭据与地址；留空沿用部署配置",
     //#endif
     "Operations": "日志详细程度、请求日志与遥测导出"
   },
