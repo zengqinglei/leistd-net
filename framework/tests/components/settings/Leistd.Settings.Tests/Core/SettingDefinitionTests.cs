@@ -89,20 +89,25 @@ public class SettingDefinitionTests
             manager.GetAll().Where(d => d.IsShared).Select(d => d.Name).Order());
     }
 
-    // 尾号从解密后的明文截取：非机密设置开启它没有意义，就地失败而不是静默忽略
+    // 尾号从解密后的明文截取：非机密设置开启它没有意义；允许用户层时个人页与系统页各有一层，
+    // 尾号取不准是哪一层，还会把组织层的尾号发给只能改个人值的人。两者都就地失败而不是静默忽略
     [Fact]
-    public void Only_encrypted_settings_can_expose_a_secret_suffix()
+    public void Only_encrypted_settings_without_the_user_scope_can_expose_a_secret_suffix()
     {
         var manager = Build(new DelegateProvider(c =>
         {
             c.Add("Github.ClientId", scopes: SettingScopes.Host).WithSecretSuffix();
             c.Add("Github.ClientSecret", scopes: SettingScopes.Host).WithSecretSuffix().IsEncrypted = true;
+            c.Add("Captcha.SecretKey", scopes: SettingScopes.Tenant).WithSecretSuffix().IsEncrypted = true;
+            c.Add("Personal.ApiKey", scopes: SettingScopes.All).WithSecretSuffix().IsEncrypted = true;
         }));
 
         var error = Assert.Throws<InvalidOperationException>(() => manager.GetAll());
 
-        Assert.Contains("'Github.ClientId'", error.Message, StringComparison.Ordinal);
+        Assert.Contains("'Github.ClientId' is not encrypted", error.Message, StringComparison.Ordinal);
+        Assert.Contains("'Personal.ApiKey' allows the user scope", error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("Github.ClientSecret", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Captcha.SecretKey", error.Message, StringComparison.Ordinal);
     }
 
     // 重名会让后注册的那份定义静默失效，读取时表现为"默认值不对"，所以就地失败。

@@ -118,10 +118,13 @@ internal sealed class SettingManagementService(
             definition.ValueType == SettingValueType.Boolean,
             secret,
             storedSecret is not null,
-            definition.AllowedValues,
-            SecretSuffix: definition.IsSecretSuffixVisible && storedSecret is not null
-                ? SecretSuffixOf(definition.Name, storedSecret)
-                : null);
+            definition.AllowedValues)
+        {
+            // 开启尾号的定义不允许用户层（定义阶段已校验），尾号只来自租户层或进程级的值
+            SecretSuffix = definition.IsSecretSuffixVisible && tenantValue is not null
+                ? SecretSuffixOf(definition.Name, tenantValue)
+                : null
+        };
     }
 
     private string? SecretSuffixOf(string name, string storedValue)

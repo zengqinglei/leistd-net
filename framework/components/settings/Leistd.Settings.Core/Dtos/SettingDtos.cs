@@ -23,8 +23,6 @@ namespace Leistd.Settings.Dtos;
 /// <param name="AllowedValues">候选值；不限时为 <see langword="null"/>。</param>
 /// <param name="CanManage">调用方能否写入租户层（宿主上下文下为进程级）的值，由 HTTP 端点按授权策略计算；
 /// 直接调用 <see cref="Management.ISettingManagementService"/> 时恒为 <see langword="false"/>。</param>
-/// <param name="SecretSuffix">机密值解密后的尾 4 位，只取可写的那一层；定义未开启 <see cref="Definitions.ISettingDefinition.IsSecretSuffixVisible"/>、
-/// 该层没有值、明文不足 12 个字符或解不开时为 <see langword="null"/>。</param>
 public record SettingOutputDto(
     string Name,
     string DisplayName,
@@ -42,8 +40,13 @@ public record SettingOutputDto(
     bool IsSecret = false,
     bool HasSecretValue = false,
     IReadOnlyList<string>? AllowedValues = null,
-    bool CanManage = false,
-    string? SecretSuffix = null);
+    bool CanManage = false)
+{
+    /// <summary>机密值解密后的尾 4 位，取租户层（宿主上下文下为进程级）的值。</summary>
+    /// <remarks>定义未开启 <see cref="Definitions.ISettingDefinition.IsSecretSuffixVisible"/>、该层没有值、明文不足 12 个字符或解不开时为
+    /// <see langword="null"/>。放在记录体内而不是主构造参数，保留原有构造与解构签名。</remarks>
+    public string? SecretSuffix { get; init; }
+}
 
 /// <summary>写入一项设置。</summary>
 /// <param name="Name">设置名称。</param>

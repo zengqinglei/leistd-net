@@ -43,17 +43,21 @@ public sealed class SettingDefinitionManager(IEnumerable<ISettingDefinitionProvi
         }
     }
 
-    // 尾号从解密后的明文截取，只对机密设置有意义；非机密设置的值本就整值下发
+    // 尾号从解密后的明文截取，只对机密设置有意义（非机密设置的值本就整值下发）；
+    // 允许用户层的定义会让个人页与系统页各有一层，尾号取不准是哪一层，也会把组织层的尾号发给只能改个人值的人
     private static void ValidateSecretSuffix(IReadOnlyList<ISettingDefinition> definitions)
     {
         var invalid = definitions
-            .Where(definition => definition.IsSecretSuffixVisible && !definition.IsEncrypted)
-            .Select(definition => $"'{definition.Name}'")
+            .Where(definition => definition.IsSecretSuffixVisible)
+            .Select(definition => !definition.IsEncrypted ? $"'{definition.Name}' is not encrypted"
+                : definition.Scopes.HasFlag(SettingScopes.User) ? $"'{definition.Name}' allows the user scope"
+                : null)
+            .OfType<string>()
             .ToList();
         if (invalid.Count > 0)
         {
             throw new InvalidOperationException(
-                "Only encrypted settings can expose a secret suffix: " + string.Join(", ", invalid) + ".");
+                "A secret suffix requires an encrypted setting without the user scope: " + string.Join(", ", invalid) + ".");
         }
     }
 
