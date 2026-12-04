@@ -12,6 +12,6 @@ public sealed class StepUpOptions
     /// <summary>多因素认证在此时长内算作新鲜；默认 15 分钟。</summary>
     public TimeSpan MaxAge { get; set; } = TimeSpan.FromMinutes(15);
 
-    /// <summary>为 false 时标注的端点一律放行；默认 true。</summary>
+    /// <summary>为 false 时 <c>RequireFactor=false</c> 的端点只要求已登录；<c>RequireFactor=true</c> 的端点不受影响。默认 true。</summary>
     public bool Enabled { get; set; } = true;
 }

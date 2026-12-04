@@ -22,7 +22,8 @@ internal sealed class StepUpAuthorizationHandler(
     {
         if (context.User.Identity?.IsAuthenticated != true) return;
         var policy = await policies.GetAsync();
-        if (!policy.Enabled)
+        // 开关只管「敏感管理操作要求近期验证」；要求第二因子的端点（资金类）不随它关闭
+        if (!policy.Enabled && !requirement.RequireFactor)
         {
             context.Succeed(requirement);
             return;
