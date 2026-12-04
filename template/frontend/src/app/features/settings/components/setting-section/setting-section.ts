@@ -1284,7 +1284,7 @@ export class SettingSection {
         return;
       }
 
-      await firstValueFrom(this.settingService.runTest(test.endpoint, body ?? null));
+      await firstValueFrom(test.run(this.settingService, body ?? null));
       toast.success(this.text(`${test.texts}.passed`), {
         description: this.text(`${test.texts}.passedDescription`, body),
       });

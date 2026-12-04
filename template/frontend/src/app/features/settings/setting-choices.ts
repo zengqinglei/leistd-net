@@ -1,4 +1,5 @@
 import { inject, InjectionToken, InputSignal, Signal, Type } from '@angular/core';
+import { Observable } from 'rxjs';
 
 import {
   AccountPreferencesService,
@@ -8,11 +9,15 @@ import {
 import { LANG_OPTIONS, SUPPORTED_LANGS } from '../../core/services/language-service';
 //#endif
 import { THEME_MODES } from '../../core/services/theme-service';
+import { SettingService } from '../../core/settings/setting-service';
 import { SETTINGS } from '../../core/settings/setting.constants';
 import { SettingOutputDto } from '../../core/settings/setting.dto';
 import { AccountPreferenceField } from '../../shared/dtos/account-preferences.dto';
 //#if (Email)
-import { EmailTest } from './components/setting-section/widgets/email-test/email-test';
+import {
+  EmailTest,
+  EmailTestTarget,
+} from './components/setting-section/widgets/email-test/email-test';
 //#endif
 
 /*
@@ -82,6 +87,8 @@ export const SETTING_SECTIONS: readonly SettingSectionDeclaration[] = [
   },
   {
     key: 'twoFactor',
+    // 条件块裁掉后数组变短，prettier 会要求并成一行：固定多行写法，两种生成形态都成立
+    // prettier-ignore
     members: [
       SETTINGS.security.requireTwoFactor,
       //#if (Email)
@@ -189,8 +196,11 @@ export const SETTING_CONFIRMATIONS: Readonly<Partial<Record<string, SettingConfi
 export interface SettingTest {
   /** 被测设置名。 */
   setting: string;
-  /** 测试端点（POST），通过时无正文，不通过时以 422 返回原因码。 */
-  endpoint: string;
+  /**
+   * 发起测试：调用 {@link SettingService} 上对应的方法（请求地址写成字面量，端点与 Mock 的对应关系可以静态核对）。
+   * 通过时无正文，不通过时以 422 返回原因码；`target` 是弹窗给出的测试对象，没有弹窗时为 `null`。
+   */
+  run: (settings: SettingService, target: object | null) => Observable<void>;
   /** 图标：探测连接用 `lucidePlugZap`，真实发送用 `lucideSend`。 */
   icon: 'lucidePlugZap' | 'lucideSend';
   /** 词条前缀：`.action` 写测什么（提示与可访问名），`.passed`、`.passedDescription`、`.failed` 用于结果提示。 */
@@ -206,7 +216,7 @@ export const SETTING_TESTS: Readonly<Partial<Record<string, SettingTest>>> = {
   //#if (Email)
   smtp: {
     setting: SETTINGS.email.smtpHost,
-    endpoint: '/api/v1/settings/email/test',
+    run: (settings, target) => settings.sendTestEmail(target as EmailTestTarget),
     icon: 'lucideSend',
     texts: 'settings.emailTest',
     failures: {
@@ -220,7 +230,7 @@ export const SETTING_TESTS: Readonly<Partial<Record<string, SettingTest>>> = {
   //#endif
   telemetryExport: {
     setting: SETTINGS.telemetry.exportEndpoint,
-    endpoint: '/api/v1/settings/telemetry/test',
+    run: (settings) => settings.testTelemetryExport(),
     icon: 'lucidePlugZap',
     texts: 'settings.telemetryTest',
     failures: {

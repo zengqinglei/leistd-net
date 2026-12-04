@@ -3012,7 +3012,7 @@ describe('SettingSection sections, secrets and tests', () => {
 
   const telemetryTest = {
     setting: 'Telemetry.Export.Endpoint',
-    endpoint: '/api/v1/settings/telemetry/test',
+    run: (settings: SettingService) => settings.testTelemetryExport(),
     icon: 'lucidePlugZap',
     texts: 'settings.telemetryTest',
     failures: {
@@ -3046,7 +3046,8 @@ describe('SettingSection sections, secrets and tests', () => {
         //#if (Email)
         smtp: {
           setting: 'Email.SmtpHost',
-          endpoint: '/api/v1/settings/email/test',
+          run: (settings: SettingService, target: object | null) =>
+            settings.sendTestEmail(target as { to: string }),
           icon: 'lucideSend',
           texts: 'settings.emailTest',
           failures: {},
@@ -3357,7 +3358,7 @@ describe('SettingSection sections, secrets and tests', () => {
     ],
   ])('explains %s and keeps the failure until it is closed', async (code, reason) => {
     const { host } = await render([exportSwitch('true'), endpoint()]);
-    vi.spyOn(TestBed.inject(SettingService), 'runTest').mockReturnValue(
+    vi.spyOn(TestBed.inject(SettingService), 'testTelemetryExport').mockReturnValue(
       throwError(() => rejected(code)),
     );
 
@@ -3376,7 +3377,7 @@ describe('SettingSection sections, secrets and tests', () => {
   // 同组的保存失败了：测到的会是旧配置，不测，提示先修正
   it('does not test while a save in the group has failed', async () => {
     const { fixture, http, host } = await render([exportSwitch('true'), endpoint()]);
-    const probe = vi.spyOn(TestBed.inject(SettingService), 'runTest');
+    const probe = vi.spyOn(TestBed.inject(SettingService), 'testTelemetryExport');
     await edit(fixture, 'Telemetry.Export.Endpoint', 'http://new-collector:4318');
 
     byTestId(host, 'setting-section-test')!.click();

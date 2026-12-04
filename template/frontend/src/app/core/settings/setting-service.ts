@@ -70,12 +70,19 @@ export class SettingService {
   }
 
   /**
-   * 运行设置页的一项测试（端点见设置页声明表 `SETTING_TESTS`）：用当前生效的值调用对方。通过时无正文；
-   * 不通过时以 422 返回原因码。纯探测不留记录，有外部副作用的（真实发信）记操作记录。
+   * 用当前生效的地址与认证头向遥测导出端点发一次空导出（宿主）。通过时无正文，不通过时以 422 返回原因码；
+   * 纯探测，不留记录。
    */
-  runTest(endpoint: string, body: unknown = null): Observable<void> {
-    return this.http.post<void>(endpoint, body);
+  testTelemetryExport(): Observable<void> {
+    return this.http.post<void>(`${this.baseUrl}/telemetry/test`, null);
   }
+  //#if (Email)
+
+  /** 用当前生效的发信参数发一封测试邮件（宿主）。不通过时以 422 返回原因码；真实发信，记操作记录。 */
+  sendTestEmail(input: { to: string }): Observable<void> {
+    return this.http.post<void>(`${this.baseUrl}/email/test`, input);
+  }
+  //#endif
   //#if (ExternalLogin)
 
   /** 外部登录各提供方在本实例上的生效状态（宿主）。 */

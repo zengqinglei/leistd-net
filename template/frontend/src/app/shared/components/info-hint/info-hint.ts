@@ -42,11 +42,11 @@ export class InfoHint {
   protected onStateChanged(state: 'open' | 'closed'): void {
     this.open.set(state === 'open');
     if (state === 'open') {
-      // 鼠标点按前悬停已经弹出了 Tooltip，禁用只挡住之后的弹出：按 Tooltip 自己的“指针离开”收起它
-      // （Brain 没有公开的收起方法）
-      this.trigger().nativeElement.dispatchEvent(
-        new PointerEvent('pointerleave', { pointerType: 'mouse' }),
-      );
+      // 打开前 Tooltip 可能已经弹出（鼠标悬停，或点按让按钮带上 focus-visible），禁用只挡住之后的弹出。
+      // Brain 没有公开的收起方法：按 Tooltip 自己监听的“指针离开”与“失焦”收起它，焦点实际不动
+      const trigger = this.trigger().nativeElement;
+      trigger.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
+      trigger.dispatchEvent(new FocusEvent('blur'));
     }
   }
 }
