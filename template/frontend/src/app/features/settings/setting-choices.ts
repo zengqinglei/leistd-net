@@ -142,6 +142,8 @@ export const SETTING_SECTIONS: readonly SettingSectionDeclaration[] = [
  * 数值设置的单位与零值含义（词条键），显示在输入框尾部的附加块里，读屏经控件的描述读到。附加块等宽，
  * 长文案在块内折行。
  */
+// 条件块全部裁掉时对象为空，prettier 会要求并成 `{}`：固定写法，各生成形态都成立
+// prettier-ignore
 export const SETTING_UNITS: Readonly<Partial<Record<string, string>>> = {
   //#if (LocalIdentity)
   [SETTINGS.registration.captchaExpiryMinutes]: 'settings.units.minutes',
