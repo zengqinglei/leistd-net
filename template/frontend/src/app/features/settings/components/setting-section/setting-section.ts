@@ -1116,6 +1116,8 @@ export class SettingSection {
     // 恢复默认与即选即存的控件（开关、下拉、专用控件）没有留给本人再提交的输入：取消或被拒时退回已读的值，
     // 恢复入口与下级的显隐随之复原。文本框保留输入，改了再提交
     const revertOnFailure = value === null || !this.isTextInput(setting);
+    // 写入已被服务端接受：之后重取快照失败时库里已是新值，不能把控件拨回旧值
+    let written = false;
     const generation = (this.writeGenerations.get(key) ?? 0) + 1;
     this.writeGenerations.set(key, generation);
     const isLatest = () => this.writeGenerations.get(key) === generation;
@@ -1158,6 +1160,7 @@ export class SettingSection {
             return;
           }
 
+          written = true;
           this.dropDraft(key, value, isLatest);
           await this.publishRowState(key, generation, startedAt, { status: 'saved' });
           return;
@@ -1180,6 +1183,7 @@ export class SettingSection {
           }
           return;
         }
+        written = true;
         //#if (ExternalLogin)
         // 写入已生效就重取状态，不等快照：快照刷新失败不影响本实例的方案目录已经变了
         if (setting.group === EXTERNAL_LOGIN_GROUP) {
@@ -1215,7 +1219,7 @@ export class SettingSection {
           message === null ? null : { status: 'error', message },
           { errors, value: value ?? '' },
         );
-        if (revertOnFailure) {
+        if (revertOnFailure && !written) {
           this.dropDraft(key, value, isLatest);
         }
       }

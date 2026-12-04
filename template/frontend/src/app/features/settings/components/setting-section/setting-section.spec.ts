@@ -3625,6 +3625,34 @@ describe('SettingSection sections, secrets and tests', () => {
     });
   });
 
+  // PUT 已成功、重取快照失败：库里已是新值，开关不能退回旧值
+  it('keeps a switch on its saved value when the refresh after the save fails', async () => {
+    const { fixture, http, host } = await render([
+      operations({
+        name: 'Logging.SwitchProbe',
+        displayName: 'Logging.SwitchProbe',
+        isBoolean: true,
+        tenantValue: 'false',
+        defaultValue: 'false',
+      }),
+    ]);
+    const toggle = () =>
+      host.querySelector<HTMLElement>(
+        '[data-testid="setting-switch-Logging.SwitchProbe"] [role="switch"]',
+      )!;
+
+    toggle().click();
+    await fixture.whenStable();
+    http.expectOne(settingWrite).flush(null);
+    await vi.waitFor(() =>
+      http.expectOne('/api/v1/settings').flush('boom', { status: 500, statusText: 'Server Error' }),
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
+  });
+
   // 带下级的一级设置不给恢复默认；个人页写“跟随组织（值）”，开关写开或关
   it('labels the account restore by the organization value and skips switches with children', async () => {
     const account = await render(
