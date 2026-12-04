@@ -3647,8 +3647,13 @@ describe('SettingSection sections, secrets and tests', () => {
     await vi.waitFor(() =>
       http.expectOne('/api/v1/settings').flush('boom', { status: 500, statusText: 'Server Error' }),
     );
-    await fixture.whenStable();
-    fixture.detectChanges();
+    // 等失败处理走完（行内报错出现）再看开关，否则读到的是失败处理之前的乐观值
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(
+        host.querySelector('[data-setting-name="Logging.SwitchProbe"] hlm-field-error'),
+      ).not.toBeNull();
+    });
 
     expect(toggle().getAttribute('aria-checked')).toBe('true');
   });
