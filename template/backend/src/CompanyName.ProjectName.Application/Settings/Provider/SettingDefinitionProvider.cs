@@ -266,7 +266,10 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
         // 服务连接是进程级的：一个进程只有一个工作负载身份。ClientId 与地址的默认值取部署基线；
         // 密钥是机密设置，没有默认值，未设置时用部署配置里的密钥。地址的写法由 ServiceConnectionSettingValidator 把关
         AddServiceConnection(context, SettingConstant.ServiceConnections.ClientId, "Machine client ID");
-        AddServiceConnection(context, SettingConstant.ServiceConnections.ClientSecret, "Machine client secret").IsEncrypted = true;
+        // 机器客户端密钥由 Identity 生成、熵足够高，设置页下发尾 4 位供管理员核对配的是哪一把
+        AddServiceConnection(context, SettingConstant.ServiceConnections.ClientSecret, "Machine client secret")
+            .WithSecretSuffix()
+            .IsEncrypted = true;
         AddServiceConnection(context, SettingConstant.ServiceConnections.IdentityBaseAddress, "Identity address");
 
 #endif

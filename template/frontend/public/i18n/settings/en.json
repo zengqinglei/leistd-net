@@ -119,7 +119,7 @@
   },
   "settingHints": {
     //#if (RemoteTokenAuth)
-    "serviceClientSecret": "Write-only: the saved value is never shown. When not set, the secret from the deployment configuration is used.",
+    "serviceClientSecret": "Write-only; only the last 4 characters are shown. When not set, the secret from the deployment configuration is used.",
     "identityBaseAddress": "Base address of Identity for machine calls, such as https://identity.example.com/. Clients created after saving use it.",
     //#endif
     "telemetryExportEnabled": "Sends logs, metrics and traces over OTLP to a collector or observability platform.",

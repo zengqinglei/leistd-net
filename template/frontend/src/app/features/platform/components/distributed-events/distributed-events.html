@@ -90,9 +90,15 @@
       <!-- 内容视图用 Tabs 默认变体，满宽等分。异常计数取自单独的状态请求，一组都显示或都不显示：
        首屏未到时计数位是一位宽的小转圈，刷新时保留旧值（frontend-lists.md §3） -->
       <hlm-tabs [tab]="view()" (tabActivated)="setView($event)">
-        <hlm-tabs-list class="w-full" [attr.aria-label]="t('distributedEvents.views')">
-          <button class="text-xs sm:text-sm" hlmTabsTrigger="outbox">
-            {{ t('distributedEvents.view.outbox') }}
+        <hlm-tabs-list
+          class="w-full group-data-horizontal/tabs:h-auto"
+          [attr.aria-label]="t('distributedEvents.views')"
+        >
+          <button
+            class="h-auto min-w-0 flex-wrap self-stretch px-2 text-xs whitespace-normal sm:px-3 sm:text-sm"
+            hlmTabsTrigger="outbox"
+          >
+            <span class="min-w-0 wrap-anywhere">{{ t('distributedEvents.view.outbox') }}</span>
             @if (status(); as snapshot) {
               <span
                 hlmBadge
@@ -113,8 +119,11 @@
               </span>
             }
           </button>
-          <button class="text-xs sm:text-sm" hlmTabsTrigger="inbox">
-            {{ t('distributedEvents.view.inbox') }}
+          <button
+            class="h-auto min-w-0 flex-wrap self-stretch px-2 text-xs whitespace-normal sm:px-3 sm:text-sm"
+            hlmTabsTrigger="inbox"
+          >
+            <span class="min-w-0 wrap-anywhere">{{ t('distributedEvents.view.inbox') }}</span>
             @if (status(); as snapshot) {
               <span
                 hlmBadge
@@ -136,8 +145,13 @@
             }
           </button>
           @if (isHost()) {
-            <button class="text-xs sm:text-sm" hlmTabsTrigger="rejections">
-              {{ t('distributedEvents.view.rejections') }}
+            <button
+              class="h-auto min-w-0 flex-wrap self-stretch px-2 text-xs whitespace-normal sm:px-3 sm:text-sm"
+              hlmTabsTrigger="rejections"
+            >
+              <span class="min-w-0 wrap-anywhere">{{
+                t('distributedEvents.view.rejections')
+              }}</span>
               @if (status(); as snapshot) {
                 <span
                   hlmBadge
@@ -161,8 +175,11 @@
               }
             </button>
           }
-          <button class="text-xs sm:text-sm" hlmTabsTrigger="catalog">
-            {{ t('distributedEvents.view.catalog') }}
+          <button
+            class="h-auto min-w-0 flex-wrap self-stretch px-2 text-xs whitespace-normal sm:px-3 sm:text-sm"
+            hlmTabsTrigger="catalog"
+          >
+            <span class="min-w-0 wrap-anywhere">{{ t('distributedEvents.view.catalog') }}</span>
           </button>
         </hlm-tabs-list>
       </hlm-tabs>

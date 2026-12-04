@@ -95,7 +95,7 @@ function serviceConnectionSetting(
     allowsTenantScope: false,
     allowsUserScope: false,
     allowsHostScope: true,
-    ...(isSecret ? { isSecret: true } : {}),
+    ...(isSecret ? { isSecret: true, secretSuffix: true } : {}),
   };
 }
 

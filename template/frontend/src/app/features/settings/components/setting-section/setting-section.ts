@@ -1550,7 +1550,7 @@ const ENGLISH: Record<string, string> = {
     'Authentication headers for the collector or platform, written as key1=value1,key2=value2. Write-only: the saved value is never shown.',
   //#if (RemoteTokenAuth)
   'settings.settingHints.serviceClientSecret':
-    'Write-only: the saved value is never shown. When not set, the secret from the deployment configuration is used.',
+    'Write-only; only the last 4 characters are shown. When not set, the secret from the deployment configuration is used.',
   'settings.settingHints.identityBaseAddress':
     'Base address of Identity for machine calls, such as https://identity.example.com/. Clients created after saving use it.',
   //#endif

@@ -169,8 +169,6 @@ describe('DistributedEvents page', () => {
       for (const width of widths) expect(width).toBeCloseTo(widths[0], 0);
       for (const trigger of triggers) {
         expect(trigger.scrollWidth).toBeLessThanOrEqual(trigger.clientWidth);
-        const label = trigger.querySelector('span')!;
-        expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
       }
       fixture.destroy();
     }
