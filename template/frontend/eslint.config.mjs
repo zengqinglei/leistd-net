@@ -325,8 +325,17 @@ const iconButtonTooltipExceptions = [
             input.name === 'name' && /lucideEye/.test(input.value?.source ?? ''),
         ),
     ),
-  // 行展开箭头：模板里绑定了 [attr.aria-expanded]
-  (/** @type {any} */ node) => hasAttribute(node, 'aria-expanded'),
+  // 行展开箭头：绑定了 [attr.aria-expanded] 且图标是 lucideChevron…；菜单、浮层等其他展开入口仍要 Tooltip
+  (/** @type {any} */ node) =>
+    hasAttribute(node, 'aria-expanded') &&
+    descendants(node).some(
+      (/** @type {any} */ child) =>
+        child.name === 'ng-icon' &&
+        (child.attributes ?? []).some(
+          (/** @type {any} */ attribute) =>
+            attribute.name === 'name' && /^lucideChevron/.test(attribute.value ?? ''),
+        ),
+    ),
 ];
 
 /** 静态属性或绑定（`[x]`、`[attr.x]`）里有名为 `name` 的项。 */

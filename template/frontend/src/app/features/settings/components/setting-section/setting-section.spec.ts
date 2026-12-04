@@ -3571,6 +3571,60 @@ describe('SettingSection sections, secrets and tests', () => {
     await fixture.whenStable();
   });
 
+  // 恢复与即选即存没有留给本人再提交的输入：被拒后退回已读的值，恢复入口回来，错误照常报在该行
+  it('brings back the stored value and the restore entry when restoring is rejected', async () => {
+    const { fixture, http, host } = await render([
+      operations({
+        name: 'Logging.Departed',
+        displayName: 'Logging.Departed',
+        tenantValue: '8',
+        defaultValue: '5',
+      }),
+    ]);
+
+    restoreButton(host, 'Logging.Departed')!.click();
+    await fixture.whenStable();
+    http
+      .expectOne(settingWrite)
+      .flush({ title: 'Rejected' }, { status: 400, statusText: 'Bad Request' });
+
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(restoreButton(host, 'Logging.Departed')).not.toBeNull();
+    });
+    expect((byTestId(host, 'setting-input-Logging.Departed') as HTMLInputElement).value).toBe('8');
+    expect(
+      host.querySelector('[data-setting-name="Logging.Departed"] hlm-field-error'),
+    ).not.toBeNull();
+  });
+
+  it('puts a switch back when its write is rejected', async () => {
+    const { fixture, http, host } = await render([
+      operations({
+        name: 'Logging.SwitchProbe',
+        displayName: 'Logging.SwitchProbe',
+        isBoolean: true,
+        tenantValue: 'false',
+        defaultValue: 'false',
+      }),
+    ]);
+    const toggle = () =>
+      host.querySelector<HTMLElement>(
+        '[data-testid="setting-switch-Logging.SwitchProbe"] [role="switch"]',
+      )!;
+
+    toggle().click();
+    await fixture.whenStable();
+    http
+      .expectOne(settingWrite)
+      .flush({ title: 'Rejected' }, { status: 400, statusText: 'Bad Request' });
+
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(toggle().getAttribute('aria-checked')).toBe('false');
+    });
+  });
+
   // 带下级的一级设置不给恢复默认；个人页写“跟随组织（值）”，开关写开或关
   it('labels the account restore by the organization value and skips switches with children', async () => {
     const account = await render(

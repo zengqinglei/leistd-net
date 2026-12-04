@@ -1113,6 +1113,9 @@ export class SettingSection {
     // 再次操作就再排一次写入，以最后一次为准。表单里的值即最新意图：前一次写入刷新的快照不会把控件拨回旧值。
     this.setDraft(key, value ?? '');
     this.clearServerErrors(key);
+    // 恢复默认与即选即存的控件（开关、下拉、专用控件）没有留给本人再提交的输入：取消或被拒时退回已读的值，
+    // 恢复入口与下级的显隐随之复原。文本框保留输入，改了再提交
+    const revertOnFailure = value === null || !this.isTextInput(setting);
     const generation = (this.writeGenerations.get(key) ?? 0) + 1;
     this.writeGenerations.set(key, generation);
     const isLatest = () => this.writeGenerations.get(key) === generation;
@@ -1168,9 +1171,12 @@ export class SettingSection {
           { defaultValue: false },
         );
         if (!sent) {
-          // 取消不是失败：行回到常态，输入留在控件里，可以再提交
+          // 取消不是失败：行回到常态，文本框的输入留在控件里，可以再提交
           if (isLatest()) {
             this.clearRowState(key);
+          }
+          if (revertOnFailure) {
+            this.dropDraft(key, value, isLatest);
           }
           return;
         }
@@ -1209,8 +1215,21 @@ export class SettingSection {
           message === null ? null : { status: 'error', message },
           { errors, value: value ?? '' },
         );
+        if (revertOnFailure) {
+          this.dropDraft(key, value, isLatest);
+        }
       }
     });
+  }
+
+  /** 普通文本框（含数字）：输入要本人提交，失败后留在框里再改。 */
+  private isTextInput(setting: SettingOutputDto): boolean {
+    return (
+      !this.isBoolean(setting) &&
+      !this.isTimeZone(setting) &&
+      !this.choicesOf(setting) &&
+      !this.customControlOf(setting)
+    );
   }
 
   /**

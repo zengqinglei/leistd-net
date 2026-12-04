@@ -702,6 +702,8 @@ export class DistributedEvents {
       .subscribe({
         next: (result) => {
           toast.success(this.t('distributedEvents.testSent', { id: result.eventId }));
+          // 从别的视图跳回发件箱时，视图切换本身会重取状态，这里不再多发一次
+          const switchesView = this.view() !== 'outbox';
           this.cutoff.set(new Date().toISOString());
           // 即使已在发件箱也清掉时间范围与其余筛选，保证刚创建的事件能被列出。
           this.update({
@@ -718,7 +720,9 @@ export class DistributedEvents {
             direction: null,
           });
           this.refresh.next();
-          this.statusRefresh.next();
+          if (!switchesView) {
+            this.statusRefresh.next();
+          }
         },
         error: (error: unknown) => toast.error(applicationErrorMessage(error)),
       });
