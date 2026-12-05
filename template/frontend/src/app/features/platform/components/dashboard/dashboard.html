@@ -276,7 +276,9 @@
             data-testid="dashboard-attention"
           >
             @if (attention().length) {
-              <span statPanelAction hlmBadge variant="warning">{{ attention().length }}</span>
+              <span statPanelAction hlmBadge variant="warning" class="min-w-5 px-1 tabular-nums">{{
+                attention().length
+              }}</span>
             }
             <ul class="flex flex-col p-2">
               @for (item of attention(); track item.id) {
@@ -299,9 +301,12 @@
                         [hlmTooltip]="t(attentionKeys[item.id].title)"
                         >{{ t(attentionKeys[item.id].title) }}</span
                       >
-                      <span hlmBadge variant="secondary" class="shrink-0 tabular-nums">{{
-                        item.count | appNumber: 'integer' : displayLocale()
-                      }}</span>
+                      <span
+                        hlmBadge
+                        variant="secondary"
+                        class="min-w-5 shrink-0 px-1 tabular-nums"
+                        >{{ item.count | appNumber: 'integer' : displayLocale() }}</span
+                      >
                     </div>
                     <span class="text-muted-foreground text-xs">{{
                       t(attentionKeys[item.id].hint)

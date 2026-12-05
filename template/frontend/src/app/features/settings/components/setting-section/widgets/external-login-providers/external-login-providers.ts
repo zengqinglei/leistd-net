@@ -109,6 +109,12 @@ interface ProviderState {
   callbackUrl: string;
 }
 
+/** 行名后的状态：`warning` 为真时用警示色（缺了要补），否则是灰字说明。 */
+export interface SettingRowStatus {
+  text: string;
+  warning: boolean;
+}
+
 /** 一个渠道节：开关在标题行，其余设置行由设置区块的行模板渲染，状态在取到之前为 `null`。 */
 interface ProviderCard {
   /** 状态端点的提供方标识（小写），也作分区的稳定键。 */
@@ -120,9 +126,10 @@ interface ProviderCard {
   status: ProviderState | null;
 }
 
-/** 设置区块的行模板上下文：分区只决定放在哪，行的控件、校验与写入都留在设置区块。 */
+/** 设置区块的行模板上下文：分区只决定放在哪、名称后写什么状态，行的控件、校验与写入都留在设置区块。 */
 export interface SettingRowContext {
   $implicit: SettingOutputDto;
+  status?: SettingRowStatus;
 }
 
 /** 设置区块的一级控件模板上下文：控件经 `aria-labelledby` 以节名为名，确认弹窗里也写节名。 */
@@ -134,7 +141,7 @@ export interface SettingLeadContext {
 
 /**
  * 「外部登录」分组：每个提供方一节，与其他分组的节同一套标题行（节名、生效徽章、开关）。开关关着时只剩标题行；
- * 开着时节内是凭据设置行、缺什么的说明与要登记到提供方的回调地址。
+ * 开着时节内是凭据设置行与要登记到提供方的回调地址，每个凭据是否已配置写在它的名称后面。
  *
  * 状态整组取一次，本组设置保存或恢复默认后重取。机密不回显，密钥来自部署配置时设置行看不出已配置，
  * 所以由状态端点给出。状态反映响应本次请求的实例，其他实例经刷新周期（约 30 秒）各自跟上。
@@ -249,6 +256,30 @@ export class ExternalLoginProviders {
   protected isCopied(card: ProviderCard): boolean {
     return this.clipboard.copied() && this.copiedProvider() === card.key;
   }
+
+  /**
+   * 凭据行名后的状态：没配置时警示「未配置」；设置里没填、却已配置，是部署配置提供的（机密行此时显示
+   * 「未设置」，不说明会被当成没配）；设置里填了就不写。状态未取到或不是凭据行时没有。
+   */
+  protected rowStatusOf(
+    card: ProviderCard,
+    setting: SettingOutputDto,
+  ): { key: string; warning: boolean } | undefined {
+    const status = card.status;
+    const field = PROVIDER_SETTING_NAME.exec(setting.name)?.[2];
+    if (!status || (field !== 'ClientId' && field !== 'ClientSecret')) {
+      return undefined;
+    }
+
+    const configured = field === 'ClientId' ? status.hasClientId : status.hasClientSecret;
+    if (!configured) {
+      return { key: 'settings.externalLoginProviders.notConfigured', warning: true };
+    }
+    const stored = setting.isSecret ? setting.hasSecretValue === true : !!setting.tenantValue;
+    return stored
+      ? undefined
+      : { key: 'settings.externalLoginProviders.fromDeployment', warning: false };
+  }
 }
 
 function stateOf(status: ExternalLoginProviderStatusOutputDto): ProviderState {
@@ -261,23 +292,16 @@ function stateOf(status: ExternalLoginProviderStatusOutputDto): ProviderState {
   };
 }
 
-/** 状态说明：开着却没生效时说出缺什么；凭据齐全仍未生效、或已关闭仍在提供，是本实例还没刷新到。 */
+/**
+ * 状态说明：凭据齐全仍未生效、或已关闭仍在提供，是本实例还没刷新到。缺凭据不在这里说，写在各凭据行名后面。
+ */
 function hintOf({
   enabled,
   active,
   hasClientId,
   hasClientSecret,
 }: ExternalLoginProviderStatusOutputDto): string {
-  if (enabled && !active) {
-    if (!hasClientId && !hasClientSecret) {
-      return 'settings.externalLoginProviders.missingBoth';
-    }
-    if (!hasClientId) {
-      return 'settings.externalLoginProviders.missingClientId';
-    }
-    if (!hasClientSecret) {
-      return 'settings.externalLoginProviders.missingClientSecret';
-    }
+  if (enabled && !active && hasClientId && hasClientSecret) {
     return 'settings.externalLoginProviders.pending';
   }
 
@@ -296,16 +320,8 @@ const ENGLISH: Record<string, string> = {
   'settings.externalLoginProviders.active': 'Active',
   'settings.externalLoginProviders.inactive': 'Not active',
   'settings.externalLoginProviders.off': 'Off',
-  'settings.externalLoginProviders.clientId': 'Client ID',
-  'settings.externalLoginProviders.clientSecret': 'Client secret',
-  'settings.externalLoginProviders.configured': 'Set',
-  'settings.externalLoginProviders.notConfigured': 'Not set',
-  'settings.externalLoginProviders.missingClientId':
-    'Enabled but not active: the client ID is missing.',
-  'settings.externalLoginProviders.missingClientSecret':
-    'Enabled but not active: the client secret is missing.',
-  'settings.externalLoginProviders.missingBoth':
-    'Enabled but not active: the client ID and client secret are missing.',
+  'settings.externalLoginProviders.notConfigured': 'Not configured',
+  'settings.externalLoginProviders.fromDeployment': 'Provided by deployment configuration',
   'settings.externalLoginProviders.pending':
     'Enabled and configured, but this instance has not picked it up yet. Refresh in about 30 seconds.',
   'settings.externalLoginProviders.stopping':

@@ -61,14 +61,15 @@ internal static class OperationRecordQueries
 
     public static async Task<int> CountSucceededAsync(
         WebApplicationFactory<Program> host, HttpClient client, string action, string targetId, Guid? tenantId = null,
-        string? authorizationBasis = null)
+        string? authorizationBasis = null, string? targetName = null)
     {
 #if (IncludeOperationRecords)
         using var body = JsonDocument.Parse(await client.GetStringAsync(
             $"/api/v1/operation-records?offset=0&limit=50&actions={action}&outcome=succeeded"));
         return body.RootElement.GetProperty("items").EnumerateArray()
             .Count(item => item.GetProperty("targetId").GetString() == targetId
-                && (authorizationBasis is null || item.GetProperty("authorizationBasis").GetString() == authorizationBasis));
+                && (authorizationBasis is null || item.GetProperty("authorizationBasis").GetString() == authorizationBasis)
+                && (targetName is null || item.GetProperty("targetName").GetString() == targetName));
 #else
         await Task.CompletedTask;
         return host.Services.GetRequiredService<OperationRecordLogCapture>().Snapshot()
@@ -77,7 +78,8 @@ internal static class OperationRecordQueries
                 && OperationRecordLogCapture.Field(entry, "OperationTenantId") == tenantId?.ToString()
                 && OperationRecordLogCapture.Field(entry, "OperationOutcome") == "Succeeded"
                 && (authorizationBasis is null
-                    || OperationRecordLogCapture.Field(entry, "OperationAuthorizationBasis") == authorizationBasis));
+                    || OperationRecordLogCapture.Field(entry, "OperationAuthorizationBasis") == authorizationBasis)
+                && (targetName is null || OperationRecordLogCapture.Field(entry, "OperationTargetName") == targetName));
 #endif
     }
 }

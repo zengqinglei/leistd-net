@@ -270,7 +270,7 @@
      左边是名称（其后接说明图标、生效范围与写入状态），右边是控件；偏离回落值时控件左侧按需出现“恢复默认”。
      输入类控件在列表够宽时固定宽度、右端对齐，不够宽时落到标签下方；开关没有宽度，始终左右排。
      每项只有一个 Field，开关经 aria-describedby 显式关联描述。 -->
-  <ng-template #settingRow let-setting>
+  <ng-template #settingRow let-setting let-rowStatus="status">
     <!-- 语言与时区的继承来源：占位只写生效值，来源写在标签后面（见 inheritedSourceOf） -->
     @let sourceLabels =
       {
@@ -369,10 +369,33 @@
                     </span>
                   }
                 }
+              } @else if (rowStatus) {
+                <!-- 所在分区给的状态（如凭据是否已配置），与来源同一位置：灰字，需要处理时用警示色 -->
+                <span
+                  data-testid="setting-status"
+                  [class]="rowStatus.warning ? 'text-warning' : 'text-muted-foreground'"
+                  >{{ rowStatus.text }}</span
+                >
               } @else if (inheritedSourceOf(setting, scope(), sourceLabels); as source) {
                 <span class="text-muted-foreground" data-testid="setting-source">{{ source }}</span>
               }
             </hlm-field-description>
+          }
+          @if (!isBoolean(setting)) {
+            <!-- 窄列里输入框落到名称下方并占满整行：恢复默认改在名称行右端，不挤占输入框；宽列用控件左侧那一个。
+               回落值可能很长（地址、客户端标识）：限宽内折行写全，触屏点之前也看得到会回到哪个值 -->
+            @if (restoreLabelOf(setting, scope(), sourceLabels); as restoreLabel) {
+              <button
+                hlmBtn
+                type="button"
+                variant="link"
+                class="ms-auto h-auto max-w-1/2 min-w-0 p-0 text-end text-xs whitespace-normal wrap-anywhere pointer-coarse:h-auto pointer-coarse:min-h-11 @md/field-group:hidden"
+                [attr.data-testid]="'setting-restore-inline-' + setting.name"
+                (click)="restore(setting, scope())"
+              >
+                {{ restoreLabel }}
+              </button>
+            }
           }
         </div>
         <!-- 说明与单位以隐藏描述留在 Field 里，经 Field 自动关联到控件（开关显式关联）：读屏不打开图标也能读到 -->
@@ -398,13 +421,15 @@
         [class]="isBoolean(setting) ? 'self-center' : '@md/field-group:self-center'"
       >
         <div class="flex items-center justify-end gap-3">
-          <!-- 恢复默认：只在偏离回落值时出现，放在控件左侧、不预留位置，控件位置不变；文案写出回落值 -->
+          <!-- 恢复默认：只在偏离回落值时出现，放在控件左侧、不预留位置，控件位置不变；文案写出回落值，
+             限宽内折行写全。输入类控件在窄列里落到名称下方，这一个隐藏，改用名称行右端那一个 -->
           @if (restoreLabelOf(setting, scope(), sourceLabels); as restoreLabel) {
             <button
               hlmBtn
               type="button"
               variant="link"
-              class="h-auto shrink-0 p-0 text-xs pointer-coarse:min-h-11"
+              class="h-auto max-w-40 min-w-0 shrink-0 p-0 text-end text-xs whitespace-normal wrap-anywhere pointer-coarse:h-auto pointer-coarse:min-h-11"
+              [class]="isBoolean(setting) ? '' : 'hidden @md/field-group:inline-flex'"
               [attr.data-testid]="'setting-restore-' + setting.name"
               (click)="restore(setting, scope())"
             >
@@ -532,7 +557,7 @@
               hlmInputGroup
               class="bg-muted dark:bg-muted flex-1 @md/field-group:w-64 @md/field-group:flex-none"
               [attr.aria-labelledby]="setting.name + '-label'"
-              [attr.aria-describedby]="hintKeyOf(setting, scope()) ? hintIdOf(setting) : null"
+              [attr.aria-describedby]="switchDescribedByOf(setting, scope())"
               [attr.data-testid]="'setting-secret-' + setting.name"
             >
               <span

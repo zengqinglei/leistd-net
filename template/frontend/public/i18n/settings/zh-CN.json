@@ -1,9 +1,6 @@
 {
   "hintLabel": "说明：{{name}}",
-  "restore": {
-    "system": "恢复默认（{{value}}）",
-    "account": "跟随组织（{{value}}）"
-  },
+  "restore": "恢复默认（{{value}}）",
   "booleanValue": {
     "on": "开启",
     "off": "关闭"
@@ -196,13 +193,8 @@
     "active": "已生效",
     "inactive": "未生效",
     "off": "未启用",
-    "clientId": "Client ID",
-    "clientSecret": "Client Secret",
-    "configured": "已配置",
     "notConfigured": "未配置",
-    "missingClientId": "已启用但未生效：缺少 Client ID。",
-    "missingClientSecret": "已启用但未生效：缺少 Client Secret。",
-    "missingBoth": "已启用但未生效：缺少 Client ID 和 Client Secret。",
+    "fromDeployment": "部署配置已提供",
     "pending": "已启用且凭据齐全，本实例还没跟上，约 30 秒后刷新再看。",
     "stopping": "已关闭，本实例仍在提供，约 30 秒后刷新再看。",
     "callbackUrl": "回调地址",

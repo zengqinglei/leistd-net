@@ -106,8 +106,16 @@ describe('partitionExternalLoginSettings', () => {
 @Component({
   imports: [ExternalLoginProviders],
   template: `
-    <ng-template #row let-setting>
+    <ng-template #row let-setting let-status="status">
       <span data-testid="row">{{ setting.name }}</span>
+      @if (status) {
+        <span
+          data-testid="row-status"
+          [attr.data-row]="setting.name"
+          [attr.data-warning]="status.warning"
+          >{{ status.text }}</span
+        >
+      }
     </ng-template>
     <ng-template #lead let-setting let-labelledBy="labelledBy">
       <span data-testid="lead" [attr.aria-labelledby]="labelledBy">{{ setting.name }}</span>
@@ -259,7 +267,7 @@ describe('ExternalLoginProviders', () => {
     expect(stateOf('github')).toBe(text('off', 'Off'));
     expect(rowsOf('github')).toEqual([]);
     expect(callbackOf('github')).toBeNull();
-    expect(cardOf('github').querySelector('[data-testid="external-login-credentials"]')).toBeNull();
+    expect(cardOf('github').querySelector('[data-testid="row-status"]')).toBeNull();
   });
 
   // 新增的提供方前端没登记展示名时退回设置名里的原文，不能显示成空标题
@@ -284,7 +292,7 @@ describe('ExternalLoginProviders', () => {
     ).not.toBeNull();
     expect(cardOf('github').querySelector('hlm-spinner')).toBeNull();
     expect(stateOf('github')).toBeNull();
-    expect(cardOf('github').querySelector('[data-testid="external-login-credentials"]')).toBeNull();
+    expect(cardOf('github').querySelector('[data-testid="row-status"]')).toBeNull();
     expect(host().querySelector('[data-testid="external-login-status-error"]')).toBeNull();
   });
 
@@ -299,7 +307,7 @@ describe('ExternalLoginProviders', () => {
     expect(leadOf('google')).not.toBeNull();
     expect(stateOf('github')).toBeNull();
     expect(callbackOf('github')).toBeNull();
-    expect(cardOf('github').querySelector('[data-testid="external-login-credentials"]')).toBeNull();
+    expect(cardOf('github').querySelector('[data-testid="row-status"]')).toBeNull();
 
     getStatus.mockReturnValue(of({ providers: [provider()] }));
     host().querySelector<HTMLButtonElement>('[data-testid="external-login-status-retry"]')!.click();
@@ -337,16 +345,12 @@ describe('ExternalLoginProviders', () => {
     expect(callbackOf('github')).toBe('https://id.example.test/api/v1/external-auth/github/signin');
   });
 
-  it.each([
-    [{ hasClientId: true }, 'missingClientSecret', 'the client secret is missing'],
-    [{ hasClientSecret: true }, 'missingClientId', 'the client ID is missing'],
-    [{}, 'missingBoth', 'the client ID and client secret are missing'],
-  ])('says what is missing when enabled but not active (%o)', async (configured, key, english) => {
-    await render({ providers: [provider({ enabled: true, ...configured })] });
+  // 缺凭据不在节内另起说明，写在各凭据行名后面（见下方用例）
+  it('gives no section hint when enabled but missing credentials', async () => {
+    await render({ providers: [provider({ enabled: true, hasClientSecret: true })] });
 
     expect(stateOf('github')).toBe(text('inactive', 'Not active'));
-    expect(hintOf('github')).toContain(text(key, english));
-    expect(hintOf('google')).toBeNull();
+    expect(hintOf('github')).toBeNull();
   });
 
   // 凭据齐全仍未生效：本实例还没刷新到，不能说成缺东西
@@ -386,40 +390,56 @@ describe('ExternalLoginProviders', () => {
     expect(hintOf('github')).toBeNull();
   });
 
-  function credentialOf(name: string, field: 'client-id' | 'client-secret'): string | null {
-    return (
-      cardOf(name)
-        .querySelector(`[data-testid="external-login-${field}"] dd`)
-        ?.textContent?.trim() ?? null
+  /** 换成带两项凭据的分区：Client ID 的设置值与机密是否已在设置里填过由参数给出。 */
+  async function withCredentials(clientId: string | null, secretSet: boolean): Promise<void> {
+    fixture.componentInstance.providers.set(
+      partitionExternalLoginSettings([
+        setting('ExternalLogin.Github.Enabled'),
+        { ...setting('ExternalLogin.Github.ClientId'), tenantValue: clientId },
+        {
+          ...setting('ExternalLogin.Github.ClientSecret'),
+          isSecret: true,
+          hasSecretValue: secretSet,
+        },
+      ]).providers,
     );
+    await settle();
   }
 
-  // 机密设置不回显：密钥来自部署配置时机密行显示"未设置"，靠这一行看出凭据已配置
-  it('shows credentials from deployment as set', async () => {
-    await render({ providers: [provider({ hasClientSecret: true })] });
+  function rowStatusOf(name: string): { text: string; warning: string | null } | null {
+    const status = cardOf('github').querySelector<HTMLElement>(
+      `[data-testid="row-status"][data-row="ExternalLogin.Github.${name}"]`,
+    );
+    return status
+      ? { text: status.textContent?.trim() ?? '', warning: status.getAttribute('data-warning') }
+      : null;
+  }
 
-    expect(stateOf('github')).toBe(text('off', 'Off'));
-    // 按真实可见判定：只查文字的话，隐藏起来的一行也能通过
-    expect(
-      cardOf('github')
-        .querySelector<HTMLElement>('[data-testid="external-login-credentials"]')
-        ?.checkVisibility(),
-    ).toBe(true);
-    expect(credentialOf('github', 'client-id')).toBe(text('notConfigured', 'Not set'));
-    expect(credentialOf('github', 'client-secret')).toBe(text('configured', 'Set'));
-  });
+  const missing = { text: text('notConfigured', 'Not configured'), warning: 'true' };
+  const deployed = {
+    text: text('fromDeployment', 'Provided by deployment configuration'),
+    warning: 'false',
+  };
 
+  // 机密不回显：密钥来自部署配置时机密行显示"未设置"，行名后写明部署配置已提供，否则会被当成没配
   it.each([
-    [{ hasClientId: true, hasClientSecret: false }, 'configured', 'notConfigured'],
-    [{ hasClientId: false, hasClientSecret: true }, 'notConfigured', 'configured'],
-    [{ hasClientId: true, hasClientSecret: true }, 'configured', 'configured'],
-  ])('reports each credential on its own (%o)', async (flags, idKey, secretKey) => {
-    const english: Record<string, string> = { configured: 'Set', notConfigured: 'Not set' };
-    await render({ providers: [provider({ enabled: true, ...flags })] });
+    ['missing', false, null, false, missing],
+    ['provided by deployment', true, null, false, deployed],
+    ['set here', true, 'client-id', true, null],
+  ] as const)(
+    'marks each credential row as %s',
+    async (_, configured, clientId, secretSet, expected) => {
+      await render({
+        providers: [
+          provider({ enabled: true, hasClientId: configured, hasClientSecret: configured }),
+        ],
+      });
+      await withCredentials(clientId, secretSet);
 
-    expect(credentialOf('github', 'client-id')).toBe(text(idKey, english[idKey]));
-    expect(credentialOf('github', 'client-secret')).toBe(text(secretKey, english[secretKey]));
-  });
+      expect(rowStatusOf('ClientId')).toEqual(expected);
+      expect(rowStatusOf('ClientSecret')).toEqual(expected);
+    },
+  );
 
   // 回调地址是只读输入组：单行省略，悬停看全文，复制按钮在框内右侧
   it('shows the callback URL on one line with its full text on hover', async () => {
