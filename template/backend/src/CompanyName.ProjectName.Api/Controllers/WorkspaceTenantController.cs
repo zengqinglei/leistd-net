@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace CompanyName.ProjectName.Api.Controllers;
 
 [Authorize(Policy = ApiPolicies.IdentityMachine)]
-[Route("api/v1/workspace-tenants")]
+[Route("api/v1/internal/workspace-tenants")]
 public sealed class WorkspaceTenantController(IWorkspaceTenantLookupAppService lookup) : BaseController
 {
     [HttpGet("{id:guid}")]

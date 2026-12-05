@@ -21,12 +21,12 @@
   //#if (ResourceBrowserSession)
   "stepUp": {
     "title": "Confirm it is you",
-    "description": "This action requires you to verify your identity again. Verification opens in a new window and this page stays as it is.",
-    "waiting": "Finish verifying in the new window. This page continues automatically once you are done.",
+    "description": "This action requires you to verify your identity again. Verification opens in a new tab and this page stays as it is.",
+    "waiting": "Finish verifying in the new tab. This page continues automatically once you are done.",
     "verify": "Verify",
     "reopen": "Reopen",
     "completeTitle": "Verification complete",
-    "completeDescription": "You can close this window and return to the original page."
+    "completeDescription": "Verification is complete. You can close this tab."
   },
   //#endif
   "common": {

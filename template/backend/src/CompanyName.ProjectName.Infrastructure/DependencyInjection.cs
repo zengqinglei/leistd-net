@@ -245,7 +245,7 @@ public static class DependencyInjection
 #if (RemoteTokenAuth)
         // 远端解析：向 Identity 回源租户连接配置，按 Leistd:MultiTenancy:Routing:CacheLifetime 缓存（默认 10 分钟，
         // 它决定租户改路由前的排空等待，可按环境覆盖）；同租户并发回源合并为一次。
-        // 远端存储由框架提供，回源 Identity 经 MapTenantConnections 暴露的机器端点（配置节 Leistd:ServiceClients:Identity）。
+        // 远端存储由框架提供，回源 Identity 经 MapTenantConnectionMachineReads 暴露的机器端点（/api/v1/internal/tenant-connections）（配置节 Leistd:ServiceClients:Identity）。
         services.AddRemoteTenantConnectionResolution();
         var identityClient = services.AddRemoteTenantConnectionStore("Identity");
         if (HasServiceAuthentication(configuration))

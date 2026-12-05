@@ -823,12 +823,16 @@ def check_release_version_explicit():
         commit(repo, 'feat(lock): 新能力')
         assert run(repo, root, 'beta') == ('minor', '1.1.0-beta.1'), run(repo, root, 'beta')
 
-        # 合回之后从 v1.0.0 起正常递增，1.x 的破坏性变更升 major
+        # 合回之后从 v1.0.0 起正常递增，1.x 的破坏性变更也只升 minor（主版本只由显式 VERSION 决定）
         git(repo, 'merge', '-q', '--no-edit', 'main')
         commit(repo, 'fix(lock): 修正')
         assert run(repo, root, 'stable') == ('minor', '1.1.0'), run(repo, root, 'stable')
         commit(repo, 'refactor(lock)!: 再改签名\n\nBREAKING CHANGE: 改用新签名')
-        assert run(repo, root, 'stable') == ('major', '2.0.0'), run(repo, root, 'stable')
+        assert run(repo, root, 'stable') == ('minor', '1.1.0'), run(repo, root, 'stable')
+        # 已发 v1.1.0 后范围内只有一条破坏性提交（没有 feat）：它自己就让次版本递增，不升主版本
+        git(repo, 'tag', '-a', 'v1.1.0', '-m', 'Release v1.1.0')
+        commit(repo, 'refactor(lock)!: 第三次改签名\n\nBREAKING CHANGE: 改用新签名')
+        assert run(repo, root, 'stable') == ('minor', '1.2.0'), run(repo, root, 'stable')
 
         # 未合回时 VERSION 低于最高正式版：从最高正式版递增
         repo, root = version_fixture(directory, 'stale', [])
@@ -839,7 +843,7 @@ def check_release_version_explicit():
         commit(repo, 'fix: 修正')
         assert run(repo, root, 'beta') == ('patch', '0.13.1-beta.1'), run(repo, root, 'beta')
     print('PASS release version: explicit VERSION published as-is, unmerged write-back raises the base, '
-          'superseded candidate stops, 1.x breaking -> major')
+          'superseded candidate stops, 1.x breaking -> minor')
 
 
 def check_release_notes_scopes():

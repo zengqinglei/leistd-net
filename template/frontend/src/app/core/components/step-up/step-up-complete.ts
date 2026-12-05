@@ -13,8 +13,8 @@ import { englishText } from '../../../shared/utils/english-text';
 import { STEP_UP_CHANNEL } from './step-up-service';
 
 /**
- * 二次验证小窗的回调页：会话已升为多因素，经 BroadcastChannel 通知发起页重发请求，然后关闭自己。
- * 浏览器不允许关闭时（例如本人把小窗拖成了标签页）留下说明，由本人关闭。
+ * 二次验证标签页的回调页：会话已升为多因素，经 BroadcastChannel 通知发起页重发请求，然后关闭自己。
+ * 浏览器不允许关闭时留下说明，由本人关闭。
  */
 @Component({
   selector: 'app-step-up-complete',
@@ -47,6 +47,6 @@ export class StepUpComplete {
 
 const ENGLISH: Record<string, string> = {
   'stepUp.completeTitle': 'Verification complete',
-  'stepUp.completeDescription': 'You can close this window and return to the original page.',
+  'stepUp.completeDescription': 'Verification is complete. You can close this tab.',
 };
 //#endif

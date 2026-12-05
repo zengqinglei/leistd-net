@@ -21,9 +21,9 @@ const VERIFY = 'Verify';
 const REOPEN = 'Reopen';
 const CANCEL = 'Cancel';
 //#endif
-const POPUP_URL = '/api/v1/auth/login?stepUp=true&popup=true&returnUrl=/auth/step-up-complete';
+const VERIFICATION_URL = '/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete';
 
-/** 经服务真实打开 `StepUpDialog`，同时覆盖对话框本身：按钮、小窗与 BroadcastChannel 完成。 */
+/** 经服务真实打开 `StepUpDialog`，同时覆盖对话框本身：按钮、验证标签页与 BroadcastChannel 完成。 */
 describe('StepUpService', () => {
   let service: StepUpService;
   let open: Mock;
@@ -91,7 +91,7 @@ describe('StepUpService', () => {
     );
 
     (await button(VERIFY)).click();
-    expect(open).toHaveBeenCalledExactlyOnceWith(POPUP_URL, STEP_UP_CHANNEL, 'popup');
+    expect(open).toHaveBeenCalledExactlyOnceWith(VERIFICATION_URL, STEP_UP_CHANNEL);
     await button(REOPEN);
     expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
     complete();
@@ -130,7 +130,7 @@ describe('StepUpService', () => {
     expect(retry).not.toHaveBeenCalled();
   });
 
-  it('falls back to a full-page verification returning to the current page when the popup is blocked', async () => {
+  it('falls back to a full-page verification returning to the current page when the new tab is blocked', async () => {
     open.mockReturnValue(null);
     service.verify().subscribe();
 

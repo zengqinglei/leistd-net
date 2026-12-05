@@ -68,7 +68,7 @@ const baseRoutes: Routes = [
     loadComponent: () =>
       import('./core/components/sign-in-failed/sign-in-failed').then((m) => m.SignInFailed),
   },
-  // 二次验证小窗的回调页：通知发起页后关闭自己，不经认证守卫（会话刚换发，页面只发一条消息）
+  // 二次验证标签页的回调页：通知发起页后关闭自己，不经认证守卫（会话刚换发，页面只发一条消息）
   {
     path: 'auth/step-up-complete',
     loadComponent: () =>

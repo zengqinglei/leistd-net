@@ -820,6 +820,7 @@
             "backend/src/CompanyName.ProjectName.Application/Users/Dtos/AdministratorStatusOutputDto.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/InternalAdministratorTests.cs",
             "backend/src/CompanyName.ProjectName.Api/Controllers/InternalUserSecondFactorController.cs",
+            "backend/src/CompanyName.ProjectName.Api/Controllers/InternalSystemController.cs",
             "backend/src/CompanyName.ProjectName.Application/Auth/AppServices/*SecondFactorStatusAppService.cs",
             "backend/src/CompanyName.ProjectName.Application/Auth/Dtos/SecondFactorStatusOutputDto.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/StepUpTests.cs",
@@ -1062,7 +1063,8 @@
             "backend/src/CompanyName.ProjectName.Api/Auth/Sessions/AccessTokenRenewal.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/ServiceInvocationTests.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/AuthenticationModeTests.cs",
-            "backend/tests/CompanyName.ProjectName.UnitTests/Api/MachineScopePolicyTests.cs"
+            "backend/tests/CompanyName.ProjectName.UnitTests/Api/MachineScopePolicyTests.cs",
+            "backend/src/CompanyName.ProjectName.Api/Auth/Authorization/MachineScopeRequirement.cs"
           ]
         },
         {

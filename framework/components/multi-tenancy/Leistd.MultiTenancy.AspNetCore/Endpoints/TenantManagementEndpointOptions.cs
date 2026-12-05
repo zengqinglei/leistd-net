@@ -26,21 +26,22 @@ public sealed class TenantManagementEndpointOptions
     }
 }
 
-/// <summary>租户连接端点的授权口径。</summary>
-/// <remarks>
-/// <see cref="ManagePolicy"/> 必填。两个机器端点各自的策略为空时不映射该端点，不留无人可用的内部端点。
-/// </remarks>
+/// <summary>租户连接管理端点的授权口径。</summary>
 public sealed class TenantConnectionEndpointOptions
 {
-    /// <summary>查看与维护连接登记所需的策略名。</summary>
+    /// <summary>查看与维护连接登记所需的策略名（必填）。</summary>
     public string ManagePolicy { get; set; } = string.Empty;
 
-    /// <summary>资源服务读取运行时连接（<c>GET runtime/{tenantId}</c>）所需的策略名；为空不映射。</summary>
+    internal void Validate() => ArgumentException.ThrowIfNullOrWhiteSpace(ManagePolicy);
+}
+
+/// <summary>租户连接机器读端点的授权口径。</summary>
+/// <remarks>策略为空的端点不映射，不留无人可用的内部端点。</remarks>
+public sealed class TenantConnectionMachineReadEndpointOptions
+{
+    /// <summary>资源服务读取运行时连接（<c>GET runtime/{tenantId}</c>）与库目录（<c>GET databases</c>）所需的策略名；为空不映射。</summary>
     public string? RuntimeReadPolicy { get; set; }
 
     /// <summary>迁移作业枚举迁移目标（<c>GET migration</c>）所需的策略名；为空不映射。</summary>
     public string? MigrationReadPolicy { get; set; }
-
-    // 两个机器端点的策略为空是"不映射"，只有 ManagePolicy 必填
-    internal void Validate() => ArgumentException.ThrowIfNullOrWhiteSpace(ManagePolicy);
 }

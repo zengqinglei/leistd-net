@@ -7,17 +7,17 @@ import { EntryRouteService } from '../../routing/entry-route-service';
 import { FullPageNavigationService } from '../../routing/full-page-navigation-service';
 import { StepUpContext, StepUpDialog } from './step-up-dialog';
 
-/** 小窗完成验证后，回调页经这个频道通知发起页。 */
+/** 新标签页完成验证后，回调页经这个频道通知发起页。 */
 export const STEP_UP_CHANNEL = 'step-up';
 
-const POPUP_URL = '/api/v1/auth/login?stepUp=true&popup=true&returnUrl=/auth/step-up-complete';
+const VERIFICATION_URL = '/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete';
 
 /**
  * 二次验证（step-up）：服务端以 `Security:StepUpRequired` 拒绝时，由 HTTP 错误拦截器交到这里。
  * 是否需要验证只由服务端判定，前端不预检；判定发生在授权阶段、业务代码还没执行，因此验证完成后可以安全地重发。
  *
  * 并发被拒的请求共用同一次验证，完成后各自重发一次；本人取消时原错误照常交回调用方。
- * 验证在认证中心的小窗里完成，当前页面与表单状态不动；小窗被拦截时退回整页跳转，原请求由本人重做。
+ * 验证在新标签页里完成，当前页面与表单状态不动；完成后回调页自行关闭。新标签页被拦截时退回整页跳转，原请求由本人重做。
  */
 @Injectable({ providedIn: 'root' })
 export class StepUpService {
@@ -60,10 +60,11 @@ export class StepUpService {
   }
 
   private openVerification(): boolean {
-    if (this.document.defaultView?.open(POPUP_URL, STEP_UP_CHANNEL, 'popup')) {
+    // 命名标签页：重复点击复用同一个标签；不加 noopener，回调页才能 window.close() 关闭自己
+    if (this.document.defaultView?.open(VERIFICATION_URL, STEP_UP_CHANNEL)) {
       return true;
     }
-    // 小窗被浏览器拦截：整页去验证，完成后回到当前页面
+    // 新标签页被浏览器拦截：整页去验证，完成后回到当前页面
     this.fullPage.assign(
       `/api/v1/auth/login?stepUp=true&returnUrl=${encodeURIComponent(this.entryRoute.url(true))}`,
     );

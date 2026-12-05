@@ -23,12 +23,12 @@ function Read-ReleaseCommits([string]$Range, [string[]]$Paths = @()) {
 # 破坏性变更的两个判据，全流程共用这一处——升版与脚注闸门用同一把尺。
 #
 # 脚注必须是 Conventional Commits 的真脚注（行首 BREAKING CHANGE: / BREAKING-CHANGE:），
-# 不是正文里任意位置出现这串字样：一条只在正文里提到「这次不算 BREAKING CHANGE」的 docs 提交不能被判成 major。
+# 不是正文里任意位置出现这串字样：一条只在正文里提到「这次不算 BREAKING CHANGE」的 docs 提交不能被判成破坏性变更。
 # 脚注要求：行首、大写、冒号后同一行就有内容。三处识别（闸门、升版、发布说明）必须一致，
 # 只在一处接受连字符会出现"过了闸门却不进发布说明"。
 #
 # (?-i) 是必须的：PowerShell 的 -match 默认不区分大小写，不关掉的话正文里一行
-# `breaking change: none` 就会把这一版判成 major。规范规定脚注是大写。
+# `breaking change: none` 就会把这一版判成破坏性变更。规范规定脚注是大写。
 # [ \t]* 而不是 \s*：\s 本身就包含换行，\s* 会跨行——`BREAKING CHANGE:` 独占一行、
 # 空行之后随便一段正文也会被算成"脚注非空"，那等于没有非空检查。
 # 标题里的 type 仍不区分大小写：`FEAT!:` 也要求脚注，宽进严出，漏判才是问题。
@@ -50,17 +50,13 @@ function Test-BreakingCommits($Commits) {
     @($Commits | Where-Object { (Test-BreakingMark $_.Subject) -or (Test-BreakingFooter $_.Body) }).Count -gt 0
 }
 
-# 升版幅度：破坏性 → major，feat → minor，其余 → patch。
-# SemVer 第 4 条：0.y.z 是初始开发期，公共 API 不承诺稳定，因此该期间的破坏性变更按 minor 递增，不进 1.0.0。
-# 进 1.0.0 必须是一次显式决定，不能由任意一条带 ! 的提交顺带触发——否则「第一次不兼容改动」就成了发布 1.0 的时间点。
-# 破坏性变更本身不会被吞掉：发布说明仍按 ! / BREAKING CHANGE 归入「破坏性变更」小节。
+# 升版幅度：破坏性或 feat → minor，其余 → patch。
+# 主版本不由提交推算：进 1.0.0、2.0.0 这类主版本是维护者的显式决定（抬 VERSION），不能由任意一条带 ! 的提交顺带触发。
+# 破坏性变更本身不会被吞掉：发布说明仍按 ! / BREAKING CHANGE 归入「破坏性变更」小节，升级须阅读（versioning.md）。
 function Get-ReleaseBump($Commits, [string]$BaseVersion) {
-    $major = [int]$BaseVersion.Split('.')[0]
-    $bump = 'patch'
-    if (Test-BreakingCommits $Commits) { $bump = 'major' }
-    elseif (@($Commits | Where-Object { $_.Subject -match '^feat(\([^)]*\))?:' }).Count -gt 0) { $bump = 'minor' }
-    if ($bump -eq 'major' -and $major -eq 0) { $bump = 'minor' }
-    return $bump
+    if (Test-BreakingCommits $Commits) { return 'minor' }
+    if (@($Commits | Where-Object { $_.Subject -match '^feat(\([^)]*\))?:' }).Count -gt 0) { return 'minor' }
+    return 'patch'
 }
 
 function Step-ReleaseVersion([string]$BaseVersion, [string]$Bump) {

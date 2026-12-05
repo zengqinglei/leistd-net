@@ -94,7 +94,7 @@ public sealed class RemoteTenantConnectionStoreTests
 
         var list = await Store().GetListAsync("billing");
 
-        Assert.Equal("/api/v1/tenant-connections/migration", _handler.Requests[0].RequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/internal/tenant-connections/migration", _handler.Requests[0].RequestUri!.AbsolutePath);
         Assert.Equal(new TenantMigrationConnection(TenantId, "default", "Host=a"), Assert.Single(list.Connections));
         Assert.Equal(new TenantDatabaseFailure(failed, "no connection named 'billing'"), Assert.Single(list.FailedTenants));
     }

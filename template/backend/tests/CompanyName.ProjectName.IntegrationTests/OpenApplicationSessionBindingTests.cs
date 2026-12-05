@@ -142,7 +142,7 @@ public sealed class OpenApplicationSessionBindingTests(ProjectWebApplicationFact
         machine.DefaultRequestHeaders.Authorization = new("Bearer", machineToken.AccessToken);
         foreach (var lookupName in new[] { tenantName, tenantName.ToUpperInvariant() })
         {
-            using var lookup = await machine.GetAsync($"/api/v1/workspace-tenants/by-name/{lookupName}");
+            using var lookup = await machine.GetAsync($"/api/v1/internal/workspace-tenants/by-name/{lookupName}");
             lookup.EnsureSuccessStatusCode();
             using var tenantBody = JsonDocument.Parse(await lookup.Content.ReadAsStringAsync());
             Assert.Equal(tenantId, tenantBody.RootElement.GetProperty("id").GetGuid());

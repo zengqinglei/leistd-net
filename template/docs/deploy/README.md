@@ -45,6 +45,52 @@
 <!--#endif-->
 - **云平台（容器服务、应用服务）**：配置写应用设置，机密放托管密钥库并以托管身份读取（如 Key Vault 引用）。这类接入与平台绑定，确定平台后再加，不预置在模板里。
 
+## 对外暴露
+
+公网入口（网关、ingress、负载均衡）只转发对外的路径，其余只在集群内可达：
+
+<!--#if (SpaFrontend)-->
+- 前端页面与静态资源；
+<!--#endif-->
+- `/api`：业务接口；
+<!--#if (IncludeRealTime || IncludeNotifications)-->
+- `/hubs`：实时连接；
+<!--#endif-->
+<!--#if (OpenIddictServer)-->
+- `/connect`、`/.well-known`：OIDC 协议端点，客户端与资源服务按发现文档访问。
+<!--#endif-->
+
+`/api` 下有两组路径不对外，生产在边缘拦截：
+
+- `/api/v1/internal/`：机器接口（服务间调用），只给持有机器令牌的服务使用。服务间调用走对方的集群内地址，不经公网入口回绕。
+- `/api/health/`：探针由编排平台在集群内直接访问。
+
+指标不经 HTTP 暴露，遥测走 OTLP 推送（见[配置参考](configuration.md)）。新增接口时机器接口放在 `/api/v1/internal/` 下，路由约定测试会检查。
+
+应用的路由不区分大小写（`/API/V1/Internal/...` 同样命中），边缘规则也要不区分大小写，否则换个大小写就能绕过。
+
+ingress-nginx：给这两组路径单独建一个 Ingress，用正则路径（ingress-nginx 的正则匹配不区分大小写；注意 `use-regex` 会让同一 host 下所有 Ingress 的路径都按正则匹配，已有站点先核对该 host 下的现有规则），以拒绝全部来源的注解拦截，不依赖默认关闭的 snippet：
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: api-internal-deny
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/denylist-source-range: "0.0.0.0/0,::/0"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: app.example.com
+      http:
+        paths:
+          - { path: /api/v1/internal/.*, pathType: ImplementationSpecific, backend: { service: { name: api, port: { number: 8080 } } } }
+          - { path: /api/health/.*, pathType: ImplementationSpecific, backend: { service: { name: api, port: { number: 8080 } } } }
+```
+
+Gateway API：`PathPrefix` 区分大小写，正则匹配的支持与它和前缀规则的优先级由各实现决定，规范不保证拒绝规则先于兜底转发生效，因此不给通用示例；用 Gateway API 时按所用实现确认的方式拦截，或在网关前的反向代理上做上述不区分大小写的拦截。
+
 <!--#if (IncludeMultiTenancy)-->
 ## 私有化与默认租户
 
