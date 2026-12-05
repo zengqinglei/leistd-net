@@ -95,10 +95,12 @@
           [attr.aria-label]="t('distributedEvents.views')"
         >
           <button
-            class="h-auto min-w-0 flex-wrap self-stretch px-2 text-xs whitespace-normal sm:px-3 sm:text-sm"
+            class="h-auto min-w-0 flex-wrap self-stretch px-1 text-xs whitespace-normal sm:px-3 sm:text-sm"
             hlmTabsTrigger="outbox"
           >
-            <span class="min-w-0 wrap-anywhere">{{ t('distributedEvents.view.outbox') }}</span>
+            <span class="min-w-0 hyphens-auto wrap-anywhere">{{
+              t('distributedEvents.view.outbox')
+            }}</span>
             @if (status(); as snapshot) {
               <span
                 hlmBadge
@@ -120,10 +122,12 @@
             }
           </button>
           <button
-            class="h-auto min-w-0 flex-wrap self-stretch px-2 text-xs whitespace-normal sm:px-3 sm:text-sm"
+            class="h-auto min-w-0 flex-wrap self-stretch px-1 text-xs whitespace-normal sm:px-3 sm:text-sm"
             hlmTabsTrigger="inbox"
           >
-            <span class="min-w-0 wrap-anywhere">{{ t('distributedEvents.view.inbox') }}</span>
+            <span class="min-w-0 hyphens-auto wrap-anywhere">{{
+              t('distributedEvents.view.inbox')
+            }}</span>
             @if (status(); as snapshot) {
               <span
                 hlmBadge
@@ -146,10 +150,10 @@
           </button>
           @if (isHost()) {
             <button
-              class="h-auto min-w-0 flex-wrap self-stretch px-2 text-xs whitespace-normal sm:px-3 sm:text-sm"
+              class="h-auto min-w-0 flex-wrap self-stretch px-1 text-xs whitespace-normal sm:px-3 sm:text-sm"
               hlmTabsTrigger="rejections"
             >
-              <span class="min-w-0 wrap-anywhere">{{
+              <span class="min-w-0 hyphens-auto wrap-anywhere">{{
                 t('distributedEvents.view.rejections')
               }}</span>
               @if (status(); as snapshot) {
@@ -176,10 +180,12 @@
             </button>
           }
           <button
-            class="h-auto min-w-0 flex-wrap self-stretch px-2 text-xs whitespace-normal sm:px-3 sm:text-sm"
+            class="h-auto min-w-0 flex-wrap self-stretch px-1 text-xs whitespace-normal sm:px-3 sm:text-sm"
             hlmTabsTrigger="catalog"
           >
-            <span class="min-w-0 wrap-anywhere">{{ t('distributedEvents.view.catalog') }}</span>
+            <span class="min-w-0 hyphens-auto wrap-anywhere">{{
+              t('distributedEvents.view.catalog')
+            }}</span>
           </button>
         </hlm-tabs-list>
       </hlm-tabs>
