@@ -592,7 +592,7 @@ export class SettingSection {
   }
 
   /**
-   * 本行描述与字段错误的 id：自定义控件经 `context.describedBy` 取用；开关也显式传入，
+   * 本行描述与字段错误的 id：自定义控件经 `context.describedBy` 取用；开关与机密行（只读组及其按钮）也显式传入，
    * 与所在 Field 自动登记的 id 重复时由 Brain 去重。
    */
   protected switchDescribedByOf(setting: SettingOutputDto, scope: SettingScope): string {

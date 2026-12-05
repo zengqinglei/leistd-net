@@ -3564,6 +3564,56 @@ describe('SettingSection sections, secrets and tests', () => {
     await fixture.whenStable();
   });
 
+  // 回落值可能很长（地址、客户端标识）：恢复按钮限宽截断，窄列在名称行右端也不越出本行
+  it('truncates a long restore label in both layouts', async () => {
+    const long = 'https://otel.example.com:4318/v1/traces/with/a/rather/long/path';
+    const { fixture, host } = await render([
+      operations({
+        name: 'Logging.Endpoint',
+        displayName: 'Endpoint',
+        tenantValue: 'x',
+        defaultValue: long,
+      }),
+    ]);
+    const row = host.querySelector<HTMLElement>('[data-setting-name="Logging.Endpoint"]')!;
+    const wide = byTestId(row, 'setting-restore-Logging.Endpoint')!;
+    expect(wide.checkVisibility()).toBe(true);
+    expect(wide.getBoundingClientRect().width).toBeLessThanOrEqual(160);
+
+    host.style.display = 'block';
+    host.style.width = '360px';
+    fixture.detectChanges();
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const inline = byTestId(row, 'setting-restore-inline-Logging.Endpoint')!;
+    expect(wide.checkVisibility()).toBe(false);
+    expect(inline.checkVisibility()).toBe(true);
+    expect(inline.getBoundingClientRect().right).toBeLessThanOrEqual(
+      row.getBoundingClientRect().right,
+    );
+    const text = inline.querySelector('span')!;
+    expect(text.scrollWidth).toBeGreaterThan(text.clientWidth);
+  });
+
+  // 机密行没有输入框：行描述（写入状态、所在分区给的状态）显式关联到只读组和它的按钮
+  it('describes the secret group and its actions by the row description', async () => {
+    const { host } = await render([
+      operations({
+        name: 'Logging.Secret',
+        displayName: 'API key',
+        isSecret: true,
+        hasSecretValue: true,
+      }),
+    ]);
+    const describedBy = (el: Element) => (el.getAttribute('aria-describedby') ?? '').split(' ');
+
+    expect(document.getElementById('Logging.Secret-description')).not.toBeNull();
+    for (const prefix of ['setting-secret', 'setting-secret-edit', 'setting-secret-clear']) {
+      expect(describedBy(byTestId(host, `${prefix}-Logging.Secret`)!)).toContain(
+        'Logging.Secret-description',
+      );
+    }
+  });
+
   // 恢复与即选即存没有留给本人再提交的输入：被拒后退回已读的值，恢复入口回来，错误照常报在该行
   it('brings back the stored value and the restore entry when restoring is rejected', async () => {
     const { fixture, http, host } = await render([

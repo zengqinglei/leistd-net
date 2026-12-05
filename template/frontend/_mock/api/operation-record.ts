@@ -91,6 +91,7 @@ function filterRecords(params: any): MockOperationRecord[] {
       (record) =>
         record.action.toLowerCase().includes(keyword) ||
         record.targetId.toLowerCase().includes(keyword) ||
+        record.targetName?.toLowerCase().includes(keyword) ||
         record.actorName?.toLowerCase().includes(keyword) ||
         record.actorId?.toLowerCase().includes(keyword),
     );
@@ -175,7 +176,7 @@ function toCsv(records: MockOperationRecord[]): string {
       record.actorName,
       record.impersonatorName,
       record.targetId,
-      undefined,
+      record.targetName,
       record.authorizationBasis,
       undefined,
       undefined,
