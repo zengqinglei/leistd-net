@@ -83,6 +83,11 @@ export class TwoFactorSetup implements OnInit {
   readonly cancelled = output<void>();
   /** 换绑：本人已启用身份验证器，确认后替换现有的那一个（要求近期多因素验证）。 */
   readonly replacing = input(false);
+  /**
+   * 确认身份只能重新登录时，登录后回到的站内地址；默认当前页面。强制设置页传入它自己的原目标：
+   * 设置页地址本身会被回跳过滤掉，内层目标（例如授权请求）随之丢失。
+   */
+  readonly signInAgainReturnUrl = input<string | undefined>(undefined);
 
   /**
    * 设置所处的阶段：加载中、等本人确认身份、可扫码确认、已失效、启动失败。

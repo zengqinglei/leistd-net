@@ -31,6 +31,7 @@
     "Auth:RecentVerificationRequired": "Verify it's you to continue.",
     "Auth:RegistrationDisabled": "Self sign-up is not open. Ask an administrator for an account.",
     "Auth:SignInAgainRequired": "Sign in again to continue.",
+    "Auth:ImpersonationRequiresOwnSession": "This action needs your own session. Stop impersonating and try again.",
     "Auth:TwoFactorAlreadyEnabled": "Two-factor authentication is already turned on.",
     "Auth:TwoFactorChallengeExpired": "The sign-in attempt has expired. Sign in again.",
     "Auth:TwoFactorCodeInvalid": "The verification code is incorrect.",

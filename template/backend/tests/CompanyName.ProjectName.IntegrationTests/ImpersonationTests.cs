@@ -323,6 +323,22 @@ public sealed class ImpersonationTests(ProjectWebApplicationFactory factory)
     /// </remarks>
     // 进入再退出模拟只是两次会话切换，不是认证：认证时刻沿用发起人登录的那一刻。
     // 否则一个早已不新鲜的宿主管理员会话，绕一圈模拟就能免口令重置别人的两步验证
+    // 模拟会话的二次验证永远不算数：直接给出明确错误，而不是弹一个过不去的确认身份框
+    [Fact]
+    public async Task Sensitive_actions_in_an_impersonated_session_ask_for_the_own_session()
+    {
+        using var admin = await factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var tenantId = await CreateTenantAsync(admin, "own" + Guid.NewGuid().ToString("N")[..8]);
+        using var enter = await admin.Client.PostAsync($"/api/v1/tenants/{tenantId}/impersonate", null);
+        Assert.Equal(HttpStatusCode.OK, enter.StatusCode);
+        using var impersonated = ProjectWebApplicationFactory.CreateProjectClient(factory);
+        impersonated.DefaultRequestHeaders.Add("Cookie", CookieOf(enter));
+        // 新建角色属于「管理他人」的敏感操作，开关默认开启
+        using var created = await impersonated.PostAsJsonAsync("/api/v1/roles", new { Name = "imp_" + Guid.NewGuid().ToString("N")[..8], DisplayName = "Impersonated" });
+
+        Assert.Equal("Auth:ImpersonationRequiresOwnSession", await ErrorCodeAsync(created));
+    }
+
     [Fact]
     public async Task Returning_from_impersonation_does_not_make_an_old_admin_session_recent()
     {

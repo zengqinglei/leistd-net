@@ -6,8 +6,12 @@ import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angul
 import { toast } from '@spartan-ng/brain/sonner';
 import { EMPTY, of, throwError } from 'rxjs';
 
+// prettier-ignore
 import {
   confirmWithPassword,
+  //#if (OpenIddictServer)
+  reauthenticateForm,
+  //#endif
   reauthenticateMethod,
   reauthenticationAuthStub,
 } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog.testing';
@@ -17,6 +21,7 @@ import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing
 //#endif
 //#if (OpenIddictServer)
 import { FullPageNavigationService } from '../../../../core/routing/full-page-navigation-service';
+import { ReturnUrlService } from '../../../../core/routing/return-url-service';
 //#endif
 import { AuthService } from '../../../../core/services/auth-service';
 import { AuthorizationService } from '../../../../core/services/authorization-service';
@@ -48,7 +53,8 @@ describe('TwoFactorRequired', () => {
   /** 注册摘要：默认部署没配通行密钥，页面只给身份验证器（与改造前一致）。 */
   let config: WritableSignal<SecurityConfigOutputDto | null | undefined>;
   let account: {
-    beginTwoFactorSetup: () => unknown;
+    beginTwoFactorSetup: Mock;
+    enableTwoFactor: Mock;
     beginPasskeyRegistration: Mock;
     completePasskeyRegistration: Mock;
   };
@@ -89,7 +95,8 @@ describe('TwoFactorRequired', () => {
       passkeysAvailable: false,
     } as SecurityConfigOutputDto);
     account = {
-      beginTwoFactorSetup: () => EMPTY,
+      beginTwoFactorSetup: vi.fn(() => EMPTY),
+      enableTwoFactor: vi.fn(),
       beginPasskeyRegistration: vi.fn(() => of({ options: CREATION_OPTIONS })),
       completePasskeyRegistration: vi.fn(() =>
         of({ passkey: { id: 'passkey-1' }, recoveryCodes: ['code-1', 'code-2'] }),
@@ -386,6 +393,100 @@ describe('TwoFactorRequired', () => {
       expect(create).toHaveBeenCalledTimes(1);
       expect(recoveryCodes()).toBeDefined();
     });
+    //#if (OpenIddictServer)
+
+    // 授权请求要求多因素而送来首次登记，登记途中跨过了有效期：两种登记的确认身份都只能重新登录。
+    // 登录回跳不认设置页自身的地址，重新登录的目标必须是内层的授权请求，登录后整页回到同一个请求
+    describe('when signing in again during an enrollment sent by an authorization request', () => {
+      const target = '/connect/authorize?client_id=resource&request_uri=urn%3Aabc';
+
+      function signInAgainRequired(): ApplicationHttpError {
+        return ApplicationHttpError.from(
+          new HttpErrorResponse({
+            status: 400,
+            error: { status: 400, code: 'Auth:SignInAgainRequired', detail: 'Sign in again.' },
+          }),
+          { method: 'POST' },
+        );
+      }
+
+      async function signInAgain(): Promise<void> {
+        await vi.waitFor(() => expect(reauthenticateMethod()).toBe('signInAgain'));
+        reauthenticateForm()!
+          .querySelector<HTMLButtonElement>('[data-testid="reauthenticate-sign-in-again-submit"]')!
+          .click();
+        await settle();
+      }
+
+      /**
+       * 重新登录之后的回跳：`AuthService.signInAgain` 退出后去 `/auth/login?returnUrl=…`，登录成功后登录页
+       * 把同一个 `returnUrl` 交给 `ReturnUrlService.navigate`。这里按同一条路径走一遍，断言整页回到原授权请求。
+       */
+      async function expectSameAuthorizationRequestContinues(): Promise<void> {
+        expect(auth.signInAgain).toHaveBeenCalledOnce();
+        const [returnUrl] = auth.signInAgain.mock.calls[0] as [string];
+        const login = TestBed.inject(Router).parseUrl(
+          `/auth/login?returnUrl=${encodeURIComponent(returnUrl)}`,
+        );
+        const leave = vi
+          .spyOn(TestBed.inject(FullPageNavigationService), 'replace')
+          .mockImplementation(() => undefined);
+        const fallback = vi.fn(async () => true);
+
+        const outcome = await TestBed.inject(ReturnUrlService).navigate(
+          login.queryParamMap.get('returnUrl'),
+          fallback,
+        );
+
+        expect(outcome).toBe('left');
+        expect(leave).toHaveBeenCalledExactlyOnceWith(target);
+        expect(fallback).not.toHaveBeenCalled();
+      }
+
+      beforeEach(() => {
+        queryParams = { returnUrl: target };
+      });
+
+      it('continues the authorization request after signing in again from the passkey enrollment', async () => {
+        vi.spyOn(navigator.credentials, 'create').mockResolvedValue(fakeAttestation());
+        account.completePasskeyRegistration.mockReturnValue(
+          throwError(() => signInAgainRequired()),
+        );
+
+        byTestId('two-factor-required-create-passkey')!.click();
+        await settle();
+        await signInAgain();
+
+        await expectSameAuthorizationRequestContinues();
+      });
+
+      it('continues the authorization request after signing in again from the authenticator setup', async () => {
+        account.beginTwoFactorSetup.mockReturnValue(
+          of({
+            setupId: 'setup-1',
+            secret: 'JBSWY3DPEHPK3PXP',
+            otpAuthUri: 'otpauth://totp/App:alice?secret=JBSWY3DPEHPK3PXP',
+          }),
+        );
+        account.enableTwoFactor.mockReturnValue(throwError(() => signInAgainRequired()));
+        byTestId('two-factor-required-use-authenticator')!.click();
+        await settle();
+
+        const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>(
+          'input#two-factor-setup-code',
+        )!;
+        input.value = '123456';
+        input.dispatchEvent(new Event('input'));
+        await settle();
+        byTestId('two-factor-enable')!.click();
+        await settle();
+        await signInAgain();
+
+        expect(account.enableTwoFactor).toHaveBeenCalledExactlyOnceWith('setup-1', '123456');
+        await expectSameAuthorizationRequestContinues();
+      });
+    });
+    //#endif
 
     it('switches to the authenticator setup and back', async () => {
       byTestId('two-factor-required-use-authenticator')!.click();
