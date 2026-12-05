@@ -68,9 +68,8 @@ describe('OperationRecordTable rows', () => {
     const badge = trigger.querySelector<HTMLElement>('[hlmBadge]')!;
     expect(getComputedStyle(badge).whiteSpace).toBe('nowrap');
     expect(badge.scrollWidth).toBeLessThanOrEqual(badge.clientWidth);
-    expect(
-      document.getElementById(trigger.getAttribute('aria-describedby')!)?.textContent?.trim(),
-    ).toBe('Order:Unknown');
+    // 原因并进徽章按钮的可访问名称（status-badge 不用会被 Tooltip 删掉的 aria-describedby）
+    expect(trigger.textContent).toContain('Order:Unknown');
     trigger.click();
     expect(expander.getAttribute('aria-expanded')).toBe('false');
     expander.click();
