@@ -201,7 +201,6 @@ const ENGLISH: Record<string, string> = {
   'account.externalLogins.unlinked': 'Account unlinked',
   'account.externalLogins.lastMethod': 'Your only way to sign in',
   'account.externalLogins.loadFailed': "Couldn't load linked accounts.",
-  'account.externalLogins.unlinkReauthDescription':
-    'Unlinking removes a way to sign in.',
+  'account.externalLogins.unlinkReauthDescription': 'Unlinking removes a way to sign in.',
 };
 //#endif
