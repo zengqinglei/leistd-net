@@ -363,6 +363,8 @@ export class OpenApplications {
   }
 
   openAddDialog() {
+    // 服务 API 可能刚在同一页的另一个页签里新建或停用：每次打开编辑器都重新读取可选 scope
+    this.loadScopes();
     this.editingApplicationId.set(null);
     this.editDialogError.set(null);
     this.selectedApplication.set(null);
@@ -370,6 +372,7 @@ export class OpenApplications {
   }
 
   openEditDialog(id: string) {
+    this.loadScopes();
     this.editingApplicationId.set(id);
     this.editDialogError.set(null);
     this.selectedApplication.set(null);

@@ -49,6 +49,18 @@ public sealed class ServiceAccessRulesTests
             Grants(["retired.read"], exchange: false, []), Grants([], exchange: false, []), Apis), ServiceApiErrorCodes.Disabled);
     }
 
+    // 已授予 scope、新增为交换目标、该 API 既停用又不再可作目标：停用先判，答 ServiceApi:Disabled
+    [Fact]
+    public void A_newly_added_disabled_exchange_target_reports_disabled_first()
+    {
+        var retiredNoTarget = Api("retired2.read", "retired2-api", exchangeTarget: false, disabled: true);
+        ServiceApi[] apis = [.. Apis, retiredNoTarget];
+        var previous = Grants(["retired2.read"], exchange: false, []);
+
+        AssertRule(() => ServiceClientDirectory.Validate("internal",
+            Grants(["retired2.read"], exchange: true, ["retired2.read"]), previous, apis), ServiceApiErrorCodes.Disabled);
+    }
+
     [Fact]
     public void The_disabled_rule_only_rejects_newly_added_names()
     {

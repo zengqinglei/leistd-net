@@ -128,7 +128,9 @@ public sealed class ServiceAccessTests(ProjectWebApplicationFactory factory)
                  {
                      ($"partner-{n}", [internalApi.Name], false, "ServiceClient:PartnerScopeNotExternal"),
                      ($"partner-{n}", [open.Name], true, "ServiceClient:PartnerExchangeNotAllowed"),
-                     ($"partner-{n}-service", [open.Name], false, "ServiceClient:ClientIdReserved")
+                     ($"partner-{n}-service", [open.Name], false, "ServiceClient:ClientIdReserved"),
+                     // 归属按 ID 记录：内置 API 的所属客户端 ID（客户端尚未创建）不能给合作方
+                     (new OAuthResourceOptions().Resource, [open.Name], false, "ServiceApi:OwnerIsPartner")
                  })
         {
             using var rejected = await admin.Client.PostAsJsonAsync(ClientsPath, new

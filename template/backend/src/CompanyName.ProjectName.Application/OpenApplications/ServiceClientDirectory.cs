@@ -80,13 +80,14 @@ public static class ServiceClientDirectory
         }
 
         var previousTargets = (previous?.ExchangeTargets ?? []).ToHashSet(StringComparer.Ordinal);
-        foreach (var target in grants.ExchangeTargets)
-        {
-            if (!grants.Scopes.Contains(target) || !previousTargets.Contains(target) && !byName[target].ExchangeTarget)
-                throw new BusinessException(ServiceClientErrorCodes.ExchangeTargetInvalid, $"Invalid exchange target: {target}")
-                    .WithData("Target", target);
-        }
+        foreach (var target in grants.ExchangeTargets.Where(target => !grants.Scopes.Contains(target)))
+            throw new BusinessException(ServiceClientErrorCodes.ExchangeTargetInvalid, $"Invalid exchange target: {target}")
+                .WithData("Target", target);
+        // 停用先于目标资格判定：新增的停用目标统一答 ServiceApi:Disabled
         ServiceApiRules.EnsureNotNewlyDisabled(grants.ExchangeTargets, previousTargets, apis);
+        foreach (var target in grants.ExchangeTargets.Where(target => !previousTargets.Contains(target) && !byName[target].ExchangeTarget))
+            throw new BusinessException(ServiceClientErrorCodes.ExchangeTargetInvalid, $"Invalid exchange target: {target}")
+                .WithData("Target", target);
     }
 
     /// <summary>去重；关闭交换时清空交换目标。</summary>

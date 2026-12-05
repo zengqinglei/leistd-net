@@ -54,6 +54,9 @@ internal sealed class ServiceClientAppService(
         if (await applicationManager.FindByClientIdAsync(clientId, cancellationToken) != null)
             throw new BusinessException(ServiceClientErrorCodes.ClientIdTaken, $"Client ID already exists: {clientId}").WithData("ClientId", clientId);
         var apis = await serviceApis.ListAsync(cancellationToken);
+        // 归属按 ID 记录，所属客户端可以尚未创建（如冷启动登记的内置 API）：合作方不能占用这样的 ID
+        if (input.Kind == ServiceClientDirectory.PartnerKind && apis.Any(api => api.OwnerClientId == clientId))
+            throw new BusinessException(ServiceApiErrorCodes.OwnerIsPartner, $"A partner cannot own a service API: {clientId}").WithData("ClientId", clientId);
         var grants = GrantsOf(input);
         ServiceClientDirectory.Validate(input.Kind, grants, previous: null, apis);
 
