@@ -1,10 +1,12 @@
 name: CI
 
-# PR 与发布共用候选计划；按输入责任执行，stable 同树复用时只现场执行实时依赖审计。
+# PR 与发布共用候选计划；按输入责任执行，同树复用（stable 复用 develop、develop 复用放行级 PR）时只现场执行实时依赖审计。
 # template-matrix 保留必过检查名，严格核对作业状态、候选与回执。
 on:
+  # 保留默认的三种动作，另加草稿转就绪：转就绪的 PR 重新按放行级计划验证
   pull_request:
     branches: [main, develop]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -30,9 +32,13 @@ on:
 permissions:
   contents: read
   actions: read
+  # 计划器经 commits/{sha}/pulls 确认 develop 合并提交对应的唯一 PR（复用 PR 证据）
+  pull-requests: read
 
-# 直接 PR 一律是 core 档：能证明时收窄为代表场景加改动条件分支，不能证明时跑代表场景冒烟（完整阶段）。
-# PR 有意不承担全局覆盖；full 在 develop/main 推送、手动与发布时执行（推送与发布由 release.yml 复用本工作流；develop 与正式版同树的推送整体跳过）。
+# 直接 PR 默认是 core 档：能证明时收窄为代表场景加改动条件分支，不能证明时跑代表场景冒烟（完整阶段）。
+# 非草稿、目标为 develop 的同仓库 PR 是放行级：代码输入由计划器给出 full 档（ReleaseGrade），文档规则仍优先；
+# 合入后 develop 推送在同树时复用它的当场证据。草稿与 fork PR 保持 core。
+# full 另在 develop/main 推送、手动与发布时执行（推送与发布由 release.yml 复用本工作流；develop 与正式版同树的推送整体跳过）。
 # 计划的 Tier 才是本次实际档位，下游作业一律读计划，不另行推断。
 env:
   PLAN_SCOPE: ${{ github.event_name == 'pull_request' && !inputs.candidate_sha && 'core' || 'full' }}
@@ -265,6 +271,8 @@ jobs:
           RELEASE_CHANNEL: ${{ inputs.release_channel }}
           RELEASE_BASE_TAG: ${{ inputs.release_base_tag }}
           RELEASE_BASE_SHA: ${{ inputs.release_base_sha }}
+          # 放行级 PR：非草稿、目标为 develop、head 仓库就是本仓库；其他事件恒为 false
+          RELEASE_GRADE: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.base.ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
@@ -277,6 +285,8 @@ jobs:
               arguments += ['--release-channel', os.environ['RELEASE_CHANNEL'],
                             '--release-base-tag', os.environ['RELEASE_BASE_TAG'],
                             '--release-base-sha', os.environ['RELEASE_BASE_SHA']]
+          if os.environ['RELEASE_GRADE'] == 'true':
+              arguments += ['--release-grade', 'true']
           subprocess.run(arguments, check=True)
           PY
       - name: 保留本次原始质量计划
@@ -363,19 +373,19 @@ jobs:
           path: .tmp/package-consumer/package-results.json
           if-no-files-found: error
 
-  # 五个形态片按序号取模生成全部有效形态，对照片承担默认 Ci 的全部输入映射、角色等价、Ci 变体与 verify 检查。
+  # 六个形态片（SHAPE_SHARDS）按序号取模生成全部有效形态，对照片承担默认 Ci 的全部输入映射、角色等价、Ci 变体与 verify 检查。
   # 汇总核对所有分片同一候选与源码、形态无缺号无重复、对照片证明齐全；matrix 与模型的一致性由自检断言。
   template-generation:
     name: 模板有效形态生成 · ${{ matrix.shard }}
     needs: quality-plan
     if: fromJSON(needs.quality-plan.outputs.validation_plan).Jobs['template-generation'] && fromJSON(needs.quality-plan.outputs.validation_plan).QualityExecution != 'reuse'
     runs-on: ubuntu-latest
-    # 按 427 个形态约 20 分钟估算，1856 个形态分五片后每片 371–372 个，约 17–18 分钟；保留 30 分钟上限。
+    # 1856 个形态分六片后每片 309–310 个；五片时实测每片 13–22 分钟，六片按比例约 11–18 分钟；保留 30 分钟上限。
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: ['0', '1', '2', '3', '4', 'control']
+        shard: ['0', '1', '2', '3', '4', '5', 'control']
     steps:
       - uses: actions/checkout@v7
         with:

@@ -41,8 +41,8 @@ public interface IOperationActionDefinitionContext
     /// </param>
     /// <param name="severity">严重度，默认 <see cref="OperationSeverity.Info"/>。</param>
     /// <param name="targetIsActor">
-    /// 目标即操作人：用于主体在动作完成时才被证实的自证类动作（登录成功、注册、改密）。
-    /// 只标经过凭据验证的动作；失败登录的用户名这类未经验证的标识不能标。
+    /// 目标即操作人：用于主体在动作完成时才被证实的自证类动作（登录成功、注册、改密）。有目标且成功时记录器一律以目标为操作人，
+    /// 不取请求里残留的其他会话。只标经过凭据验证的动作；失败登录的用户名这类未经验证的标识不能标。
     /// </param>
     IOperationActionDefinition Add(
         string code,

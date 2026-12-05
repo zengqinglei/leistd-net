@@ -113,7 +113,7 @@ def effective_shape(values: dict[str, object]) -> tuple:
     return tuple(values[name] for name in EFFECTIVE_DIMENSIONS)
 
 
-SHAPE_SHARDS = 5
+SHAPE_SHARDS = 6
 
 
 def generation_shard_names() -> list[str]:

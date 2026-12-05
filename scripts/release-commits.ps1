@@ -82,11 +82,16 @@ function Format-QualityReuseNote($Plan, [string]$Repository) {
     $reuse = $Plan.QualityReuse
     if ($Plan.QualityExecution -cne 'reuse' -or $Plan.QualityValidated -cne $true -or $reuse.Verified -cne $true -or
         $reuse.RunId -le 0 -or $reuse.Attempt -le 0 -or $reuse.HeadSha -cnotmatch '^[0-9a-f]{40}$' -or
+        $reuse.CandidateSha -cnotmatch '^[0-9a-f]{40}$' -or $Plan.ReleaseChannel -cnotin @('stable', 'beta') -or
         $reuse.Tree -cnotmatch '^[0-9a-f]{40}$' -or $Repository -cnotmatch '^[\w.-]+/[\w.-]+$') {
         throw 'Invalid quality reuse note evidence.'
     }
+    # stable 复用 develop 推送运行；beta 复用合入 PR 的运行（测试合并提交与 PR head 分别列出）
+    $source = if ($Plan.ReleaseChannel -ceq 'stable') { "develop ``$($reuse.HeadSha)``" } else {
+        "PR 测试合并 ``$($reuse.CandidateSha)``、PR head ``$($reuse.HeadSha)``"
+    }
     ''; '## 质量验证'; ''
-    "质量证据复用自 [run $($reuse.RunId)](https://github.com/$Repository/actions/runs/$($reuse.RunId)/attempts/$($reuse.Attempt))（attempt $($reuse.Attempt)，develop ``$($reuse.HeadSha)``，tree ``$($reuse.Tree)``）。本次依赖审计与最终产物验证另行执行。"
+    "质量证据复用自 [run $($reuse.RunId)](https://github.com/$Repository/actions/runs/$($reuse.RunId)/attempts/$($reuse.Attempt))（attempt $($reuse.Attempt)，$source，tree ``$($reuse.Tree)``）。本次依赖审计与最终产物验证另行执行。"
     ''
 }
 

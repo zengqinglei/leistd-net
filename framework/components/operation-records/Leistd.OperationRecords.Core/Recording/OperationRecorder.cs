@@ -109,19 +109,22 @@ internal sealed class OperationRecorder(
         var claimTypes = options.Value;
 
         // 读 claim 原始值而不是 ICurrentUser.Id：后者只在 sub 是 GUID 时有值，机器与后台作业主体不是。
-        // 自证类动作在匿名请求里完成：操作人取目标、所属租户取当前上下文，Actor 层的本人才能看到它。
         var authenticated = currentUser.IsAuthenticated;
-        var actorId = authenticated
-            ? currentUser.SubjectId
-            : definition.TargetIsActor ? target.Id : null;
-        // 操作人所属租户取自其主体；没有主体时退回请求所在的租户上下文（匿名请求只能来自那里）
-        var actorTenantId = authenticated ? currentUser.TenantId : currentTenant.Id;
+        // 本次请求的主体就是目标本人：所属租户与模拟信息才能取自主体
+        var principalIsTarget = authenticated && currentUser.SubjectId == target.Id;
+        // 自证类动作成功时，操作人就是刚被凭据证实的目标：请求里残留的会话（同一浏览器换人登录）或只带标识、
+        // 不带名字的中间主体（两步登录的待完成主体）都不是"什么人"。失败时目标未被证实，操作人仍取请求主体。
+        var proven = definition.TargetIsActor && target.Id != OperationTarget.NoTargetId
+            && (!authenticated || outcome == OperationRecordOutcome.Succeeded);
+        var actorId = proven ? target.Id : authenticated ? currentUser.SubjectId : null;
+        // 操作人所属租户取自其主体；操作人不是本次主体时退回请求所在的租户上下文（自证类动作只能发生在那里）
+        var actorTenantId = authenticated && (!proven || principalIsTarget) ? currentUser.TenantId : currentTenant.Id;
         // 操作人名是快照：自证类动作取目标名，改名或销号之后审计仍回答"当时是谁"
-        var actorName = authenticated
-            ? currentUser.Name ?? currentUser.Username
-            : definition.TargetIsActor ? target.Name : null;
-        var impersonatorId = currentUser.FindClaim(claimTypes.ImpersonatorIdClaimType)?.Value;
-        var impersonatorName = currentUser.FindClaim(claimTypes.ImpersonatorNameClaimType)?.Value;
+        var actorName = proven ? target.Name : authenticated ? currentUser.Name ?? currentUser.Username : null;
+        // 模拟信息属于请求主体：操作人换成了另一个人时不能挂到这条记录上
+        var ownPrincipal = authenticated && (!proven || principalIsTarget);
+        var impersonatorId = ownPrincipal ? currentUser.FindClaim(claimTypes.ImpersonatorIdClaimType)?.Value : null;
+        var impersonatorName = ownPrincipal ? currentUser.FindClaim(claimTypes.ImpersonatorNameClaimType)?.Value : null;
 
         WarnIfWouldTruncate(nameof(action), action, OperationRecordInfo.MaxActionLength);
         WarnIfWouldTruncate("targetId", target.Id, OperationRecordInfo.MaxTargetIdLength);

@@ -5,8 +5,9 @@ Input classes, job responsibilities and the PR scenario selector live here.
 Scenario/source definitions stay in their existing files; conditions are evaluated
 with the coverage gate's evaluator.
 
-A direct PR always has Tier core; the template full set runs only after merge,
-on dispatch and for publication. A narrowed core plan (ScenarioSelection
+A direct PR has Tier core unless it is release grade (ready, same repository, into develop): then its code
+inputs carry the release responsibilities (Tier full, ReleaseGrade) and a develop push of the same tree
+reuses that evidence. Otherwise the template full set runs after merge, on dispatch and for publication. A narrowed core plan (ScenarioSelection
 selector) carries the incremental guarantee: the core consumers of every changed
 source, every changed conditional branch on its enabled side and the trimmed side
 of conditional files. Inputs that cannot be proven (shared/unknown inputs,
@@ -176,18 +177,27 @@ def changed_paths(base: str, head: str) -> list[str]:
 
 
 def actions_request(endpoint: str) -> Request:
+    return repository_request('actions/' + endpoint)
+
+
+def repository_request(endpoint: str) -> Request:
     repository = os.environ.get('GITHUB_REPOSITORY', '')
     token = os.environ.get('GH_TOKEN', '')
     if not re.fullmatch(r'[\w.-]+/[\w.-]+', repository) or not token:
         raise ValueError('Actions credentials unavailable')
     api = os.environ.get('GITHUB_API_URL', 'https://api.github.com').rstrip('/')
-    return Request(api + '/repos/' + repository + '/actions/' + endpoint,
+    return Request(api + '/repos/' + repository + '/' + endpoint,
                    headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json',
                             'X-GitHub-Api-Version': '2022-11-28'})
 
 
 def actions_get(endpoint: str) -> dict:
     with urlopen(actions_request(endpoint), timeout=15) as response:
+        return json.load(response)
+
+
+def repository_get(endpoint: str):
+    with urlopen(repository_request(endpoint), timeout=15) as response:
         return json.load(response)
 
 
@@ -234,7 +244,7 @@ def verified_quality_base(base: str, head: str) -> dict:
 
 
 def no_quality_reuse() -> dict:
-    return dict(Verified=False, RunId=0, Attempt=0, HeadSha='', Tree='', PlanArtifactId=0)
+    return dict(Verified=False, RunId=0, Attempt=0, HeadSha='', CandidateSha='', Tree='', PlanArtifactId=0)
 
 
 class ArtifactRedirect(HTTPRedirectHandler):
@@ -286,10 +296,15 @@ def verify_quality_attempt(run_id: int, attempt: int, trust) -> None:
         raise ValueError('Source attempt changed during verification')
 
 
-def full_quality_source(plan: dict, sha: str) -> None:
-    """Compare actual responsibilities with the catalog, not a source plan's claim to be full."""
+def full_quality_source(plan: dict, sha: str, pull_request: bool = False) -> None:
+    """Compare actual responsibilities with the catalog, not a source plan's claim to be full.
+
+    A develop push source is the current beta run; a pull_request source is a release-grade PR run.
+    """
     scenarios = coverage.load_scenarios()
-    expected = dict(Version=4, CandidateSha=sha, Event='push', ReleaseChannel='beta', Tier='full', Mode='full', DocsOnly=False,
+    expected = dict(Version=4, CandidateSha=sha, Event='pull_request' if pull_request else 'push',
+                    ReleaseChannel='' if pull_request else 'beta', ReleaseGrade=pull_request,
+                    Tier='full', Mode='full', DocsOnly=False,
                     ScenarioSelection='all', Scenarios=list(scenarios), ContainerSmoke=True,
                     FrameworkTests=True, FrameworkTestSelection='all', FrameworkTestProjects=all_framework_tests(sha),
                     ConsumerProjects=None, GeneratedDocumentation=True, PackageDocumentation=True,
@@ -301,13 +316,14 @@ def full_quality_source(plan: dict, sha: str) -> None:
             raise ValueError('Source quality responsibility differs: ' + field)
 
 
-def quality_job_names(plan: dict) -> set[str]:
+def quality_job_names(plan: dict, prefix: str = 'quality / ') -> set[str]:
+    """Job names of one source attempt: release.yml calls ci.yml as `quality`, a direct PR run has bare names."""
     names = {'计算候选验证责任', '文档与 Skill 同步闸门', '文档与 Skill 同步闸门（Windows）',
              '前端依赖闸门', '打包候选 Framework', '框架单元测试', 'NuGet 包内容与隔离消费',
              '模板 PostgreSQL 端到端', '模板 OIDC 跨服务端到端', '模板全场景矩阵'}
     names.update('模板有效形态生成 · ' + shard for shard in coverage.generation_shard_names())
     names.update('模板场景 · ' + group['title'] for group in plan['Slices'])
-    return {'quality / ' + name for name in names}
+    return {prefix + name for name in names}
 
 
 def verified_release_quality(head: str) -> tuple[dict, str]:
@@ -332,12 +348,77 @@ def verified_release_quality(head: str) -> tuple[dict, str]:
             if len(found) != 1 or found[0]['status'] != 'completed' or found[0]['conclusion'] != 'success':
                 raise ValueError('Source quality job missing or unsuccessful: ' + name)
         verify_quality_attempt(run_id, attempt, lambda current: trusted_quality_run(current, source, 'develop'))
-        return dict(Verified=True, RunId=run_id, Attempt=attempt, HeadSha=source, Tree=tree,
+        return dict(Verified=True, RunId=run_id, Attempt=attempt, HeadSha=source, CandidateSha=source, Tree=tree,
                     PlanArtifactId=artifact['id']), f'Reused full code quality from run {run_id}, attempt {attempt}'
     except (ValueError, KeyError, TypeError, AttributeError, OSError, HTTPException, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
         # Transport errors can contain signed storage URLs; only our own validation errors are diagnostic text.
         reason = str(error) if type(error) is ValueError else type(error).__name__
         return no_quality_reuse(), 'Full: quality reuse unavailable (' + reason + ')'
+
+
+def verified_pr_quality(head: str) -> tuple[dict, str]:
+    """Freeze the merged PR's same-tree release-grade attempt before any current develop jobs can be skipped.
+
+    The candidate must be the merge commit of exactly one merged PR into develop, whose head is the second
+    parent; only that PR's runs count. The witness also keeps the PR's tested merge commit, whose tree (not
+    the head's) must equal the candidate tree.
+    """
+    try:
+        parents = git('show', '-s', '--format=%P', head).split()
+        if len(parents) != 2:
+            raise ValueError('Candidate is not a two-parent merge')
+        source = parents[1]
+        tree = git('rev-parse', head + '^{tree}')
+        repository = os.environ['GITHUB_REPOSITORY'].lower()
+        merged = [pr for pr in repository_get(f'commits/{head}/pulls?per_page=100')
+                  if pr['base']['ref'] == 'develop' and pr['merged_at'] and pr['merge_commit_sha'] == head]
+        if len(merged) != 1 or merged[0]['head']['sha'] != source or type(merged[0]['number']) is not int:
+            raise ValueError('Candidate is not the merge commit of exactly one PR into develop')
+        number = merged[0]['number']
+        query = urlencode(dict(head_sha=source, event='pull_request', per_page=100))
+        runs = complete_actions_list('workflows/ci.yml/runs?' + query, 'workflow_runs')
+        # Other PRs on the same head are not this merge's evidence; an unlinked run must still prove the PR below.
+        runs = [run for run in runs if not run['pull_requests'] or any(pr['number'] == number for pr in run['pull_requests'])]
+        if not runs:
+            raise ValueError('No source PR quality run')
+        run = max(runs, key=lambda entry: entry['id'])
+
+        def trusted_run(value):
+            if (value['head_sha'] != source or value['event'] != 'pull_request' or
+                    value['path'] != '.github/workflows/ci.yml' or value['status'] != 'completed' or
+                    value['conclusion'] != 'success' or value['repository']['full_name'].lower() != repository or
+                    value['head_repository']['full_name'].lower() != repository or
+                    not any(pr['number'] == number for pr in value['pull_requests'])):
+                raise ValueError('Latest source PR run is not a successful same-repository run of the merged PR')
+
+        trusted_run(run)
+        run_id, attempt, artifact, jobs, plan = quality_attempt(run, source)
+        context, candidate = plan['PullRequest'], plan['CandidateSha']
+        if (context['Number'] != number or context['HeadSha'] != source or context['CandidateSha'] != candidate or
+                context['Repository'].lower() != repository):
+            raise ValueError('Source PR candidate differs')
+        # The run executed ci.yml from its tested merge commit (github.sha); with the tree check below this also
+        # proves the executed workflow equals the candidate's.
+        if plan['WorkflowSha'] != candidate or not re.fullmatch('[0-9a-f]{40}', candidate):
+            raise ValueError('Source workflow commit differs from its candidate')
+        try:
+            git('cat-file', '-e', candidate + '^{commit}')
+        except subprocess.CalledProcessError:
+            git('fetch', '--no-tags', 'origin', candidate)
+        validate_pr_context(context)
+        if git('rev-parse', candidate + '^{tree}') != tree:
+            raise ValueError('Candidate and PR merge trees differ')
+        full_quality_source(plan, candidate, True)
+        for name in quality_job_names(plan, ''):
+            found = [job for job in jobs if job['name'] == name]
+            if len(found) != 1 or found[0]['status'] != 'completed' or found[0]['conclusion'] != 'success':
+                raise ValueError('Source quality job missing or unsuccessful: ' + name)
+        verify_quality_attempt(run_id, attempt, trusted_run)
+        return dict(Verified=True, RunId=run_id, Attempt=attempt, HeadSha=source, CandidateSha=candidate, Tree=tree,
+                    PlanArtifactId=artifact['id']), f'Reused full code quality from PR run {run_id}, attempt {attempt}'
+    except (ValueError, KeyError, TypeError, AttributeError, OSError, HTTPException, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
+        reason = str(error) if type(error) is ValueError else type(error).__name__
+        return no_quality_reuse(), 'Full: PR quality reuse unavailable (' + reason + ')'
 
 
 def packaged_documents(sha: str) -> set[str]:
@@ -774,8 +855,12 @@ def documentation_responsibilities(classes: dict) -> dict:
 
 def complete_plan(tier: str, base: str, event: str, candidate_input: str,
                 container_smoke: bool = False, release_channel: str = '', release_base_tag: str = '',
-                release_base_sha: str = '') -> dict:
-    """tier core on a direct PR yields Tier core (selector or representative); every other request is the full tier."""
+                release_base_sha: str = '', release_grade: bool = False) -> dict:
+    """tier core on a direct PR yields Tier core (selector or representative); every other request is the full tier.
+
+    release_grade (a ready, same-repository PR into develop): code inputs get the release responsibilities
+    (Tier full, ReleaseGrade) instead of core; documentation rules still come first.
+    """
     if tier not in ('core', 'full'):
         raise ValueError('unknown tier')
     head = git('rev-parse', 'HEAD')
@@ -806,7 +891,10 @@ def complete_plan(tier: str, base: str, event: str, candidate_input: str,
             template['Reason'] += '; published with the framework under one version'
     # Only a direct PR may lower the template responsibility; every other trigger keeps full.
     direct_pr = tier == 'core' and event == 'pull_request' and not candidate_input and not release_channel
-    plan = dict(Version=4, CandidateSha=head, BaseSha=base, Tier='full', Event=event,
+    if release_grade and not direct_pr:
+        raise ValueError('Release grade applies only to a direct PR')
+    plan = dict(Version=4, CandidateSha=head, BaseSha=base, Tier='full', Event=event, ReleaseGrade=False,
+                WorkflowSha=os.environ.get('GITHUB_WORKFLOW_SHA', ''),
                 ReleaseRequired=publish, ReleaseChannel=release_channel, ReleaseBaseTag=tag,
                 ReleaseBaseSha=published, ReleaseReason=release_reason, TemplateRelease=template,
                 QualityBaseline=dict(Verified=False, RunId=0, Attempt=0),
@@ -827,8 +915,8 @@ def complete_plan(tier: str, base: str, event: str, candidate_input: str,
         value['DocsOnly'] = not any(value['Jobs'].values())
         # Container responsibility is meaningful only alongside full runtime stages.
         # A publication candidate always carries it, independently of input classification.
-        value['ContainerSmoke'] = bool((container_smoke or value['ReleaseRequired'] or value['TemplateRelease']['Required'])
-                                       and value['Mode'] == 'full')
+        value['ContainerSmoke'] = bool((container_smoke or value['ReleaseRequired'] or value['TemplateRelease']['Required'] or
+                                        value['ReleaseGrade']) and value['Mode'] == 'full')
         if container_smoke and value['Mode'] not in ('full', 'documentation'):
             raise ValueError('Container scope requires a dynamic full-mode plan')
         if not value['FrameworkTests']:
@@ -841,12 +929,20 @@ def complete_plan(tier: str, base: str, event: str, candidate_input: str,
         value['Slices'] = execution_slices(scenarios, value['Scenarios'], value['Tier'], value['Mode'], value['ContainerSmoke'])
         return value
 
+    def release_grade_plan(reason):
+        """A ready PR into develop proves every release responsibility, still without publication rights."""
+        return finish(dict(complete, ChangedPaths=plan['ChangedPaths'], Inputs=plan['Inputs'], QualityBaseline=plan['QualityBaseline'],
+                           ReleaseGrade=True, Reason=f'Full: release-grade PR ({reason})'))
+
     def representative(reason, supplements=()):
         """Direct-PR fallback: core scenarios with all stages instead of the template full set.
 
         Nothing narrowed before survives: framework tests, consumers, generation and static
         responsibilities stay complete; PostgreSQL/OIDC keep their path triggers (unknown paths: run).
+        A release-grade PR runs the release responsibilities instead.
         """
+        if release_grade:
+            return release_grade_plan(reason)
         paths = plan['ChangedPaths']
         jobs = {name: True for name in JOB_NAMES}
         jobs.update({'postgresql-e2e': not paths or any(POSTGRESQL_INPUT.fullmatch(path) for path in paths),
@@ -925,6 +1021,8 @@ def complete_plan(tier: str, base: str, event: str, candidate_input: str,
                                FrameworkTests=False, ConsumerProjects=[], Reason='Documentation responsibilities only'))
         if not direct_pr:
             return finish(plan)
+        if release_grade:
+            return release_grade_plan('code inputs')
         front = bool(classes['frontend']) and not classes['backend'] and not classes['framework']
         back = bool(classes['backend']) and not classes['frontend'] and not classes['framework']
         mode = 'frontend' if front else 'backend' if back else 'full'
@@ -1046,7 +1144,7 @@ def validate_pr_documentation(plan: dict) -> None:
     expected = pr_documentation_scope(plan, paths, classes)
     for key in ('Mode', 'Scenarios', 'ScenarioSelection', 'FrameworkTests', 'FrameworkTestProjects',
                 'FrameworkTestSelection', 'ConsumerProjects', 'Jobs', 'GeneratedDocumentation',
-                'PackageDocumentation', 'ContainerSmoke', 'Slices', 'DependencyAudit', 'DocsOnly'):
+                'PackageDocumentation', 'ContainerSmoke', 'Slices', 'DependencyAudit', 'DocsOnly', 'ReleaseGrade'):
         if plan[key] != expected[key]:
             raise ValueError('PR documentation responsibility differs: ' + key)
 
@@ -1062,7 +1160,8 @@ def pr_documentation_scope(plan: dict, paths: list[str], classes: dict) -> dict:
         for path in classes['generated-doc']:
             source_producers(old, path, coverage.load_scenarios())
             source_producers(current, path, coverage.load_scenarios())
-    return dict(plan, **documents, Mode='documentation', Tier='core', Scenarios=[], ScenarioSelection='none',
+    # An inherited increment is never release grade, even after a release-grade source: develop falls back to full.
+    return dict(plan, **documents, Mode='documentation', Tier='core', ReleaseGrade=False, Scenarios=[], ScenarioSelection='none',
                 FrameworkTests=False, FrameworkTestProjects=[], FrameworkTestSelection='none',
                 FrameworkTestReason='Previously validated PR; current documentation increment only',
                 ConsumerProjects=[], ContainerSmoke=False, Slices=[], DocsOnly=not any(documents['Jobs'].values()),
@@ -1102,8 +1201,11 @@ def verified_pr_documentation(plan: dict, payload: dict) -> dict:
         if len(found) != 1 or found[0]['status'] != 'completed' or found[0]['conclusion'] != 'success':
             raise ValueError('Preceding PR aggregate or plan job not successful')
     previous = source['PullRequest']
+    # The preceding head ran either the core plan or, when ready for develop, the release-grade full plan.
+    grade = source.get('ReleaseGrade', False)
     if (source['Version'] != 4 or source['QualityExecution'] != 'current' or source['QualityValidated'] is not False or
-            source['Event'] != 'pull_request' or source['ReleaseChannel'] or source['Tier'] != 'core' or
+            source['Event'] != 'pull_request' or source['ReleaseChannel'] or
+            (source['Tier'], grade) not in (('core', False), ('full', True)) or
             previous['Number'] != context['Number'] or previous['Repository'] != context['Repository'] or
             previous['HeadSha'] != before or previous['BaseSha'] != context['BaseSha'] or
             source['CandidateSha'] != previous['CandidateSha'] or source['BaseSha'] != previous['BaseSha']):
@@ -1138,11 +1240,18 @@ def verified_pr_documentation(plan: dict, payload: dict) -> dict:
 
 def create_plan(tier: str, base: str, event: str, candidate_input: str,
                 container_smoke: bool = False, release_channel: str = '', release_base_tag: str = '',
-                release_base_sha: str = '') -> dict:
+                release_base_sha: str = '', release_grade: bool = False) -> dict:
     plan = complete_plan(tier, base, event, candidate_input, container_smoke,
-                         release_channel, release_base_tag, release_base_sha)
+                         release_channel, release_base_tag, release_base_sha, release_grade)
     context, payload = pr_context(event, candidate_input, base, plan['CandidateSha'])
     plan.update(PullRequest=context, PrDocumentation=dict(Verified=False, Sources=[]))
+    # A develop push reuses the merged PR's same-tree release-grade evidence; the live audit still runs.
+    if (event == 'push' and release_channel == 'beta' and os.environ.get('GITHUB_REF_NAME') == 'develop' and
+            plan['Tier'] == 'full' and plan['Mode'] == 'full' and
+            not git('status', '--porcelain', '--untracked-files=normal')):
+        plan['QualityReuse'], plan['Reason'] = verified_pr_quality(plan['CandidateSha'])
+        if plan['QualityReuse']['Verified']:
+            plan.update(QualityExecution='reuse', DependencyAudit=True)
     if (tier == 'core' and context and not release_channel and payload.get('action') == 'synchronize' and
             not git('status', '--porcelain', '--untracked-files=normal')):
         try:
@@ -1223,6 +1332,8 @@ def main() -> None:
     parser.add_argument('--release-base-sha', default='')
     parser.add_argument('--container-smoke', choices=['true', 'false'], default='false',
                         help='Bind the independent container-scope decision into this candidate plan')
+    parser.add_argument('--release-grade', choices=['true', 'false'], default='false',
+                        help='A ready, same-repository PR into develop: code inputs carry the release responsibilities')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--github-output', action='store_true')
     parser.add_argument('--check-same-as-stable', action='store_true',
@@ -1254,7 +1365,7 @@ def main() -> None:
         parser.error('--output is required for planning')
     if args.check_same_as_stable:
         if (args.local_scenarios or args.local_framework_tests or args.release_channel or args.release_base_tag or
-                args.release_base_sha or args.container_smoke != 'false' or args.tier != 'full'):
+                args.release_base_sha or args.container_smoke != 'false' or args.release_grade != 'false' or args.tier != 'full'):
             parser.error('--check-same-as-stable cannot be combined with quality selection options')
         head = git('rev-parse', 'HEAD')
         if args.candidate_input != head:
@@ -1274,7 +1385,8 @@ def main() -> None:
         return
     local = args.local_scenarios or args.local_framework_tests
     if local and (args.local_scenarios and args.local_framework_tests or args.tier != 'core' or args.github_output or
-                  args.release_channel or args.release_base_tag or args.release_base_sha or args.candidate_input or args.container_smoke != 'false'):
+                  args.release_channel or args.release_base_tag or args.release_base_sha or args.candidate_input or args.container_smoke != 'false' or
+                  args.release_grade != 'false'):
         parser.error('--local-scenarios/--local-framework-tests: choose one, with --tier core and without CI output, docs-only or candidate-input')
     if args.local_scenarios:
         plan = local_scenarios(args.base)
@@ -1282,7 +1394,7 @@ def main() -> None:
         plan = local_framework_tests(args.base)
     else:
         plan = create_plan(args.tier, args.base, args.event, args.candidate_input, args.container_smoke == 'true',
-                           args.release_channel, args.release_base_tag, args.release_base_sha)
+                           args.release_channel, args.release_base_tag, args.release_base_sha, args.release_grade == 'true')
     print(emit_plan(plan, args.output, args.github_output))
 
 
