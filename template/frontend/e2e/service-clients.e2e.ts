@@ -19,9 +19,11 @@ test(
     const createClient = page.getByRole('dialog');
     await createClient.getByLabel('Client ID').fill(clientId);
     await createClient.getByRole('button', { name: 'Save' }).click();
-    const secretDialog = page.getByRole('dialog');
-    await expect(secretDialog.getByText('Client credentials created')).toBeVisible();
-    await secretDialog.getByRole('button', { name: 'Close' }).click();
+    // 新建对话框收起与密钥对话框打开有重叠：按标题取密钥对话框
+    const secretDialog = page.getByRole('dialog', { name: 'Client credentials created' });
+    await expect(secretDialog).toBeVisible();
+    await secretDialog.getByRole('button', { name: 'Close', exact: true }).first().click();
+    await expect(secretDialog).toBeHidden();
     const clientRow = page.getByRole('row').filter({ hasText: clientId });
     await expect(clientRow).toBeVisible();
 

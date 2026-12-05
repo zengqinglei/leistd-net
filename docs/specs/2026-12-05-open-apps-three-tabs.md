@@ -1,6 +1,6 @@
 # 开放应用三页签：应用、机器客户端、服务 API
 
-状态：已实施，待代码审查与有头闭环
+状态：已实施，有头闭环完成，待代码审查通过
 
 - 来源：下游「服务客户端界面管理」反馈 §2（页面设计）。2026-12-05 用户确认模板实现完整三页签，含服务 API 的界面维护。
 - 范围：只涉及 `OpenIddictServer` 形态（Identity）。资源服务与 Standalone 不变，只做生成裁剪检查。
@@ -361,4 +361,15 @@
 - `standalone`、`resource`：Release 构建 0 错误，生成结果不含新增控制器、服务、页签与 Mock。
 - `identity-workspace` 前端：全量 203 个文件 2355 条通过；`npm run lint` 通过；`identity`（无本地化）受影响 spec 15 个文件 129 条通过。
 - 静态闸门 52/52；读取成本 `fullstack-crud` 70680（上限 70700）。
-- 未验证：工作区交换的停用检查（`identity-all-features` 不生成工作区形态）；跨服务 e2e 脚本与新增 Playwright 主流程未对真实后端运行；有头闭环待做。
+- 本机有头闭环（临时停本机演示栈，`identity-workspace` 真实后端，admin 登录 15:18）：
+  - 三个页签铺满一行（1440 宽各 374px、390 宽各 117px，不溢出），切换后 URL 带 `?tab=`。
+  - 部署配置 `OAuth:ApiResources` 的 `matrix-resource-api` 自动登记为服务 API。
+  - 新建内部客户端 `orders-service`：密钥只显示一次；`client_credentials` 取 `matrix-resource-api` 得 `aud=matrix-resource-api`、`sub=client:orders-service`。
+  - 新建服务 API `orders.read`（受众 `https://orders.internal`）：勾交换目标时自动勾上对应 API；不重启即取得 `aud=https://orders.internal` 的令牌。
+  - 外部合作方只列出对外开放的 API、没有交换开关，`-service` 后缀被拒。
+  - 机器客户端行上编辑、重置密钥、删除三个按钮平铺；删除拥有 API 的客户端被拒，提示列出 `orders.read`。
+  - 停用 `orders.read` 后按它取令牌得 `invalid_scope`，同客户端其他 API 不受影响；保存客户端时已停用的授权原样保留并标注「已停用」。
+  - 近期会话写入直接放行；超过 15 分钟窗口后保存弹出页面内「确认是你本人」，取消不提交，口令确认后原请求自动重发成功。
+  - 操作记录含新建、修改、删除被拒等记录，不含密钥；被拒记录的目标显示记录 ID（授权阶段只有路由 ID，与模板其他被拒记录一致）。
+  - 测完关闭浏览器、恢复演示栈。
+- 未验证：工作区交换的停用检查（`identity-all-features` 不生成工作区形态）；跨服务 e2e 脚本与新增 Playwright 主流程未对真实后端运行。
