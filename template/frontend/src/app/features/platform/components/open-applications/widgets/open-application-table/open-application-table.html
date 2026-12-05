@@ -115,7 +115,7 @@
                             </div>
                           }
                           @case ('actions') {
-                            <!-- 操作列：桌面端平铺编辑，重置密钥与删除只在 … 菜单分隔线之后；<sm 全部收进菜单。
+                            <!-- 操作列（3 项 ≤ 3）：桌面端全部平铺；<sm 收进 … 菜单，重置密钥与删除在分隔线之后。
                                规则见 docs/standards/frontend-lists.md §2。 -->
                             <div class="flex items-center justify-end gap-0.5">
                               @if (canUpdate()) {
@@ -131,6 +131,41 @@
                                   <ng-icon name="lucidePencil" />
                                 </button>
                               }
+                              <!-- 破坏性项按后果认定：重置密钥使旧密钥立即失效，删除不可恢复 -->
+                              @if (canResetSecret()) {
+                                <button
+                                  hlmBtn
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  class="hidden text-destructive hover:text-destructive sm:inline-flex"
+                                  [disabled]="
+                                    resettingSecretId() !== null ||
+                                    row.original.clientType !== 'confidential'
+                                  "
+                                  [hlmTooltip]="t('openApp.action.resetSecret')"
+                                  [attr.aria-label]="t('openApp.action.resetSecret')"
+                                  (click)="resetSecret.emit(row.original.id)"
+                                >
+                                  @if (resettingSecretId() === row.original.id) {
+                                    <hlm-spinner class="text-base" data-icon="inline-start" />
+                                  } @else {
+                                    <ng-icon name="lucideRefreshCw" />
+                                  }
+                                </button>
+                              }
+                              @if (canDelete()) {
+                                <button
+                                  hlmBtn
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  class="hidden text-destructive hover:text-destructive sm:inline-flex"
+                                  [hlmTooltip]="t('common.delete')"
+                                  [attr.aria-label]="t('common.delete')"
+                                  (click)="delete.emit(row.original.id)"
+                                >
+                                  <ng-icon name="lucideTrash2" />
+                                </button>
+                              }
                               @if (hasRowActions()) {
                                 <button
                                   [disabled]="resettingSecretId() === row.original.id"
@@ -138,10 +173,7 @@
                                   variant="ghost"
                                   size="icon-sm"
                                   align="end"
-                                  class="sm:data-inline-only:hidden"
-                                  [attr.data-inline-only]="
-                                    canResetSecret() || canDelete() ? null : ''
-                                  "
+                                  class="sm:hidden"
                                   [attr.aria-label]="t('common.actions')"
                                   [hlmTooltip]="t('common.actions')"
                                   [hlmDropdownMenuTrigger]="rowMenu"
@@ -156,7 +188,7 @@
                               <ng-template #rowMenu>
                                 <hlm-dropdown-menu>
                                   <hlm-dropdown-menu-group>
-                                    @if (!smViewport() && canUpdate()) {
+                                    @if (canUpdate()) {
                                       <button
                                         hlmDropdownMenuItem
                                         (click)="edit.emit(row.original.id)"
@@ -166,13 +198,7 @@
                                       </button>
                                     }
                                   </hlm-dropdown-menu-group>
-                                  <!-- 破坏性项按后果认定：重置密钥使旧密钥立即失效，删除不可恢复；
-                                   分隔线之前只有编辑的窄屏副本，sm 起不渲染 -->
-                                  @if (
-                                    !smViewport() &&
-                                    canUpdate() &&
-                                    (canResetSecret() || canDelete())
-                                  ) {
+                                  @if (canUpdate() && (canResetSecret() || canDelete())) {
                                     <hlm-dropdown-menu-separator />
                                   }
                                   @if (canResetSecret()) {

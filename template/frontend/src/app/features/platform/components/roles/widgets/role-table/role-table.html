@@ -110,7 +110,7 @@
                             </div>
                           }
                           @case ('actions') {
-                            <!-- 操作列：桌面端平铺非破坏性操作，删除只在 … 菜单分隔线之后；<sm 全部收进菜单。
+                            <!-- 操作列（3 项 ≤ 3）：桌面端全部平铺；<sm 收进 … 菜单，删除在分隔线之后。
                                规则见 docs/standards/frontend-lists.md §2。 -->
                             <div class="flex items-center justify-end gap-0.5">
                               @if (canManagePermissions()) {
@@ -145,14 +145,39 @@
                                   <ng-icon name="lucidePencil" />
                                 </button>
                               }
+                              @if (canDelete()) {
+                                <!-- 内置角色置灰：禁用按钮收不到悬停与焦点，原因提示挂在外层，外层此时可聚焦 -->
+                                <span
+                                  class="hidden sm:inline-flex"
+                                  [hlmTooltip]="t('roles.staticRoleHint')"
+                                  [tooltipDisabled]="!row.original.isStatic"
+                                  [attr.tabindex]="row.original.isStatic ? 0 : null"
+                                >
+                                  <button
+                                    hlmBtn
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    class="text-destructive hover:text-destructive"
+                                    [disabled]="row.original.isStatic"
+                                    [hlmTooltip]="t('common.delete')"
+                                    [attr.aria-label]="
+                                      row.original.isStatic
+                                        ? t('roles.staticRoleHint')
+                                        : t('common.delete') + ' - ' + row.original.displayName
+                                    "
+                                    (click)="delete.emit(row.original)"
+                                  >
+                                    <ng-icon name="lucideTrash2" />
+                                  </button>
+                                </span>
+                              }
                               @if (hasRowActions()) {
                                 <button
                                   hlmBtn
                                   variant="ghost"
                                   size="icon-sm"
                                   align="end"
-                                  class="sm:data-inline-only:hidden"
-                                  [attr.data-inline-only]="canDelete() ? null : ''"
+                                  class="sm:hidden"
                                   [attr.aria-label]="t('common.actions')"
                                   [hlmTooltip]="t('common.actions')"
                                   [hlmDropdownMenuTrigger]="rowMenu"
@@ -163,7 +188,7 @@
                               <ng-template #rowMenu>
                                 <hlm-dropdown-menu>
                                   <hlm-dropdown-menu-group>
-                                    @if (!smViewport() && canManagePermissions()) {
+                                    @if (canManagePermissions()) {
                                       <button
                                         hlmDropdownMenuItem
                                         (click)="managePermissions.emit(row.original)"
@@ -172,7 +197,7 @@
                                         {{ t('roles.configurePermissions') }}
                                       </button>
                                     }
-                                    @if (!smViewport() && canUpdate()) {
+                                    @if (canUpdate()) {
                                       <button hlmDropdownMenuItem (click)="edit.emit(row.original)">
                                         <ng-icon name="lucidePencil" />
                                         {{ t('common.edit') }}
@@ -180,8 +205,7 @@
                                     }
                                   </hlm-dropdown-menu-group>
                                   @if (canDelete()) {
-                                    <!-- 分隔线之前只有行内按钮的窄屏副本：sm 起不渲染 -->
-                                    @if (!smViewport() && (canManagePermissions() || canUpdate())) {
+                                    @if (canManagePermissions() || canUpdate()) {
                                       <hlm-dropdown-menu-separator />
                                     }
                                     <!-- 内置角色禁用删除并给出原因提示，而不是静默隐藏入口。 -->

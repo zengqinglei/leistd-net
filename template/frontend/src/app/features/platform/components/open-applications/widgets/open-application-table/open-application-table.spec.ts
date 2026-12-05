@@ -395,8 +395,8 @@ describe('OpenApplicationTable', () => {
     expect(buttons[0].disabled).toBe(false);
   });
 
-  // 重置密钥使旧密钥立即失效、删除不可恢复：桌面端不平铺，只在「…」分隔线之后
-  it('keeps secret reset and deletion in the menu after a separator', async () => {
+  // 三项操作（≤3）：桌面端全部平铺，重置密钥与删除保持破坏性样式；<sm 收进「…」，二者在分隔线之后
+  it('tiles all three actions on desktop and folds them into the menu on narrow screens', async () => {
     fixture.componentRef.setInput('applications', [application('1')]);
     fixture.componentRef.setInput('canDelete', true);
     await page.viewport(1280, 800);
@@ -406,13 +406,17 @@ describe('OpenApplicationTable', () => {
     await fixture.whenStable();
     const host = fixture.nativeElement as HTMLElement;
     const trigger = () => host.querySelector<HTMLElement>('tbody button[aria-haspopup="menu"]')!;
+    const flatDestructive = () =>
+      [...host.querySelectorAll<HTMLElement>('tbody button.text-destructive')]
+        .filter((button) => button.checkVisibility())
+        .map((button) => button.querySelector('ng-icon')?.getAttribute('name'));
     const settle = () => fixture.whenStable();
 
-    expect(host.querySelector('tbody button.text-destructive')).toBeNull();
-    expect(host.querySelector('tbody ng-icon[name="lucideRefreshCw"]')).toBeNull();
-    expect(await readRowMenu(trigger(), settle)).toEqual(['!lucideRefreshCw', '!lucideTrash2']);
+    expect(flatDestructive()).toEqual(['lucideRefreshCw', 'lucideTrash2']);
+    expect(trigger().checkVisibility()).toBe(false);
 
     await page.viewport(390, 844);
+    expect(flatDestructive()).toEqual([]);
     expect(await readRowMenu(trigger(), settle)).toEqual([
       'lucidePencil',
       '|',

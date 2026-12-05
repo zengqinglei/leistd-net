@@ -116,7 +116,7 @@
                             }
                             @case ('actions') {
                               @let person = row.original.displayName || row.original.username;
-                              <!-- 编辑 ≥sm 平铺；移除访问是破坏性操作，只在 … 菜单分隔线之后；<sm 全部收进菜单 -->
+                              <!-- 两项操作：≥sm 平铺，<sm 收进 … 菜单，移除放在分隔线之后 -->
                               <div class="flex items-center justify-end gap-1">
                                 <button
                                   hlmBtn
@@ -134,7 +134,20 @@
                                   hlmBtn
                                   variant="ghost"
                                   size="icon-sm"
+                                  class="hidden text-destructive hover:text-destructive sm:inline-flex"
+                                  data-testid="staff-remove"
+                                  [hlmTooltip]="t('tenants.staff.remove')"
+                                  [attr.aria-label]="t('tenants.staff.remove') + ' - ' + person"
+                                  (click)="remove(row.original)"
+                                >
+                                  <ng-icon name="lucideUserMinus" />
+                                </button>
+                                <button
+                                  hlmBtn
+                                  variant="ghost"
+                                  size="icon-sm"
                                   align="end"
+                                  class="sm:hidden"
                                   data-testid="staff-menu"
                                   [hlmDropdownMenuTrigger]="rowMenu"
                                   [attr.aria-label]="t('tenants.staff.actions') + ' - ' + person"
@@ -144,19 +157,13 @@
                                 </button>
                                 <ng-template #rowMenu>
                                   <hlm-dropdown-menu>
-                                    <!-- 编辑在 sm 起是行内按钮，菜单里只渲染窄屏副本 -->
-                                    @if (!smViewport()) {
-                                      <hlm-dropdown-menu-group>
-                                        <button
-                                          hlmDropdownMenuItem
-                                          (click)="openGrant(row.original)"
-                                        >
-                                          <ng-icon name="lucidePencil" />
-                                          {{ t('tenants.staff.edit') }}
-                                        </button>
-                                      </hlm-dropdown-menu-group>
-                                      <hlm-dropdown-menu-separator />
-                                    }
+                                    <hlm-dropdown-menu-group>
+                                      <button hlmDropdownMenuItem (click)="openGrant(row.original)">
+                                        <ng-icon name="lucidePencil" />
+                                        {{ t('tenants.staff.edit') }}
+                                      </button>
+                                    </hlm-dropdown-menu-group>
+                                    <hlm-dropdown-menu-separator />
                                     <button
                                       hlmDropdownMenuItem
                                       variant="destructive"

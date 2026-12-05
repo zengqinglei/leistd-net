@@ -170,27 +170,30 @@ describe('TenantStaffSheet', () => {
     expect(fixture.componentInstance.tenantId()).toBeNull();
   });
 
-  // 移除访问是破坏性操作：只在「…」菜单分隔线之后；桌面端平铺编辑，菜单里编辑的窄屏副本与分隔线隐藏
-  it('tiles editing from sm and keeps removal behind a separator in the menu', async () => {
+  // 两项操作（≤3）：≥sm 平铺，移除访问保持破坏性样式；<sm 收进「…」，移除在分隔线之后
+  it('tiles both row actions from sm and folds them into a menu with removal after a separator', async () => {
     await setup();
     await flushLoad();
     const row = () => content().querySelector('tbody tr')!;
     const edit = row().querySelector('[data-testid="staff-edit"]')!;
+    const remove = row().querySelector('[data-testid="staff-remove"]')!;
     const trigger = () => row().querySelector<HTMLButtonElement>('[data-testid="staff-menu"]')!;
     const settle = () => fixture.whenStable();
     expect(displayed(edit)).toBe(true);
+    expect(displayed(remove)).toBe(true);
+    expect(displayed(trigger())).toBe(false);
     expect(edit.getAttribute('aria-label')).toBe('Edit roles - Alice');
-    expect(row().querySelector('[data-testid="staff-remove"]')).toBeNull();
-    expect(displayed(trigger())).toBe(true);
-    expect(trigger().getAttribute('aria-label')).toBe('Actions - Alice');
-    expect(await readRowMenu(trigger(), settle)).toEqual(['!lucideUserMinus']);
+    expect(remove.getAttribute('aria-label')).toBe('Remove access - Alice');
+    expect(remove.classList).toContain('text-destructive');
 
     await page.viewport(390, 844);
     onTestFinished(() => page.viewport(1280, 800));
     await expect.poll(() => fixture.componentInstance.hasCollapsedColumns()).toBe(true);
     fixture.detectChanges();
     expect(displayed(row().querySelector('[data-testid="staff-edit"]'))).toBe(false);
+    expect(displayed(row().querySelector('[data-testid="staff-remove"]'))).toBe(false);
     expect(displayed(trigger())).toBe(true);
+    expect(trigger().getAttribute('aria-label')).toBe('Actions - Alice');
     expect(await readRowMenu(trigger(), settle)).toEqual(['lucidePencil', '|', '!lucideUserMinus']);
 
     // 被收起的列在行展开里用 8rem 标签列的 dl 补出，标签与表头同源

@@ -8,7 +8,7 @@ import { TranslocoService } from '@jsverse/transloco';
 //#endif
 import { PaginationState, SortingState } from '@tanstack/angular-table';
 import { BehaviorSubject } from 'rxjs';
-import { page, userEvent } from 'vitest/browser';
+import { page } from 'vitest/browser';
 
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
@@ -239,55 +239,45 @@ describe('RoleTable', () => {
     expect(buttons[0].disabled).toBe(false);
   });
 
-  // 删除是破坏性操作：桌面端不平铺，只在「…」分隔线之后；菜单里非破坏性项是行内按钮的窄屏副本
-  it('keeps deletion in the menu after a separator on every viewport', async () => {
+  // 三项操作（≤3）：桌面端全部平铺，删除保持破坏性样式、内置角色置灰并在外层说明原因；
+  // <sm 收进「…」，删除在分隔线之后
+  it('tiles all three actions on desktop and folds them into the menu on narrow screens', async () => {
     fixture.componentRef.setInput('canManagePermissions', true);
+    fixture.componentRef.setInput('roles', [
+      role('1', 'admin'),
+      { ...role('2', 'owner'), isStatic: true } as RoleOutputDto,
+    ]);
     await page.viewport(1280, 800);
     onTestFinished(() => page.viewport(1280, 800));
     for (const block of await fixture.getDeferBlocks())
       await block.render(DeferBlockState.Complete);
     await fixture.whenStable();
     const host = fixture.nativeElement as HTMLElement;
-    const trigger = () => host.querySelector<HTMLElement>('tbody button[aria-haspopup="menu"]')!;
+    const rows = () => host.querySelectorAll('tbody tr');
+    const deleteButton = (index: number) =>
+      rows()[index].querySelector<HTMLButtonElement>('button.text-destructive')!;
+    const trigger = () => rows()[0].querySelector<HTMLElement>('button[aria-haspopup="menu"]')!;
     const settle = () => fixture.whenStable();
 
-    expect(host.querySelector('tbody button.text-destructive')).toBeNull();
-    expect(await readRowMenu(trigger(), settle)).toEqual(['!lucideTrash2']);
+    expect(deleteButton(0).checkVisibility()).toBe(true);
+    expect(deleteButton(0).getAttribute('aria-label')).toMatch(/ - admin$/);
+    expect(deleteButton(0).disabled).toBe(false);
+    expect(deleteButton(1).disabled).toBe(true);
+    expect(deleteButton(1).parentElement!.getAttribute('tabindex')).toBe('0');
+    expect(trigger().checkVisibility()).toBe(false);
+    const deleted: RoleOutputDto[] = [];
+    component.delete.subscribe((value) => deleted.push(value));
+    deleteButton(0).click();
+    expect(deleted).toEqual([component.roles()[0]]);
 
     await page.viewport(390, 844);
+    await settle();
+    expect(deleteButton(0).checkVisibility()).toBe(false);
     expect(await readRowMenu(trigger(), settle)).toEqual([
       'lucideKeyRound',
       'lucidePencil',
       '|',
       '!lucideTrash2',
     ]);
-
-    // 没有删除权限时桌面端菜单只剩窄屏副本：触发器隐藏
-    await page.viewport(1280, 800);
-    fixture.componentRef.setInput('canDelete', false);
-    await fixture.whenStable();
-    expect(trigger().checkVisibility()).toBe(false);
-  });
-
-  // 桌面端菜单里不渲染行内按钮的窄屏副本：键盘打开后焦点直接落在可见的删除项上，回车即触发
-  it('opens the desktop menu by keyboard onto the visible delete item', async () => {
-    fixture.componentRef.setInput('canManagePermissions', true);
-    await page.viewport(1280, 800);
-    for (const block of await fixture.getDeferBlocks())
-      await block.render(DeferBlockState.Complete);
-    await fixture.whenStable();
-    const deleted: RoleOutputDto[] = [];
-    component.delete.subscribe((value) => deleted.push(value));
-    const trigger = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
-      'tbody button[aria-haspopup="menu"]',
-    )!;
-
-    trigger.focus();
-    await userEvent.keyboard('{ArrowDown}');
-    await expect.poll(() => document.activeElement?.getAttribute('variant')).toBe('destructive');
-    expect(document.querySelectorAll('hlm-dropdown-menu [hlmDropdownMenuItem]')).toHaveLength(1);
-    await userEvent.keyboard('{Enter}');
-
-    expect(deleted).toEqual([component.roles()[0]]);
   });
 });

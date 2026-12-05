@@ -3,7 +3,7 @@ import { userEvent } from 'vitest/browser';
 /**
  * 点开行操作菜单，按显示顺序读出可见项的图标名：分隔线记为 `|`，破坏性项（`variant="destructive"`）前缀 `!`。
  * 按图标而不是文案，读数不随语言与词条是否加载变化。读完再点触发器收起。
- * 用于钉住「破坏性项只在分隔线之后」的列表规范。
+ * 用于钉住「菜单里破坏性项在分隔线之后」的列表规范。
  */
 export async function readRowMenu(
   trigger: HTMLElement,
