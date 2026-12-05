@@ -87,8 +87,8 @@
                           </div>
                         }
                         @case ('actions') {
-                          <!-- 桌面端平铺编辑；重置密钥（旧密钥立即失效）与删除在 … 菜单分隔线之后；<sm 全部收进菜单。
-                           规则见 docs/standards/frontend-lists.md §2。 -->
+                          <!-- 编辑、重置密钥、删除平铺（后两者 destructive 样式，点开后二次确认）；<sm 全部收进 … 菜单，
+                           破坏性项在分隔线之后。规则见 docs/standards/frontend-lists.md §2。 -->
                           <div class="flex items-center justify-end gap-0.5">
                             <button
                               hlmBtn
@@ -105,24 +105,46 @@
                               hlmBtn
                               variant="ghost"
                               size="icon-sm"
-                              align="end"
-                              [attr.aria-label]="t('common.actions')"
-                              [hlmTooltip]="t('common.actions')"
-                              [hlmDropdownMenuTrigger]="rowMenu"
+                              class="hidden text-destructive hover:text-destructive sm:inline-flex"
+                              [hlmTooltip]="t('openApp.action.resetSecret')"
+                              [attr.aria-label]="t('openApp.action.resetSecret')"
+                              (click)="resetSecret.emit(row.original)"
                             >
-                              <ng-icon name="lucideEllipsis" />
+                              <ng-icon name="lucideRefreshCw" />
                             </button>
+                            <button
+                              hlmBtn
+                              variant="ghost"
+                              size="icon-sm"
+                              class="hidden text-destructive hover:text-destructive sm:inline-flex"
+                              [hlmTooltip]="t('common.delete')"
+                              [attr.aria-label]="t('common.delete')"
+                              (click)="delete.emit(row.original)"
+                            >
+                              <ng-icon name="lucideTrash2" />
+                            </button>
+                            @if (!smViewport()) {
+                              <button
+                                hlmBtn
+                                variant="ghost"
+                                size="icon-sm"
+                                align="end"
+                                [attr.aria-label]="t('common.actions')"
+                                [hlmTooltip]="t('common.actions')"
+                                [hlmDropdownMenuTrigger]="rowMenu"
+                              >
+                                <ng-icon name="lucideEllipsis" />
+                              </button>
+                            }
                             <ng-template #rowMenu>
                               <hlm-dropdown-menu>
-                                @if (!smViewport()) {
-                                  <hlm-dropdown-menu-group>
-                                    <button hlmDropdownMenuItem (click)="edit.emit(row.original)">
-                                      <ng-icon name="lucidePencil" />
-                                      {{ t('common.edit') }}
-                                    </button>
-                                  </hlm-dropdown-menu-group>
-                                  <hlm-dropdown-menu-separator />
-                                }
+                                <hlm-dropdown-menu-group>
+                                  <button hlmDropdownMenuItem (click)="edit.emit(row.original)">
+                                    <ng-icon name="lucidePencil" />
+                                    {{ t('common.edit') }}
+                                  </button>
+                                </hlm-dropdown-menu-group>
+                                <hlm-dropdown-menu-separator />
                                 <button
                                   hlmDropdownMenuItem
                                   variant="destructive"

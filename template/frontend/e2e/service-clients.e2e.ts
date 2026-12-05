@@ -47,8 +47,7 @@ test(
     await expect(editClient).toBeHidden();
 
     // 仍是所属客户端时删除被拒，错误说明列出它拥有的 API，客户端还在
-    await clientRow.getByRole('button', { name: 'Actions' }).click();
-    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await clientRow.getByRole('button', { name: 'Delete' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'OK' }).click();
     await expect(page.locator('[data-sonner-toast]').filter({ hasText: apiName })).toBeVisible();
     await expect(clientRow).toBeVisible();

@@ -65,8 +65,8 @@ import {
 import { ServiceClientOutputDto } from '../../../../dtos/open-application.dto';
 
 /**
- * 机器客户端表格：数据由页签全量取回、在页面上过滤，不分页不排序。编辑平铺，
- * 重置密钥与删除在「…」分隔线之后；`<sm` 全部收进菜单。
+ * 机器客户端表格：数据由页签全量取回、在页面上过滤，不分页不排序。编辑、重置密钥、删除平铺
+ * （后两者 destructive 样式）；`<sm` 全部收进菜单，破坏性项在分隔线之后。
  */
 @Component({
   selector: 'app-service-client-table',

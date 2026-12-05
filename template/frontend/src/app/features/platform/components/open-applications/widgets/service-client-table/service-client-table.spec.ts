@@ -5,7 +5,7 @@ import { provideRouter } from '@angular/router';
 //#if (IncludeLocalization)
 import { TranslocoService } from '@jsverse/transloco';
 //#endif
-import { page, userEvent } from 'vitest/browser';
+import { page } from 'vitest/browser';
 
 //#if (IncludeLocalization)
 import globalEn from '../../../../../../../../public/i18n/en.json';
@@ -69,24 +69,28 @@ describe('ServiceClientTable', () => {
     return fixture.nativeElement as HTMLElement;
   }
 
-  // 重置密钥使旧密钥立即失效、删除不可恢复：都在「…」分隔线之后，只有编辑平铺
-  it('lays edit flat and keeps secret reset and deletion in the menu after a separator', async () => {
+  // 三项操作不超过平铺上限：桌面端全部平铺，破坏性的两项用 destructive 样式；<sm 全部收进菜单
+  it('lays all three actions flat and moves them into the menu on narrow screens', async () => {
     await page.viewport(1280, 800);
     onTestFinished(() => page.viewport(1280, 800));
     const host = await render([client()]);
-    const trigger = () => host.querySelector<HTMLElement>('tbody button[aria-haspopup="menu"]')!;
     const settle = () => fixture.whenStable();
 
-    const flat = Array.from(
-      host.querySelectorAll<HTMLElement>('tbody button:not([aria-haspopup]) ng-icon'),
-    )
+    const flat = Array.from(host.querySelectorAll<HTMLElement>('tbody button ng-icon'))
       .filter((icon) => icon.checkVisibility())
-      .map((icon) => icon.getAttribute('name'));
-    expect(flat).toEqual(['lucidePencil']);
-    expect(await readRowMenu(trigger(), settle)).toEqual(['!lucideRefreshCw', '!lucideTrash2']);
+      .map((icon) => {
+        const name = icon.getAttribute('name');
+        return icon.closest('button')!.classList.contains('text-destructive') ? `!${name}` : name;
+      });
+    expect(flat).toEqual(['lucidePencil', '!lucideRefreshCw', '!lucideTrash2']);
+    expect(host.querySelector('tbody button[aria-haspopup="menu"]')).toBeNull();
 
     await page.viewport(390, 844);
-    expect(await readRowMenu(trigger(), settle)).toEqual([
+    await expect
+      .poll(() => host.querySelector('tbody button[aria-haspopup="menu"]'))
+      .not.toBeNull();
+    const trigger = host.querySelector<HTMLElement>('tbody button[aria-haspopup="menu"]')!;
+    expect(await readRowMenu(trigger, settle)).toEqual([
       'lucidePencil',
       '|',
       '!lucideRefreshCw',
@@ -98,25 +102,16 @@ describe('ServiceClientTable', () => {
     await page.viewport(1280, 800);
     const row = client();
     const host = await render([row]);
-    const edited: ServiceClientOutputDto[] = [];
-    const reset: ServiceClientOutputDto[] = [];
-    fixture.componentInstance.edit.subscribe((value) => edited.push(value));
-    fixture.componentInstance.resetSecret.subscribe((value) => reset.push(value));
+    const emitted: string[] = [];
+    fixture.componentInstance.edit.subscribe((value) => emitted.push(`edit:${value.id}`));
+    fixture.componentInstance.resetSecret.subscribe((value) => emitted.push(`reset:${value.id}`));
+    fixture.componentInstance.delete.subscribe((value) => emitted.push(`delete:${value.id}`));
 
-    host
-      .querySelector<HTMLButtonElement>('tbody button:has(ng-icon[name="lucidePencil"])')!
-      .click();
-    const trigger = host.querySelector<HTMLElement>('tbody button[aria-haspopup="menu"]')!;
-    await userEvent.click(trigger);
-    await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('true');
-    await userEvent.click(
-      document.querySelector<HTMLElement>(
-        'hlm-dropdown-menu [hlmDropdownMenuItem]:has(ng-icon[name="lucideRefreshCw"])',
-      )!,
-    );
+    for (const icon of ['lucidePencil', 'lucideRefreshCw', 'lucideTrash2']) {
+      host.querySelector<HTMLButtonElement>(`tbody button:has(ng-icon[name="${icon}"])`)!.click();
+    }
 
-    expect(edited).toEqual([row]);
-    expect(reset).toEqual([row]);
+    expect(emitted).toEqual([`edit:${row.id}`, `reset:${row.id}`, `delete:${row.id}`]);
   });
 
   it('summarizes the callable APIs, the kind and the exchange state', async () => {
