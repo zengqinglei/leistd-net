@@ -7,7 +7,7 @@
     "confirmPassword": "Confirm new password",
     "submit": "Update password",
     "updateSuccess": "Password updated. Other devices have been signed out.",
-    "reauthDescription": "Confirm it is you before changing your password."
+    "reauthDescription": "Afterwards you sign in with the new password and other devices are signed out."
   },
   "sessions": {
     "header": "Signed-in devices",
@@ -66,10 +66,10 @@
     "savedCodesConfirm": "I've saved my recovery codes somewhere safe",
     "reauthPending": "Confirm it is you before setting up two-factor authentication.",
     "reauthOpen": "Confirm it is you",
-    "reauthDescription": "Setting up an authenticator changes how you sign in. Confirm it is you to continue.",
+    "reauthDescription": "Setting up an authenticator changes how you sign in.",
     "disableConfirm": "Sign-in will no longer ask for a code from your authenticator app. Other devices will be signed out.",
     "regenerateConfirm": "A new set of recovery codes will be created. The old ones stop working right away.",
-    "manageReauthDescription": "Confirm it is you before changing two-factor authentication."
+    "manageReauthDescription": "Changing two-factor authentication changes how you sign in."
   },
   "twoFactorLogin": {
     "rememberDevice": "Skip two-step verification on this device for {{days}} days",
@@ -87,28 +87,6 @@
     "passkeyCancelled": "The passkey request was cancelled. Try again when ready.",
     "passkeyFailed": "The passkey couldn't be used. Try again, or try another way.",
     "passkeyUnsupported": "This browser can't use passkeys here. Try another way.",
-    "otherMethods": "Try another way",
-    "otherMethodsLabel": "Other verification methods",
-    "methods": {
-      "passkey": {
-        "name": "Passkey",
-        "hint": "Use your fingerprint, face or screen lock"
-      },
-      "authenticator": {
-        "name": "Authenticator app",
-        "hint": "Enter the 6-digit code from the app"
-      },
-      //#if (Email)
-      "email": {
-        "name": "Email verification code",
-        "hint": "Send a code to {{email}}"
-      },
-      //#endif
-      "recoveryCode": {
-        "name": "Recovery code",
-        "hint": "Use one of the codes you saved"
-      }
-    },
     "emailLabel": "Email verification code",
     //#if (Email)
     "emailHint": "We sent a 6-digit code to {{email}}.",
@@ -142,7 +120,7 @@
     "unusedWhileUnavailable": "It is on, but sign-in will not use it until then.",
     "enabledToast": "Email verification codes are on. Other devices were signed out.",
     "disabledToast": "Email verification codes are off. Other devices were signed out.",
-    "reauthDescription": "Confirm it is you before changing how you sign in."
+    "reauthDescription": "Changing how you sign in affects your next sign-in."
   },
   //#endif
   "passkeys": {
@@ -179,7 +157,7 @@
     "failed": "The passkey request didn't work. Try again.",
     "currentDevice": "This device",
     "loadFailed": "Couldn't load your passkeys.",
-    "reauthDescription": "Confirm it is you before changing your passkeys.",
+    "reauthDescription": "Changing your passkeys changes how you sign in.",
     "actions": "Actions for {{name}}"
   },
   "twoFactorRequired": {
@@ -192,7 +170,7 @@
     "continueHint": "Identity confirmed. Create the passkey on this device to finish.",
     "useAuthenticator": "Use an authenticator app instead",
     "usePasskey": "Create a passkey instead",
-    "reauthDescription": "Confirm it is you before adding a passkey to your account."
+    "reauthDescription": "Adding a passkey adds a way to sign in."
   },
   "logoutConfirm": {
     "title": "Sign out?",
@@ -217,8 +195,8 @@
     "linked": "Account linked",
     "lastMethod": "Your only way to sign in",
     "loadFailed": "Couldn't load linked accounts.",
-    "unlinkReauthDescription": "Unlinking removes a way to sign in. Confirm it is you to continue.",
-    "linkReauthDescription": "Linking another account adds a way to sign in. Confirm it is you to continue."
+    "unlinkReauthDescription": "Unlinking removes a way to sign in.",
+    "linkReauthDescription": "Linking another account adds a way to sign in."
   },
   "profile": {
     "superAdminTag": "Super Admin",
@@ -255,7 +233,7 @@
     "codeSent": "A verification code was sent to {{email}}",
     "emailVerifiedSuccess": "Email address verified",
     "emailVerificationUnavailable": "Email verification is not set up on this deployment yet.",
-    "reauthDescription": "Confirm it is you before changing your sign-in email."
+    "reauthDescription": "Changing your sign-in email affects how you sign in and recover your account."
   },
   "brand": {
     "title": "Template Project",
@@ -392,6 +370,6 @@
     "subtitle": "You can currently sign in only with a third-party account. After setting a password, you can also sign in with your username or email and password.",
     "submit": "Set password",
     "success": "Password set. You can now also sign in with your email and password.",
-    "reauthDescription": "Confirm it is you before setting a password."
+    "reauthDescription": "Setting a password adds a way to sign in."
   }
 }

@@ -298,8 +298,8 @@
     }
   },
   "reauth": {
-    "serviceClient": "修改机器客户端，需要先确认是你本人。",
-    "serviceApi": "修改服务 API，需要先确认是你本人。",
-    "serviceAccess": "导入服务访问清单，需要先确认是你本人。"
+    "serviceClient": "修改机器客户端会改变服务之间的调用权限。",
+    "serviceApi": "修改服务 API 会影响哪些客户端能调用它。",
+    "serviceAccess": "导入服务访问清单会批量改变服务之间的调用权限。"
   }
 }

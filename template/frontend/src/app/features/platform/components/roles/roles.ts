@@ -464,8 +464,7 @@ const ENGLISH: Record<string, string> = {
   'common.refresh': 'Refresh',
   'roles.create': 'New role',
   //#if (LocalIdentity)
-  'roles.reauth':
-    'Changing roles and their permissions is a sensitive action. Confirm it is you to continue.',
+  'roles.reauth': 'Changing roles and their permissions changes what members can do.',
   //#endif
 };
 //#endif

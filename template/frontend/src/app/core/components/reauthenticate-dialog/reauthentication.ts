@@ -136,8 +136,8 @@ export function injectReauthentication(): Reauthentication {
     reset();
     visible.set(false);
   };
-
   //#if (Email)
+
   const sendEmailCode = (): void => {
     if (sendingEmail() || resend.remaining() > 0) {
       return;

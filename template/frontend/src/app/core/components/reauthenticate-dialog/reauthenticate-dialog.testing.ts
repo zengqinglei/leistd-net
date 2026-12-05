@@ -78,11 +78,15 @@ export function reauthenticateMethod(): string | null {
   return reauthenticateForm()?.getAttribute('data-method') ?? null;
 }
 
-/** 可以改用的其余方式，按显示顺序。 */
+/**
+ * 眼下能直接点选的其余方式，按显示顺序：只有一种备选时是底部的「改用…」，两种以上时是展开后的列表
+ * （未展开时为空）。
+ */
 export function reauthenticateAlternatives(): string[] {
   return Array.from(
-    reauthenticateForm()?.querySelectorAll<HTMLElement>('[data-testid="reauthenticate-switch"]') ??
-      [],
+    reauthenticateForm()?.querySelectorAll<HTMLElement>(
+      '[data-testid="reauthenticate-switch"], [data-testid="two-factor-methods"] button',
+    ) ?? [],
   ).map((button) => button.dataset['method'] ?? '');
 }
 
@@ -108,14 +112,18 @@ export function reauthenticateCodeReuseHint(): string {
   );
 }
 
-/** 切到另一种方式（须在可改用的方式里）。 */
+/** 切到另一种方式（须在可改用的方式里）：两种以上备选且列表未展开时先点「换一种验证方式」。 */
 export async function switchReauthenticationMethod(
   fixture: ComponentFixture<unknown>,
   method: string,
 ): Promise<void> {
-  reauthenticateForm()!
+  const form = reauthenticateForm()!;
+  form.querySelector<HTMLButtonElement>('[data-testid="reauthenticate-other-methods"]')?.click();
+  await fixture.whenStable();
+  form
     .querySelector<HTMLButtonElement>(
-      `[data-testid="reauthenticate-switch"][data-method="${method}"]`,
+      `[data-testid="reauthenticate-switch"][data-method="${method}"], ` +
+        `[data-testid="two-factor-methods"] button[data-method="${method}"]`,
     )!
     .click();
   await fixture.whenStable();

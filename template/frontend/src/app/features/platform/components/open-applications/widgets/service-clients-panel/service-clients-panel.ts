@@ -493,10 +493,11 @@ const ENGLISH: Record<string, string> = {
   'openApp.serviceAccess.import': 'Import',
   'openApp.serviceAccess.toast.imported': 'Service access manifest imported',
   'openApp.reauth.serviceAccess':
-    'Importing the service access manifest needs you to confirm it is you.',
+    'Importing the service access manifest changes service access in bulk.',
   'openApp.serviceClient.toast.created': 'Machine client created',
   'openApp.serviceClient.toast.updated': 'Machine client updated',
   'openApp.serviceClient.toast.deleted': 'Machine client deleted',
-  'openApp.reauth.serviceClient': 'Changing machine clients needs you to confirm it is you.',
+  'openApp.reauth.serviceClient':
+    'Changing machine clients changes which services can call each other.',
 };
 //#endif

@@ -104,9 +104,31 @@
       "nextYears": "Next years"
     },
     "twoFactorCodeReuseHint": "If you just used this code, wait for a new one.",
+    "twoFactorMethods": {
+      "other": "Try another way",
+      "label": "Other verification methods",
+      "passkey": {
+        "name": "Passkey",
+        "hint": "Use your fingerprint, face or screen lock"
+      },
+      "authenticator": {
+        "name": "Authenticator app",
+        "hint": "Enter the 6-digit code from the app"
+      },
+      //#if (Email)
+      "email": {
+        "name": "Email verification code",
+        "hint": "Send a code to {{email}}"
+      },
+      //#endif
+      "recoveryCode": {
+        "name": "Recovery code",
+        "hint": "Use one of the codes you saved"
+      }
+    },
     "reauthenticate": {
       "header": "Confirm it is you",
-      "description": "This is a sensitive action. Confirm it is you to continue.",
+      "description": "This is a sensitive action. Verify your identity again to continue.",
       "passwordLabel": "Your current password",
       "codeLabel": "Verification code",
       "codeHint": "Enter the 6-digit code from your authenticator app.",
@@ -133,7 +155,7 @@
       "usePasskey": "Use passkey",
       "passkeyCancelled": "The passkey request was cancelled. Try again when ready.",
       "passkeyFailed": "The passkey couldn't be used. Try again, or choose another way.",
-      "cannotVerify": "Can't use any of these? Sign in again",
+      "cannotVerify": "Can't use any? Sign in again",
       "signInAgainHint": "Your account has no password, passkey or authenticator to confirm with. Sign in again to continue.",
       "signInAgain": "Sign in again",
       "confirm": "Confirm"

@@ -29,6 +29,7 @@ import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 
 import { OtpCodeInput } from '../../../shared/components/otp-code-input/otp-code-input';
+import { TwoFactorMethodList } from '../../../shared/components/two-factor-method-list/two-factor-method-list';
 import { ImeGuard } from '../../../shared/directives/ime-guard';
 import { TwoFactorMethod } from '../../../shared/dtos/auth.dto';
 //#if (!IncludeLocalization)
@@ -74,7 +75,8 @@ const CODE_REUSE_HINT_ID = 'reauthenticate-code-reuse-hint';
  * 验证通过后原请求自动重发。
  *
  * 方式由服务端决定（{@link Reauthentication.methods}）：要求多因素时是本人已有的第二步方式——身份验证器、通行密钥、
- * 邮箱验证码（先发再填）、恢复码，默认方式直接给出，其余列在下方可换；没有第二因子的账号只给口令；
+ * 邮箱验证码（先发再填）、恢复码，默认方式直接给出；换方式与登录第二步同一规则：只有一种备选时直接写明，
+ * 两种以上时收成「换一种验证方式」，展开后列出其余方式。没有第二因子的账号只给口令；
  * 都没有时只能重新登录。验证码不对、锁定等原因就地显示，对话框保持打开；切换方式、关闭或成功后清掉已输入的内容。
  */
 @Component({
@@ -90,6 +92,7 @@ const CODE_REUSE_HINT_ID = 'reauthenticate-code-reuse-hint';
     HlmSpinner,
     NgIcon,
     OtpCodeInput,
+    TwoFactorMethodList,
     ...HlmDialogImports,
     ...HlmFieldImports,
     //#if (IncludeLocalization)
@@ -139,6 +142,18 @@ export class ReauthenticateDialog {
       .methods()
       .filter((method) => method !== this.method()),
   );
+
+  /**
+   * 展开列表里的方式：列表占住正文，含当前方式以便原路返回；
+   * 口令只在账号没有第二因子时单独出现，不会与其他方式并列。
+   */
+  protected readonly listedMethods = computed(() =>
+    this.reauth()
+      .methods()
+      .filter((method): method is TwoFactorMethod => method !== 'password'),
+  );
+  /** 两种以上备选时，方式列表是否展开。 */
+  protected readonly showAlternatives = signal(false);
 
   /** 第二步方式都用不了时可以重新登录（重新登录也要过第二步）；只给口令时不给这条后路。 */
   protected readonly offerSignInAgain = computed(
@@ -201,6 +216,7 @@ export class ReauthenticateDialog {
   protected onDialogStateChange(state: BrnDialogState): void {
     if (state !== 'open') {
       this.chosen.set(null);
+      this.showAlternatives.set(false);
       this.clearInputs();
     }
   }
@@ -213,6 +229,7 @@ export class ReauthenticateDialog {
   protected selectMethod(method: ReauthenticationMethod): void {
     const reauth = this.reauth();
     this.chosen.set(method);
+    this.showAlternatives.set(false);
     reauth.error.set(null);
     reauth.passkeyFailure.set(null);
     //#if (Email)
@@ -333,7 +350,8 @@ export class ReauthenticateDialog {
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
   'common.reauthenticate.header': 'Confirm it is you',
-  'common.reauthenticate.description': 'This is a sensitive action. Confirm it is you to continue.',
+  'common.reauthenticate.description':
+    'This is a sensitive action. Verify your identity again to continue.',
   'common.reauthenticate.passwordLabel': 'Your current password',
   'common.reauthenticate.codeLabel': 'Verification code',
   'common.reauthenticate.codeHint': 'Enter the 6-digit code from your authenticator app.',
@@ -351,7 +369,8 @@ const ENGLISH: Record<string, string> = {
     'The passkey request was cancelled. Try again when ready.',
   'common.reauthenticate.passkeyFailed':
     "The passkey couldn't be used. Try again, or choose another way.",
-  'common.reauthenticate.cannotVerify': "Can't use any of these? Sign in again",
+  'common.reauthenticate.cannotVerify': "Can't use any? Sign in again",
+  'common.twoFactorMethods.other': 'Try another way',
   'common.reauthenticate.signInAgainHint':
     'Your account has no password, passkey or authenticator to confirm with. Sign in again to continue.',
   'common.reauthenticate.signInAgain': 'Sign in again',

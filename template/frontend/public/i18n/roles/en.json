@@ -17,7 +17,7 @@
   "saved": "Role saved",
   "deleted": "Role deleted",
   //#if (LocalIdentity)
-  "reauth": "Changing roles and their permissions is a sensitive action. Confirm it is you to continue.",
+  "reauth": "Changing roles and their permissions changes what members can do.",
   //#endif
   "deleteTitle": "Delete role",
   "deleteDescription": "Delete \"{{name}}\"? Its permission grants will be removed as well.",

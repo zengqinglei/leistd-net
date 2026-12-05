@@ -298,8 +298,8 @@
     }
   },
   "reauth": {
-    "serviceClient": "Changing machine clients needs you to confirm it is you.",
-    "serviceApi": "Changing service APIs needs you to confirm it is you.",
-    "serviceAccess": "Importing the service access manifest needs you to confirm it is you."
+    "serviceClient": "Changing machine clients changes which services can call each other.",
+    "serviceApi": "Changing a service API affects which clients can call it.",
+    "serviceAccess": "Importing the service access manifest changes service access in bulk."
   }
 }

@@ -282,8 +282,9 @@ const ENGLISH: Record<string, string> = {
   'account.setPassword.subtitle':
     'You can currently sign in only with a third-party account. After setting a password, you can also sign in with your username or email and password.',
   'account.setPassword.submit': 'Set password',
-  'account.setPassword.reauthDescription': 'Confirm it is you before setting a password.',
+  'account.setPassword.reauthDescription': 'Setting a password adds a way to sign in.',
   //#endif
-  'account.changePassword.reauthDescription': 'Confirm it is you before changing your password.',
+  'account.changePassword.reauthDescription':
+    'Afterwards you sign in with the new password and other devices are signed out.',
 };
 //#endif

@@ -271,7 +271,6 @@ const ENGLISH: Record<string, string> = {
   'account.externalCallback.failed': 'Third-party sign-in failed. Please go back and try again.',
   'account.externalCallback.cancelled': 'Third-party sign-in was cancelled.',
   'account.externalCallback.backToLogin': 'Back to sign in',
-  'account.externalLogins.linkReauthDescription':
-    'Linking another account adds a way to sign in. Confirm it is you to continue.',
+  'account.externalLogins.linkReauthDescription': 'Linking another account adds a way to sign in.',
 };
 //#endif

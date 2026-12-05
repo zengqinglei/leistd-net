@@ -215,35 +215,11 @@
 
     @if (alternatives().length > 1 && showAlternatives()) {
       <!-- 两种以上备选：展开后列出其余方式，恢复码在最后 -->
-      <div
-        class="flex flex-col gap-2"
-        role="group"
-        data-testid="two-factor-methods"
-        [attr.aria-label]="t('account.twoFactorLogin.otherMethodsLabel')"
-      >
-        @for (alternative of alternatives(); track alternative) {
-          <button
-            hlmBtn
-            variant="outline"
-            class="h-auto w-full justify-start gap-3 py-2.5 text-start"
-            type="button"
-            [attr.data-testid]="'two-factor-method-' + alternative"
-            (click)="selectMethod(alternative)"
-          >
-            <ng-icon class="text-muted-foreground shrink-0" [name]="methodIcons[alternative]" />
-            <span class="flex min-w-0 flex-col">
-              <span class="font-medium">{{
-                t('account.twoFactorLogin.methods.' + alternative + '.name')
-              }}</span>
-              <span class="text-muted-foreground text-xs font-normal wrap-anywhere">{{
-                t('account.twoFactorLogin.methods.' + alternative + '.hint', {
-                  email: prompt().maskedEmail,
-                })
-              }}</span>
-            </span>
-          </button>
-        }
-      </div>
+      <app-two-factor-method-list
+        [methods]="alternatives()"
+        [maskedEmail]="prompt().maskedEmail"
+        (selected)="selectMethod($event)"
+      />
     }
 
     <!--
@@ -300,9 +276,9 @@
           class="ms-auto px-0"
           type="button"
           data-testid="two-factor-other-methods"
-          (click)="expandAlternatives()"
+          (click)="showAlternatives.set(true)"
         >
-          {{ t('account.twoFactorLogin.otherMethods') }}
+          {{ t('common.twoFactorMethods.other') }}
         </button>
       }
     </div>
