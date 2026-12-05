@@ -69,7 +69,7 @@
 
 应用的路由不区分大小写（`/API/V1/Internal/...` 同样命中），边缘规则也要不区分大小写，否则换个大小写就能绕过。
 
-ingress-nginx：给这两组路径单独建一个 Ingress，用正则路径（ingress-nginx 的正则匹配不区分大小写），以拒绝全部来源的注解拦截，不依赖默认关闭的 snippet：
+ingress-nginx：给这两组路径单独建一个 Ingress，用正则路径（ingress-nginx 的正则匹配不区分大小写；注意 `use-regex` 会让同一 host 下所有 Ingress 的路径都按正则匹配，已有站点先核对该 host 下的现有规则），以拒绝全部来源的注解拦截，不依赖默认关闭的 snippet：
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -89,18 +89,7 @@ spec:
           - { path: /api/health/.*, pathType: ImplementationSpecific, backend: { service: { name: api, port: { number: 8080 } } } }
 ```
 
-Gateway API：`PathPrefix` 区分大小写，改用实现支持的 `RegularExpression`（加 `(?i)`），规则不带 `backendRefs`，请求不被转发并返回错误；所用网关不支持正则匹配时，在网关前的反向代理上做不区分大小写的拦截：
-
-```yaml
-rules:
-  - matches:
-      - path: { type: RegularExpression, value: "(?i)/api/v1/internal/.*" }
-      - path: { type: RegularExpression, value: "(?i)/api/health/.*" }
-  - matches:
-      - path: { type: PathPrefix, value: / }
-    backendRefs:
-      - { name: api, port: 8080 }
-```
+Gateway API：`PathPrefix` 区分大小写，正则匹配的支持与它和前缀规则的优先级由各实现决定，规范不保证拒绝规则先于兜底转发生效，因此不给通用示例；用 Gateway API 时按所用实现确认的方式拦截，或在网关前的反向代理上做上述不区分大小写的拦截。
 
 <!--#if (IncludeMultiTenancy)-->
 ## 私有化与默认租户
