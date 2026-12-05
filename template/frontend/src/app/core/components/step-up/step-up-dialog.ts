@@ -17,12 +17,12 @@ import { englishText } from '../../../shared/utils/english-text';
 
 /** 二次验证对话框的上下文（由 StepUpService 传入）。 */
 export interface StepUpContext {
-  /** 打开验证小窗，须在点击里同步调用；返回 false 表示小窗被拦截、已改为整页跳转。 */
+  /** 打开验证标签页，须在点击里同步调用；返回 false 表示被拦截、已改为整页跳转。 */
   openVerification: () => boolean;
 }
 
 /**
- * 「确认是你本人」：服务端要求近期完成多因素认证时由 StepUpService 打开。验证在认证中心的小窗里完成，
+ * 「确认是你本人」：服务端要求近期完成多因素认证时由 StepUpService 打开。验证在新标签页里完成，
  * 当前页面与表单状态不动；完成后由服务关闭本框（结果为 true），本人取消时结果为 false。
  */
 @Component({
@@ -40,7 +40,7 @@ export interface StepUpContext {
 export class StepUpDialog {
   private readonly context = injectBrnDialogContext<StepUpContext>();
   private readonly dialogRef = inject<BrnDialogRef<boolean>>(BrnDialogRef);
-  /** 小窗已打开，等待验证完成。 */
+  /** 验证标签页已打开，等待验证完成。 */
   protected readonly waiting = signal(false);
   //#if (!IncludeLocalization)
   protected readonly t = englishText(ENGLISH);
@@ -61,9 +61,9 @@ export class StepUpDialog {
 const ENGLISH: Record<string, string> = {
   'stepUp.title': 'Confirm it is you',
   'stepUp.description':
-    'This action requires you to verify your identity again. Verification opens in a new window and this page stays as it is.',
+    'This action requires you to verify your identity again. Verification opens in a new tab and this page stays as it is.',
   'stepUp.waiting':
-    'Finish verifying in the new window. This page continues automatically once you are done.',
+    'Finish verifying in the new tab. This page continues automatically once you are done.',
   'stepUp.verify': 'Verify',
   'stepUp.reopen': 'Reopen',
   'common.cancel': 'Cancel',

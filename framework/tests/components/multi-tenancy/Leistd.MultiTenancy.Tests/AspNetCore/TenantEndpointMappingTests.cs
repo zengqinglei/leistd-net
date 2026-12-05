@@ -75,16 +75,18 @@ public sealed class TenantEndpointMappingTests
         var withoutMachines = new FakeEndpoints();
         withoutMachines.MapTenantConnections(options => options.ManagePolicy = "App.Tenants.Update");
         var withMachines = new FakeEndpoints();
-        withMachines.MapTenantConnections(options =>
+        withMachines.MapTenantConnectionMachineReads(options =>
         {
-            options.ManagePolicy = "App.Tenants.Update";
             options.RuntimeReadPolicy = "TenantConnection.RuntimeRead";
             options.MigrationReadPolicy = "TenantConnection.MigrationRead";
         });
+        var runtimeOnly = new FakeEndpoints();
+        runtimeOnly.MapTenantConnectionMachineReads(options => options.RuntimeReadPolicy = "TenantConnection.RuntimeRead");
 
         Assert.DoesNotContain(withoutMachines.Routes(), r => r.Pattern.Contains("runtime", StringComparison.Ordinal));
         Assert.Contains(withMachines.Routes(), r => r.Pattern == "/runtime/{tenantId:guid}");
         Assert.Contains(withMachines.Routes(), r => r.Pattern == "/migration");
+        Assert.DoesNotContain(runtimeOnly.Routes(), r => r.Pattern == "/migration");
     }
 
     // 宿主的默认策略通常要求自然人：叠在机器端点上，机器令牌永远 403
@@ -92,11 +94,7 @@ public sealed class TenantEndpointMappingTests
     public void Machine_endpoints_carry_only_their_own_policy()
     {
         var endpoints = new FakeEndpoints();
-        endpoints.MapTenantConnections(options =>
-        {
-            options.ManagePolicy = "App.Tenants.Update";
-            options.RuntimeReadPolicy = "TenantConnection.RuntimeRead";
-        });
+        endpoints.MapTenantConnectionMachineReads(options => options.RuntimeReadPolicy = "TenantConnection.RuntimeRead");
 
         var runtime = endpoints.DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>()
             .Single(e => e.RoutePattern.RawText == "/runtime/{tenantId:guid}");

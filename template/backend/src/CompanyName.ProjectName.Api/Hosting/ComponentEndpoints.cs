@@ -130,15 +130,17 @@ public static class ComponentEndpoints
             options.DeletePolicy = PermissionConstant.Tenants.Delete;
         });
 
-        api.MapGroup("tenant-connections").MapTenantConnections(options =>
-        {
-            options.ManagePolicy = PermissionConstant.Tenants.Update;
+        api.MapGroup("tenant-connections").MapTenantConnections(options => options.ManagePolicy = PermissionConstant.Tenants.Update);
 #if (OpenIddictServer)
-            // 机器端点只在签发令牌的形态下映射：不签发令牌时不可能存在机器主体，永远无人可用的内部端点只是攻击面
+
+        // 机器端点只在签发令牌的形态下映射：不签发令牌时不可能存在机器主体，永远无人可用的内部端点只是攻击面。
+        // 挂在 internal 下，边缘按前缀统一拦截（部署 README「对外暴露」）
+        api.MapGroup("internal/tenant-connections").MapTenantConnectionMachineReads(options =>
+        {
             options.RuntimeReadPolicy = ApiPolicies.IdentityMachine;
             options.MigrationReadPolicy = ApiPolicies.IdentityMachine;
-#endif
         });
+#endif
 #endif
 
 #if (IncludeDistributedEvents)

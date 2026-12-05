@@ -894,7 +894,7 @@ public sealed class ResourceBrowserSessionTests
         Assert.False(plainQuery.ContainsKey("max_age"));
     }
 
-    /// <summary>小窗里认证中心的当前用户换了人：回调不签入，原会话照旧是原来的人，也不落到通知发起页的完成页。</summary>
+    /// <summary>验证标签页里认证中心的当前用户换了人：回调不签入，原会话照旧是原来的人，也不落到通知发起页的完成页。</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

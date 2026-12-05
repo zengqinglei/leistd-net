@@ -50,17 +50,13 @@ function Test-BreakingCommits($Commits) {
     @($Commits | Where-Object { (Test-BreakingMark $_.Subject) -or (Test-BreakingFooter $_.Body) }).Count -gt 0
 }
 
-# 升版幅度：破坏性 → major，feat → minor，其余 → patch。
-# SemVer 第 4 条：0.y.z 是初始开发期，公共 API 不承诺稳定，因此该期间的破坏性变更按 minor 递增，不进 1.0.0。
-# 进 1.0.0 必须是一次显式决定，不能由任意一条带 ! 的提交顺带触发——否则「第一次不兼容改动」就成了发布 1.0 的时间点。
-# 破坏性变更本身不会被吞掉：发布说明仍按 ! / BREAKING CHANGE 归入「破坏性变更」小节。
+# 升版幅度：破坏性或 feat → minor，其余 → patch。
+# 主版本不由提交推算：进 1.0.0、2.0.0 这类主版本是维护者的显式决定（抬 VERSION），不能由任意一条带 ! 的提交顺带触发。
+# 破坏性变更本身不会被吞掉：发布说明仍按 ! / BREAKING CHANGE 归入「破坏性变更」小节，升级须阅读（versioning.md）。
 function Get-ReleaseBump($Commits, [string]$BaseVersion) {
-    $major = [int]$BaseVersion.Split('.')[0]
-    $bump = 'patch'
-    if (Test-BreakingCommits $Commits) { $bump = 'major' }
-    elseif (@($Commits | Where-Object { $_.Subject -match '^feat(\([^)]*\))?:' }).Count -gt 0) { $bump = 'minor' }
-    if ($bump -eq 'major' -and $major -eq 0) { $bump = 'minor' }
-    return $bump
+    if (Test-BreakingCommits $Commits) { return 'minor' }
+    if (@($Commits | Where-Object { $_.Subject -match '^feat(\([^)]*\))?:' }).Count -gt 0) { return 'minor' }
+    return 'patch'
 }
 
 function Step-ReleaseVersion([string]$BaseVersion, [string]$Bump) {

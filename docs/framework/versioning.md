@@ -29,7 +29,7 @@ nuget.org 上的 `1.0.0-beta.14`–`22`（2026-07）按 SemVer 排序高于 `0.1
 | --- | --- | --- |
 | 普通提交 / `fix:` | Patch（默认） | `fix: 修复锁超时` → 0.8.0 → 0.8.1 |
 | `feat:` / `feat(scope):` | Minor | `feat: 新增 Redis 锁` → 0.8.x → 0.9.0 |
-| `feat!:` / 任意类型带 `!` / 含 `BREAKING CHANGE` | Major | `0.12.0` → **`0.13.0`**（见下方 0.x 规则）；`1.4.2` → `2.0.0` |
+| `feat!:` / 任意类型带 `!` / 含 `BREAKING CHANGE` | Minor | `2.1.3` → **`2.2.0`**（见下方「主版本只显式抬」） |
 
 > **提交信息务必遵循 [Conventional Commits](https://www.conventionalcommits.org/)** —— 它直接决定版本如何递增。
 
@@ -50,12 +50,11 @@ BREAKING CHANGE: 失败响应的 message/details 改为标准字段 detail/error
 
 脚注检查从固定锚点 `802b4dca` 开始；升版推算使用完整提交范围。锚点不得随时间扩大豁免范围，仅在历史重构后不再是 HEAD 祖先时更新；找不到祖先即失败。
 
-### 0.x 期间的破坏性变更按 Minor 递增
+### 主版本只显式抬，破坏性变更按 Minor 递增
 
-依据 [SemVer 第 4 条](https://semver.org/lang/zh-CN/#spec-item-4)：`0.y.z` 是初始开发期，
-公共 API 不承诺稳定。因此当前主版本为 `0` 时，`!` / `BREAKING CHANGE` 递增 **Minor** 而不是 Major。
+破坏性变更与 `feat` 一样递增 **Minor**，不论当前主版本是几。主版本（`1.0.0`、`2.0.0`……）代表一次有意的大版本发布，由维护者按[发布指定版本](#发布指定版本)显式抬 `VERSION`，不能由一条带 `!` 的提交自动触发。
 
-`1.0.0` 代表 API 稳定承诺，由维护者按[发布指定版本](#发布指定版本)显式抬 `VERSION`，不能由一条破坏性提交自动触发。进入 1.x 后破坏性变更递增 Major。0.x 的破坏性变化仍列入 release notes，升级小版本须阅读。
+这是对 SemVer 的有意偏离：框架处于快速迭代期，下游按 beta 跟进并阅读发布说明，按 SemVer 每次不兼容改动都升主版本会让版本号快速膨胀。代价是次版本升级不保证兼容，升级前须阅读 release notes 的「破坏性变更」小节；破坏性提交仍必须标 `!` 并带 `BREAKING CHANGE:` 脚注，供发布说明归类与下游检索。
 
 ## 分支与 PR
 
@@ -123,7 +122,7 @@ develop push 的候选与全局最高正式版 tag 同树且该 tag 为候选祖
 2. `develop` 合入 `main`（需单独授权），框架与模板同号发布 `1.0.0`，模板默认框架版本即 `1.0.0`。
 3. 按上文第 6 步把 `main` 合回 `develop`，之后恢复按提交递增。
 
-`python scripts/test-workflow-change-scope.py` 执行实际的版本推算步骤，覆盖指定版本的 beta 与 stable、未合回时 beta 高于已发布正式版，以及 1.x 的破坏性变更递增 Major。
+`python scripts/test-workflow-change-scope.py` 执行实际的版本推算步骤，覆盖指定版本的 beta 与 stable、未合回时 beta 高于已发布正式版，以及 1.x 的破坏性变更只递增 Minor。
 
 ### 部分发布恢复
 

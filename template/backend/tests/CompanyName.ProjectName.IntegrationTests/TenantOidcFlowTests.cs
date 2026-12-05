@@ -479,7 +479,7 @@ public sealed class TenantOidcFlowTests(ProjectWebApplicationFactory factory)
         using var hostAdmin = await ProjectWebApplicationFactory.LoginAsync(
             host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
         using var machine = await CreateMachineClientAsync(host, hostAdmin.Client, ApiScope);
-        var databases = await machine.GetAsync("/api/v1/tenant-connections/databases?name=Default");
+        var databases = await machine.GetAsync("/api/v1/internal/tenant-connections/databases?name=Default");
         Assert.NotEqual(HttpStatusCode.Unauthorized, databases.StatusCode);
         Assert.NotEqual(HttpStatusCode.Forbidden, databases.StatusCode);
     }
@@ -508,7 +508,7 @@ public sealed class TenantOidcFlowTests(ProjectWebApplicationFactory factory)
         using var hostAdmin = await ProjectWebApplicationFactory.LoginAsync(
             isolated, "admin", ProjectWebApplicationFactory.TestAdminPassword);
         using var migration = await CreateMachineClientAsync(isolated, hostAdmin.Client, ApiScope);
-        using var response = await migration.GetAsync("/api/v1/tenant-connections/migration?name=Default");
+        using var response = await migration.GetAsync("/api/v1/internal/tenant-connections/migration?name=Default");
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
         var list = await response.Content.ReadFromJsonAsync<TenantMigrationConnectionListOutputDto>();
         Assert.NotNull(list);

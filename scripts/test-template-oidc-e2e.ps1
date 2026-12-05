@@ -926,8 +926,8 @@ function Test-S2 {
     Assert-Value "identity-machine-only-service-scope" $identityScope $machineClaims.scope
     $identityPaths = @{
         "system-directory" = "/api/v1/systems"
-        "tenant-runtime" = "/api/v1/tenant-connections/databases?name=Default&activeOnly=true"
-        "tenant-migration" = "/api/v1/tenant-connections/migration?name=Default"
+        "tenant-runtime" = "/api/v1/internal/tenant-connections/databases?name=Default&activeOnly=true"
+        "tenant-migration" = "/api/v1/internal/tenant-connections/migration?name=Default"
         "account-preferences" = "/api/v1/internal/account-preferences/host/$($claims.sub)"
         "administrator" = "/api/v1/internal/administrators/host/$($claims.sub)"
     }

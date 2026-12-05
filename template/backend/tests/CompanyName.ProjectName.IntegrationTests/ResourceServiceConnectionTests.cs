@@ -151,7 +151,7 @@ public sealed class ResourceServiceConnectionTests : IDisposable
         }
         Assert.Contains(("rotated-worker", "resource-test-worker-secret"), identity.TokenRequests);
 
-        // 小窗完成多因素认证后重发，纠正值存得进去；凭据配套后查询恢复，豁免照旧
+        // 新标签页完成多因素认证后重发，纠正值存得进去；凭据配套后查询恢复，豁免照旧
         admin.Client.DefaultRequestHeaders.Add(ResourceTestAuthenticationHandler.MultiFactorHeader, "true");
         await SaveAsync(admin.Client, ClientSecret, "rotated-secret");
         admin.Client.DefaultRequestHeaders.Remove(ResourceTestAuthenticationHandler.MultiFactorHeader);

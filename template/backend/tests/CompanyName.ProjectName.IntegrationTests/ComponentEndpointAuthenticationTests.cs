@@ -152,8 +152,8 @@ public sealed class ComponentEndpointAuthenticationTests(ProjectWebApplicationFa
     [Fact]
     public async Task Machine_endpoints_admit_only_a_bearer_with_the_matching_scope()
     {
-        const string runtimePath = "/api/v1/tenant-connections/databases?name=Default&activeOnly=true";
-        const string migrationPath = "/api/v1/tenant-connections/migration?name=Default";
+        const string runtimePath = "/api/v1/internal/tenant-connections/databases?name=Default&activeOnly=true";
+        const string migrationPath = "/api/v1/internal/tenant-connections/migration?name=Default";
         using var admin = await Factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
         using var anonymous = Factory.CreateProjectClient();
         using var machine = await CreateMachineClientAsync(Factory, admin.Client, new OAuthResourceOptions().Resource);

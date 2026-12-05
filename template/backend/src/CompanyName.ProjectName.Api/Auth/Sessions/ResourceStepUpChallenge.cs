@@ -14,18 +14,12 @@ internal static class ResourceStepUpChallenge
 {
     private const string SubjectItem = "step_up.sub";
     private const string TenantItem = "step_up.tenant";
-    private const string PopupItem = "step_up.popup";
 
-    public static void Begin(AuthenticationProperties properties, ClaimsPrincipal session, ClaimTypeOptions claimTypes, bool popup)
+    public static void Begin(AuthenticationProperties properties, ClaimsPrincipal session, ClaimTypeOptions claimTypes)
     {
         properties.Items[SubjectItem] = claimTypes.FindUserId(session);
         properties.Items[TenantItem] = claimTypes.ReadTenant(session).TenantId?.ToString() ?? string.Empty;
-        if (popup) properties.Items[PopupItem] = "true";
     }
-
-    /// <summary>在小窗里完成时向认证中心传 OIDC <c>display=popup</c>；整页兜底用默认页面模式。</summary>
-    public static bool IsPopup(AuthenticationProperties? properties) =>
-        properties?.Items.ContainsKey(PopupItem) == true;
 
     public static bool IsStepUp(AuthenticationProperties? properties) =>
         properties?.Items.ContainsKey(SubjectItem) == true;

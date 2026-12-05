@@ -1,3 +1,7 @@
+#if (OpenIddictServer)
+using CompanyName.ProjectName.Api.Auth.Authorization;
+using Microsoft.AspNetCore.Authorization;
+#endif
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
@@ -5,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CompanyName.ProjectName.IntegrationTests;
 
-/// <summary>路由约定：业务端点以 <c>/api/v1/</c> 开头（api.md §6）。</summary>
+/// <summary>路由约定：业务端点以 <c>/api/v1/</c> 开头（api.md §6），机器端点与 <c>/api/v1/internal/</c> 一一对应（服务调用规范）。</summary>
 /// <remarks>
 /// 判定在宿主实际映射出的端点上做，控制器与组件的 Minimal API 端点一起覆盖；
 /// 协议与基础设施端点的路径由外部约定决定，列入带理由的白名单。
@@ -53,6 +57,59 @@ public sealed class RouteConventionTests(ProjectWebApplicationFactory factory)
         Assert.Contains("/api/orders", violation);
     }
 
+#if (OpenIddictServer)
+    /// <summary>要求机器主体的端点全部在内部前缀下：边缘按 <c>/api/v1/internal/</c> 一条规则就能拦住它们。</summary>
+    [Fact]
+    public void Machine_endpoints_are_under_the_internal_prefix()
+    {
+        var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints;
+
+        // 防空转：模板至少映射了二次验证状态这个机器端点
+        Assert.NotEmpty(MachineRoutes(endpoints));
+        Assert.DoesNotContain(MachineRoutes(endpoints), path => !path.StartsWith("/api/v1/internal/", StringComparison.Ordinal));
+    }
+
+    /// <summary>内部前缀下只放机器端点：员工或用户端点混进来，会被边缘规则一起拦掉。</summary>
+    [Fact]
+    public void Internal_prefix_holds_only_machine_endpoints()
+    {
+        var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints;
+        var internalRoutes = endpoints.OfType<RouteEndpoint>()
+            .Select(endpoint => "/" + endpoint.RoutePattern.RawText?.TrimStart('/'))
+            .Where(path => path.StartsWith("/api/v1/internal/", StringComparison.Ordinal))
+            .Distinct()
+            .ToList();
+
+        Assert.NotEmpty(internalRoutes);
+        Assert.Empty(internalRoutes.Except(MachineRoutes(endpoints)));
+    }
+
+    /// <summary>判据只看端点自己的机器策略：挂在内部前缀外的机器端点被报出，前缀内的与非机器端点不报。</summary>
+    [Fact]
+    public void Machine_endpoints_outside_the_internal_prefix_are_reported()
+    {
+        Endpoint[] endpoints =
+        [
+            Route("/api/v1/internal/orders", ApiPolicies.IdentityMachine),
+            Route("/api/v1/orders/runtime", ApiPolicies.IdentityMachine),
+            Route("/api/v1/orders", ApiPolicies.CurrentUser),
+        ];
+
+        Assert.Equal(["/api/v1/orders/runtime"], MachineRoutes(endpoints).Where(path => !path.StartsWith("/api/v1/internal/", StringComparison.Ordinal)));
+    }
+
+    private static List<string> MachineRoutes(IEnumerable<Endpoint> endpoints) =>
+        endpoints.OfType<RouteEndpoint>()
+            .Where(endpoint => endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Any(data => data.Policy == ApiPolicies.IdentityMachine))
+            .Select(endpoint => "/" + endpoint.RoutePattern.RawText?.TrimStart('/'))
+            .Distinct()
+            .ToList();
+
+    private static RouteEndpoint Route(string pattern, string policy) =>
+        new(_ => Task.CompletedTask, RoutePatternFactory.Parse(pattern), order: 0,
+            new EndpointMetadataCollection(new AuthorizeAttribute(policy)), pattern);
+
+#endif
     private static List<string> FindViolations(IEnumerable<Endpoint> endpoints, IReadOnlyList<RouteExemption> exemptions) =>
         endpoints.OfType<RouteEndpoint>()
             .Select(endpoint => "/" + endpoint.RoutePattern.RawText?.TrimStart('/'))

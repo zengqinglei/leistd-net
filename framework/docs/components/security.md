@@ -219,7 +219,7 @@ if (context.FindStepUpChallenge(authorizeResult) is { } challenge)
 - Bearer 调用方收到 `Bearer error="insufficient_user_authentication", acr_values="…", max_age=…`（[RFC 9470](https://www.rfc-editor.org/rfc/rfc9470.html)）。
 - 浏览器会话的错误码是 `SecurityErrorCodes.StepUpRequired`（`Security:StepUpRequired`），默认中英文案随包分发，宿主资源里的同名词条优先。
 
-完成验证的方式（认证中心如何只要第二因子、前端如何用小窗验证后重发）属于宿主与认证中心的约定，不在本组件内。
+完成验证的方式（认证中心如何只要第二因子、前端如何在新标签页验证后重发）属于宿主与认证中心的约定，不在本组件内。
 
 ### OpenIddict 集成
 

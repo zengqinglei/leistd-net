@@ -133,9 +133,9 @@ Standalone 场景专门检验条件独立性：`identity` 与 `resource` 里 `Lo
 ### 3.6 跨 `ServiceRole` 的 HTTP 契约由框架统一
 
 租户连接的机器端点（`runtime/{tenantId}`、`migration`）与资源服务回源用的远端存储都由多租户组件提供：
-Identity 形态用 `MapTenantConnections` 映射端点，Resource 形态用 `Leistd.MultiTenancy.ServiceClient` 的 `AddRemoteTenantConnectionStore` 回源，
+Identity 形态用 `MapTenantConnectionMachineReads` 映射机器端点，Resource 形态用 `Leistd.MultiTenancy.ServiceClient` 的 `AddRemoteTenantConnectionStore` 回源，
 两边共用 `Leistd.MultiTenancy.Core` 里的线上 DTO。模板只决定前缀：Identity 在 `ComponentEndpoints` 里的路由组前缀与 Resource 的
-`Leistd:ServiceClients:Identity:RoutePrefix`（默认 `/api/v1/tenant-connections`）必须一致。改前缀时两处一起改，并在 Identity 与 Resource 的 HTTP 组合验证中确认。
+`Leistd:ServiceClients:Identity:RoutePrefix`（默认 `/api/v1/internal/tenant-connections`）必须一致。改前缀时两处一起改，并在 Identity 与 Resource 的 HTTP 组合验证中确认。
 模板不再手写这组端点的控制器、Refit 接口或 `IMyProjectClient` 方法。
 
 > 这些是 leistd-net 的维护事实，**不要写进 `template/` 源码注释**（见 `developing-leistd-template` skill 的「对外分发边界」）。模板注释只写生成项目自身运行与持续开发需要的知识。
