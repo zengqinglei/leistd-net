@@ -16,6 +16,8 @@ using Leistd.Security.Errors;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
@@ -278,9 +280,17 @@ public sealed class ResourceStepUpTests
     {
         using var rsa = RSA.Create(2048);
         var key = new RsaSecurityKey(rsa) { KeyId = "step-up-test" };
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         using var production = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        // 缓存条目在 MaxStaleness（默认 1 小时）内不会被本地缓存按真实时间逐出，新鲜期由注入的时钟判定
         await using var host = ProductionHost(WithSecondFactor(production, true), key)
-            .WithWebHostBuilder(builder => builder.UseSetting("Leistd:ServiceClients:Identity:FreshFor", "00:00:00.200"));
+            .WithWebHostBuilder(builder => builder
+                .UseSetting("Leistd:ServiceClients:Identity:FreshFor", "00:01:00")
+                .ConfigureTestServices(services =>
+                {
+                    services.RemoveAll<TimeProvider>();
+                    services.AddSingleton<TimeProvider>(clock);
+                }));
         var subjectId = Guid.CreateVersion7();
         await GrantAsync(host.Services, null, subjectId, PermissionConstant.Users.ManageRoles);
         var identity = host.Services.GetRequiredService<IdentitySharedSettingsStub>();
@@ -291,7 +301,7 @@ public sealed class ResourceStepUpTests
         using (var first = await ReplaceRolesAsync(singleFactor, subjectId))
             Assert.True(first.IsSuccessStatusCode, await first.Content.ReadAsStringAsync());
 
-        await Task.Delay(TimeSpan.FromMilliseconds(400));
+        clock.Advance(TimeSpan.FromMinutes(1) + TimeSpan.FromSeconds(1));
         identity.Unavailable = true;
         var before = identity.Requests.Count;
 
