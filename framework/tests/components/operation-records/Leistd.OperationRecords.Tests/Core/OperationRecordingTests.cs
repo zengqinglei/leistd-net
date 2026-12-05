@@ -218,6 +218,68 @@ public sealed class OperationRecordingTests
         Assert.Equal("client:reporting-svc", Assert.Single(store.Written).ActorId);
     }
 
+    private static readonly FakeOperationActionDefinitionManager SelfProving = new(
+        new Dictionary<string, OperationVisibility> { ["auth.login.succeeded"] = OperationVisibility.Actor },
+        selfProvingCodes: new HashSet<string> { "auth.login.succeeded" });
+
+    /// <summary>自证类动作在匿名请求里成功：操作人是刚被证实的目标，所属租户取请求上下文。</summary>
+    [Fact]
+    public async Task A_self_proving_success_in_an_anonymous_request_records_the_target_as_actor()
+    {
+        var (recorder, store, _) = Create(anonymous: true, definitions: SelfProving);
+
+        await recorder.RecordSucceededAsync("auth.login.succeeded", OperationTarget.For("u-9", "Bob"), "CredentialsPresented");
+
+        var written = Assert.Single(store.Written);
+        Assert.Equal(("u-9", "Bob", (Guid?)TenantId), (written.ActorId, written.ActorName, written.ActorTenantId));
+    }
+
+    /// <summary>同一浏览器换人登录：请求还带着另一个人的会话，操作人仍是刚被证实的目标，不挂那个会话的模拟信息。</summary>
+    [Fact]
+    public async Task A_self_proving_success_over_another_persons_session_records_the_target()
+    {
+        var (recorder, store, _) = Create(definitions: SelfProving, hostActor: true, claims:
+        [
+            new Claim(CustomClaimTypes.ImpersonatorUserId, "host-admin-1"),
+            new Claim(CustomClaimTypes.ImpersonatorUserName, "Host Admin")
+        ]);
+
+        await recorder.RecordSucceededAsync("auth.login.succeeded", OperationTarget.For("u-9", "Bob"), "CredentialsPresented");
+
+        var written = Assert.Single(store.Written);
+        Assert.Equal(("u-9", "Bob", (Guid?)TenantId), (written.ActorId, written.ActorName, written.ActorTenantId));
+        Assert.Null(written.ImpersonatorId);
+        Assert.Null(written.ImpersonatorName);
+    }
+
+    /// <summary>主体就是目标本人但只带标识（如两步登录的待完成主体）：名字取目标，所属租户与模拟信息仍取自主体。</summary>
+    [Fact]
+    public async Task A_self_proving_success_by_a_nameless_principal_of_the_target_takes_the_target_name()
+    {
+        var (recorder, store, _) = Create(definitions: SelfProving, displayName: null, username: null, hostActor: true,
+            claims: [new Claim(CustomClaimTypes.ImpersonatorUserId, "host-admin-1")]);
+
+        await recorder.RecordSucceededAsync(
+            "auth.login.succeeded", OperationTarget.For(UserId.ToString(), "Grace Hopper"), "CredentialsPresented");
+
+        var written = Assert.Single(store.Written);
+        Assert.Equal((UserId.ToString(), "Grace Hopper", (Guid?)null), (written.ActorId, written.ActorName, written.ActorTenantId));
+        Assert.Equal("host-admin-1", written.ImpersonatorId);
+    }
+
+    /// <summary>自证类动作失败时目标未被证实：已认证请求的操作人仍是请求主体。</summary>
+    [Fact]
+    public async Task A_failed_self_proving_action_keeps_the_requesting_principal()
+    {
+        var (recorder, store, _) = Create(definitions: SelfProving);
+
+        await recorder.RecordFailedAsync("auth.login.succeeded", OperationTarget.For("u-9", "Bob"), "CredentialsPresented",
+            OperationFailure.FromCode("Auth:Rejected"));
+
+        var written = Assert.Single(store.Written);
+        Assert.Equal((UserId.ToString(), "Grace Hopper"), (written.ActorId, written.ActorName));
+    }
+
     [Fact]
     public async Task A_rejected_operation_is_recorded_as_failed()
     {

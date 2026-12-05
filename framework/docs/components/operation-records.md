@@ -381,7 +381,7 @@ app.UseOperationFailureRecording();
 | `AddOperationRecordsLogging(services)` | Logging 包：注册结构化日志写入方，不注册读取与查询；启动期校验日志类别与工作单元前置 |
 | `OperationRecordLogging` | Logging 包：日志类别 `CategoryName`、`DeliveryCategoryName` 与事件标识常量 |
 | `ConfigureOperationRecords(modelBuilder)` | 映射 `OperationRecord` 与归档表 `OperationRecordArchive` |
-| `IOperationActionDefinitionContext.Add(..., targetIsActor)` | 标记自证类动作：成功且没有操作人时，查询输出的 `ActorIsTarget` 为真，界面把目标显示在操作人列 |
+| `IOperationActionDefinitionContext.Add(..., targetIsActor)` | 标记自证类动作：成功时操作人一律是目标，查询输出的 `ActorIsTarget` 为真 |
 | `[OperationRecordAction(action, params targetRouteKeys)]` | 声明写端点的动作码；`TargetIdPrefix` 可对齐成功路径的目标标识写法 |
 | `HttpContext.RecordDeniedOperationAsync()` | 在授权结果处理器里补记一条失败；端点有注解才记，匿名请求（没有任何已认证身份）一律不记；授权依据取实际未通过的具名策略 |
 | `UseOperationFailureRecording()` | 紧接授权、位于租户作用域内，补记带操作注解的端点业务失败并原样重抛 |
@@ -392,7 +392,8 @@ app.UseOperationFailureRecording();
 - 时间与 `TenantId` 由记录器填充，不依赖审计拦截器或 `BaseDbContext`；实体不实现 `ICreationAuditedObject`。
 - 操作人名与目标名存快照，改名或销号后仍保留当时的名字。
 - 操作人标识读 `ICurrentUser.SubjectId`（按 `ClaimTypeOptions.UserIds` 取 claim 原始值），机器主体（`client:<client_id>`）与后台作业主体也有标识。
-  自证类动作（`targetIsActor`，如登录、注册）在匿名请求里完成，操作人取目标。
+  自证类动作（`targetIsActor`，如登录、注册）成功时操作人一律取目标，不取请求主体：同一浏览器换人登录时残留的另一人会话、两步登录只带标识的待完成主体都不是操作人。
+  请求主体就是目标本人时，所属租户与模拟信息仍取自主体，否则所属租户取请求的租户上下文、不记模拟信息。自证类动作失败时目标未被证实，已认证请求的操作人仍是请求主体。
 - 后台作业、消息消费者、Hub 调用不经 ASP.NET Core 中间件，须先用 `IAmbientContext.Begin(principal)` 建立环境上下文
   （只切主体的 `ICurrentPrincipalAccessor.Change` 不带租户与链路）。主体的 `sub` 由宿主自定前缀（如 `job:nightly-cleanup`），`name` claim 决定操作人名。
 - 模拟登录时主体上的用户是被模拟者，真实操作人按 `OperationRecordOptions` 指定的 claim 读出，另存 `ImpersonatorId` / `ImpersonatorName`。
