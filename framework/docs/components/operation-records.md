@@ -393,7 +393,7 @@ app.UseOperationFailureRecording();
 - 操作人名与目标名存快照，改名或销号后仍保留当时的名字。
 - 操作人标识读 `ICurrentUser.SubjectId`（按 `ClaimTypeOptions.UserIds` 取 claim 原始值），机器主体（`client:<client_id>`）与后台作业主体也有标识。
   自证类动作（`targetIsActor`，如登录、注册）有目标且成功时操作人一律取目标，不取请求主体：同一浏览器换人登录时残留的另一人会话、两步登录只带标识的待完成主体都不是操作人。
-  请求主体就是目标本人时，所属租户与模拟信息仍取自主体，否则所属租户取请求的租户上下文、不记模拟信息。自证类动作失败或没有目标（`OperationTarget.None`）时，已认证请求的操作人仍是请求主体，匿名请求在失败时仍取目标。
+  请求主体就是目标本人时，所属租户与模拟信息仍取自主体，否则所属租户取请求的租户上下文、不记模拟信息。自证类动作失败或没有目标（`OperationTarget.None`）时，已认证请求的操作人仍是请求主体，有目标的匿名请求在失败时仍取目标，没有目标时操作人为空。
 - 后台作业、消息消费者、Hub 调用不经 ASP.NET Core 中间件，须先用 `IAmbientContext.Begin(principal)` 建立环境上下文
   （只切主体的 `ICurrentPrincipalAccessor.Change` 不带租户与链路）。主体的 `sub` 由宿主自定前缀（如 `job:nightly-cleanup`），`name` claim 决定操作人名。
 - 模拟登录时主体上的用户是被模拟者，真实操作人按 `OperationRecordOptions` 指定的 claim 读出，另存 `ImpersonatorId` / `ImpersonatorName`。

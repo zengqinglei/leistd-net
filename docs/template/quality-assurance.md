@@ -74,7 +74,7 @@ full 的八个逻辑组按最近三次 full 运行（release.yml run 47501196551
 
 ### PR 增量保证
 
-草稿 PR 有意不承担全局覆盖，放行候选必须完整：这是责任迁移，不是等价接替。非草稿、目标为 develop 的同仓库 PR 执行放行级计划（`ReleaseGrade=true`，责任与 develop 发版的 full 相同），合入后 develop 发版按[同树规则](../framework/ci-release-gates.md#develop-发版复用-pr-同树证据)复用它，不再重复执行；本节的选择规则只适用于草稿与 fork PR。
+草稿 PR 有意不承担全局覆盖，放行候选必须完整：这是责任迁移，不是等价接替。非草稿、目标为 develop 的同仓库 PR 执行放行级计划（`ReleaseGrade=true`，责任与 develop 发版的 full 相同），合入后 develop 发版按[同树规则](../framework/ci-release-gates.md#develop-发版复用-pr-同树证据)复用它，不再重复执行；本节的选择规则只适用于走 `core` 的 PR（草稿、fork 及目标为 main 的同仓库 PR）。
 
 - 只在非代表场景出现的缺陷可能到 develop 的 full 才被发现，它们不会进入任何发布物。同一文件里几处分支只在某个非 `core` 场景里同时出现时（例如外部登录与非本地化的两段登录页代码），二者的组合交互同样要到合入后的 `full` 才验证。
 - 草稿 PR 不退回 `full`；放行级 PR 执行全集后，合入时树相同则 develop 发版复用，不重复执行；树不同（合入前 develop 已前移）时 develop 当场执行 full。手动与失败重跑另有完整执行。
@@ -97,7 +97,7 @@ full 的八个逻辑组按最近三次 full 运行（release.yml run 47501196551
 
 ### 形态生成
 
-全部有效形态生成作业按模型配置分片：六个形态片（`SHAPE_SHARDS`，生成器、生成文档归属检查、证明汇总与 CI 矩阵共用这一个片数）按序号取模生成模型中的全部有效形态，对照片承担默认 Ci 的全部原始输入映射、角色等价、Ci 变体与全部 `verify.ps1` 变体的检查，并自行重新生成所需的代表形态。生成器与证明汇总共用 `check-template-scenario-coverage.py` 的形态模型，可用 `python3 scripts/check-template-scenario-coverage.py --generation-space` 查看规模。生成检查同时解析生产与开发 Compose，拒绝重复键、非服务层级的服务和缺失的依赖目标；形态生成与矩阵共用 `test-template-generation.py` 的结构判据。所有分片都必须在同候选汇总中成功，汇总核对分片同一候选与源码、形态无缺号无重复、对照片证明齐全。只改框架时不跑形态生成；内部文档变更时按既有范围规则记为不适用。
+全部有效形态生成作业按模型配置分片：六个形态片（`SHAPE_SHARDS`，生成器、生成文档归属检查、证明汇总与 CI 矩阵共用这一个片数）按序号取模生成模型中的全部有效形态，对照片承担默认 Ci 的全部原始输入映射、角色等价、Ci 变体与全部 `verify.ps1` 变体的检查，并自行重新生成所需的代表形态。生成器与证明汇总共用 `check-template-scenario-coverage.py` 的形态模型，可用 `python3 scripts/check-template-scenario-coverage.py --generation-space` 查看规模。生成检查同时解析生产与开发 Compose，拒绝重复键、非服务层级的服务和缺失的依赖目标；形态生成与矩阵共用 `test-template-generation.py` 的结构判据。所有分片都必须在同候选汇总中成功，汇总核对分片同一候选与源码、形态无缺号无重复、对照片证明齐全。`core` 路径只改框架时不跑形态生成（放行级 PR 仍跑）；内部文档变更时按既有范围规则记为不适用。
 
 ### 矩阵回执
 
