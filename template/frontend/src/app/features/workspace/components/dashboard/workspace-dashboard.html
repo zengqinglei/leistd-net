@@ -140,9 +140,13 @@
             <h3 hlmCardTitle class="flex items-center gap-2">
               {{ t('workspace.dashboard.notifications.title') }}
               @if (notificationService.unreadCount(); as unread) {
-                <span hlmBadge variant="secondary" data-testid="workbench-unread-count">{{
-                  unread | appNumber: 'integer' : displayLocale()
-                }}</span>
+                <span
+                  hlmBadge
+                  variant="secondary"
+                  class="min-w-5 px-1 tabular-nums"
+                  data-testid="workbench-unread-count"
+                  >{{ unread | appNumber: 'integer' : displayLocale() }}</span
+                >
               }
             </h3>
           </div>

@@ -324,12 +324,17 @@ public sealed class AuthorizationAndAuditingTests(ProjectWebApplicationFactory f
         await GrantAsync(PermissionGrantProviderNames.User, operatorUser.Id, PermissionConstant.Settings.Operations);
         using var operations = await Factory.LoginAsync(operatorUser.Username, TestPassword);
 
-        var visible = (await operations.Client.GetFromJsonAsync<JsonElement>("/api/v1/settings"))
-            .EnumerateArray()
+        var settings = (await operations.Client.GetFromJsonAsync<JsonElement>("/api/v1/settings")).EnumerateArray().ToList();
+        var visible = settings
             .Where(setting => setting.GetProperty("canManage").GetBoolean())
             .Select(setting => setting.GetProperty("group").GetString())
             .ToHashSet();
         Assert.Equal([SettingConstant.Groups.Operations], visible);
+        // 操作记录的目标名与设置页显示的名称一致，不是设置名
+        var displayName = settings
+            .Single(setting => setting.GetProperty("name").GetString() == SettingConstant.Logging.RequestLogging)
+            .GetProperty("displayName").GetString();
+        Assert.NotEqual(SettingConstant.Logging.RequestLogging, displayName);
 
         using (var denied = await operations.Client.PutAsJsonAsync(
                    "/api/v1/settings/current-tenant",
@@ -342,7 +347,7 @@ public sealed class AuthorizationAndAuditingTests(ProjectWebApplicationFactory f
         var target = $"{SettingScopes.Host}/{SettingConstant.Logging.RequestLogging}";
         Task<int> RecordedAsync(string action) => OperationRecordQueries.CountSucceededAsync(
             Factory, superAdmin.Client, action, target,
-            authorizationBasis: PermissionConstant.Settings.Operations);
+            authorizationBasis: PermissionConstant.Settings.Operations, targetName: displayName);
         var changedBefore = await RecordedAsync(OperationRecordActions.SettingChanged);
         var clearedBefore = await RecordedAsync(OperationRecordActions.SettingCleared);
 

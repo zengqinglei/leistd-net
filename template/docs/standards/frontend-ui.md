@@ -35,7 +35,7 @@
 
 ### 2.3 有限语义色板
 
-徽章变体限 `default`、`secondary`、`destructive`、`success`、`warning`、`outline`。`success` 表示启用、已验证、成功；状态用 `appStatusDot`，圆点随字色。分类只用 `secondary` 且无圆点。
+徽章变体限 `default`、`secondary`、`destructive`、`success`、`warning`、`outline`。`success` 表示启用、已验证、成功；状态用 `appStatusDot`，圆点随字色。分类只用 `secondary` 且无圆点。计数加 `min-w-5 px-1` 成圆，页签内用 `secondary`。
 
 状态列完整单行。失败、拒绝、受限有原因时传 `app-status-badge` 的 `reason`，悬停、聚焦或触屏点按查看。进行中无提示，不另设原因列。完整原因放详情正文的 `hlmAlert`，页头徽章不带。
 
@@ -80,7 +80,7 @@
 嵌套块默认用 `md`。内卡与 `xl` 外框的间距只有 4px 时，内卡用 `lg`（外圆角减 4px，保持同心）。菜单项、清除按钮跟随组件。
 
 - **当前项用中性色，不用品牌色**：侧栏菜单沿用 Spartan 的 `data-active` 样式（`sidebar-accent` 底），细描边由 `styles.css` 统一补；顶栏导航沿用 navigation-menu 的默认当前态；抽屉与设置面板里的 ghost 按钮挂 `aria-[current=page]:bg-muted`。品牌色留给主操作、焦点环与链接。
-- **页头一行同高32px**：照 shadcn 官方站点页头，页头及着陆页、认证页工具条的按钮用 `sm` / `icon-sm`，与默认头像、Logo、侧栏触发器同高，头像触发器按钮与头像同大；项间 `gap-3`，比官方 `gap-2` 略宽。默认36px档留给表单与内容区，触屏44px由组件补足。
+- **页头一行同高32px**：照 shadcn 官方页头，页头及着陆页、认证页工具条的按钮用 `sm` / `icon-sm`，与默认头像、Logo、侧栏触发器同高，头像触发器按钮与头像同大；项间 `gap-3`。默认36px档留给表单与内容区，触屏44px由组件补足。
 - **间距**：兄弟元素之间用 `flex` / `grid` + `gap-*`，不用 `space-y-*` 与逐个元素的外边距。页面外框统一 `p-4 sm:p-6`。
 - **暗色**：表面分五层逐级提亮（`sidebar` < `background` < `card` < `popover` < `muted`），不用纯黑；层级都在 `styles.css` 里定好，页面不写 `dark:` 颜色覆盖。
 - **空态与首次加载失败用 Spartan Empty**，区分暂无数据、筛选无匹配与读取失败，重试放 content；表格用 colspan 单元格，保留错误语义。

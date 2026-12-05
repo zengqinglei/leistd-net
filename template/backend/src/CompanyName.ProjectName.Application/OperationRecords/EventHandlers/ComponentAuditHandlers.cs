@@ -11,6 +11,11 @@ using Leistd.OperationRecords.Models;
 using Leistd.OperationRecords.Recording;
 using Leistd.Settings.Definitions;
 using Leistd.Settings.Events;
+#if (IncludeLocalization)
+using Leistd.Settings.Options;
+using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Options;
+#endif
 #if (IncludeWebhooks)
 using CompanyName.ProjectName.Application.Webhooks.Errors;
 using Leistd.Webhooks.Events;
@@ -31,10 +36,17 @@ namespace CompanyName.ProjectName.Application.OperationRecords.EventHandlers;
 /// <para>目标标识带出作用域：同一个设置名在宿主与租户两层各有一行，只记名字会让两层的变更在审计里长得一模一样。</para>
 /// <para>个人偏好刻意不记：不改变能力边界也不改变共享数据，却是高频写入——审计表的价值来自密度。</para>
 /// <para>在写入提交之后执行（本地事件处理器的默认阶段），回滚了的写入不会留下"记了但没发生"的记录。</para>
+/// <para>目标名写设置页上的显示名（与设置页同一查法），按操作人的语言落库；设置名留在目标标识里供检索。</para>
 /// </remarks>
 internal sealed class SettingChangedAuditHandler(
     IOperationRecorder recorder,
+#if (IncludeLocalization)
+    ISettingDefinitionManager definitions,
+    IStringLocalizerFactory localizerFactory,
+    IOptions<SettingManagementOptions> options) : IEventHandler<SettingChangedEvent>
+#else
     ISettingDefinitionManager definitions) : IEventHandler<SettingChangedEvent>
+#endif
 {
     public Task HandleAsync(SettingChangedEvent @event, CancellationToken cancellationToken = default)
         => @event.Scope == SettingScopes.User
@@ -42,9 +54,23 @@ internal sealed class SettingChangedAuditHandler(
             : recorder.RecordSucceededAsync(
                 // 清除会删掉这一层的值所在的行：写入与清除是两种动作，操作记录分开记
                 @event.IsCleared ? OperationRecordActions.SettingCleared : OperationRecordActions.SettingChanged,
-                OperationTarget.For($"{@event.Scope}/{@event.Name}", @event.Name),
+                OperationTarget.For($"{@event.Scope}/{@event.Name}", DisplayNameOf(@event.Name)),
                 SettingAuthorization.For(definitions, @event.Name),
                 cancellationToken);
+
+    // 查法与设置页一致：Setting:{设置名} 词条 → 定义上的显示名 → 设置名
+    private string DisplayNameOf(string name)
+    {
+#if (IncludeLocalization)
+        if (options.Value.LocalizationResource is { } resource
+            && localizerFactory.Create(resource)["Setting:" + name] is { ResourceNotFound: false } localized)
+        {
+            return localized.Value;
+        }
+
+#endif
+        return definitions.GetOrNull(name)?.DisplayName is { Length: > 0 } displayName ? displayName : name;
+    }
 }
 
 // 凭什么：该设置所在分组的管理子权限；未登记分组的只要求父权限

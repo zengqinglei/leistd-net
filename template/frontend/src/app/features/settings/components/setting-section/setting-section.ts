@@ -1054,8 +1054,8 @@ export class SettingSection {
 
   /**
    * “恢复默认”的文案；不提供时为空串。只在本层有覆盖、回落值非空且不同于本层值时提供，带下级的一级设置与机密行不提供。
-   * 文案写出回落值：系统页“恢复默认（值）”，个人页“跟随组织（值）”。语言与时区回落为空时就是跟随系统；
-   * 个人页的账户偏好有覆盖时读不到组织值，只写“跟随组织”（外观没有组织层，写“跟随系统”）。
+   * 文案统一为“恢复默认（回落值）”，系统页与个人页同一写法。语言与时区回落为空时就是跟随系统；
+   * 个人页的账户偏好有覆盖时读不到组织值，回落值写“跟随组织”（外观没有组织层，写“跟随系统”）。
    *
    * @param labels 文案，由模板按当前语言传入。
    */
@@ -1069,7 +1069,9 @@ export class SettingSection {
       return '';
     }
     if (scope === 'account' && setting.name in this.preferenceFields) {
-      return isDeviceDefaulted(setting) ? labels.followOrganization : labels.followSystem;
+      return this.text('settings.restore', {
+        value: isDeviceDefaulted(setting) ? labels.followOrganization : labels.followSystem,
+      });
     }
 
     const fallback = this.inheritedOf(setting, scope);
@@ -1084,9 +1086,7 @@ export class SettingSection {
     if (!value) {
       return '';
     }
-    return this.text(scope === 'account' ? 'settings.restore.account' : 'settings.restore.system', {
-      value,
-    });
+    return this.text('settings.restore', { value });
   }
 
   /** 一个取值的展示文案：开关写开或关，其余见 {@link labelOf}。 */
@@ -1467,8 +1467,7 @@ const ENGLISH: Record<string, string> = {
   'settings.timeZoneEmpty': 'No matching time zone',
   'settings.browserTimeZone': 'browser',
   'settings.hintLabel': 'About {{name}}',
-  'settings.restore.system': 'Reset to default ({{value}})',
-  'settings.restore.account': 'Follow organization ({{value}})',
+  'settings.restore': 'Reset to default ({{value}})',
   'settings.booleanValue.on': 'On',
   'settings.booleanValue.off': 'Off',
   'settings.units.minutes': 'minutes',

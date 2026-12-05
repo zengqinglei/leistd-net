@@ -2067,7 +2067,7 @@ describe('SettingSection language', () => {
     const http = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
     // 可选语言变多后，语言服务按浏览器语言激活时会让设置再取一次；这里只关心文案
-    // 本层有值、偏离回落值：行上有“跟随组织（值）”
+    // 本层有值、偏离回落值：行上有“恢复默认（值）”
     const own = row({ userValue: 'own-value' });
     http.match('/api/v1/settings').forEach((request) => request.flush([own]));
     await fixture.whenStable();
@@ -2075,10 +2075,7 @@ describe('SettingSection language', () => {
     fixture.detectChanges();
 
     const transloco = TestBed.inject(TranslocoService);
-    transloco.setTranslation(
-      { settings: { restore: { account: '跟随组织（{{value}}）' } } },
-      'zh-CN',
-    );
+    transloco.setTranslation({ settings: { restore: '恢复默认（{{value}}）' } }, 'zh-CN');
     const restore = () =>
       (fixture.nativeElement as HTMLElement).querySelector(
         '[data-testid="setting-restore-Display.FreeTextProbe"]',
@@ -2091,11 +2088,11 @@ describe('SettingSection language', () => {
       await fixture.whenStable();
     };
     await switchTo('en');
-    expect(restore().textContent?.trim()).toBe('settings.restore.account');
+    expect(restore().textContent?.trim()).toBe('settings.restore');
 
     await switchTo('zh-CN');
 
-    expect(restore().textContent?.trim()).toBe('跟随组织（probe-default）');
+    expect(restore().textContent?.trim()).toBe('恢复默认（probe-default）');
   });
 });
 //#endif
@@ -2913,10 +2910,7 @@ describe('SettingSection sections, secrets and tests', () => {
         common: { ok: 'OK' },
         settings: {
           hintLabel: 'About {{name}}',
-          restore: {
-            system: 'Reset to default ({{value}})',
-            account: 'Follow organization ({{value}})',
-          },
+          restore: 'Reset to default ({{value}})',
           booleanValue: { on: 'On', off: 'Off' },
           units: { attemptsZeroNever: 'attempts (0 = never lock)', minutes: 'minutes' },
           sections: {
@@ -3553,9 +3547,7 @@ describe('SettingSection sections, secrets and tests', () => {
     expect(restoreButton(host, 'Logging.NoFallback')).toBeNull();
     expect(restoreButton(host, 'Logging.Unset')).toBeNull();
     const restore = restoreButton(host, 'Logging.Departed')!;
-    expect(restore.textContent?.trim()).toMatch(
-      /^(Reset to default \(5\)|settings\.restore\.system)$/,
-    );
+    expect(restore.textContent?.trim()).toMatch(/^(Reset to default \(5\)|settings\.restore)$/);
     // 文字按钮在输入框左侧
     const input = byTestId(host, 'setting-input-Logging.Departed')!;
     expect(restore.getBoundingClientRect().right).toBeLessThanOrEqual(
@@ -3659,7 +3651,7 @@ describe('SettingSection sections, secrets and tests', () => {
     expect(toggle().getAttribute('aria-checked')).toBe('true');
   });
 
-  // 带下级的一级设置不给恢复默认；个人页写“跟随组织（值）”，开关写开或关
+  // 带下级的一级设置不给恢复默认；个人页同样写“恢复默认（值）”，回落值是组织值，开关写开或关
   it('labels the account restore by the organization value and skips switches with children', async () => {
     const account = await render(
       [
@@ -3669,10 +3661,10 @@ describe('SettingSection sections, secrets and tests', () => {
       'account',
     );
     expect(restoreButton(account.host, 'Logging.Probe')?.textContent?.trim()).toMatch(
-      /^(Follow organization \(theirs\)|settings\.restore\.account)$/,
+      /^(Reset to default \(theirs\)|settings\.restore)$/,
     );
     expect(restoreButton(account.host, 'Logging.Flag')?.textContent?.trim()).toMatch(
-      /^(Follow organization \(Off\)|settings\.restore\.account)$/,
+      /^(Reset to default \(Off\)|settings\.restore)$/,
     );
     TestBed.resetTestingModule();
 

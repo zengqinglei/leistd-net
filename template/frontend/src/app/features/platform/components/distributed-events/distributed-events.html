@@ -96,13 +96,19 @@
             @if (status(); as snapshot) {
               <span
                 hlmBadge
-                variant="outline"
+                variant="secondary"
+                class="min-w-5 px-1 tabular-nums"
                 data-testid="event-tab-count"
                 [hlmTooltip]="t('distributedEvents.deadLettered')"
                 >{{ snapshot.deadLettered || 0 | appNumber: 'integer' : displayLocale() }}</span
               >
             } @else if (statusLoading()) {
-              <span hlmBadge variant="outline" data-testid="event-tab-count">
+              <span
+                hlmBadge
+                variant="secondary"
+                class="min-w-5 px-1 tabular-nums"
+                data-testid="event-tab-count"
+              >
                 <hlm-spinner class="text-[length:--spacing(2.5)]" aria-hidden="true" />
               </span>
             }
@@ -112,13 +118,19 @@
             @if (status(); as snapshot) {
               <span
                 hlmBadge
-                variant="outline"
+                variant="secondary"
+                class="min-w-5 px-1 tabular-nums"
                 data-testid="event-tab-count"
                 [hlmTooltip]="t('distributedEvents.failedInbox')"
                 >{{ snapshot.failedInbox || 0 | appNumber: 'integer' : displayLocale() }}</span
               >
             } @else if (statusLoading()) {
-              <span hlmBadge variant="outline" data-testid="event-tab-count">
+              <span
+                hlmBadge
+                variant="secondary"
+                class="min-w-5 px-1 tabular-nums"
+                data-testid="event-tab-count"
+              >
                 <hlm-spinner class="text-[length:--spacing(2.5)]" aria-hidden="true" />
               </span>
             }
@@ -129,7 +141,8 @@
               @if (status(); as snapshot) {
                 <span
                   hlmBadge
-                  variant="outline"
+                  variant="secondary"
+                  class="min-w-5 px-1 tabular-nums"
                   data-testid="event-tab-count"
                   [hlmTooltip]="t('distributedEvents.pendingRejections')"
                   >{{
@@ -137,7 +150,12 @@
                   }}</span
                 >
               } @else if (statusLoading()) {
-                <span hlmBadge variant="outline" data-testid="event-tab-count">
+                <span
+                  hlmBadge
+                  variant="secondary"
+                  class="min-w-5 px-1 tabular-nums"
+                  data-testid="event-tab-count"
+                >
                   <hlm-spinner class="text-[length:--spacing(2.5)]" aria-hidden="true" />
                 </span>
               }
