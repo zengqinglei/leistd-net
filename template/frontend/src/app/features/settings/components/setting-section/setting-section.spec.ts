@@ -833,6 +833,11 @@ describe('SettingSection groups', () => {
       '运维',
       '通知',
     ]);
+    // 分组标题下一条实线，组内的节标题行是虚线
+    const groupTitle = getComputedStyle(
+      host.querySelector('[data-testid="settings-group-section"] > div')!,
+    );
+    expect([groupTitle.borderBottomStyle, groupTitle.borderBottomWidth]).toEqual(['solid', '1px']);
   });
 
   // 系统设置的每个面板就是一个分组：URL 里是短横线写法，单组时不重复出分组标题（面板标题已经有了）
@@ -3145,11 +3150,9 @@ describe('SettingSection sections, secrets and tests', () => {
     expect(telemetry.getAttribute('aria-labelledby')).toBe(heading.id);
     // 节内不再重复一级设置那一行，只有它的下级
     expect(rowNames(telemetry)).toEqual(['Telemetry.Export.Endpoint']);
-    // 标题行下一条实线，不是虚线
-    const line = getComputedStyle(
-      telemetry.querySelector('[data-testid="setting-section-heading"] > div')!,
-    );
-    expect(line.borderBottomStyle).toBe('solid');
+    // 节标题行下一条虚线（分组标题是实线，见分组标题用例）
+    const line = getComputedStyle(byTestId(telemetry, 'setting-section-heading')!);
+    expect([line.borderBottomStyle, line.borderBottomWidth]).toEqual(['dashed', '1px']);
   });
 
   // A2：分组里一个声明的节都没有时不出节标题，行照常平铺；个人页不分节

@@ -4,7 +4,8 @@ import { SETTINGS_SECTION_HEADING_LEVEL } from '../../../../../../core/settings/
 
 /**
  * 设置分组里一节的标题行：左边节名与类别小字（外部登录在这里接生效徽章，投影 `[appSectionStatus]`），
- * 右边是投影进来的测试按钮与一级控件。标题行下一条实线；控件高度不撑高标题行之外的布局。
+ * 右边是投影进来的测试按钮与一级控件。标题行下一条虚线（面板与分组标题是实线，虚线表示组内的节；比实线淡，
+ * 颜色深一档用 `border-input`）；控件高度不撑高标题行之外的布局。
  *
  * 一级控件的可访问名取节名：控件经 `aria-labelledby` 指向 `headingId`。
  */
@@ -12,7 +13,7 @@ import { SETTINGS_SECTION_HEADING_LEVEL } from '../../../../../../core/settings/
   selector: 'app-setting-section-heading',
   template: `
     <div
-      class="flex min-h-11 items-center gap-3 border-b pb-2"
+      class="border-input flex min-h-11 items-center gap-3 border-b border-dashed pb-2"
       data-testid="setting-section-heading"
     >
       <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">

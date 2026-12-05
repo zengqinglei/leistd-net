@@ -25,7 +25,7 @@
       <form #selectionFormRoot novalidate (submit)="$event.preventDefault(); onSave()">
         <div data-dialog-body class="flex flex-col">
           @if (rolesLoading()) {
-            <app-list-loading class="py-2" [rows]="4" checkbox />
+            <app-list-loading class="py-2" [rows]="4" [lines]="1" checkbox />
           } @else if (rolesError(); as error) {
             <div hlmEmpty>
               <div hlmEmptyHeader role="alert">
@@ -51,19 +51,25 @@
           } @else {
             <div class="flex flex-col gap-1 py-2">
               @for (role of availableRoles(); track role.id) {
-                <div
-                  class="flex items-center gap-3 rounded-md px-2 py-2 text-sm hover:bg-muted/50 pointer-coarse:ps-3.5"
+                <!-- 整行是 label：点行内任意位置都勾选；触屏下行高 44px，相邻行的复选框命中区才不重叠；代码名与显示名相同时不重复，放不下时折行而不截断 -->
+                <label
+                  class="flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 hover:bg-muted/50 text-sm pointer-coarse:min-h-11 pointer-coarse:ps-3.5"
+                  [attr.for]="'role-' + role.id"
                 >
                   <hlm-checkbox
                     [inputId]="'role-' + role.id"
                     [checked]="isSelected(role.id)"
                     (checkedChange)="toggle(role.id)"
                   />
-                  <label class="flex flex-col" [attr.for]="'role-' + role.id">
-                    <span>{{ role.displayName }}</span>
-                    <span class="text-xs text-muted-foreground">{{ role.name }}</span>
-                  </label>
-                </div>
+                  <span class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+                    <span class="wrap-anywhere">{{ role.displayName }}</span>
+                    @if (role.name.toLowerCase() !== role.displayName.toLowerCase()) {
+                      <span class="font-mono text-xs text-muted-foreground wrap-anywhere">{{
+                        role.name
+                      }}</span>
+                    }
+                  </span>
+                </label>
               }
             </div>
           }
@@ -82,7 +88,7 @@
             @if (saving()) {
               <hlm-spinner
                 [aria-label]="t('app.startup.loading')"
-                class="size-4"
+                class="text-base"
                 data-icon="inline-start"
               />
             }

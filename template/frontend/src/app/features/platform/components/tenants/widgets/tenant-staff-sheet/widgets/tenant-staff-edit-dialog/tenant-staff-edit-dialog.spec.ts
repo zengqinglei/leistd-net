@@ -248,7 +248,7 @@ describe('TenantStaffEditDialog', () => {
     };
     const rows = [...dialog().querySelectorAll<HTMLElement>('[data-testid="staff-role"]')];
     rows.forEach((row, index) => {
-      const [name, code] = [...row.querySelectorAll<HTMLElement>('label > span')];
+      const [name, code] = [...row.querySelectorAll<HTMLElement>('label > span > span')];
       readable(name, roles[index].displayName);
       readable(code, roles[index].name);
     });
@@ -314,12 +314,13 @@ describe('TenantStaffEditDialog', () => {
     );
 
     const rows = [...dialog().querySelectorAll<HTMLElement>('[data-testid="staff-role"]')];
+    // 代码名只在与显示名不同（不计大小写）时出现：support 与 Support 只差大小写，不重复
     expect(rows.map((row) => row.querySelector('.font-mono')?.textContent?.trim())).toEqual([
       'Admin',
-      'support',
+      undefined,
     ]);
     expect(rows.map((row) => !!row.querySelector('[hlmBadge]'))).toEqual([true, false]);
-    rows[1].querySelector<HTMLLabelElement>('label')!.click();
+    rows[1].click();
     await fixture.whenStable();
     expect(dialog().querySelector('[data-testid="staff-role-count"]')?.textContent).toContain(
       '1 selected',

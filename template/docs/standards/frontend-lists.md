@@ -13,7 +13,7 @@
 - 滚动列 `flex-1 overflow-y-auto` 加 `*:shrink-0`，防 `overflow-hidden` 子项压扁。
 - 用 TanStack Table（服务端 `manualPagination`/`manualSorting`/`rowCount`）、`app-table-paginator` 和 `app-faceted-filter`。
 - 列按优先级 `primary`/`secondary`/`tertiary` 裁剪，`tableViewportSignal()` 给档位上限；吸附操作列的外框挂 `[appTableFit]="tableViewport()" [appTableFitContent]="rows()"`，放不下再降档，更新数据换新数组。主列用 `TITLE_COLUMN_META`、`TITLE_CONTENT_CLASS`，最窄档截断长名。
-- 数据列标 `detail: true`；TanStack 按 `getRowId` 的实体 id 管展开，不另建状态；按定义顺序补 `hiddenDetailColumns(table)`，复用 `columnLabelKeys` 和 `ng-template[appColumnValue]`（`cell`/`detail`），显示全文和完整时刻；末尾补主行未列的额外字段。
+- 数据列标 `detail: true`；TanStack 按 `getRowId` 的实体 id 管展开，不另建状态，箭头在首个数据列；按定义顺序补 `hiddenDetailColumns(table)`，复用 `columnLabelKeys` 和 `ng-template[appColumnValue]`（`cell`/`detail`），显示全文和完整时刻；末尾补主行未列字段。
 - 有界标量、枚举、短文本随行返回，展开即渲染；无上界的快照、正文、JSON、日志、嵌套集合只返摘要，展开或开抽屉时按 id 查详情。分页子数据按需取，按行记状态、丢弃迟到响应。
 - 抽屉在刷新或分享后还原：query 写实体 id；摘要列齐表格各列。
 <!--#if (IncludeWebhooks)-->

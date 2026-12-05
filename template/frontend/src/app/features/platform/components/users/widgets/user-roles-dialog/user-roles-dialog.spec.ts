@@ -39,6 +39,7 @@ import type { Mock } from 'vitest';
       [user]="user()"
       [availableRoles]="availableRoles()"
       [rolesLoading]="rolesLoading()"
+      [rolesError]="rolesError()"
       (saved)="savedCount = savedCount + 1"
     />
   `,
@@ -53,6 +54,7 @@ class HostComponent {
   ];
   readonly availableRoles = signal(this.roles);
   readonly rolesLoading = signal(false);
+  readonly rolesError = signal<string | null>(null);
   savedCount = 0;
 }
 
@@ -122,6 +124,40 @@ describe('UserRolesDialog', () => {
     }
   });
 
+  // 整行是 label：点在行尾的空白处也勾选，再点一次取消（不会因 label 转发而勾两次）
+  it('toggles a role from anywhere on its row', async () => {
+    const dialog = fixture.debugElement.query(By.directive(UserRolesDialog))
+      .componentInstance as UserRolesDialog;
+    const row = document.querySelector<HTMLElement>('label[for="role-role-viewer"]')!;
+    expect(dialog.isSelected('role-viewer')).toBe(false);
+
+    await tapAt(row, row.getBoundingClientRect().width / 2 - 8, 0);
+    await fixture.whenStable();
+    expect(dialog.isSelected('role-viewer')).toBe(true);
+
+    await tapAt(document.getElementById('role-role-viewer')!, 0, 0);
+    await fixture.whenStable();
+    expect(dialog.isSelected('role-viewer')).toBe(false);
+  });
+
+  // 代码名用来区分相近的角色：与显示名只差大小写时不重复
+  it('shows the role code only when it differs from the display name', async () => {
+    host.availableRoles.set([
+      { id: 'role-admin', name: 'Admin', displayName: 'Administrator' },
+      { id: 'role-member', name: 'Member', displayName: 'Member' },
+      { id: 'role-ops', name: 'ops', displayName: 'OPS' },
+    ]);
+    await fixture.whenStable();
+    const textOf = (id: string) =>
+      [...document.querySelectorAll(`label[for="role-${id}"] span span`)].map((span) =>
+        span.textContent?.trim(),
+      );
+
+    expect(textOf('role-admin')).toEqual(['Administrator', 'Admin']);
+    expect(textOf('role-member')).toEqual(['Member']);
+    expect(textOf('role-ops')).toEqual(['OPS']);
+  });
+
   // 列表滚动区左侧没有内边距：触屏下行首要留出 14px，复选框命中区的左沿才不被裁掉
   it('keeps the left edge of each role checkbox tappable on coarse pointers', async () => {
     await setCoarsePointer(true);
@@ -137,6 +173,30 @@ describe('UserRolesDialog', () => {
     await tapAt(document.getElementById('role-role-admin')!, -20, 0);
     await fixture.whenStable();
     expect(dialog.isSelected('role-admin')).toBe(true);
+  });
+
+  // 定高取能放下各状态的最小档（h-120：英文说明折两行时，失败态的 Empty 加重试放不进 h-96）：加载、失败、空态都不出现正文滚动
+  it('fits the loading, failed and empty states in the fixed height without scrolling', async () => {
+    const body = () =>
+      document.querySelector<HTMLElement>('[data-slot="dialog-content"] [data-dialog-body]')!;
+    const fits = () => expect(body().scrollHeight).toBeLessThanOrEqual(body().clientHeight);
+
+    host.availableRoles.set([]);
+    host.rolesLoading.set(true);
+    await fixture.whenStable();
+    expect(body().querySelector('app-list-loading')).not.toBeNull();
+    fits();
+
+    host.rolesLoading.set(false);
+    host.rolesError.set('Role options failed');
+    await fixture.whenStable();
+    expect(body().querySelector('[data-testid="roles-retry"]')).not.toBeNull();
+    fits();
+
+    host.rolesError.set(null);
+    await fixture.whenStable();
+    expect(body().querySelector('[data-testid="roles-empty"]')).not.toBeNull();
+    fits();
   });
 
   // 高度在打开时确定：加载中只有行骨架（不叠加空态、不放裸 spinner），加载完成（含为空）弹窗高度不变

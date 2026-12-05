@@ -197,9 +197,8 @@
   //#if (ExternalLogin)
   "externalLoginProviders": {
     "description": "Status shows the instance that answered this request.",
-    "active": "Active",
     "inactive": "Not active",
-    "off": "Off",
+    "stillActive": "Still active",
     "notConfigured": "Not configured",
     "fromDeployment": "Provided by deployment configuration",
     "pending": "Enabled and configured, but this instance has not picked it up yet. Refresh in about 30 seconds.",

@@ -206,31 +206,31 @@
             </legend>
             <div class="flex flex-col divide-y rounded-md border">
               @for (role of roles(); track role.id) {
-                <div
-                  class="flex items-center gap-3 px-3 py-2.5 text-sm pointer-coarse:ps-3.5"
+                <!-- 整行是 label：点行内任意位置都勾选；触屏下行高 44px，相邻行的复选框命中区才不重叠。显示名与代码名用来区分相近的角色，相同时不重复，放不下时折行而不截断 -->
+                <label
+                  class="flex cursor-pointer items-center gap-3 px-3 py-2.5 text-sm pointer-coarse:min-h-11 pointer-coarse:ps-3.5"
                   data-testid="staff-role"
+                  [attr.for]="'tenant-staff-role-' + role.id"
                 >
                   <hlm-checkbox
                     [inputId]="'tenant-staff-role-' + role.id"
                     [checked]="isRoleSelected(role.id)"
                     (checkedChange)="toggleRole(role.id)"
                   />
-                  <!-- 显示名与代码名用来区分相近的角色，放不下时折行而不截断 -->
-                  <label
-                    class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2"
-                    [attr.for]="'tenant-staff-role-' + role.id"
-                  >
+                  <span class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
                     <span class="wrap-anywhere">{{ role.displayName }}</span>
-                    <span class="font-mono text-xs text-muted-foreground wrap-anywhere">{{
-                      role.name
-                    }}</span>
-                  </label>
+                    @if (role.name.toLowerCase() !== role.displayName.toLowerCase()) {
+                      <span class="font-mono text-xs text-muted-foreground wrap-anywhere">{{
+                        role.name
+                      }}</span>
+                    }
+                  </span>
                   @if (role.isStatic) {
                     <span hlmBadge variant="secondary" class="shrink-0">{{
                       t('tenants.staff.builtIn')
                     }}</span>
                   }
-                </div>
+                </label>
               } @empty {
                 <p class="py-6 text-center text-sm text-muted-foreground">
                   {{ t('common.noData') }}
