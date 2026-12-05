@@ -3565,37 +3565,47 @@ describe('SettingSection sections, secrets and tests', () => {
   });
 
   // 回落值可能很长（地址、客户端标识）：恢复按钮限宽、折行写全（触屏点之前也看得到），窄列在名称行右端也不越出本行
-  it('wraps a long restore label within its width in both layouts', async () => {
-    const long = 'https://otel.example.com:4318/v1/traces/with/a/rather/long/path';
-    const { fixture, host } = await render([
-      operations({
-        name: 'Logging.Endpoint',
-        displayName: 'Endpoint',
-        tenantValue: 'x',
-        defaultValue: long,
-      }),
-    ]);
-    const row = host.querySelector<HTMLElement>('[data-setting-name="Logging.Endpoint"]')!;
-    const wide = byTestId(row, 'setting-restore-Logging.Endpoint')!;
-    expect(wide.checkVisibility()).toBe(true);
-    expect(wide.getBoundingClientRect().width).toBeLessThanOrEqual(160);
-    // 写全：内容不溢出按钮，文字折成多行
-    expect(wide.scrollWidth).toBeLessThanOrEqual(wide.clientWidth);
-    expect(wide.getBoundingClientRect().height).toBeGreaterThan(20);
+  // 触屏下 hlmBtn 默认 44px 定高，折行的按钮要随内容长高，否则文字越出按钮
+  it.each([false, true])(
+    'wraps a long restore label within its width (coarse pointer: %s)',
+    async (coarse) => {
+      if (coarse) {
+        await setCoarsePointer(true);
+        onTestFinished(() => setCoarsePointer(false));
+      }
+      const long = 'https://otel.example.com:4318/v1/traces/with/a/rather/long/path';
+      const { fixture, host } = await render([
+        operations({
+          name: 'Logging.Endpoint',
+          displayName: 'Endpoint',
+          tenantValue: 'x',
+          defaultValue: long,
+        }),
+      ]);
+      const row = host.querySelector<HTMLElement>('[data-setting-name="Logging.Endpoint"]')!;
+      const wide = byTestId(row, 'setting-restore-Logging.Endpoint')!;
+      expect(wide.checkVisibility()).toBe(true);
+      expect(wide.getBoundingClientRect().width).toBeLessThanOrEqual(160);
+      // 写全：内容不溢出按钮（横向与纵向），文字折成多行
+      expect(wide.scrollWidth).toBeLessThanOrEqual(wide.clientWidth);
+      expect(wide.scrollHeight).toBeLessThanOrEqual(wide.clientHeight);
+      expect(wide.getBoundingClientRect().height).toBeGreaterThan(coarse ? 44 : 20);
 
-    host.style.display = 'block';
-    host.style.width = '360px';
-    fixture.detectChanges();
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    const inline = byTestId(row, 'setting-restore-inline-Logging.Endpoint')!;
-    expect(wide.checkVisibility()).toBe(false);
-    expect(inline.checkVisibility()).toBe(true);
-    expect(inline.getBoundingClientRect().right).toBeLessThanOrEqual(
-      row.getBoundingClientRect().right,
-    );
-    expect(inline.scrollWidth).toBeLessThanOrEqual(inline.clientWidth);
-    expect(inline.textContent?.trim()).toContain(long);
-  });
+      host.style.display = 'block';
+      host.style.width = '360px';
+      fixture.detectChanges();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const inline = byTestId(row, 'setting-restore-inline-Logging.Endpoint')!;
+      expect(wide.checkVisibility()).toBe(false);
+      expect(inline.checkVisibility()).toBe(true);
+      expect(inline.getBoundingClientRect().right).toBeLessThanOrEqual(
+        row.getBoundingClientRect().right,
+      );
+      expect(inline.scrollWidth).toBeLessThanOrEqual(inline.clientWidth);
+      expect(inline.scrollHeight).toBeLessThanOrEqual(inline.clientHeight);
+      expect(inline.textContent?.trim()).toContain(long);
+    },
+  );
 
   // 机密行没有输入框：行描述（写入状态、所在分区给的状态）显式关联到只读组，读屏进组时读到；
   // 组内按钮带 Tooltip，Brain 会改写按钮的 aria-describedby，所以描述不挂在按钮上

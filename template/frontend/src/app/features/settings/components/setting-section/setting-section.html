@@ -389,7 +389,7 @@
                 hlmBtn
                 type="button"
                 variant="link"
-                class="ms-auto h-auto max-w-1/2 min-w-0 p-0 text-end text-xs whitespace-normal wrap-anywhere pointer-coarse:min-h-11 @md/field-group:hidden"
+                class="ms-auto h-auto max-w-1/2 min-w-0 p-0 text-end text-xs whitespace-normal wrap-anywhere pointer-coarse:h-auto pointer-coarse:min-h-11 @md/field-group:hidden"
                 [attr.data-testid]="'setting-restore-inline-' + setting.name"
                 (click)="restore(setting, scope())"
               >
@@ -428,7 +428,7 @@
               hlmBtn
               type="button"
               variant="link"
-              class="h-auto max-w-40 min-w-0 shrink-0 p-0 text-end text-xs whitespace-normal wrap-anywhere pointer-coarse:min-h-11"
+              class="h-auto max-w-40 min-w-0 shrink-0 p-0 text-end text-xs whitespace-normal wrap-anywhere pointer-coarse:h-auto pointer-coarse:min-h-11"
               [class]="isBoolean(setting) ? '' : 'hidden @md/field-group:inline-flex'"
               [attr.data-testid]="'setting-restore-' + setting.name"
               (click)="restore(setting, scope())"
