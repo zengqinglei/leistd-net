@@ -383,19 +383,17 @@
           }
           @if (!isBoolean(setting)) {
             <!-- 窄列里输入框落到名称下方并占满整行：恢复默认改在名称行右端，不挤占输入框；宽列用控件左侧那一个。
-               回落值可能很长（地址、客户端标识）：限宽截断，截断时悬停或聚焦看全文 -->
+               回落值可能很长（地址、客户端标识）：限宽内折行写全，触屏点之前也看得到会回到哪个值 -->
             @if (restoreLabelOf(setting, scope(), sourceLabels); as restoreLabel) {
               <button
                 hlmBtn
                 type="button"
                 variant="link"
-                class="ms-auto h-auto max-w-1/2 min-w-0 p-0 text-xs pointer-coarse:min-h-11 @md/field-group:hidden"
+                class="ms-auto h-auto max-w-1/2 min-w-0 p-0 text-end text-xs whitespace-normal wrap-anywhere pointer-coarse:min-h-11 @md/field-group:hidden"
                 [attr.data-testid]="'setting-restore-inline-' + setting.name"
-                [hlmTooltip]="restoreLabel"
-                [appTruncatedTooltip]="inlineRestoreText"
                 (click)="restore(setting, scope())"
               >
-                <span #inlineRestoreText class="block truncate">{{ restoreLabel }}</span>
+                {{ restoreLabel }}
               </button>
             }
           }
@@ -424,20 +422,18 @@
       >
         <div class="flex items-center justify-end gap-3">
           <!-- 恢复默认：只在偏离回落值时出现，放在控件左侧、不预留位置，控件位置不变；文案写出回落值，
-             限宽截断，截断时悬停或聚焦看全文。输入类控件在窄列里落到名称下方，这一个隐藏，改用名称行右端那一个 -->
+             限宽内折行写全。输入类控件在窄列里落到名称下方，这一个隐藏，改用名称行右端那一个 -->
           @if (restoreLabelOf(setting, scope(), sourceLabels); as restoreLabel) {
             <button
               hlmBtn
               type="button"
               variant="link"
-              class="h-auto max-w-40 min-w-0 shrink-0 p-0 text-xs pointer-coarse:min-h-11"
+              class="h-auto max-w-40 min-w-0 shrink-0 p-0 text-end text-xs whitespace-normal wrap-anywhere pointer-coarse:min-h-11"
               [class]="isBoolean(setting) ? '' : 'hidden @md/field-group:inline-flex'"
               [attr.data-testid]="'setting-restore-' + setting.name"
-              [hlmTooltip]="restoreLabel"
-              [appTruncatedTooltip]="restoreText"
               (click)="restore(setting, scope())"
             >
-              <span #restoreText class="block truncate">{{ restoreLabel }}</span>
+              {{ restoreLabel }}
             </button>
           }
           @if (customControlOf(setting); as control) {
@@ -589,7 +585,6 @@
                   size="icon-xs"
                   [attr.data-testid]="'setting-secret-edit-' + setting.name"
                   [attr.aria-label]="editLabel"
-                  [attr.aria-describedby]="switchDescribedByOf(setting, scope())"
                   [hlmTooltip]="editLabel"
                   (click)="editSecret(setting, scope())"
                 >
@@ -603,7 +598,6 @@
                     class="text-destructive hover:text-destructive"
                     [attr.data-testid]="'setting-secret-clear-' + setting.name"
                     [attr.aria-label]="clearLabel"
-                    [attr.aria-describedby]="switchDescribedByOf(setting, scope())"
                     [hlmTooltip]="clearLabel"
                     (click)="clearSecret(setting, scope())"
                   >

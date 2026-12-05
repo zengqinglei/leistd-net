@@ -3564,8 +3564,8 @@ describe('SettingSection sections, secrets and tests', () => {
     await fixture.whenStable();
   });
 
-  // 回落值可能很长（地址、客户端标识）：恢复按钮限宽截断，窄列在名称行右端也不越出本行
-  it('truncates a long restore label in both layouts', async () => {
+  // 回落值可能很长（地址、客户端标识）：恢复按钮限宽、折行写全（触屏点之前也看得到），窄列在名称行右端也不越出本行
+  it('wraps a long restore label within its width in both layouts', async () => {
     const long = 'https://otel.example.com:4318/v1/traces/with/a/rather/long/path';
     const { fixture, host } = await render([
       operations({
@@ -3579,6 +3579,9 @@ describe('SettingSection sections, secrets and tests', () => {
     const wide = byTestId(row, 'setting-restore-Logging.Endpoint')!;
     expect(wide.checkVisibility()).toBe(true);
     expect(wide.getBoundingClientRect().width).toBeLessThanOrEqual(160);
+    // 写全：内容不溢出按钮，文字折成多行
+    expect(wide.scrollWidth).toBeLessThanOrEqual(wide.clientWidth);
+    expect(wide.getBoundingClientRect().height).toBeGreaterThan(20);
 
     host.style.display = 'block';
     host.style.width = '360px';
@@ -3590,12 +3593,13 @@ describe('SettingSection sections, secrets and tests', () => {
     expect(inline.getBoundingClientRect().right).toBeLessThanOrEqual(
       row.getBoundingClientRect().right,
     );
-    const text = inline.querySelector('span')!;
-    expect(text.scrollWidth).toBeGreaterThan(text.clientWidth);
+    expect(inline.scrollWidth).toBeLessThanOrEqual(inline.clientWidth);
+    expect(inline.textContent?.trim()).toContain(long);
   });
 
-  // 机密行没有输入框：行描述（写入状态、所在分区给的状态）显式关联到只读组和它的按钮
-  it('describes the secret group and its actions by the row description', async () => {
+  // 机密行没有输入框：行描述（写入状态、所在分区给的状态）显式关联到只读组，读屏进组时读到；
+  // 组内按钮带 Tooltip，Brain 会改写按钮的 aria-describedby，所以描述不挂在按钮上
+  it('describes the secret group by the row description', async () => {
     const { host } = await render([
       operations({
         name: 'Logging.Secret',
@@ -3606,11 +3610,12 @@ describe('SettingSection sections, secrets and tests', () => {
     ]);
     const describedBy = (el: Element) => (el.getAttribute('aria-describedby') ?? '').split(' ');
 
+    const group = byTestId(host, 'setting-secret-Logging.Secret')!;
     expect(document.getElementById('Logging.Secret-description')).not.toBeNull();
-    for (const prefix of ['setting-secret', 'setting-secret-edit', 'setting-secret-clear']) {
-      expect(describedBy(byTestId(host, `${prefix}-Logging.Secret`)!)).toContain(
-        'Logging.Secret-description',
-      );
+    expect(group.getAttribute('role')).toBe('group');
+    expect(describedBy(group)).toContain('Logging.Secret-description');
+    for (const action of ['setting-secret-edit', 'setting-secret-clear']) {
+      expect(group.contains(byTestId(host, `${action}-Logging.Secret`))).toBe(true);
     }
   });
 
