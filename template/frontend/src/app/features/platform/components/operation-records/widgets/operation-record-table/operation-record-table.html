@@ -40,12 +40,10 @@
                     @for (cell of row.getVisibleCells(); track cell.id) {
                       <td hlmTd [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'">
                         @switch (cell.column.id) {
-                          @case ('action') {
-                            <!-- 手机宽度下句子折行（长邮箱等无空格的串也断开）：本表没有吸附列，三列必显，单行的长句会把整表撑出横向滚动。 -->
-                            <div
-                              class="flex min-w-0 items-center gap-2 whitespace-normal sm:whitespace-nowrap"
-                            >
-                              <!-- 展开箭头常驻，不像用户等列表那样只在窄屏出现：链路标识与主体标识从不占列，桌面端同样有内容要展开。 -->
+                          @case ('creationTime') {
+                            <!-- 展开箭头在每行首个数据列开头，与用户、角色等列表同一位置。本表常驻，不像那些列表只在窄屏出现：
+                                 链路标识与主体标识从不占列，桌面端同样有内容要展开。 -->
+                            <div class="flex min-w-0 items-center gap-2">
                               <button
                                 hlmBtn
                                 variant="ghost"
@@ -61,6 +59,21 @@
                                   [class.rotate-90]="row.getIsExpanded()"
                                 />
                               </button>
+                              <ng-container
+                                [ngTemplateOutlet]="columnValue"
+                                [ngTemplateOutletContext]="{
+                                  $implicit: row.original,
+                                  id: cell.column.id,
+                                  mode: 'cell',
+                                }"
+                              />
+                            </div>
+                          }
+                          @case ('action') {
+                            <!-- 手机宽度下句子折行（长邮箱等无空格的串也断开）：本表没有吸附列，三列必显，单行的长句会把整表撑出横向滚动。 -->
+                            <div
+                              class="flex min-w-0 items-center gap-2 whitespace-normal sm:whitespace-nowrap"
+                            >
                               <!-- 句子整条来自语言包，不含操作人（独立成列）；未登记的动作码降级为裸码，见 actionSentence。 -->
                               @if (recordTexts().get(row.original.id)?.sentence; as sentence) {
                                 <span class="text-sm text-foreground wrap-anywhere sm:truncate">{{

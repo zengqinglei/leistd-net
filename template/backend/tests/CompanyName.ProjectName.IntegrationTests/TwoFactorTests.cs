@@ -80,6 +80,39 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
             await SecondStepErrorAsync(host, replayToken, new { Code = code }));
     }
 
+    /// <summary>登录成功的操作人是本人、带名字：只有口令一步与带第二步两条路都一样。</summary>
+    /// <remarks>
+    /// 第二步的请求不能以待完成登录的临时 Cookie 作为当前用户：那个主体只有标识、没有名字，
+    /// 记录器会把它当成已认证的操作人，记录里只剩标识（列表上显示成一串 GUID）。
+    /// </remarks>
+    [Fact]
+    public async Task Login_success_records_the_person_by_name_with_or_without_the_second_step()
+    {
+        var (host, clock) = CreateHost();
+        using var _ = host;
+        var username = await CreateUserAsync(host, "tfa_actor");
+        Guid userId;
+        using (var passwordOnly = await ProjectWebApplicationFactory.LoginAsync(host, username, Password))
+        {
+            userId = await CurrentUserIdAsync(passwordOnly.Client);
+        }
+
+        var secret = await EnableForAsync(host, username, clock);
+        Step(clock);
+        var (_, token) = await PasswordStepAsync(host, username);
+        using var secondStep = await SecondStepAsync(host, token, new { Code = Code(secret, clock) });
+        Assert.Equal(HttpStatusCode.OK, (await secondStep.GetAsync("/api/v1/auth/me")).StatusCode);
+
+        using var admin = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var named = await OperationRecordQueries.CountSucceededAsync(
+            host, admin.Client, OperationRecordActions.AuthLoginSucceeded, userId.ToString(), actorName: username);
+        var total = await OperationRecordQueries.CountSucceededAsync(
+            host, admin.Client, OperationRecordActions.AuthLoginSucceeded, userId.ToString());
+        // 三次登录：只有口令一步的两次（取标识、开启两步验证前），带第二步的一次；每一条都写着本人的名字
+        Assert.Equal(3, total);
+        Assert.Equal(total, named);
+    }
+
     /// <summary>第一步通过之后凭据变了，未完成的挑战随之作废。</summary>
     /// <remarks>
     /// 挑战绑定账号安全版本；重置口令时必须作废，撤销已有会话无法替代这一检查。

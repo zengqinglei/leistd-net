@@ -62,6 +62,8 @@ describe('OperationRecordTable rows', () => {
 
     const host = fixture.nativeElement as HTMLElement;
     const expander = host.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+    // 展开箭头在每行首个数据列（时间）开头，与用户、角色等列表同一位置
+    expect(expander.closest('td')).toBe(expander.closest('tr')!.querySelector('td'));
     const trigger = host.querySelector<HTMLButtonElement>(
       '[data-testid="operation-record-failed"] button',
     )!;
