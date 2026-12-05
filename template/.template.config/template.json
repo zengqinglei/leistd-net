@@ -493,6 +493,7 @@
             "frontend/src/app/core/routing/return-url-service.ts",
             "frontend/src/app/core/routing/return-url-service.spec.ts",
             "frontend/src/app/shared/components/otp-code-input/**",
+            "frontend/src/app/shared/components/two-factor-method-list/**",
             "frontend/src/app/core/components/password-length-meter/**",
             "frontend/src/app/features/platform/components/users/widgets/user-edit-dialog/**",
             "frontend/_mock/api/auth.ts",

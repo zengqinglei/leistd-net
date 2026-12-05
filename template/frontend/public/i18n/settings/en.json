@@ -70,7 +70,7 @@
     //#if (ExternalLogin)
     "externalLoginOff": "The sign-in page stops showing this provider. People who only sign in with it can't sign in until it is turned back on. Saved credentials are kept.",
     //#endif
-    "recentVerificationOff": "Managing roles, permissions and other people's accounts no longer asks administrators to verify again. Changes to your own account security and to these settings still ask.",
+    "recentVerificationOff": "After turning this off, managing roles, permissions and other people's accounts no longer requires step-up verification. Changing your own sign-in methods and these settings still does.",
     "requireTwoFactor": "This changes how everyone signs in: when on, people without two-factor authentication must set it up at their next sign-in; when off, it is no longer required."
   },
   "secret": {

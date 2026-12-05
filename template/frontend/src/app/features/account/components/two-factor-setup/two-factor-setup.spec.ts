@@ -7,6 +7,7 @@ import { of, Subject, throwError } from 'rxjs';
 import {
   confirmWithCode,
   confirmWithPassword,
+  reauthenticateCancelButton,
   reauthenticateClosed,
   reauthenticateForm,
   reauthenticateMethod,
@@ -243,7 +244,7 @@ describe('TwoFactorSetup', () => {
     fixture.detectChanges();
     await fixture.whenStable();
 
-    (reauthenticateForm()!.querySelector('button[variant="ghost"]') as HTMLButtonElement).click();
+    reauthenticateCancelButton()!.click();
     await fixture.whenStable();
 
     expect(cancelled).toHaveBeenCalledOnce();
@@ -258,7 +259,7 @@ describe('TwoFactorSetup', () => {
     fixture.detectChanges();
     await fixture.whenStable();
 
-    (reauthenticateForm()!.querySelector('button[variant="ghost"]') as HTMLButtonElement).click();
+    reauthenticateCancelButton()!.click();
     await fixture.whenStable();
     const reopen = host().querySelector<HTMLButtonElement>(
       '[data-testid="two-factor-setup-reauth-open"]',

@@ -87,28 +87,6 @@
     "passkeyCancelled": "已取消通行密钥验证，准备好后可以再试一次。",
     "passkeyFailed": "无法使用这把通行密钥。请再试一次，或换一种验证方式。",
     "passkeyUnsupported": "这个浏览器在此无法使用通行密钥，请换一种验证方式。",
-    "otherMethods": "换一种验证方式",
-    "otherMethodsLabel": "其他验证方式",
-    "methods": {
-      "passkey": {
-        "name": "通行密钥",
-        "hint": "使用指纹、面容或屏幕锁"
-      },
-      "authenticator": {
-        "name": "身份验证器应用",
-        "hint": "输入应用上的 6 位验证码"
-      },
-      //#if (Email)
-      "email": {
-        "name": "邮箱验证码",
-        "hint": "发送验证码到 {{email}}"
-      },
-      //#endif
-      "recoveryCode": {
-        "name": "恢复码",
-        "hint": "使用你保存的恢复码之一"
-      }
-    },
     "emailLabel": "邮箱验证码",
     //#if (Email)
     "emailHint": "验证码已发送到 {{email}}，请输入邮件里的 6 位数字。",

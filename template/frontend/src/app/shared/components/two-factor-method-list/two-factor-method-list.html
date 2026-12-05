@@ -1,0 +1,32 @@
+<!--#if (IncludeLocalization)-->
+<ng-container *transloco="let t">
+<!--#else-->
+<ng-container>
+<!--#endif-->
+  <div
+    class="flex flex-col gap-2"
+    role="group"
+    data-testid="two-factor-methods"
+    [attr.aria-label]="t('common.twoFactorMethods.label')"
+  >
+    @for (method of methods(); track method) {
+      <button
+        hlmBtn
+        variant="outline"
+        class="h-auto w-full justify-start gap-3 py-2.5 text-start"
+        type="button"
+        [attr.data-testid]="'two-factor-method-' + method"
+        [attr.data-method]="method"
+        (click)="selected.emit(method)"
+      >
+        <ng-icon class="text-muted-foreground shrink-0" [name]="methodIcons[method]" />
+        <span class="flex min-w-0 flex-col">
+          <span class="font-medium">{{ t('common.twoFactorMethods.' + method + '.name') }}</span>
+          <span class="text-muted-foreground text-xs font-normal wrap-anywhere">{{
+            t('common.twoFactorMethods.' + method + '.hint', { email: maskedEmail() })
+          }}</span>
+        </span>
+      </button>
+    }
+  </div>
+</ng-container>

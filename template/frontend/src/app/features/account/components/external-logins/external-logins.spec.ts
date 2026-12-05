@@ -7,6 +7,7 @@ import { Observable, of, Subject, throwError } from 'rxjs';
 import {
   confirmWithCode,
   confirmWithPassword,
+  reauthenticateCancelButton,
   reauthenticateClosed,
   reauthenticateErrorText,
   reauthenticateForm,
@@ -195,7 +196,7 @@ describe('ExternalLogins', () => {
 
     host.querySelector<HTMLButtonElement>('[data-testid="external-login-unlink"]')!.click();
     await fixture.whenStable();
-    (reauthenticateForm()!.querySelector('button[variant="ghost"]') as HTMLButtonElement).click();
+    reauthenticateCancelButton()!.click();
     await fixture.whenStable();
 
     expect(await reauthenticateClosed(fixture)).toBe(true);

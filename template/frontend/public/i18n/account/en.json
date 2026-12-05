@@ -87,28 +87,6 @@
     "passkeyCancelled": "The passkey request was cancelled. Try again when ready.",
     "passkeyFailed": "The passkey couldn't be used. Try again, or try another way.",
     "passkeyUnsupported": "This browser can't use passkeys here. Try another way.",
-    "otherMethods": "Try another way",
-    "otherMethodsLabel": "Other verification methods",
-    "methods": {
-      "passkey": {
-        "name": "Passkey",
-        "hint": "Use your fingerprint, face or screen lock"
-      },
-      "authenticator": {
-        "name": "Authenticator app",
-        "hint": "Enter the 6-digit code from the app"
-      },
-      //#if (Email)
-      "email": {
-        "name": "Email verification code",
-        "hint": "Send a code to {{email}}"
-      },
-      //#endif
-      "recoveryCode": {
-        "name": "Recovery code",
-        "hint": "Use one of the codes you saved"
-      }
-    },
     "emailLabel": "Email verification code",
     //#if (Email)
     "emailHint": "We sent a 6-digit code to {{email}}.",

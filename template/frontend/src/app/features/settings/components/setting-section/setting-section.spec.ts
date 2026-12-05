@@ -2966,6 +2966,8 @@ describe('SettingSection sections, secrets and tests', () => {
           confirmations: {
             requireTwoFactor:
               'This changes how everyone signs in: when on, people without two-factor authentication must set it up at their next sign-in; when off, it is no longer required.',
+            recentVerificationOff:
+              "After turning this off, managing roles, permissions and other people's accounts no longer requires step-up verification. Changing your own sign-in methods and these settings still does.",
           },
           secret: {
             set: 'Set',
@@ -3300,6 +3302,40 @@ describe('SettingSection sections, secrets and tests', () => {
       fixture.detectChanges();
       expect(toggle().getAttribute('aria-checked')).toBe('false');
     });
+  });
+
+  // 关闭敏感操作二次验证：说明以「关闭后」开头，讲清哪些不再验证、哪些仍要验证；按钮写「确认关闭」
+  it('explains what turning step-up verification off changes', async () => {
+    restoreDeclarations.push(
+      swapTable(SETTING_CONFIRMATIONS, {
+        'Logging.Critical': {
+          when: (value: string) => value !== 'true',
+          message: 'settings.confirmations.recentVerificationOff',
+        },
+      }),
+    );
+    confirmOpen.mockImplementation(async () => false);
+    const setting = operations({
+      name: 'Logging.Critical',
+      displayName: 'Step-up verification',
+      isBoolean: true,
+      defaultValue: 'true',
+      tenantValue: 'true',
+    });
+    const { fixture, host } = await render([setting]);
+
+    host
+      .querySelector<HTMLElement>('[data-testid="setting-switch-Logging.Critical"] button')!
+      .click();
+    await fixture.whenStable();
+
+    expect(confirmOpen).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        message:
+          "After turning this off, managing roles, permissions and other people's accounts no longer requires step-up verification. Changing your own sign-in methods and these settings still does.",
+        confirmText: 'Turn off',
+      }),
+    );
   });
 
   // A7：测试是节标题行上的描边图标按钮，Tooltip 与可访问名写测什么；进行中换转圈，结果用提示

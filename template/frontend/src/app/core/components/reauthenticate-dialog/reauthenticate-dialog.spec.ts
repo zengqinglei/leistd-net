@@ -102,18 +102,84 @@ describe('ReauthenticateDialog', () => {
     await reauthenticateClosed(fixture);
   });
 
-  it('starts with the default method and lists the others to switch to', async () => {
+  // 与登录第二步同一规则：两种以上备选收成「换一种验证方式」，展开列出图标、名称与说明，点选即原地切换并收起
+  it('folds two or more alternatives into one entry and switches in place from the list', async () => {
     reauth.methods.set(['passkey', 'authenticator', 'recoveryCode']);
     await settle();
 
     expect(reauthenticateMethod()).toBe('passkey');
+    expect(button('reauthenticate-submit')!.textContent).toMatch(
+      /Use passkey|common\.reauthenticate\.usePasskey/,
+    );
+    expect(button('reauthenticate-switch')).toBeNull();
+    expect(button('two-factor-methods')).toBeNull();
+    expect(reauthenticateAlternatives()).toEqual([]);
+
+    button('reauthenticate-other-methods')!.click();
+    await settle();
+
+    expect(button('reauthenticate-other-methods')).toBeNull();
     expect(reauthenticateAlternatives()).toEqual(['authenticator', 'recoveryCode']);
-    expect(button('reauthenticate-sign-in-again-link')).not.toBeNull();
+    const items = Array.from(
+      button('two-factor-methods')!.querySelectorAll<HTMLButtonElement>('button'),
+    );
+    expect(document.activeElement).toBe(items[0]);
+    for (const item of items) {
+      expect(item.querySelector('ng-icon')).not.toBeNull();
+      expect(item.querySelectorAll('span > span')).toHaveLength(2);
+    }
+
+    items[0].click();
+    await settle();
+
+    expect(reauthenticateMethod()).toBe('authenticator');
+    expect(button('two-factor-methods')).toBeNull();
+    expect(document.getElementById('reauthenticate-code')).not.toBeNull();
+    expect(button('reauthenticate-submit')!.textContent!.trim()).toMatch(
+      /^(Confirm|common\.reauthenticate\.confirm)$/,
+    );
+
+    // 再展开列出剩下的方式，含原来的默认方式
+    button('reauthenticate-other-methods')!.click();
+    await settle();
+
+    expect(reauthenticateAlternatives()).toEqual(['passkey', 'recoveryCode']);
+  });
+
+  it('offers a single alternative as a direct link without a list', async () => {
+    await settle();
+
+    expect(reauthenticateMethod()).toBe('authenticator');
+    expect(reauthenticateAlternatives()).toEqual(['recoveryCode']);
+    expect(button('reauthenticate-other-methods')).toBeNull();
+    expect(button('reauthenticate-switch')!.textContent).toMatch(
+      /Use a recovery code instead|common\.reauthenticate\.use\.recoveryCode/,
+    );
 
     await switchReauthenticationMethod(fixture, 'recoveryCode');
 
     expect(reauthenticateMethod()).toBe('recoveryCode');
-    expect(reauthenticateAlternatives()).toEqual(['passkey', 'authenticator']);
+    expect(reauthenticateAlternatives()).toEqual(['authenticator']);
+  });
+
+  // 说明讲原因、不重复标题；「重新登录」是贴在页脚上方一行左侧的链接按钮，取消为描边按钮
+  it('explains why by default, offers signing in again as a button and cancels with an outline button', async () => {
+    await settle();
+
+    expect(document.querySelector('[data-slot="dialog-description"]')!.textContent!.trim()).toMatch(
+      /^(This is a sensitive action\. Verify your identity again to continue\.|common\.reauthenticate\.description)$/,
+    );
+    const signInAgain = button('reauthenticate-sign-in-again-link')!;
+    expect(signInAgain.tagName).toBe('BUTTON');
+    expect(signInAgain.type).toBe('button');
+    expect(signInAgain.parentElement!.classList).toContain('mt-auto');
+    expect(signInAgain.parentElement!.contains(button('reauthenticate-switch'))).toBe(true);
+    signInAgain.focus();
+    expect(document.activeElement).toBe(signInAgain);
+    signInAgain.click();
+    expect(reauth.signInAgain).toHaveBeenCalledExactlyOnceWith('/workspace/settings/security');
+
+    expect(reauthenticateCancelButton()!.classList).toContain('bg-background');
   });
 
   it('hands over the authenticator code once all six digits are entered', async () => {

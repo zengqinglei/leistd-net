@@ -18,13 +18,7 @@ import { maxLength, FormField, form, required, pattern } from '@angular/forms/si
 import { TranslocoDirective } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideFingerprint,
-  lucideKeyRound,
-  lucideMail,
-  lucideShieldCheck,
-  lucideSmartphone,
-} from '@ng-icons/lucide';
+import { lucideFingerprint, lucideShieldCheck } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -45,6 +39,7 @@ import {
   WebAuthnFailure,
 } from '../../../../core/webauthn/webauthn-error';
 import { OtpCodeInput } from '../../../../shared/components/otp-code-input/otp-code-input';
+import { TwoFactorMethodList } from '../../../../shared/components/two-factor-method-list/two-factor-method-list';
 import {
   PasskeyOptionsOutputDto,
   TwoFactorLoginInputDto,
@@ -121,14 +116,6 @@ const SECOND_STEP_ENDED: ReadonlySet<string> = new Set([
 ]);
 const REUSE_HINT_ID = 'two-factor-code-reuse-hint';
 
-/** 各方式在"换一种验证方式"列表里的图标。 */
-const METHOD_ICONS: Record<TwoFactorMethod, string> = {
-  passkey: 'lucideFingerprint',
-  authenticator: 'lucideSmartphone',
-  email: 'lucideMail',
-  recoveryCode: 'lucideKeyRound',
-};
-
 /**
  * 登录第二步：直接给出默认方式（本人首选，否则按 通行密钥 → 身份验证器 → 邮箱验证码 的顺序），不先让本人选；
  * 通过后由宿主页（第二步页）建立会话上下文；待完成的登录到期或次数用完时交给宿主页处理。
@@ -153,19 +140,12 @@ const METHOD_ICONS: Record<TwoFactorMethod, string> = {
     HlmInput,
     HlmSpinner,
     OtpCodeInput,
+    TwoFactorMethodList,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif
   ],
-  providers: [
-    provideIcons({
-      lucideFingerprint,
-      lucideKeyRound,
-      lucideMail,
-      lucideShieldCheck,
-      lucideSmartphone,
-    }),
-  ],
+  providers: [provideIcons({ lucideFingerprint, lucideShieldCheck })],
   templateUrl: './two-factor-challenge.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -254,7 +234,6 @@ export class TwoFactorChallenge {
   protected readonly passkeySupport = passkeySupport();
 
   protected readonly inputIds = INPUT_IDS;
-  protected readonly methodIcons = METHOD_ICONS;
   protected readonly errorId = ERROR_ID;
   protected readonly reuseHintId = REUSE_HINT_ID;
 
@@ -279,18 +258,6 @@ export class TwoFactorChallenge {
     });
   }
   //#endif
-
-  /** 展开其余方式：按钮随之换成列表，焦点落到列表第一项，读屏与键盘不会落到页面顶部。 */
-  protected expandAlternatives(): void {
-    this.showAlternatives.set(true);
-    afterNextRender(
-      () =>
-        this.document
-          .querySelector<HTMLElement>('[data-testid="two-factor-methods"] button')
-          ?.focus(),
-      { injector: this.injector },
-    );
-  }
 
   /** 换到另一种方式：清掉输入与说明，收起列表，焦点落到新方式的输入框。 */
   protected selectMethod(method: TwoFactorMethod): void {
@@ -491,14 +458,7 @@ const ENGLISH: Record<string, string> = {
     "The passkey couldn't be used. Try again, or try another way.",
   'account.twoFactorLogin.passkeyUnsupported':
     "This browser can't use passkeys here. Try another way.",
-  'account.twoFactorLogin.otherMethods': 'Try another way',
-  'account.twoFactorLogin.otherMethodsLabel': 'Other verification methods',
-  'account.twoFactorLogin.methods.passkey.name': 'Passkey',
-  'account.twoFactorLogin.methods.passkey.hint': 'Use your fingerprint, face or screen lock',
-  'account.twoFactorLogin.methods.authenticator.name': 'Authenticator app',
-  'account.twoFactorLogin.methods.authenticator.hint': 'Enter the 6-digit code from the app',
-  'account.twoFactorLogin.methods.recoveryCode.name': 'Recovery code',
-  'account.twoFactorLogin.methods.recoveryCode.hint': 'Use one of the codes you saved',
+  'common.twoFactorMethods.other': 'Try another way',
   // 输入框标签的三元式在两种形态下都在：不随邮件能力裁剪
   'account.twoFactorLogin.emailLabel': 'Email verification code',
   //#if (Email)
@@ -508,8 +468,6 @@ const ENGLISH: Record<string, string> = {
   'account.twoFactorLogin.resend': 'Resend code',
   'account.twoFactorLogin.resendIn': 'Resend in {{seconds}}s',
   'account.twoFactorLogin.useEmail': 'Use an email code',
-  'account.twoFactorLogin.methods.email.name': 'Email verification code',
-  'account.twoFactorLogin.methods.email.hint': 'Send a code to {{email}}',
   //#endif
   'account.twoFactorLogin.back': 'Back to sign in',
   'common.twoFactorCodeReuseHint': 'If you just used this code, wait for a new one.',
