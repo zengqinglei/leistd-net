@@ -1,10 +1,12 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
   effect,
   inject,
+  Injector,
   signal,
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
@@ -15,11 +17,14 @@ import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideChevronDown,
+  lucideDownload,
+  lucideEllipsis,
   lucideHandshake,
   lucidePlus,
   lucideRefreshCw,
   lucideSearch,
   lucideServer,
+  lucideUpload,
 } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
 import { HlmButton } from '@spartan-ng/helm/button';
@@ -39,12 +44,15 @@ import { injectReauthentication } from '../../../../../../core/components/reauth
 import { applicationErrorMessage } from '../../../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../../../core/feedback/confirm-service';
 import { FacetedFilter } from '../../../../../../shared/components/faceted-filter/faceted-filter';
+import { saveBlob } from '../../../../../../shared/utils/download-file';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
 import { keywordMatchesQuery } from '../../../../../../shared/utils/table-query-state';
 import {
   CreateServiceClientInputDto,
+  ServiceAccessManifestDto,
+  ServiceAccessSecretOutputDto,
   ServiceApiOutputDto,
   ServiceClientKind,
   ServiceClientOutputDto,
@@ -52,6 +60,7 @@ import {
 } from '../../../../dtos/open-application.dto';
 import { OpenApplicationService } from '../../../../services/open-application-service';
 import { SecretRevealDialog, SecretRevealKind } from '../secret-reveal-dialog/secret-reveal-dialog';
+import { ServiceAccessImportDialog } from '../service-access-import-dialog/service-access-import-dialog';
 import { ServiceClientEditDialog } from '../service-client-edit-dialog/service-client-edit-dialog';
 import { ServiceClientTable } from '../service-client-table/service-client-table';
 
@@ -76,17 +85,21 @@ import { ServiceClientTable } from '../service-client-table/service-client-table
     //#endif
     ServiceClientTable,
     ServiceClientEditDialog,
+    ServiceAccessImportDialog,
     SecretRevealDialog,
     ReauthenticateDialog,
   ],
   providers: [
     provideIcons({
       lucideChevronDown,
+      lucideDownload,
+      lucideEllipsis,
       lucideHandshake,
       lucidePlus,
       lucideRefreshCw,
       lucideSearch,
       lucideServer,
+      lucideUpload,
     }),
   ],
   host: { class: 'flex flex-col gap-6' },
@@ -96,6 +109,7 @@ import { ServiceClientTable } from '../service-client-table/service-client-table
 export class ServiceClientsPanel {
   private readonly service = inject(OpenApplicationService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
   private readonly confirmService = inject(ConfirmService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -148,6 +162,11 @@ export class ServiceClientsPanel {
   readonly secretClient = signal<{ clientId: string; displayName?: string } | null>(null);
   // 仅防确认流程重入
   private readonly busyId = signal<string | null>(null);
+
+  readonly importDialogVisible = signal(false);
+  readonly exporting = signal(false);
+  /** 导入新建的客户端密钥，逐个交给揭示弹窗；只在内存里排队，不进提示与日志。 */
+  private pendingSecrets: { clientId: string; displayName: string | null; secret: string }[] = [];
 
   constructor() {
     this.searchSubject
@@ -304,12 +323,85 @@ export class ServiceClientsPanel {
     }
   }
 
+  /** 下载当前环境的服务访问清单（不含密钥），格式化后便于在代码库里比对。 */
+  exportManifest(): void {
+    if (this.exporting()) return;
+    this.exporting.set(true);
+    this.service
+      .exportServiceAccess()
+      .pipe(
+        finalize(() => this.exporting.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (manifest) =>
+          saveBlob(
+            new Blob([`${JSON.stringify(manifest, null, 2)}\n`], { type: 'application/json' }),
+            'service-access.json',
+          ),
+        error: (error: unknown) => this.showRequestError(error),
+      });
+  }
+
+  openImportDialog(): void {
+    this.importDialogVisible.set(true);
+  }
+
+  readonly previewManifest = (manifest: ServiceAccessManifestDto) =>
+    this.service.previewServiceAccess(manifest).pipe(
+      catchError((error: unknown) => {
+        this.showRequestError(error);
+        return EMPTY;
+      }),
+    );
+
+  readonly handleImport = (manifest: ServiceAccessManifestDto) =>
+    this.reauth
+      .execute(() => this.service.importServiceAccess({ manifest }))
+      .pipe(
+        tap((result) => {
+          this.notifySuccess('openApp.serviceAccess.toast.imported');
+          this.importDialogVisible.set(false);
+          this.reloadList();
+          this.revealImportedSecrets(manifest, result.secrets);
+        }),
+        catchError((error: unknown) => {
+          this.showRequestError(error);
+          return EMPTY;
+        }),
+      );
+
   onSecretDialogVisibleChange(visible: boolean): void {
     if (!visible) {
       this.secretValue.set('');
       this.secretClient.set(null);
     }
     this.secretDialogVisible.set(visible);
+    // 弹窗先按关闭渲染一次，再打开下一个，否则绑定值没变、弹窗不会重新打开
+    if (!visible && this.pendingSecrets.length > 0) {
+      afterNextRender(() => this.showNextSecret(), { injector: this.injector });
+    }
+  }
+
+  private revealImportedSecrets(
+    manifest: ServiceAccessManifestDto,
+    secrets: ServiceAccessSecretOutputDto[],
+  ): void {
+    // 已提交，队列只以响应为准：文件里查不到显示名时弹窗回落到 Client ID
+    const displayNames = manifestDisplayNames(manifest);
+    this.pendingSecrets = secrets.map(({ clientId, clientSecret }) => ({
+      clientId,
+      displayName: displayNames.get(clientId) ?? null,
+      secret: clientSecret,
+    }));
+    this.showNextSecret();
+  }
+
+  private showNextSecret(): void {
+    const next = this.pendingSecrets.shift();
+    if (next) {
+      this.showSecret(next, next.secret, 'created');
+    }
   }
 
   private showSecret(
@@ -357,6 +449,33 @@ export class ServiceClientsPanel {
   }
   //#endif
 }
+
+/** 原始文件里各客户端的显示名：服务端绑定时属性名不区分大小写，这里同样按不区分大小写读，读不到就不给。 */
+function manifestDisplayNames(manifest: unknown): Map<string, string> {
+  const names = new Map<string, string>();
+  const clients = property(manifest, 'serviceClients');
+  if (!Array.isArray(clients)) {
+    return names;
+  }
+  for (const client of clients) {
+    const clientId = property(client, 'clientId');
+    const displayName = property(client, 'displayName');
+    if (typeof clientId === 'string' && typeof displayName === 'string' && displayName.trim()) {
+      names.set(clientId.trim(), displayName.trim());
+    }
+  }
+  return names;
+}
+
+function property(value: unknown, name: string): unknown {
+  if (typeof value !== 'object' || value === null) {
+    return undefined;
+  }
+  const key = Object.keys(value).find(
+    (candidate) => candidate.toLowerCase() === name.toLowerCase(),
+  );
+  return key === undefined ? undefined : (value as Record<string, unknown>)[key];
+}
 //#if (!IncludeLocalization)
 
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
@@ -369,6 +488,12 @@ const ENGLISH: Record<string, string> = {
   'openApp.serviceClient.kind.internal': 'Internal service',
   'openApp.serviceClient.kind.partner': 'External partner',
   'openApp.serviceClient.create': 'New machine client',
+  'common.actions': 'Actions',
+  'openApp.serviceAccess.export': 'Export',
+  'openApp.serviceAccess.import': 'Import',
+  'openApp.serviceAccess.toast.imported': 'Service access manifest imported',
+  'openApp.reauth.serviceAccess':
+    'Importing the service access manifest needs you to confirm it is you.',
   'openApp.serviceClient.toast.created': 'Machine client created',
   'openApp.serviceClient.toast.updated': 'Machine client updated',
   'openApp.serviceClient.toast.deleted': 'Machine client deleted',

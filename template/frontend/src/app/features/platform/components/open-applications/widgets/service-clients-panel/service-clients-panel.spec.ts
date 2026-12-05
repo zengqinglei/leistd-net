@@ -5,6 +5,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { toast } from '@spartan-ng/brain/sonner';
 import { of, throwError } from 'rxjs';
+import { page, userEvent } from 'vitest/browser';
 
 import {
   confirmWithCode,
@@ -21,7 +22,10 @@ import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.t
 //#endif
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
 import { AuthService } from '../../../../../../core/services/auth-service';
-import { ServiceClientOutputDto } from '../../../../dtos/open-application.dto';
+import {
+  ServiceAccessManifestDto,
+  ServiceClientOutputDto,
+} from '../../../../dtos/open-application.dto';
 import { OpenApplicationService } from '../../../../services/open-application-service';
 import { ServiceClientsPanel } from './service-clients-panel';
 
@@ -63,6 +67,9 @@ describe('ServiceClientsPanel', () => {
     | 'updateServiceClient'
     | 'resetServiceClientSecret'
     | 'deleteServiceClient'
+    | 'exportServiceAccess'
+    | 'previewServiceAccess'
+    | 'importServiceAccess'
   >;
   let auth: ReturnType<typeof reauthenticationAuthStub>;
   const rows = [
@@ -79,6 +86,9 @@ describe('ServiceClientsPanel', () => {
       updateServiceClient: vi.fn(),
       resetServiceClientSecret: vi.fn(),
       deleteServiceClient: vi.fn(),
+      exportServiceAccess: vi.fn(),
+      previewServiceAccess: vi.fn(),
+      importServiceAccess: vi.fn(),
     };
     await TestBed.configureTestingModule({
       imports: [ServiceClientsPanel],
@@ -187,5 +197,163 @@ describe('ServiceClientsPanel', () => {
     expect(service.deleteServiceClient).toHaveBeenCalledOnce();
     expect(error).toHaveBeenCalledOnce();
     expect(String(error.mock.calls[0][1]?.description)).toContain(detail);
+  });
+
+  const manifest: ServiceAccessManifestDto = {
+    version: 1,
+    serviceApis: [],
+    serviceClients: [
+      {
+        clientId: 'orders-service',
+        displayName: 'Orders',
+        scopes: [],
+        clientCredentials: true,
+        tokenExchange: false,
+        exchangeTargets: [],
+      },
+      {
+        clientId: 'billing-service',
+        displayName: null,
+        scopes: [],
+        clientCredentials: true,
+        tokenExchange: false,
+        exchangeTargets: [],
+      },
+    ],
+  };
+
+  it('collects refresh, export and import into the more menu on narrow screens', async () => {
+    const element = fixture.nativeElement as HTMLElement;
+    const trigger = element.querySelector<HTMLButtonElement>(
+      '[data-testid="service-access-more"]',
+    )!;
+    const exportButton = element.querySelector<HTMLElement>(
+      '[data-testid="service-access-export"]',
+    )!;
+    expect(trigger.checkVisibility()).toBe(false);
+    expect(exportButton.checkVisibility()).toBe(true);
+
+    await page.viewport(390, 844);
+    onTestFinished(() => page.viewport(1280, 800));
+    onTestFinished(() => document.querySelector('.cdk-overlay-container')?.remove());
+    expect(exportButton.checkVisibility()).toBe(false);
+
+    await userEvent.click(trigger);
+    await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('true');
+    await fixture.whenStable();
+
+    const items = Array.from(
+      document.querySelectorAll('[data-slot="dropdown-menu"] [hlmDropdownMenuItem]'),
+    ).map((item) => item.getAttribute('data-testid'));
+    expect(items).toEqual([
+      'service-access-more-refresh',
+      'service-access-more-export',
+      'service-access-more-import',
+    ]);
+
+    await userEvent.click(
+      document.querySelector<HTMLElement>('[data-testid="service-access-more-import"]')!,
+    );
+    expect(component.importDialogVisible()).toBe(true);
+  });
+
+  it('downloads the exported manifest as formatted JSON', async () => {
+    const anchors: HTMLAnchorElement[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      anchors.push(this);
+    });
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:stub');
+    vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
+    service.exportServiceAccess.mockReturnValueOnce(of(manifest));
+
+    (
+      fixture.nativeElement.querySelector('[data-testid="service-access-export"]') as HTMLElement
+    ).click();
+    await fixture.whenStable();
+
+    expect(anchors.map((anchor) => anchor.download)).toEqual(['service-access.json']);
+    const blob = createObjectURL.mock.calls[0][0] as Blob;
+    expect(await blob.text()).toBe(`${JSON.stringify(manifest, null, 2)}\n`);
+  });
+
+  it('imports after confirming the administrator and reveals each new secret once', async () => {
+    const success = vi.spyOn(toast, 'success').mockImplementation(() => '');
+    service.importServiceAccess
+      .mockReturnValueOnce(
+        throwError(() => reauthenticationRequired('Auth:ReauthenticationRequired')),
+      )
+      .mockReturnValueOnce(
+        of({
+          preview: { created: [], aligned: [], extra: [] },
+          secrets: [
+            { clientId: 'orders-service', clientSecret: 'secret-orders' },
+            { clientId: 'billing-service', clientSecret: 'secret-billing' },
+          ],
+        }),
+      );
+    component.openImportDialog();
+    await fixture.whenStable();
+
+    component.handleImport(manifest).subscribe();
+    await expect.poll(() => reauthenticateForm()).not.toBeNull();
+    await confirmWithPassword(fixture, 'admin-password');
+
+    expect(auth.verifyPassword).toHaveBeenCalledExactlyOnceWith('admin-password');
+    expect(service.importServiceAccess).toHaveBeenCalledTimes(2);
+    expect(service.importServiceAccess).toHaveBeenLastCalledWith({ manifest });
+    expect(await reauthenticateClosed(fixture)).toBe(true);
+    expect(component.importDialogVisible()).toBe(false);
+    expect(service.getServiceClients).toHaveBeenCalledTimes(2);
+
+    expect(component.secretDialogVisible()).toBe(true);
+    expect(component.secretKind()).toBe('created');
+    expect(component.secretValue()).toBe('secret-orders');
+    expect(component.secretClient()).toEqual({ clientId: 'orders-service', displayName: 'Orders' });
+
+    component.onSecretDialogVisibleChange(false);
+    await expect.poll(() => component.secretValue()).toBe('secret-billing');
+    expect(component.secretDialogVisible()).toBe(true);
+    expect(component.secretClient()).toEqual({
+      clientId: 'billing-service',
+      displayName: undefined,
+    });
+
+    component.onSecretDialogVisibleChange(false);
+    await fixture.whenStable();
+    expect(component.secretDialogVisible()).toBe(false);
+    expect(component.secretValue()).toBe('');
+    // 密钥只进揭示弹窗，不进提示
+    expect(JSON.stringify(success.mock.calls)).not.toContain('secret-');
+  });
+
+  it('reveals secrets from the response even when the file uses other property casing', async () => {
+    service.importServiceAccess.mockReturnValueOnce(
+      of({
+        preview: { created: [], aligned: [], extra: [] },
+        secrets: [
+          { clientId: 'orders-service', clientSecret: 'secret-orders' },
+          { clientId: 'billing-service', clientSecret: 'secret-billing' },
+        ],
+      }),
+    );
+    // 服务端按不区分大小写绑定，这样的手写文件也能应用
+    const handWritten = {
+      Version: 1,
+      ServiceClients: [{ ClientId: 'orders-service', DisplayName: 'Orders' }],
+    } as unknown as ServiceAccessManifestDto;
+
+    component.handleImport(handWritten).subscribe();
+    await fixture.whenStable();
+
+    expect(component.secretValue()).toBe('secret-orders');
+    expect(component.secretClient()).toEqual({ clientId: 'orders-service', displayName: 'Orders' });
+    component.onSecretDialogVisibleChange(false);
+    await expect.poll(() => component.secretValue()).toBe('secret-billing');
+    expect(component.secretClient()).toEqual({
+      clientId: 'billing-service',
+      displayName: undefined,
+    });
   });
 });

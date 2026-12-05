@@ -45,12 +45,12 @@
       />
     </div>
 
-    <!-- 窄屏按钮用 flex-1 平分一行 -->
+    <!-- 窄屏：刷新、导出、导入收进「…」菜单，主操作用 flex-1 占满余下宽度 -->
     <div class="ml-auto flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
       <button
         hlmBtn
         variant="secondary"
-        class="flex-1 sm:flex-none"
+        class="hidden sm:inline-flex"
         (click)="reloadList()"
         [hlmTooltip]="t('common.refresh')"
       >
@@ -61,6 +61,77 @@
         }
         {{ t('common.refresh') }}
       </button>
+      <button
+        hlmBtn
+        variant="secondary"
+        class="hidden sm:inline-flex"
+        data-testid="service-access-export"
+        [disabled]="exporting()"
+        (click)="exportManifest()"
+      >
+        @if (exporting()) {
+          <hlm-spinner data-icon="inline-start" />
+        } @else {
+          <ng-icon name="lucideDownload" data-icon="inline-start" />
+        }
+        {{ t('openApp.serviceAccess.export') }}
+      </button>
+      <button
+        hlmBtn
+        variant="secondary"
+        class="hidden sm:inline-flex"
+        data-testid="service-access-import"
+        (click)="openImportDialog()"
+      >
+        <ng-icon name="lucideUpload" data-icon="inline-start" />
+        {{ t('openApp.serviceAccess.import') }}
+      </button>
+      <button
+        hlmBtn
+        variant="secondary"
+        size="icon"
+        align="end"
+        class="sm:hidden"
+        data-testid="service-access-more"
+        [attr.aria-label]="t('common.actions')"
+        [hlmTooltip]="t('common.actions')"
+        [hlmDropdownMenuTrigger]="moreMenu"
+      >
+        @if (loading() || exporting()) {
+          <hlm-spinner />
+        } @else {
+          <ng-icon name="lucideEllipsis" />
+        }
+      </button>
+      <ng-template #moreMenu>
+        <hlm-dropdown-menu>
+          <button
+            hlmDropdownMenuItem
+            data-testid="service-access-more-refresh"
+            (click)="reloadList()"
+          >
+            <ng-icon name="lucideRefreshCw" />
+            {{ t('common.refresh') }}
+          </button>
+          <button
+            hlmDropdownMenuItem
+            data-testid="service-access-more-export"
+            [disabled]="exporting()"
+            (click)="exportManifest()"
+          >
+            <ng-icon name="lucideDownload" />
+            {{ t('openApp.serviceAccess.export') }}
+          </button>
+          <button
+            hlmDropdownMenuItem
+            data-testid="service-access-more-import"
+            (click)="openImportDialog()"
+          >
+            <ng-icon name="lucideUpload" />
+            {{ t('openApp.serviceAccess.import') }}
+          </button>
+        </hlm-dropdown-menu>
+      </ng-template>
       <button
         hlmBtn
         variant="default"
@@ -106,6 +177,12 @@
     [saveAction]="handleSave"
   />
 
+  <app-service-access-import-dialog
+    [(visible)]="importDialogVisible"
+    [previewAction]="previewManifest"
+    [importAction]="handleImport"
+  />
+
   <app-secret-reveal-dialog
     [visible]="secretDialogVisible()"
     (visibleChange)="onSecretDialogVisibleChange($event)"
@@ -114,5 +191,10 @@
     [application]="secretClient()"
   />
 
-  <app-reauthenticate-dialog [reauth]="reauth" [description]="t('openApp.reauth.serviceClient')" />
+  <app-reauthenticate-dialog
+    [reauth]="reauth"
+    [description]="
+      importDialogVisible() ? t('openApp.reauth.serviceAccess') : t('openApp.reauth.serviceClient')
+    "
+  />
 </ng-container>

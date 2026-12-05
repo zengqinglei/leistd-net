@@ -77,6 +77,9 @@ using Microsoft.AspNetCore.Identity;
 #if (Email)
 using Leistd.Email.Smtp;
 #endif
+#if (OpenIddictServer)
+using CompanyName.ProjectName.Domain.Auth.Abstractions;
+#endif
 #if (ExternalLogin)
 using CompanyName.ProjectName.Infrastructure.Auth.OAuth.Options;
 #endif
@@ -302,6 +305,8 @@ public static class DependencyInjection
             options.ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning));
             options.UseOpenIddict();
         });
+        // 服务访问清单的写入在这个上下文的数据库事务里，与同一作用域的 OpenIddict 存储共用连接
+        services.TryAddScoped<IOpenIddictStoreTransaction, OpenIddictStoreTransaction>();
 #endif
 
         services.AddDbContext<MyProjectDbContext>(options =>

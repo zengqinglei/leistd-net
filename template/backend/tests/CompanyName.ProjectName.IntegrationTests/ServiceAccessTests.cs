@@ -307,16 +307,20 @@ public sealed class ServiceAccessTests(ProjectWebApplicationFactory factory)
     }
 
     /// <summary>
-    /// 升级：旧版本按配置镜像出的 scope 行（没有目录属性）首次启动时补齐，所属客户端取配置；之后界面上的修改以库为准，
-    /// 重启或删掉配置项都不改回、不删除。旧的只开交换的客户端出现在机器客户端里，保存显示名不会多出 client_credentials。
+    /// 升级：旧版本按配置镜像出的 scope 行（没有目录属性，行名与受众不同、没有显式所属客户端）重启时补齐，所属客户端取这一行保存的受众，
+    /// 原来与受众同名的客户端照旧能交换；之后界面上的修改以库为准，再次重启不改回。旧的只开交换的客户端出现在机器客户端里，
+    /// 保存显示名不会多出 client_credentials。
     /// </summary>
     [Fact]
-    public async Task Legacy_mirrored_scopes_are_upgraded_once_and_then_owned_by_the_database()
+    public async Task Legacy_mirrored_scopes_are_upgraded_with_the_stored_resource_as_owner()
     {
         var n = Unique();
         var name = $"legacy-{n}.read";
         var audience = $"legacy-{n}-api";
-        var legacyOwner = $"legacy-{n}";
+        using var admin = await Factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var targetOwner = await CreateServiceClientAsync(admin.Client, $"target-owner-{n}", []);
+        var target = await CreateServiceApiAsync(admin.Client, $"target-{n}.read", $"target-{n}-api", targetOwner.ClientId);
+        const string legacySecret = "legacy-secret";
         await using (var scope = Factory.Services.CreateAsyncScope())
         {
             var scopes = scope.ServiceProvider.GetRequiredService<IOpenIddictScopeManager>();
@@ -326,82 +330,61 @@ public sealed class ServiceAccessTests(ProjectWebApplicationFactory factory)
             var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
             await applications.CreateAsync(new OpenIddictApplicationDescriptor
             {
-                ClientId = legacyOwner, ClientSecret = "legacy-secret", ApplicationType = "service", ClientType = "confidential",
-                Permissions = { "ept:token", "gt:urn:ietf:params:oauth:grant-type:token-exchange", $"scp:{name}", $"aud:{audience}" }
+                ClientId = audience, ClientSecret = legacySecret, ApplicationType = "service", ClientType = "confidential",
+                Permissions = { "ept:token", "gt:urn:ietf:params:oauth:grant-type:token-exchange", $"scp:{target.Name}", $"aud:{target.Audience}" }
             });
         }
 
-        WebApplicationFactory<Program> Configured() => Factory.WithWebHostBuilder(builder =>
-        {
-            builder.UseSetting("OAuth:ApiResources:0:Name", audience);
-            builder.UseSetting("OAuth:ApiResources:0:Scope", name);
-            builder.UseSetting("OAuth:ApiResources:0:OwnerClientId", legacyOwner);
-        });
-
         string newOwner;
-        using (var upgraded = Configured())
+        using (var upgraded = Factory.WithWebHostBuilder(_ => { }))
         {
-            using var admin = await ProjectWebApplicationFactory.LoginAsync(upgraded, "admin", ProjectWebApplicationFactory.TestAdminPassword);
-            var api = Assert.Single(await admin.Client.GetFromJsonAsync<ServiceApiOutputDto[]>(ApisPath) ?? [], candidate => candidate.Name == name);
-            Assert.Equal((audience, legacyOwner, true, false, false), (api.Audience, api.OwnerClientId, api.ExchangeTarget, api.External, api.Disabled));
+            using var upgradedAdmin = await ProjectWebApplicationFactory.LoginAsync(upgraded, "admin", ProjectWebApplicationFactory.TestAdminPassword);
+            var api = Assert.Single(await upgradedAdmin.Client.GetFromJsonAsync<ServiceApiOutputDto[]>(ApisPath) ?? [], candidate => candidate.Name == name);
+            Assert.Equal((audience, audience, true, false, false), (api.Audience, api.OwnerClientId, api.ExchangeTarget, api.External, api.Disabled));
 
-            var legacy = Assert.Single(await admin.Client.GetFromJsonAsync<ServiceClientOutputDto[]>(ClientsPath) ?? [],
-                candidate => candidate.ClientId == legacyOwner);
+            var presenter = await CreateClientAsync(upgradedAdmin.Client, name);
+            var subject = (await AuthorizeAndExchangeAsync(upgraded, upgradedAdmin, presenter.ClientId, presenter.ClientSecret, name)).AccessToken;
+            var legacyCaller = new ServiceClientOutputDto { Id = string.Empty, ClientId = audience, ClientSecret = legacySecret, Kind = "internal" };
+            var (exchanged, exchangedBody) = await ExchangeAsync(upgraded, legacyCaller, subject, target);
+            Assert.True(exchanged == HttpStatusCode.OK, exchangedBody);
+
+            var legacy = Assert.Single(await upgradedAdmin.Client.GetFromJsonAsync<ServiceClientOutputDto[]>(ClientsPath) ?? [],
+                candidate => candidate.ClientId == audience);
             Assert.Equal(("internal", false, true), (legacy.Kind, legacy.ClientCredentials, legacy.TokenExchange));
-            Assert.Equal([name], legacy.ExchangeTargets);
-            using (var saved = await admin.Client.PutAsJsonAsync($"{ClientsPath}/{legacy.Id}", new
+            Assert.Equal([target.Name], legacy.ExchangeTargets);
+            Assert.Equal([name], legacy.OwnedApis);
+            using (var saved = await upgradedAdmin.Client.PutAsJsonAsync($"{ClientsPath}/{legacy.Id}", new
                    {
                        displayName = "Renamed", legacy.Scopes, legacy.ClientCredentials, legacy.TokenExchange, legacy.ExchangeTargets
                    }))
                 Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
-            var reread = await admin.Client.GetFromJsonAsync<ServiceClientOutputDto>($"{ClientsPath}/{legacy.Id}");
+            var reread = await upgradedAdmin.Client.GetFromJsonAsync<ServiceClientOutputDto>($"{ClientsPath}/{legacy.Id}");
             Assert.False(reread!.ClientCredentials);
-            Assert.Equal([name], reread.ExchangeTargets);
+            Assert.Equal([target.Name], reread.ExchangeTargets);
 
-            newOwner = (await CreateServiceClientAsync(admin.Client, $"new-owner-{n}", [])).ClientId;
-            using var moved = await admin.Client.PutAsJsonAsync($"{ApisPath}/{name}", Settings(api) with { OwnerClientId = newOwner });
+            newOwner = (await CreateServiceClientAsync(upgradedAdmin.Client, $"new-owner-{n}", [])).ClientId;
+            using var moved = await upgradedAdmin.Client.PutAsJsonAsync($"{ApisPath}/{name}", Settings(api) with { OwnerClientId = newOwner });
             Assert.Equal(HttpStatusCode.OK, moved.StatusCode);
         }
 
-        using (var restarted = Configured())
-        {
-            using var admin = await ProjectWebApplicationFactory.LoginAsync(restarted, "admin", ProjectWebApplicationFactory.TestAdminPassword);
-            Assert.Equal(newOwner, Assert.Single(await admin.Client.GetFromJsonAsync<ServiceApiOutputDto[]>(ApisPath) ?? [],
-                candidate => candidate.Name == name).OwnerClientId);
-        }
-
-        using var unconfigured = Factory.WithWebHostBuilder(_ => { });
-        using var unconfiguredAdmin = await ProjectWebApplicationFactory.LoginAsync(unconfigured, "admin", ProjectWebApplicationFactory.TestAdminPassword);
-        Assert.Contains(await unconfiguredAdmin.Client.GetFromJsonAsync<ServiceApiOutputDto[]>(ApisPath) ?? [], candidate => candidate.Name == name);
+        using var restarted = Factory.WithWebHostBuilder(_ => { });
+        using var restartedAdmin = await ProjectWebApplicationFactory.LoginAsync(restarted, "admin", ProjectWebApplicationFactory.TestAdminPassword);
+        Assert.Equal(newOwner, Assert.Single(await restartedAdmin.Client.GetFromJsonAsync<ServiceApiOutputDto[]>(ApisPath) ?? [],
+            candidate => candidate.Name == name).OwnerClientId);
     }
 
-    /// <summary>冷启动：空库启动后内置 API 已登记，配置项被初始登记；配置的受众已属于另一个同名不同的 API 时启动失败并报出配置键。</summary>
+    /// <summary>冷启动：空库启动后内置 API 已登记且只读属性齐全，标准 scope 不算服务 API。</summary>
     [Fact]
-    public async Task A_cold_start_registers_the_built_in_and_configured_apis_and_rejects_a_taken_audience()
+    public async Task A_cold_start_registers_the_built_in_api()
     {
         using var isolated = new ProjectWebApplicationFactory();
-        using var configured = isolated.WithWebHostBuilder(builder =>
-        {
-            builder.UseSetting("OAuth:ApiResources:0:Name", "https://inventory.internal");
-            builder.UseSetting("OAuth:ApiResources:0:Scope", "inventory.read");
-        });
-        using (var admin = await ProjectWebApplicationFactory.LoginAsync(configured, "admin", ProjectWebApplicationFactory.TestAdminPassword))
-        {
-            var apis = await admin.Client.GetFromJsonAsync<ServiceApiOutputDto[]>(ApisPath) ?? [];
-            var resource = new OAuthResourceOptions().Resource;
-            Assert.Contains(apis, api => api is { BuiltIn: true, ExchangeTarget: true, External: false, Disabled: false } &&
-                                         api.Name == resource && api.Audience == resource && api.OwnerClientId == resource);
-            Assert.Contains(apis, api => api.Name == "inventory.read" && api.Audience == "https://inventory.internal" &&
-                                         api.OwnerClientId == "https://inventory.internal" && api.ExchangeTarget);
-            Assert.DoesNotContain(apis, api => OAuthScopes.StandardNames.Contains(api.Name));
-        }
-
-        using var conflicting = isolated.WithWebHostBuilder(builder =>
-        {
-            builder.UseSetting("OAuth:ApiResources:0:Name", "https://inventory.internal");
-            builder.UseSetting("OAuth:ApiResources:0:Scope", "inventory.write");
-        });
-        Assert.Contains("OAuth:ApiResources:0:Name", Assert.ThrowsAny<Exception>(() => conflicting.Services).ToString());
+        using var admin = await ProjectWebApplicationFactory.LoginAsync(isolated, "admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var apis = await admin.Client.GetFromJsonAsync<ServiceApiOutputDto[]>(ApisPath) ?? [];
+        var resource = new OAuthResourceOptions().Resource;
+        var builtIn = Assert.Single(apis);
+        Assert.True(builtIn is { BuiltIn: true, ExchangeTarget: true, External: false, Disabled: false } &&
+                    builtIn.Name == resource && builtIn.Audience == resource && builtIn.OwnerClientId == resource);
+        Assert.DoesNotContain(apis, api => OAuthScopes.StandardNames.Contains(api.Name));
     }
 
     private static string Unique() => Guid.NewGuid().ToString("N")[..8];

@@ -321,8 +321,13 @@ public sealed class ConnectController(
                 return ProtocolError(Errors.UnauthorizedClient);
             if (subject is null || subject.HasClaim(claim => claim.Type == "act") || subject.GetExpirationDate() is not { } expiry)
                 return ProtocolError(Errors.InvalidGrant);
-            // 目标按服务 API 目录判定：可作交换目标、未停用，且受众与请求一致。
-            // 未登记或未授予的受众已由客户端 aud: 权限检查拒绝（invalid_request）
+            // 目标在这里一次判定，都答 invalid_target（RFC 8693 §2.2.2）：客户端持有受众的 aud: 权限（官方的受众权限处理器对常规交换跳过），
+            // 且按服务 API 目录可作交换目标、未停用、受众与请求一致。未登记的受众没有对应的 aud: 权限
+            foreach (var audience in request.GetAudiences())
+            {
+                if (!await applications.HasPermissionAsync(app, Permissions.Prefixes.Audience + audience, cancellationToken))
+                    return ProtocolError(Errors.InvalidTarget);
+            }
             if (request.GetAudiences().Length != 1 ||
                 request.GetScopes().Length != 1 ||
                 await serviceApis.FindAsync(request.GetScopes()[0], cancellationToken) is not { ExchangeTarget: true, Disabled: false } target ||

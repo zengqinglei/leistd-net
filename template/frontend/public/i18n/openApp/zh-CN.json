@@ -257,8 +257,49 @@
       "updated": "服务 API 已更新"
     }
   },
+  "serviceAccess": {
+    "export": "导出",
+    "import": "导入",
+    "dialog": {
+      "header": "导入服务访问清单",
+      "description": "按清单新建、对齐服务 API 与内部服务客户端；只在当前环境存在的项保留不动。",
+      "file": "清单文件",
+      "fileHint": "从其他环境导出或手工编写的 JSON 文件。",
+      "fileInvalid": "文件不是有效的 JSON。",
+      "previewing": "正在与当前环境比对…",
+      "noChanges": "当前环境已与清单一致。",
+      "back": "重新选择文件",
+      "apply": "应用"
+    },
+    "section": {
+      "created": "将新建（{{count}}）",
+      "aligned": "将对齐（{{count}}）",
+      "extra": "当前环境多出、保留（{{count}}）",
+      "none": "无"
+    },
+    "kind": {
+      "serviceApi": "服务 API",
+      "serviceClient": "内部服务"
+    },
+    "field": {
+      "displayName": "显示名",
+      "ownerClientId": "所属客户端",
+      "exchangeTarget": "可作交换目标",
+      "external": "对外开放给合作方",
+      "disabled": "停用",
+      "scopes": "可调用的 API",
+      "clientCredentials": "直接调用（client_credentials）",
+      "tokenExchange": "令牌交换",
+      "exchangeTargets": "交换目标"
+    },
+    "emptyValue": "（空）",
+    "toast": {
+      "imported": "服务访问清单已导入"
+    }
+  },
   "reauth": {
     "serviceClient": "修改机器客户端，需要先确认是你本人。",
-    "serviceApi": "修改服务 API，需要先确认是你本人。"
+    "serviceApi": "修改服务 API，需要先确认是你本人。",
+    "serviceAccess": "导入服务访问清单，需要先确认是你本人。"
   }
 }

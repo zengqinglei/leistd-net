@@ -135,6 +135,9 @@ public static class OperationRecordActions
     /// <summary>修改服务 API 的显示名、所属客户端、开放范围或停用状态。</summary>
     public const string ServiceApiUpdated = "service-api.updated";
 
+    /// <summary>导入服务访问清单：按清单新建或对齐服务 API、内部服务客户端与授权。</summary>
+    public const string ServiceAccessImported = "service-access.imported";
+
 #endif
 #if (IncludeDistributedEvents)
     /// <summary>重投死信。</summary>

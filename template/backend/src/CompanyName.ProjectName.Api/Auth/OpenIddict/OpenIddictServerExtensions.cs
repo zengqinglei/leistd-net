@@ -114,11 +114,19 @@ public static class OpenIddictServerExtensions
                 });
                 options.RemoveEventHandler(OpenIddictServerHandlers.Exchange.ValidateAuthorizedParty.Descriptor);
                 // 官方处理器只拿请求的 audience 与静态登记的受众比对，会把库里登记的服务 API 提前拒掉。
-                // 未登记或未授予的受众仍由客户端 aud: 权限检查拒绝；目标是否可作交换目标、是否停用由令牌端点按目录判定
+                // 未登记或未授予的受众、目标是否可作交换目标、是否停用都由令牌端点按客户端 aud: 权限与目录判定
                 options.RemoveEventHandler(OpenIddictServerHandlers.Exchange.ValidateAudiences.Descriptor);
                 options.AddEventHandler<OpenIddictServerEvents.ValidateTokenRequestContext>(handler =>
                     handler.UseScopedHandler<ResourceOwnerAuthorizedPartyHandler>()
                         .SetOrder(OpenIddictServerHandlers.Exchange.ValidateAuthorizedParty.Descriptor.Order));
+                // 常规交换未授予或未登记的受众由令牌端点答 invalid_target，其余请求仍由官方处理器检查 aud: 权限
+                options.RemoveEventHandler(OpenIddictServerHandlers.Exchange.ValidateAudiencePermissions.Descriptor);
+                options.AddEventHandler<OpenIddictServerEvents.ValidateTokenRequestContext>(handler =>
+                    handler.UseScopedHandler<ExchangeAudiencePermissionsHandler>()
+                        .AddFilter<OpenIddictServerHandlerFilters.RequireClientIdParameter>()
+                        .AddFilter<OpenIddictServerHandlerFilters.RequireDegradedModeDisabled>()
+                        .AddFilter<OpenIddictServerHandlerFilters.RequireAudiencePermissionsEnabled>()
+                        .SetOrder(OpenIddictServerHandlers.Exchange.ValidateAudiencePermissions.Descriptor.Order));
                 options.RegisterAudiences(fixedScopes.SelectMany(scope => scope.Resources).Distinct().ToArray());
 
                 // 跨服务用签名 JWT：资源服务经 discovery/JWKS 验签，无需分发解密密钥；claim 对持有者可读（见 auth.md 用户认证小节）。

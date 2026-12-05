@@ -53,6 +53,7 @@
     "service-client.secret-reset": "重置了机器客户端 {{target}} 的密钥",
     "service-api.created": "创建了服务 API {{target}}",
     "service-api.updated": "修改了服务 API {{target}}",
+    "service-access.imported": "导入了服务访问清单",
     "permission-grants.replaced": "调整了 {{target}} 的权限",
     "tenant.created": "创建了租户 {{target}}",
     "tenant.updated": "更新了租户 {{target}}",
@@ -125,7 +126,8 @@
     //#endif
     "open-application.created": "创建开放应用",
     "service-client.created": "创建机器客户端",
-    "service-api.created": "创建服务 API"
+    "service-api.created": "创建服务 API",
+    "service-access.imported": "导入了服务访问清单"
   },
   "table": {
     "currentPageReport": "共 {{total}} 条",

@@ -3,8 +3,11 @@ import { HttpHeaders, HttpRequest } from '@angular/common/http';
 import {
   CreateOpenApplicationInputDto,
   CreateServiceClientInputDto,
+  ImportServiceAccessOutputDto,
   OpenApplicationOutputDto,
   OpenApplicationScopeOutputDto,
+  ServiceAccessManifestDto,
+  ServiceAccessPreviewOutputDto,
   ServiceApiOutputDto,
   ServiceClientOutputDto,
 } from '../../src/app/features/platform/dtos/open-application.dto';
@@ -399,5 +402,64 @@ describe('service client and service API mock', () => {
       rejectionOf(() => resetSecret({ params: { id: SERVICE_CLIENTS[1].id }, body: {} })).error
         .code,
     ).toBe('Auth:ReauthenticationRequired');
+  });
+
+  // 服务访问清单：导出即无差异；新增与改动分别列为新建、对齐，清单外的保留并列为多出
+  it('previews and imports the service access manifest', () => {
+    const exportManifest = route('GET /api/v1/open-applications/service-access/export') as Handler;
+    const preview = route('POST /api/v1/open-applications/service-access/preview') as Handler;
+    const importManifest = route('POST /api/v1/open-applications/service-access/import') as Handler;
+    const exported = exportManifest({}) as ServiceAccessManifestDto;
+    expect(exported.serviceApis.map((api) => api.name)).toEqual(['legacy.reports', 'orders.read']);
+    expect(exported.serviceClients.map((client) => client.clientId)).toEqual([
+      'companyname-projectname-service',
+    ]);
+    expect(preview({ body: exported })).toEqual({ created: [], aligned: [], extra: [] });
+
+    const manifest: ServiceAccessManifestDto = {
+      ...exported,
+      serviceApis: exported.serviceApis
+        .filter((api) => api.name === 'orders.read')
+        .map((api) => ({ ...api, exchangeTarget: false })),
+      serviceClients: [
+        ...exported.serviceClients,
+        {
+          clientId: 'spec-import-service',
+          displayName: null,
+          scopes: ['orders.read'],
+          clientCredentials: true,
+          tokenExchange: false,
+          exchangeTargets: [],
+        },
+      ],
+    };
+    const diff = preview({ body: manifest }) as ServiceAccessPreviewOutputDto;
+    expect(diff.created.map((item) => item.name)).toEqual(['spec-import-service']);
+    expect(diff.aligned).toEqual([
+      {
+        kind: 'serviceApi',
+        name: 'orders.read',
+        changes: [{ field: 'exchangeTarget', current: 'true', desired: 'false' }],
+      },
+    ]);
+    expect(diff.extra.map((item) => item.name)).toEqual(['legacy.reports']);
+
+    const unknown = {
+      ...manifest,
+      serviceClients: [{ ...manifest.serviceClients[1], scopes: ['missing.api'] }],
+    };
+    expect(rejectionOf(() => preview({ body: unknown })).error.code).toBe(
+      'ServiceClient:ScopeUnsupported',
+    );
+
+    const result = importManifest({ body: { manifest } }) as ImportServiceAccessOutputDto;
+    expect(result.secrets.map((secret) => secret.clientId)).toEqual(['spec-import-service']);
+    expect(SERVICE_CLIENTS.some((client) => client.clientId === 'spec-import-service')).toBe(true);
+    expect(SERVICE_APIS.some((api) => api.name === 'legacy.reports')).toBe(true);
+    expect(preview({ body: manifest })).toEqual({
+      created: [],
+      aligned: [],
+      extra: [{ kind: 'serviceApi', name: 'legacy.reports', changes: [] }],
+    });
   });
 });
