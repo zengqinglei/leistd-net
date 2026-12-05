@@ -366,4 +366,32 @@ describe('TenantTable', () => {
       '!lucideTrash2',
     ]);
   });
+
+  // 桌面端菜单里不渲染行内按钮的窄屏副本：键盘打开后焦点直接落在第一个可见项上，回车即触发
+  it('opens the desktop menu by keyboard onto the first visible item', async () => {
+    await page.viewport(1280, 800);
+    const [tableBlock] = await fixture.getDeferBlocks();
+    await tableBlock.render(DeferBlockState.Complete);
+    await fixture.whenStable();
+    //#if (Impersonation)
+    fixture.componentRef.setInput('canImpersonate', false);
+    //#endif
+    //#if (TenantWorkspace)
+    fixture.componentRef.setInput('canStaffAccess', false);
+    //#endif
+    await fixture.whenStable();
+    const toggled: TenantOutputDto[] = [];
+    component.toggleActive.subscribe((value) => toggled.push(value));
+    const trigger = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+      'tbody button[aria-haspopup="menu"]',
+    )!;
+
+    trigger.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    await expect.poll(() => document.activeElement?.getAttribute('variant')).toBe('destructive');
+    expect(document.querySelectorAll('hlm-dropdown-menu [hlmDropdownMenuItem]')).toHaveLength(2);
+    await userEvent.keyboard('{Enter}');
+
+    expect(toggled).toEqual([component.tenants()[0]]);
+  });
 });
