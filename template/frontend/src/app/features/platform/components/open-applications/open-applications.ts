@@ -20,7 +20,6 @@ import {
   lucidePlus,
   lucideRefreshCw,
   lucideSearch,
-  lucideServer,
   lucideUnlock,
 } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
@@ -31,6 +30,7 @@ import {
   HlmInputGroupAddon,
 } from '@spartan-ng/helm/input-group';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
+import { HlmTabsImports } from '@spartan-ng/helm/tabs';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { PaginationState, SortingState } from '@tanstack/angular-table';
 import { tap, firstValueFrom, combineLatest, defer, EMPTY, Subject } from 'rxjs';
@@ -68,9 +68,14 @@ import {
   SecretRevealDialog,
   SecretRevealKind,
 } from './widgets/secret-reveal-dialog/secret-reveal-dialog';
+import { ServiceApisPanel } from './widgets/service-apis-panel/service-apis-panel';
+import { ServiceClientsPanel } from './widgets/service-clients-panel/service-clients-panel';
 
 const APPLICATION_SORT_COLUMNS = ['clientId', 'creationTime'] as const;
 const DEFAULT_APPLICATION_SORTING: SortingState = [{ id: 'creationTime', desc: true }];
+
+/** 页签：交互应用、机器客户端、服务 API；`apps` 是默认页签，不写进 URL。 */
+type OpenApplicationTab = 'apps' | 'clients' | 'apis';
 
 @Component({
   selector: 'app-open-applications',
@@ -82,6 +87,7 @@ const DEFAULT_APPLICATION_SORTING: SortingState = [{ id: 'creationTime', desc: t
     HlmInputGroupInput,
     HlmInputGroupAddon,
     ...HlmTooltipImports,
+    ...HlmTabsImports,
     FacetedFilter,
     //#if (IncludeLocalization)
     TranslocoDirective,
@@ -89,6 +95,8 @@ const DEFAULT_APPLICATION_SORTING: SortingState = [{ id: 'creationTime', desc: t
     OpenApplicationTable,
     OpenApplicationEditDialog,
     SecretRevealDialog,
+    ServiceClientsPanel,
+    ServiceApisPanel,
   ],
   providers: [
     provideIcons({
@@ -97,7 +105,6 @@ const DEFAULT_APPLICATION_SORTING: SortingState = [{ id: 'creationTime', desc: t
       lucideSearch,
       lucideGlobe,
       lucideMonitor,
-      lucideServer,
       lucideUnlock,
       lucideLockKeyhole,
     }),
@@ -154,6 +161,11 @@ export class OpenApplications {
   readonly canResetSecret = computed(() =>
     this.authorizationService.has(PERMISSIONS.openApplications.resetSecret),
   );
+  /** 机器客户端与服务 API 两个页签：没有权限时不显示页签条，只有应用列表。 */
+  readonly canManageServices = computed(() =>
+    this.authorizationService.has(PERMISSIONS.openApplications.serviceAccess),
+  );
+  readonly tab = computed(() => this.tabOf(this.queryParams()));
 
   editDialogVisible = signal(false);
   editDialogLoading = signal(false);
@@ -215,7 +227,6 @@ export class OpenApplications {
   private readonly applicationTypeOptionsTexts = {
     web: translateSignal('openApp.appType.web', {}, { scope: 'openApp' }),
     native: translateSignal('openApp.appType.native', {}, { scope: 'openApp' }),
-    service: translateSignal('openApp.appType.service', {}, { scope: 'openApp' }),
   };
   readonly applicationTypeOptions = computed(() => [
     {
@@ -227,11 +238,6 @@ export class OpenApplications {
       label: this.applicationTypeOptionsTexts.native(),
       value: 'native' as const,
       icon: 'lucideMonitor',
-    },
-    {
-      label: this.applicationTypeOptionsTexts.service(),
-      value: 'service' as const,
-      icon: 'lucideServer',
     },
   ]);
 
@@ -259,7 +265,6 @@ export class OpenApplications {
   readonly applicationTypeOptions = computed(() => [
     { label: 'Web', value: 'web' as const, icon: 'lucideGlobe' },
     { label: 'Desktop/Native', value: 'native' as const, icon: 'lucideMonitor' },
-    { label: 'Service', value: 'service' as const, icon: 'lucideServer' },
   ]);
 
   readonly clientTypeOptions = computed(() => [
@@ -286,22 +291,25 @@ export class OpenApplications {
       .pipe(
         // 开始状态放进当前请求的订阅里：switchMap 先取消旧请求（其 finalize 置 false）再订阅新请求，
         // 写在 switchMap 外的话，旧请求的 finalize 会在新请求还没返回时把 loading 关掉。
+        // 其他页签各自取数：这里只在应用页签上拉取应用列表
         switchMap(([params]) =>
-          defer(() => {
-            this.loading.set(true);
-            return this.service.getOpenApplications(this.queryFromParams(params)).pipe(
-              catchError((error: unknown) => {
-                // 已有行时刷新失败：保留旧行，只做提示
-                if (this.applications().length > 0) {
-                  this.showRequestError(error);
-                } else {
-                  this.loadError.set(applicationErrorMessage(error));
-                }
-                return EMPTY;
+          this.tabOf(params) !== 'apps'
+            ? EMPTY
+            : defer(() => {
+                this.loading.set(true);
+                return this.service.getOpenApplications(this.queryFromParams(params)).pipe(
+                  catchError((error: unknown) => {
+                    // 已有行时刷新失败：保留旧行，只做提示
+                    if (this.applications().length > 0) {
+                      this.showRequestError(error);
+                    } else {
+                      this.loadError.set(applicationErrorMessage(error));
+                    }
+                    return EMPTY;
+                  }),
+                  finalize(() => this.loading.set(false)),
+                );
               }),
-              finalize(() => this.loading.set(false)),
-            );
-          }),
         ),
         takeUntilDestroyed(this.destroyRef),
       )
@@ -355,6 +363,8 @@ export class OpenApplications {
   }
 
   openAddDialog() {
+    // 服务 API 可能刚在同一页的另一个页签里新建或停用：每次打开编辑器都重新读取可选 scope
+    this.loadScopes();
     this.editingApplicationId.set(null);
     this.editDialogError.set(null);
     this.selectedApplication.set(null);
@@ -362,6 +372,7 @@ export class OpenApplications {
   }
 
   openEditDialog(id: string) {
+    this.loadScopes();
     this.editingApplicationId.set(id);
     this.editDialogError.set(null);
     this.selectedApplication.set(null);
@@ -495,6 +506,21 @@ export class OpenApplications {
     }
   }
 
+  /** 切换页签只保留页签本身：各页签的查询参数互不继承。 */
+  setTab(tab: string): void {
+    if (tab === this.tab()) return;
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { tab: tab === 'apps' ? null : tab },
+    });
+  }
+
+  /** 非法值与无权限时回到应用页签。 */
+  private tabOf(params: ParamMap): OpenApplicationTab {
+    const tab = params.get('tab');
+    return (tab === 'clients' || tab === 'apis') && this.canManageServices() ? tab : 'apps';
+  }
+
   private queryFromParams(params: ParamMap): GetOpenApplicationsInputDto {
     const pagination = paginationFromQuery(params);
     return {
@@ -539,5 +565,9 @@ const ENGLISH: Record<string, string> = {
   'openApp.filter.clientTypeLabel': 'Client type',
   'common.refresh': 'Refresh',
   'openApp.action.create': 'New open application',
+  'openApp.tabs.label': 'Open application views',
+  'openApp.tabs.apps': 'Applications',
+  'openApp.tabs.clients': 'Machine clients',
+  'openApp.tabs.apis': 'Service APIs',
 };
 //#endif

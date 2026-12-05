@@ -38,8 +38,7 @@
   },
   "appType": {
     "web": "Web",
-    "native": "Desktop/Native",
-    "service": "Service"
+    "native": "Desktop/Native"
   },
   "dialog": {
     "editHeader": "Edit open application",
@@ -66,7 +65,6 @@
   "template": {
     "web": "Web PKCE client",
     "desktop": "Desktop PKCE client",
-    "service": "Service confidential client",
     "desktopDisplayName": "My Desktop App"
   },
   "clientType": {
@@ -80,15 +78,13 @@
     "authorizationCode": "Authorization code",
     "authorizationCodeFlow": "Authorization code flow",
     "refreshToken": "Refresh token",
-    "clientCredentials": "Client credentials",
     "codeResponse": "Code response",
     "scopeOpenid": "Identity",
     "scopeProfile": "Profile",
     "scopeEmail": "Email",
     "scopeRoles": "Roles",
     "scopeOfflineAccess": "Offline access",
-    "notConfigured": "Not configured",
-    "tokenExchange": "Token Exchange"
+    "notConfigured": "Not configured"
   },
   "requirement": {
     "forcePkce": "Force PKCE"
@@ -106,10 +102,6 @@
   "postLogoutUri": {
     "hint": "Redirect URI after logout",
     "empty": "No Post Logout Redirect URI configured yet"
-  },
-  "service": {
-    "autoConfigured": "Configured automatically from the template",
-    "description": "Server-side client credentials flow; no callback URIs or PKCE required."
   },
   "permissions": {
     "placeholder": "Select authorization capabilities"
@@ -151,5 +143,122 @@
   "homeUrl": {
     "hint": "Absolute HTTPS URL. Development allows HTTP loopback addresses. Empty callback lists are prefilled as suggestions.",
     "invalid": "Enter an absolute HTTPS URL (HTTP loopback is allowed in development)."
+  },
+  "tabs": {
+    "label": "Open application views",
+    "apps": "Applications",
+    "clients": "Machine clients",
+    "apis": "Service APIs"
+  },
+  "serviceClient": {
+    "searchPlaceholder": "Search by name / Client ID...",
+    "kindLabel": "Kind",
+    "kind": {
+      "internal": "Internal service",
+      "partner": "External partner"
+    },
+    "create": "New machine client",
+    "col": {
+      "client": "Client",
+      "kind": "Kind",
+      "scopes": "Callable APIs",
+      "exchange": "Token exchange",
+      "createdAt": "Created at"
+    },
+    "exchangeOn": "On ({{count}})",
+    "exchangeOff": "Off",
+    "noScopes": "None",
+    "scopesTitle": "Callable APIs",
+    "scopesTrigger": "View all callable APIs of {{name}} ({{count}})",
+    "filterScopes": "Filter APIs",
+    "emptyTitle": "No machine clients yet",
+    "emptyHint": "Create an internal service or an external partner client",
+    "emptyFilteredTitle": "No matching machine clients",
+    "emptyFilteredHint": "Adjust the search or filters",
+    "dialog": {
+      "createInternalHeader": "New internal service",
+      "createPartnerHeader": "New external partner",
+      "editHeader": "Edit machine client",
+      "description": "Choose which service APIs this client may call. The client secret is shown only once."
+    },
+    "section": {
+      "basic": "Basic information",
+      "apis": "Callable APIs",
+      "exchange": "Token exchange"
+    },
+    "field": {
+      "displayName": "Name",
+      "displayNamePlaceholder": "e.g. Order sync service",
+      "clientIdPlaceholder": "e.g. order-sync-service",
+      "partnerName": "Partner",
+      "partnerContact": "Contact",
+      "partnerNote": "Note",
+      "clientCredentials": "Allow direct calls (client_credentials)",
+      "clientCredentialsHint": "The client gets tokens for the APIs above with its own credentials.",
+      "tokenExchange": "Allow token exchange",
+      "tokenExchangeHint": "The client exchanges a user's token for one addressed to a target below. Picking a target also grants it as a callable API.",
+      "targets": "Exchange targets"
+    },
+    "partnerHint": "External partners can only call APIs that are open to external partners.",
+    "noApis": "No service APIs are available",
+    "noTargets": "No API can be used as an exchange target",
+    "apiDisabled": "Disabled",
+    "toast": {
+      "created": "Machine client created",
+      "updated": "Machine client updated",
+      "deleted": "Machine client deleted"
+    },
+    "confirm": {
+      "deleteMessage": "Delete machine client {{name}}? Services using this Client ID will no longer get tokens.",
+      "resetSecretMessage": "Reset the secret of {{name}}? The old secret stops working immediately."
+    }
+  },
+  "serviceApi": {
+    "create": "New service API",
+    "builtIn": "Built-in",
+    "col": {
+      "name": "API",
+      "audience": "Audience",
+      "owner": "Owner client",
+      "external": "External",
+      "exchangeTarget": "Exchange target",
+      "status": "Status"
+    },
+    "yes": "Yes",
+    "no": "No",
+    "status": {
+      "enabled": "Enabled",
+      "disabled": "Disabled"
+    },
+    "emptyTitle": "No service APIs yet",
+    "emptyHint": "Register the APIs that machine clients may call",
+    "dialog": {
+      "createHeader": "New service API",
+      "editHeader": "Edit service API",
+      "description": "The name is the OAuth scope and the audience is written to the token. Neither can change after creation."
+    },
+    "field": {
+      "name": "Name (scope)",
+      "namePlaceholder": "e.g. orders.read",
+      "audience": "Audience",
+      "audiencePlaceholder": "e.g. https://orders.internal",
+      "displayName": "Display name",
+      "owner": "Owner client",
+      "ownerPlaceholder": "Select an internal service",
+      "ownerHint": "Only the owner client may exchange user tokens issued for this API.",
+      "exchangeTarget": "Can be an exchange target",
+      "external": "Open to external partners",
+      "disabled": "Disabled",
+      "disabledHint": "No new tokens are issued for this API. Existing grants are kept."
+    },
+    "noOwners": "Create an internal service client first",
+    "toast": {
+      "created": "Service API created",
+      "updated": "Service API updated"
+    }
+  },
+  "reauth": {
+    "serviceClient": "Changing machine clients needs you to confirm it is you.",
+    "serviceApi": "Changing service APIs needs you to confirm it is you."
   }
 }

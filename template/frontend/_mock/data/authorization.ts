@@ -139,6 +139,11 @@ export const PERMISSION_DEFINITIONS = [
             'Reset client secret',
             PERMISSIONS.openApplications.default,
           ),
+          leaf(
+            PERMISSIONS.openApplications.serviceAccess,
+            'Machine clients and service APIs',
+            PERMISSIONS.openApplications.default,
+          ),
         ],
       },
       //#endif

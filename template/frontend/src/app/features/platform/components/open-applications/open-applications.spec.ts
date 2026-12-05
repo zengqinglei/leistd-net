@@ -7,6 +7,7 @@ import { Router, provideRouter } from '@angular/router';
 import { toast } from '@spartan-ng/brain/sonner';
 import { PaginationState, SortingState } from '@tanstack/angular-table';
 import { of, Subject, throwError } from 'rxjs';
+import { userEvent } from 'vitest/browser';
 
 import { acceptConfirmAction } from '../../../../core/feedback/confirm-action.testing';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
@@ -21,6 +22,8 @@ import { GetOpenApplicationsInputDto } from '../../dtos/open-application.dto';
 import { OpenApplicationService } from '../../services/open-application-service';
 import { OpenApplications } from './open-applications';
 import { OpenApplicationTable } from './widgets/open-application-table/open-application-table';
+import { ServiceApisPanel } from './widgets/service-apis-panel/service-apis-panel';
+import { ServiceClientsPanel } from './widgets/service-clients-panel/service-clients-panel';
 
 import type { MockedObject } from 'vitest';
 
@@ -36,6 +39,8 @@ describe('OpenApplications page query round trip', () => {
     | 'resetSecret'
     | 'deleteOpenApplication'
     | 'updateOpenApplication'
+    | 'getServiceClients'
+    | 'getServiceApis'
   >;
 
   function lastQuery(): GetOpenApplicationsInputDto {
@@ -61,6 +66,8 @@ describe('OpenApplications page query round trip', () => {
       deleteOpenApplication: vi.fn(),
       updateOpenApplication: vi.fn(),
       resetSecret: vi.fn().mockName('OpenApplicationService.resetSecret'),
+      getServiceClients: vi.fn().mockReturnValue(of([])),
+      getServiceApis: vi.fn().mockReturnValue(of([])),
     };
     service.getOpenApplications.mockReturnValue(of({ items: [], totalCount: 0 }) as never);
     service.getScopes.mockReturnValue(of([]));
@@ -93,6 +100,76 @@ describe('OpenApplications page query round trip', () => {
     fixture = TestBed.createComponent(OpenApplications);
     component = fixture.componentInstance;
     fixture.detectChanges();
+  });
+
+  /** 换一组权限重建页面：页签条只看机器访问权限。 */
+  async function reopenWith(permissions: string[]): Promise<void> {
+    fixture.destroy();
+    TestBed.inject(AuthorizationService).setPermissions({
+      permissions,
+      isSuperAdmin: false,
+      versionToken: 'r2',
+    });
+    fixture = TestBed.createComponent(OpenApplications);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    await fixture.whenStable();
+  }
+
+  function tabTriggers(): string[] {
+    return Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('[role="tab"]'),
+      (tab) => tab.id,
+    );
+  }
+
+  it('shows only the application list without machine access, even for a tab in the URL', async () => {
+    await router.navigate(['/platform/open-applications'], { queryParams: { tab: 'clients' } });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(tabTriggers()).toEqual([]);
+    expect(component.tab()).toBe('apps');
+    expect(fixture.debugElement.query(By.directive(OpenApplicationTable))).not.toBeNull();
+    expect(fixture.debugElement.query(By.directive(ServiceClientsPanel))).toBeNull();
+  });
+
+  it('switches tabs through the URL and drops the other tab query', async () => {
+    await reopenWith([
+      PERMISSIONS.openApplications.default,
+      PERMISSIONS.openApplications.serviceAccess,
+    ]);
+    expect(tabTriggers()).toEqual([
+      'brn-tabs-label-apps',
+      'brn-tabs-label-clients',
+      'brn-tabs-label-apis',
+    ]);
+    await router.navigate(['/platform/open-applications'], {
+      queryParams: { keyword: 'probe', page: 2 },
+    });
+    await fixture.whenStable();
+    const listRequests = service.getOpenApplications.mock.calls.length;
+
+    await userEvent.click(document.getElementById('brn-tabs-label-clients')!);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(router.url).toBe('/platform/open-applications?tab=clients');
+    expect(fixture.debugElement.query(By.directive(ServiceClientsPanel))).not.toBeNull();
+    expect(fixture.debugElement.query(By.directive(OpenApplicationTable))).toBeNull();
+    expect(service.getServiceClients).toHaveBeenCalled();
+    // 其他页签不拉取应用列表
+    expect(service.getOpenApplications).toHaveBeenCalledTimes(listRequests);
+
+    // 链接直达服务 API 页签；回到应用页签时 URL 不带 tab
+    await router.navigate(['/platform/open-applications'], { queryParams: { tab: 'apis' } });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.debugElement.query(By.directive(ServiceApisPanel))).not.toBeNull();
+    component.setTab('apps');
+    await fixture.whenStable();
+    expect(router.url).toBe('/platform/open-applications');
+    expect(service.getOpenApplications).toHaveBeenCalledTimes(listRequests + 1);
   });
 
   it('writes the page to the URL and refetches for the new page', async () => {

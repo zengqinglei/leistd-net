@@ -20,7 +20,6 @@ using System.Collections.Immutable;
 using CompanyName.ProjectName.Application.Auth.OAuth;
 using CompanyName.ProjectName.Domain.Auth.Entities;
 using CompanyName.ProjectName.Application.Auth.Policies;
-using CompanyName.ProjectName.Application.Auth.Options;
 using CompanyName.ProjectName.Application.Settings.Preferences;
 using CompanyName.ProjectName.Domain.Users.Policies;
 using Microsoft.IdentityModel.Tokens;
@@ -38,7 +37,7 @@ public class AuthPrincipalFactory(
 #endif
     IClock clock,
 #if (OpenIddictServer)
-    IOptions<OAuthResourceOptions> oauthOptions,
+    ServiceApiCatalog serviceApis,
 #endif
     IOptions<ClaimTypeOptions> claimTypes,
     ICurrentTenant currentTenant,
@@ -195,7 +194,7 @@ public class AuthPrincipalFactory(
         principal.SetScopes(scopes?.Where(scope => !string.IsNullOrWhiteSpace(scope)) ??
                             [Scopes.OpenId, Scopes.Profile, Scopes.Email, Scopes.Roles]);
         // 受众由授予的 scope 推出：申请了哪个 API 的 scope，令牌就只能调用那个 API
-        principal.SetResources(OAuthScopes.ResourcesOf(oauthOptions.Value, principal.GetScopes()));
+        principal.SetResources(await serviceApis.ResourcesOfAsync(principal.GetScopes(), cancellationToken));
         principal.SetDestinations(GetDestinations);
 
         return principal;

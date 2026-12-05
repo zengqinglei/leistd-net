@@ -1059,8 +1059,10 @@ def validate(output, values, config, verify=True, sdk=None):
         assert ('POST /api/v1/settings/email/test' in (frontend / '_mock/api/setting.ts').read_text(encoding='utf-8')) == values['Email'], 'Email mock endpoint'
         if values['OpenIddictServer']:
             scopes = (frontend / '_mock/data/open-applications.ts').read_text(encoding='utf-8')
-            registered = re.findall(r"name: '([^']+)'", scopes.split('export const OPEN_APPLICATION_SCOPES', 1)[1])
-            assert registered == ['openid', 'profile', 'email', 'roles', 'offline_access', 'generation-probe-api'], 'Mock OIDC and service scopes'
+            standard = re.findall(r"name: '([^']+)'", scopes.split('export const STANDARD_SCOPES', 1)[1].split('export const', 1)[0])
+            assert standard == ['openid', 'profile', 'email', 'roles', 'offline_access'], 'Mock OIDC scopes'
+            apis = re.findall(r"name: '([^']+)'", scopes.split('export const SERVICE_APIS', 1)[1].split('export const', 1)[0])
+            assert apis[:1] == ['generation-probe-api'], 'Mock built-in service API follows the project name'
         tenants = frontend / 'src/app/features/platform/components/tenants'
         if tenants.exists():
             assert ('onImpersonate' in (tenants / 'tenants.ts').read_text(encoding='utf-8')) == values['Impersonation'], 'Impersonation page action'

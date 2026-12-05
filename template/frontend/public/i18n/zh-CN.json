@@ -145,7 +145,10 @@
     "connectionNamePattern": "连接名只能是小写字母、数字与连字符，长度 1 到 64 位。",
     "connectionNameTaken": "该连接名已登记，要换连接串请用「改连接串」。",
     "pkceRequired": "Native/Public 客户端必须启用 PKCE。",
-    "credentialRejected": "未通过验证，请检查后重试。"
+    "credentialRejected": "未通过验证，请检查后重试。",
+    "clientIdPattern": "使用 2–100 位小写字母、数字、点、下划线或连字符，以字母或数字开头。",
+    "clientIdReserved": "-service 后缀保留给内部服务。",
+    "slashNotAllowed": "不能包含斜杠（/）。"
   },
   "menu": {
     "platformManagement": "平台管理",

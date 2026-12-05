@@ -92,6 +92,9 @@ public static class PermissionConstant
 
         /// <summary>重置客户端密钥。等价于换发凭据，与普通编辑分开授权。</summary>
         public const string ResetSecret = Default + ".ResetSecret";
+
+        /// <summary>管理机器客户端与服务 API（读写同一权限）：它们决定哪个服务能代表谁调用哪个 API。</summary>
+        public const string ServiceAccess = Default + ".ServiceAccess";
     }
 
 #endif

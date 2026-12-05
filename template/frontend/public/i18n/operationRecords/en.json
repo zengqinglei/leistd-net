@@ -47,6 +47,12 @@
     "open-application.updated": "Updated open application {{target}}",
     "open-application.deleted": "Deleted open application {{target}}",
     "open-application.secret-reset": "Reset the secret of open application {{target}}",
+    "service-client.created": "Created machine client {{target}}",
+    "service-client.updated": "Updated machine client {{target}}",
+    "service-client.deleted": "Deleted machine client {{target}}",
+    "service-client.secret-reset": "Reset the secret of machine client {{target}}",
+    "service-api.created": "Created service API {{target}}",
+    "service-api.updated": "Updated service API {{target}}",
     "permission-grants.replaced": "Changed permissions for {{target}}",
     "tenant.created": "Created tenant {{target}}",
     "tenant.updated": "Updated tenant {{target}}",
@@ -117,7 +123,9 @@
     //#if (IncludeWebhooks)
     "webhook-subscription.created": "Created a webhook subscription",
     //#endif
-    "open-application.created": "Created an open application"
+    "open-application.created": "Created an open application",
+    "service-client.created": "Created a machine client",
+    "service-api.created": "Created a service API"
   },
   "table": {
     "currentPageReport": "{{total}} in total",

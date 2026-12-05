@@ -45,6 +45,7 @@ using CompanyName.ProjectName.Domain.Auth.Events;
 using Leistd.BackgroundJobs;
 using Leistd.BackgroundJobs.Recurring;
 #if (OpenIddictServer)
+using CompanyName.ProjectName.Application.Auth.OAuth;
 using CompanyName.ProjectName.Application.OpenApplications.AppServices;
 using CompanyName.ProjectName.Application.OpenApplications.Validators;
 using CompanyName.ProjectName.Application.Auth.Options;
@@ -169,6 +170,9 @@ public static class DependencyInjection
         // OAuth 主体工厂与开放应用管理仅供自签发令牌模式使用。
         services.TryAddTransient<IAuthPrincipalFactory, AuthPrincipalFactory>();
         services.TryAddTransient<IOpenApplicationAppService, OpenApplicationAppService>();
+        services.TryAddScoped<ServiceApiCatalog>();
+        services.TryAddTransient<IServiceClientAppService, ServiceClientAppService>();
+        services.TryAddTransient<IServiceApiAppService, ServiceApiAppService>();
         services.TryAddTransient<OpenApplicationHomeUrlValidator>();
         services.TryAddTransient<ISystemAppService, SystemAppService>();
 #endif

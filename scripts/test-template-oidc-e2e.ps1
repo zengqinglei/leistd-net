@@ -408,14 +408,20 @@ function Get-TenantToken([hashtable]$Tenant) {
 }
 
 function New-Application([string]$ClientId, [string[]]$Scopes, [switch]$Public, [switch]$Exchange, [string]$BrowserService) {
+    if (-not $Public -and -not $BrowserService) {
+        # 机器客户端经机器客户端接口登记：按服务 API 授权，交换目标随交换开关
+        $targets = @()
+        if ($Exchange) { $targets = @("billing-api", "e2e-idp-api"); if ($Workspace) { $targets += "orders-api" } }
+        $body = @{ clientId = $ClientId; kind = "internal"; scopes = @($Scopes); clientCredentials = $true
+            tokenExchange = [bool]$Exchange; exchangeTargets = $targets }
+        return (Assert-Http "create-client-$ClientId" 200 ($urls.idp + "/api/v1/open-applications/service-clients") `
+            -Method POST -Body $body -Session $admin).Data
+    }
     $permissions = if ($Public) { @("ept:token", "gt:authorization_code", "ept:authorization", "ept:end_session", "rst:code") }
-        else { @("ept:token", "gt:client_credentials") }
     if ($BrowserService) { $permissions = @("ept:token", "gt:authorization_code", "gt:refresh_token", "ept:authorization", "ept:end_session", "rst:code") }
-    if ($Exchange) { $permissions += @("gt:urn:ietf:params:oauth:grant-type:token-exchange", "aud:billing-api", "aud:e2e-idp-api") }
-    if ($Workspace -and $Exchange) { $permissions += "aud:orders-api" }
     $permissions += @($Scopes | ForEach-Object { "scp:$_" })
-    # 只有服务端会话（BFF）跟随 Identity 登录会话收敛；SPA 公共客户端与机器客户端不绑定
-    $body = @{ clientId = $ClientId; applicationType = $(if ($Public -or $BrowserService) { "web" } else { "service" })
+    # 只有服务端会话（BFF）跟随 Identity 登录会话收敛；SPA 公共客户端不绑定
+    $body = @{ clientId = $ClientId; applicationType = "web"
         sessionBound = [bool]$BrowserService
         clientType = $(if ($Public) { "public" } else { "confidential" })
         redirectUris = @(); postLogoutRedirectUris = @(); permissions = $permissions; requirements = @() }

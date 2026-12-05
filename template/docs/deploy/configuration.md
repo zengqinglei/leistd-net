@@ -180,7 +180,8 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
 <!--#if (OpenIddictServer)-->
 - 浏览器整页进入授权端点，发现文档、JWKS、令牌与 UserInfo 由 Resource 后端访问，不要求为这些服务端协议通信开放浏览器 CORS。本机 Angular 开发代理将 `/api/**` 转到 API。
   生产 API 的 `Cors:AllowedOrigins` 默认为空；仅供显式需要的其他 API 集成使用，不负责浏览器认证导航。
-- 下游资源服务与各类客户端的登记（含 `OAuth:ApiResources`）见 [服务间调用](../standards/service-invocation.md#identity-与资源服务对接)。
+- 下游资源服务与各类客户端的登记见 [服务间调用](../standards/service-invocation.md#identity-与资源服务对接)。服务 API 以库为准，在「开放应用 → 服务 API」维护；`OAuth:ApiResources` 只在启动时登记库里还没有的项，并给旧版本镜像出的 scope 行补齐所属客户端（`OwnerClientId`，缺省取 `Name`）等属性；删掉配置项不删除 API。配置项的受众已属于另一个服务 API 时启动失败并报出键名。
+- 发现文档的 `scopes_supported` 只公布标准 scope 与 `OAuth:Resource`；界面登记的服务 API 不公布，能否申请以登记与客户端授权为准。
 - 各类撤销在下游资源服务上生效的时间不同。资源服务只验签，不回本服务查状态；Access Token 有效期由 `OAuth:AccessTokenLifetime` 决定（默认 10 分钟）。
   调短它让下面的窗口收敛更快，代价是依赖方续期更频繁；它必须是整秒且长于 1 分钟——资源服务的浏览器会话在令牌剩余 1 分钟时续期，
   不长于这个窗口时每个请求都要续期，启动时拒绝并指出该键。测试与 CI 要观察真实到期时，用环境变量把它缩短（如 `OAuth__AccessTokenLifetime=00:01:30`），

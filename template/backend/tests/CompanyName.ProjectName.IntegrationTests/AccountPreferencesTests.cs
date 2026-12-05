@@ -196,7 +196,7 @@ public sealed class AccountPreferencesTests(ProjectWebApplicationFactory factory
         var user = await CreateUserAsync(admin.Client);
         var path = $"/api/v1/internal/account-preferences/host/{user.Id}";
         using var anonymous = Factory.CreateProjectClient();
-        using var otherMachine = await CreateMachineClientAsync(Factory, admin.Client, "profile");
+        using var otherMachine = await CreateMachineClientAsync(Factory, admin.Client, OtherApiScope);
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(path)).StatusCode);
         // 管理员的浏览器会话不是机器主体

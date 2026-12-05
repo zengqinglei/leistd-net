@@ -78,36 +78,23 @@ public abstract class AuthorizationTestBase(ProjectWebApplicationFactory factory
     }
 #if (OpenIddictServer)
 
-    /// <summary>登记一个只允许 client_credentials 的机器客户端，换取带 <paramref name="scope"/> 的令牌，返回已带 Bearer 的 HTTPS 客户端</summary>
+    /// <summary>本服务之外的一个服务 API：用它取到的令牌受众不是本服务。</summary>
+    protected const string OtherApiScope = "other-probe.read";
+
+    /// <summary>登记一个只允许 client_credentials 的内部服务客户端，换取带 <paramref name="scope"/> 的令牌，返回已带 Bearer 的 HTTPS 客户端</summary>
+    /// <remarks><paramref name="scope"/> 还不是服务 API 时先登记它（受众同名）。</remarks>
     protected static async Task<HttpClient> CreateMachineClientAsync(
         WebApplicationFactory<Program> host, HttpClient hostAdmin, string scope)
     {
-        var clientId = $"client-{Guid.CreateVersion7():N}";
-        var created = await hostAdmin.PostAsJsonAsync("/api/v1/open-applications", new
-        {
-            sessionBound = false,
-            clientId,
-            displayName = "Workload",
-            applicationType = "service",
-            clientType = "confidential",
-            permissions = new[] { "ept:token", "gt:client_credentials", $"scp:{scope}" },
-            requirements = Array.Empty<string>(),
-            redirectUris = Array.Empty<string>(),
-            postLogoutRedirectUris = Array.Empty<string>()
-        });
-        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
-        var application = await created.Content.ReadFromJsonAsync<OpenApplicationOutputDto>();
-        Assert.NotNull(application);
-        var reset = await hostAdmin.PostAsync($"/api/v1/open-applications/{application.Id}/reset-secret", null);
-        var secret = await reset.Content.ReadFromJsonAsync<ResetOpenApplicationSecretOutputDto>();
-        Assert.NotNull(secret);
+        await EnsureServiceApiAsync(hostAdmin, scope);
+        var client = await CreateServiceClientAsync(hostAdmin, $"client-{Guid.CreateVersion7():N}", [scope]);
 
         var machine = CreateHttpsClient(host);
         var token = await machine.PostAsync("/connect/token", new FormUrlEncodedContent(
         [
             new KeyValuePair<string, string>("grant_type", "client_credentials"),
-            new KeyValuePair<string, string>("client_id", clientId),
-            new KeyValuePair<string, string>("client_secret", secret.ClientSecret),
+            new KeyValuePair<string, string>("client_id", client.ClientId),
+            new KeyValuePair<string, string>("client_secret", client.ClientSecret!),
             new KeyValuePair<string, string>("scope", scope)
         ]));
         Assert.True(token.IsSuccessStatusCode, await token.Content.ReadAsStringAsync());
@@ -115,6 +102,50 @@ public abstract class AuthorizationTestBase(ProjectWebApplicationFactory factory
         Assert.NotNull(payload);
         machine.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", payload.AccessToken);
         return machine;
+    }
+
+    /// <summary>经机器客户端接口登记一个客户端；返回值带一次性密钥。<paramref name="exchangeTargets"/> 非空时开启令牌交换。</summary>
+    protected static async Task<ServiceClientOutputDto> CreateServiceClientAsync(
+        HttpClient hostAdmin, string clientId, string[] scopes, bool clientCredentials = true,
+        string[]? exchangeTargets = null, string kind = "internal")
+    {
+        using var created = await hostAdmin.PostAsJsonAsync("/api/v1/open-applications/service-clients", new
+        {
+            clientId,
+            displayName = clientId,
+            kind,
+            scopes,
+            clientCredentials,
+            tokenExchange = exchangeTargets is not null,
+            exchangeTargets = exchangeTargets ?? []
+        });
+        Assert.True(created.IsSuccessStatusCode, $"{(int)created.StatusCode} {await created.Content.ReadAsStringAsync()}");
+        var client = await created.Content.ReadFromJsonAsync<ServiceClientOutputDto>();
+        Assert.NotNull(client);
+        Assert.False(string.IsNullOrEmpty(client.ClientSecret));
+        return client;
+    }
+
+    /// <summary>经服务 API 接口登记一个服务 API。</summary>
+    protected static async Task<ServiceApiOutputDto> CreateServiceApiAsync(
+        HttpClient hostAdmin, string name, string audience, string ownerClientId, bool exchangeTarget = true, bool external = false)
+    {
+        using var created = await hostAdmin.PostAsJsonAsync("/api/v1/open-applications/service-apis", new
+        {
+            name, audience, displayName = name, ownerClientId, exchangeTarget, external
+        });
+        Assert.True(created.IsSuccessStatusCode, $"{(int)created.StatusCode} {await created.Content.ReadAsStringAsync()}");
+        return (await created.Content.ReadFromJsonAsync<ServiceApiOutputDto>())!;
+    }
+
+    /// <summary>还没有这个服务 API 时登记它：受众同名，所属客户端新建一个。</summary>
+    protected static async Task EnsureServiceApiAsync(HttpClient hostAdmin, string name)
+    {
+        var apis = await hostAdmin.GetFromJsonAsync<ServiceApiOutputDto[]>("/api/v1/open-applications/service-apis");
+        if (apis!.Any(api => api.Name == name))
+            return;
+        var owner = await CreateServiceClientAsync(hostAdmin, $"owner-{Guid.CreateVersion7():N}", []);
+        await CreateServiceApiAsync(hostAdmin, name, name, owner.ClientId);
     }
 
     /// <summary>登记一个走授权码流程的 Web 机密客户端，可申请 openid、offline_access 与 <paramref name="extraScopes"/></summary>

@@ -5,11 +5,18 @@ import { Observable } from 'rxjs';
 import { PagedResultDto } from '../../../shared/dtos/paged-result.dto';
 import {
   CreateOpenApplicationInputDto,
+  CreateServiceApiInputDto,
+  CreateServiceClientInputDto,
   GetOpenApplicationsInputDto,
   OpenApplicationOutputDto,
   OpenApplicationScopeOutputDto,
+  ReauthenticationProofInputDto,
   ResetOpenApplicationSecretOutputDto,
+  ServiceApiOutputDto,
+  ServiceClientOutputDto,
   UpdateOpenApplicationInputDto,
+  UpdateServiceApiInputDto,
+  UpdateServiceClientInputDto,
 } from '../dtos/open-application.dto';
 
 @Injectable({
@@ -73,6 +80,56 @@ export class OpenApplicationService {
     return this.http.post<ResetOpenApplicationSecretOutputDto>(
       `${this.baseUrl}/${id}/reset-secret`,
       {},
+    );
+  }
+
+  // 机器客户端与服务 API：列表全量返回，由页面过滤；写请求都带再认证证明（首次不带）。
+
+  getServiceClients(): Observable<ServiceClientOutputDto[]> {
+    return this.http.get<ServiceClientOutputDto[]>(`${this.baseUrl}/service-clients`);
+  }
+
+  getServiceClient(id: string): Observable<ServiceClientOutputDto> {
+    return this.http.get<ServiceClientOutputDto>(`${this.baseUrl}/service-clients/${id}`);
+  }
+
+  createServiceClient(data: CreateServiceClientInputDto): Observable<ServiceClientOutputDto> {
+    return this.http.post<ServiceClientOutputDto>(`${this.baseUrl}/service-clients`, data);
+  }
+
+  updateServiceClient(
+    id: string,
+    data: UpdateServiceClientInputDto,
+  ): Observable<ServiceClientOutputDto> {
+    return this.http.put<ServiceClientOutputDto>(`${this.baseUrl}/service-clients/${id}`, data);
+  }
+
+  resetServiceClientSecret(
+    id: string,
+    proof: ReauthenticationProofInputDto,
+  ): Observable<ResetOpenApplicationSecretOutputDto> {
+    return this.http.post<ResetOpenApplicationSecretOutputDto>(
+      `${this.baseUrl}/service-clients/${id}/reset-secret`,
+      proof,
+    );
+  }
+
+  deleteServiceClient(id: string, proof: ReauthenticationProofInputDto): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/service-clients/${id}`, { body: proof });
+  }
+
+  getServiceApis(): Observable<ServiceApiOutputDto[]> {
+    return this.http.get<ServiceApiOutputDto[]>(`${this.baseUrl}/service-apis`);
+  }
+
+  createServiceApi(data: CreateServiceApiInputDto): Observable<ServiceApiOutputDto> {
+    return this.http.post<ServiceApiOutputDto>(`${this.baseUrl}/service-apis`, data);
+  }
+
+  updateServiceApi(name: string, data: UpdateServiceApiInputDto): Observable<ServiceApiOutputDto> {
+    return this.http.put<ServiceApiOutputDto>(
+      `${this.baseUrl}/service-apis/${encodeURIComponent(name)}`,
+      data,
     );
   }
 }

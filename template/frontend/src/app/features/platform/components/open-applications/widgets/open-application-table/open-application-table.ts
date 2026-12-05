@@ -80,7 +80,6 @@ import {
 const APPLICATION_TYPE_KEYS: Record<OpenApplicationType, string> = {
   web: 'openApp.appType.web',
   native: 'openApp.appType.native',
-  service: 'openApp.appType.service',
 };
 
 type BadgeVariant = 'secondary' | 'outline';
@@ -350,7 +349,6 @@ const ENGLISH: Record<string, string> = {
   'common.pagination.last': 'Last page',
   'openApp.appType.web': 'Web',
   'openApp.appType.native': 'Desktop/Native',
-  'openApp.appType.service': 'Service',
   'openApp.popover.permissionsTrigger':
     'View all authorization capabilities of {{name}} ({{count}})',
   'openApp.popover.redirectUrisTrigger': 'View all redirect URIs of {{name}} ({{count}})',

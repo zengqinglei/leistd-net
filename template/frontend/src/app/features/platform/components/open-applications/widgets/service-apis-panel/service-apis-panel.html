@@ -1,0 +1,57 @@
+<!--#if (IncludeLocalization)-->
+<ng-container *transloco="let t">
+<!--#else-->
+<ng-container>
+<!--#endif-->
+  <div class="flex w-full flex-wrap items-center justify-end gap-3">
+    <button
+      hlmBtn
+      variant="secondary"
+      class="flex-1 sm:flex-none"
+      (click)="reloadList()"
+      [hlmTooltip]="t('common.refresh')"
+    >
+      @if (loading()) {
+        <hlm-spinner data-icon="inline-start" />
+      } @else {
+        <ng-icon name="lucideRefreshCw" data-icon="inline-start" />
+      }
+      {{ t('common.refresh') }}
+    </button>
+    <button hlmBtn variant="default" class="flex-1 sm:flex-none" (click)="openCreateDialog()">
+      <ng-icon name="lucidePlus" data-icon="inline-start" />
+      {{ t('openApp.serviceApi.create') }}
+    </button>
+  </div>
+
+  <app-service-api-table
+    [apis]="apis()"
+    [loading]="loading()"
+    [loadError]="loadError()"
+    (retry)="reloadList()"
+    (edit)="openEditDialog($event)"
+  />
+
+  <app-service-api-edit-dialog
+    [(visible)]="editDialogVisible"
+    [api]="editingApi()"
+    [clients]="clients()"
+    [saveAction]="handleSave"
+  />
+
+  <app-reauthenticate-dialog
+    [visible]="reauth.visible()"
+    (visibleChange)="reauth.setVisible($event)"
+    [saving]="reauth.saving()"
+    [(error)]="reauth.error"
+    [description]="t('openApp.reauth.serviceApi')"
+    [hasPassword]="reauth.hasPassword()"
+    [twoFactorEnabled]="reauth.twoFactorEnabled()"
+    [hasPasskeys]="reauth.hasPasskeys()"
+    [(passkeyFailure)]="reauth.passkeyFailure"
+    [codeRejected]="reauth.codeRejected()"
+    (confirmed)="reauth.confirm($event)"
+    (passkeyRequested)="reauth.confirmWithPasskey()"
+    (signInAgain)="reauth.signInAgain()"
+  />
+</ng-container>

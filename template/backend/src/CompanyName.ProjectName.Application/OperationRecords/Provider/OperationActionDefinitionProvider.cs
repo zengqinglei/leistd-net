@@ -140,6 +140,28 @@ public class OperationActionDefinitionProvider : IOperationActionDefinitionProvi
             OperationRecordCategories.Authorization,
             OperationVisibility.Host,
             OperationSeverity.Critical);
+        // 机器客户端与服务 API 同属开放应用：宿主全局，归"授权"类；重置密钥同为 Critical
+        foreach (var serviceAccessAction in new[]
+                 {
+                     OperationRecordActions.ServiceClientCreated,
+                     OperationRecordActions.ServiceClientUpdated,
+                     OperationRecordActions.ServiceClientDeleted,
+                     OperationRecordActions.ServiceApiCreated,
+                     OperationRecordActions.ServiceApiUpdated
+                 })
+        {
+            context.Add(
+                serviceAccessAction,
+                OperationRecordCategories.Authorization,
+                OperationVisibility.Host,
+                OperationSeverity.Notice);
+        }
+
+        context.Add(
+            OperationRecordActions.ServiceClientSecretReset,
+            OperationRecordCategories.Authorization,
+            OperationVisibility.Host,
+            OperationSeverity.Critical);
 
 #endif
         // 设置变更：作用域随目标标识带出，可见性取租户级——租户设置的变更租户要看得见。

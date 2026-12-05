@@ -36,4 +36,8 @@ const ENGLISH_VALIDATION: Record<string, string> = {
     'This connection name is already registered; change its connection string instead.',
   'validation.pkceRequired': 'Native/Public clients must enable PKCE.',
   'validation.credentialRejected': 'Not accepted. Check it and try again.',
+  'validation.clientIdPattern':
+    'Use 2–100 lowercase letters, digits, dots, underscores or hyphens, starting with a letter or digit.',
+  'validation.clientIdReserved': 'The -service suffix is reserved for internal services.',
+  'validation.slashNotAllowed': 'Must not contain a slash (/).',
 };

@@ -55,13 +55,9 @@ public sealed class OpenIddictAuthorizationTests(ProjectWebApplicationFactory fa
     public async Task A_client_without_the_identity_service_scope_permission_cannot_request_it()
     {
         using var superAdmin = await Factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
-        var clientId = $"machine-{Guid.CreateVersion7():N}";
-        using var created = await superAdmin.Client.PostAsJsonAsync("/api/v1/open-applications",
-            NewApplicationPayload(clientId, ["ept:token", "gt:client_credentials", "scp:profile"]));
-        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
-        var application = await created.Content.ReadFromJsonAsync<OpenApplicationOutputDto>();
-        using var reset = await superAdmin.Client.PostAsync($"/api/v1/open-applications/{application!.Id}/reset-secret", null);
-        var secret = (await reset.Content.ReadFromJsonAsync<ResetOpenApplicationSecretOutputDto>())!.ClientSecret;
+        await EnsureServiceApiAsync(superAdmin.Client, OtherApiScope);
+        var machine = await CreateServiceClientAsync(superAdmin.Client, $"machine-{Guid.CreateVersion7():N}", [OtherApiScope]);
+        var (clientId, secret) = (machine.ClientId, machine.ClientSecret!);
 
         using var client = CreateHttpsClient(Factory);
         async Task<HttpResponseMessage> RequestAsync(string scope) => await client.PostAsync("/connect/token", new FormUrlEncodedContent(
@@ -69,7 +65,7 @@ public sealed class OpenIddictAuthorizationTests(ProjectWebApplicationFactory fa
             {
                 ["grant_type"] = "client_credentials", ["client_id"] = clientId, ["client_secret"] = secret, ["scope"] = scope
             }));
-        using var granted = await RequestAsync("profile");
+        using var granted = await RequestAsync(OtherApiScope);
         Assert.True(granted.IsSuccessStatusCode, await granted.Content.ReadAsStringAsync());
         var token = await granted.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
         Assert.InRange(token.GetProperty("expires_in").GetInt32(), 7199, 7200);
@@ -78,21 +74,6 @@ public sealed class OpenIddictAuthorizationTests(ProjectWebApplicationFactory fa
         // ID2051：客户端无权使用该 scope（Resource 日志里看到的就是这条）
         Assert.Contains("ID2051", await denied.Content.ReadAsStringAsync());
     }
-
-    private static object NewApplicationPayload(string clientId, string[] permissions) =>
-        new
-        {
-            sessionBound = false,
-            clientId,
-            displayName = "Probe",
-            applicationType = "service",
-            clientType = "confidential",
-            permissions,
-            requirements = Array.Empty<string>(),
-            redirectUris = Array.Empty<string>(),
-            postLogoutRedirectUris = Array.Empty<string>()
-        };
-
 
     [Fact]
     public async Task Open_application_endpoints_require_their_own_permissions()
@@ -286,9 +267,9 @@ public sealed class OpenIddictAuthorizationTests(ProjectWebApplicationFactory fa
                 sessionBound = false,
                 clientId,
                 displayName = "Secret probe",
-                applicationType = "service",
+                applicationType = "web",
                 clientType = "confidential",
-                permissions = new[] { "ept:token", "gt:client_credentials" },
+                permissions = new[] { "ept:token", "gt:authorization_code" },
                 requirements = Array.Empty<string>(),
                 redirectUris = Array.Empty<string>(),
                 postLogoutRedirectUris = Array.Empty<string>()
@@ -310,41 +291,17 @@ public sealed class OpenIddictAuthorizationTests(ProjectWebApplicationFactory fa
         Assert.True(fetched.HasClientSecret);
     }
 
-    /// <summary>注册一个 client_credentials 应用，取令牌，返回已带 Bearer 的客户端。</summary>
+    /// <summary>登记一个 client_credentials 机器客户端，取令牌，返回已带 Bearer 的客户端。</summary>
     private async Task<HttpClient> CreateMachineClientAsync(HttpClient superAdminClient, string clientId)
     {
-        var created = await superAdminClient.PostAsJsonAsync(
-            "/api/v1/open-applications",
-            new
-            {
-                sessionBound = false,
-                clientId,
-                displayName = "Workload",
-                applicationType = "service",
-                clientType = "confidential",
-                permissions = new[] { "ept:token", "gt:client_credentials", $"scp:{ApiScope}" },
-                requirements = Array.Empty<string>(),
-                redirectUris = Array.Empty<string>(),
-                postLogoutRedirectUris = Array.Empty<string>()
-            });
-        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
-
-        var application = await created.Content.ReadFromJsonAsync<OpenApplicationOutputDto>();
-        Assert.NotNull(application);
-
-        var reset = await superAdminClient.PostAsync(
-            $"/api/v1/open-applications/{application.Id}/reset-secret", null);
-        Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
-
-        var secret = await reset.Content.ReadFromJsonAsync<ResetOpenApplicationSecretOutputDto>();
-        Assert.NotNull(secret);
+        var secret = (await CreateServiceClientAsync(superAdminClient, clientId, [ApiScope])).ClientSecret!;
 
         var machine = CreateHttpsClient();
         var token = await machine.PostAsync("/connect/token", new FormUrlEncodedContent(
         [
             new KeyValuePair<string, string>("grant_type", "client_credentials"),
             new KeyValuePair<string, string>("client_id", clientId),
-            new KeyValuePair<string, string>("client_secret", secret.ClientSecret),
+            new KeyValuePair<string, string>("client_secret", secret),
             // 申请本服务 API 的 scope：令牌的受众是本服务，才轮得到后面的授权策略判定
             new KeyValuePair<string, string>("scope", ApiScope)
         ]));
