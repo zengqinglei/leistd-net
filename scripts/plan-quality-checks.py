@@ -374,11 +374,16 @@ def verified_pr_quality(head: str) -> tuple[dict, str]:
                   if pr['base']['ref'] == 'develop' and pr['merged_at'] and pr['merge_commit_sha'] == head]
         if len(merged) != 1 or merged[0]['head']['sha'] != source or type(merged[0]['number']) is not int:
             raise ValueError('Candidate is not the merge commit of exactly one PR into develop')
-        number = merged[0]['number']
+        number, branch = merged[0]['number'], merged[0]['head']['ref']
         query = urlencode(dict(head_sha=source, event='pull_request', per_page=100))
         runs = complete_actions_list('workflows/ci.yml/runs?' + query, 'workflow_runs')
-        # Other PRs on the same head are not this merge's evidence; an unlinked run must still prove the PR below.
-        runs = [run for run in runs if not run['pull_requests'] or any(pr['number'] == number for pr in run['pull_requests'])]
+        # GitHub clears a run's pull_requests once the PR is closed, so the merged PR is bound by its head branch
+        # here and by the run's own plan artifact below; a run that still lists other PRs is not this merge's.
+        def linked(value):
+            listed = value['pull_requests']
+            return value['head_branch'] == branch and (not listed or any(pr['number'] == number for pr in listed))
+
+        runs = [run for run in runs if linked(run)]
         if not runs:
             raise ValueError('No source PR quality run')
         run = max(runs, key=lambda entry: entry['id'])
@@ -387,8 +392,7 @@ def verified_pr_quality(head: str) -> tuple[dict, str]:
             if (value['head_sha'] != source or value['event'] != 'pull_request' or
                     value['path'] != '.github/workflows/ci.yml' or value['status'] != 'completed' or
                     value['conclusion'] != 'success' or value['repository']['full_name'].lower() != repository or
-                    value['head_repository']['full_name'].lower() != repository or
-                    not any(pr['number'] == number for pr in value['pull_requests'])):
+                    value['head_repository']['full_name'].lower() != repository or not linked(value)):
                 raise ValueError('Latest source PR run is not a successful same-repository run of the merged PR')
 
         trusted_run(run)

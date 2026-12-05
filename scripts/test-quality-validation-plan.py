@@ -695,7 +695,7 @@ def prove_pr_reuse(planner, repo, base, out, run):
     source_run = dict(id=51, run_attempt=1, head_sha=pr_head, head_branch='feature', event='pull_request',
                       path='.github/workflows/ci.yml', status='completed', conclusion='success',
                       repository=owner, head_repository=owner, pull_requests=[dict(number=23)])
-    merged_pr = dict(number=23, base=dict(ref='develop'), merged_at='2026-12-06T00:00:00Z', merge_commit_sha=head, head=dict(sha=pr_head))
+    merged_pr = dict(number=23, base=dict(ref='develop'), merged_at='2026-12-06T00:00:00Z', merge_commit_sha=head, head=dict(sha=pr_head, ref='feature'))
     good = dict(runs=[source_run], current=clone(source_run), plan=source_plan, pulls=[merged_pr],
                 jobs=[dict(name=name, status='completed', conclusion='success') for name in sorted(names)],
                 artifacts=[dict(id=83, name='quality-plan-51-1', expired=False,
@@ -745,10 +745,19 @@ def prove_pr_reuse(planner, repo, base, out, run):
                               ('unmerged', lambda s: s['pulls'][0].update(merged_at=None)),
                               ('base-main', lambda s: s['pulls'][0].update(base=dict(ref='main'))),
                               ('other-merge-commit', lambda s: s['pulls'][0].update(merge_commit_sha=pr_merge)),
-                              ('other-head', lambda s: s['pulls'][0].update(head=dict(sha=target_base))),
+                              ('other-head', lambda s: s['pulls'][0].update(head=dict(sha=target_base, ref='feature'))),
                               ('ambiguous', lambda s: s['pulls'].append(dict(s['pulls'][0], number=24)))]:
             reject('merged-pr-' + label, mutate)
-        reject('run-unlinked', lambda s: s['runs'][0].update(pull_requests=[]))
+        # GitHub clears pull_requests once the PR closes (observed on run 47559254605 after #365 merged): the merged PR
+        # is then bound by its head branch and the run's own plan, so the real post-merge state still reuses.
+        state = clone(good)
+        state['runs'][0]['pull_requests'] = []; state['current']['pull_requests'] = []
+        assert planner.verified_pr_quality(head)[0]['RunId'] == 51
+        records.append(dict(case='run-unlinked-after-merge-accepted', reason='bound by head branch and plan'))
+        reject('run-other-branch', lambda s: (s['runs'][0].update(pull_requests=[], head_branch='other'),
+                                              s['current'].update(pull_requests=[], head_branch='other')))
+        reject('unlinked-run-plan-other-pr', lambda s: (s['runs'][0].update(pull_requests=[]), s['current'].update(pull_requests=[]),
+                                                        s['plan']['PullRequest'].update(Number=24)))
         reject('run-other-pr-only', lambda s: s['runs'][0].update(pull_requests=[dict(number=24)]))
         reject('plan-other-pr', lambda s: s['plan']['PullRequest'].update(Number=24))
         # A newer successful run of another PR on the same head and tree is never adopted.
