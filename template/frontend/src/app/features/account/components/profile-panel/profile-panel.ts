@@ -53,10 +53,10 @@ import {
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
-import { AccountService } from '../../services/account-service';
 //#if (Email)
-import { resendCountdown } from '../../utils/resend-countdown';
+import { resendCountdown } from '../../../../shared/utils/resend-countdown';
 //#endif
+import { AccountService } from '../../services/account-service';
 
 const PHONE_PATTERN = /^[0-9+\-()\s]{0,20}$/;
 
@@ -370,9 +370,8 @@ export class ProfilePanel {
 
   //#endif
   /**
-   * 保存资料。先不带凭证提交；换邮箱而会话不够新时服务端要求确认身份，弹出对话框，带上本人交出的
-   * 口令或验证码重试**这一次提交时的资料**：等确认期间当前用户可能被刷新、表单可能被重填，重试不再读表单。
-   * 凭证被拒时留在对话框里就地说明，取消则不保存。
+   * 保存资料。换邮箱而会话不满足近期验证时服务端要求确认身份，弹出对话框，验证通过后重发**这一次提交时的资料**：
+   * 等确认期间当前用户可能被刷新、表单可能被重填，重发不再读表单。取消则不保存。
    */
   async onSubmit(): Promise<void> {
     this.formModel.update((value) => ({
@@ -392,19 +391,11 @@ export class ProfilePanel {
         phoneNumber: phoneNumber || undefined,
       };
       const user = await firstValueFrom(
-        this.reauth.execute((proof) =>
-          this.accountService.updateCurrentUser({
-            ...profile,
-            currentPassword: proof?.password,
-            twoFactorCode: proof?.twoFactorCode,
-            passkey: proof?.passkey,
-          }),
-        ),
+        this.reauth.execute(() => this.accountService.updateCurrentUser(profile)),
         { defaultValue: undefined },
       );
       if (!user) return;
 
-      this.reauth.complete();
       this.authService.setCurrentUser(user);
       // 服务端规整后的资料可能与写回前相同（只改了首尾空白），不会触发重填，这里显式按它重填
       this.reset();

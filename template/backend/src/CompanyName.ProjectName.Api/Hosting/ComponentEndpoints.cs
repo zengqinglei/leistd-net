@@ -12,6 +12,9 @@ using Leistd.Authorization.Constants;
 using Leistd.Notifications.AspNetCore.Endpoints;
 #endif
 using Leistd.OperationRecords.AspNetCore.Attributes;
+#if (LocalIdentity)
+using CompanyName.ProjectName.Application.Auth.AppServices;
+#endif
 #if (RemoteTokenAuth)
 using Leistd.Security.AspNetCore.StepUp;
 #endif
@@ -58,9 +61,9 @@ public static class ComponentEndpoints
             .WithMetadataOn(SettingEndpoints.GetName, new AllowDuringTwoFactorSetupAttribute())
 #endif
 #if (RemoteTokenAuth)
-            // 写系统设置（含服务连接的机器凭据）要求近期多因素认证；本人没有第二因子时豁免（RequireFactor = false）。
-            // 只挂在写入端点：放进写入策略或分组策略会让读取算出的 canManage 为假，旧会话在提交前就看不到设置
-            .WithMetadataOn(SettingEndpoints.SetForCurrentTenantName, new RequireStepUpAttribute())
+            // 写系统设置（含服务连接的机器凭据）要求近期多因素认证，绑定之后按写的是哪一项判定一次（见 SettingWriteStepUpFilter）。
+            // 只作用于写入端点：放进写入策略或分组策略会让读取算出的 canManage 为假，旧会话在提交前就看不到设置
+            .AddEndpointFilter<RouteGroupBuilder, SettingWriteStepUpFilter>()
 #endif
             ;
 
@@ -74,6 +77,22 @@ public static class ComponentEndpoints
             })
 #if (LocalIdentity)
             .WithMetadataOn(PermissionManagementEndpoints.GetCurrentName, new AllowDuringTwoFactorSetupAttribute())
+            // 角色授权替换是管理他人的敏感操作：与角色、用户管理同一判定（开关关闭时放行）
+            .AddEndpointFilter(async (context, next) =>
+            {
+                if (context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName ==
+                    PermissionManagementEndpoints.ReplaceGrantsName(PermissionGrantProviderNames.Role))
+                {
+                    await context.HttpContext.RequestServices.GetRequiredService<IAuthAppService>()
+                        .EnsureRecentVerificationForOthersAsync(context.HttpContext.RequestAborted);
+                }
+
+                return await next(context);
+            })
+#endif
+#if (RemoteTokenAuth)
+            // 角色授权替换是管理他人的敏感操作：要求近期多因素认证，受开关控制
+            .WithMetadataOn(PermissionManagementEndpoints.ReplaceGrantsName(PermissionGrantProviderNames.Role), new RequireStepUpAttribute())
 #endif
             // 授权阶段被拒也要留痕；目标标识拼成 "Role/{roleId}"，与成功路径写下的逐字一致，按目标检索才查得全
             .WithMetadataOn(

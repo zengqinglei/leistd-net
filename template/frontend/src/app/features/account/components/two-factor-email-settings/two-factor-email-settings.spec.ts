@@ -4,6 +4,14 @@ import { Router } from '@angular/router';
 import { toast } from '@spartan-ng/brain/sonner';
 import { throwError, of } from 'rxjs';
 
+import {
+  confirmWithCode,
+  reauthenticateCancelButton,
+  reauthenticateClosed,
+  reauthenticateForm,
+  reauthenticationAuthStub,
+  reauthenticationRequired,
+} from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog.testing';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing';
@@ -76,9 +84,9 @@ describe('TwoFactorEmailSettings', () => {
         {
           provide: AuthService,
           useValue: {
+            ...reauthenticationAuthStub(),
             currentUser: signal({ hasPassword: true, isTwoFactorEnabled: true }),
             loadUser: () => of(undefined),
-            signInAgain: vi.fn(),
           },
         },
         { provide: Router, useValue: { navigateByUrl: vi.fn() } },
@@ -174,6 +182,32 @@ describe('TwoFactorEmailSettings', () => {
     expect(confirm.open).toHaveBeenCalledTimes(1);
     expect(account.disableEmailTwoFactor).toHaveBeenCalledTimes(1);
   });
+  // 关闭要求近期多因素：会话不满足时确认身份，验证后重发；取消则不关闭，按钮恢复可用
+  it('turns email codes off after confirming identity and keeps them on when cancelled', async () => {
+    account.disableEmailTwoFactor
+      .mockReturnValueOnce(throwError(() => reauthenticationRequired()))
+      .mockReturnValueOnce(throwError(() => reauthenticationRequired()))
+      .mockReturnValueOnce(of(undefined));
+    await render({ ...OFF, emailEnabled: true });
+
+    byTestId('two-factor-email-turn-off')!.click();
+    await fixture.whenStable();
+    expect(reauthenticateForm()).not.toBeNull();
+    reauthenticateCancelButton()!.click();
+    expect(await reauthenticateClosed(fixture)).toBe(true);
+    fixture.detectChanges();
+    expect(account.disableEmailTwoFactor).toHaveBeenCalledOnce();
+    expect((byTestId('two-factor-email-turn-off') as HTMLButtonElement).disabled).toBe(false);
+
+    byTestId('two-factor-email-turn-off')!.click();
+    await fixture.whenStable();
+    await confirmWithCode(fixture, '123456');
+
+    expect(account.disableEmailTwoFactor).toHaveBeenCalledTimes(3);
+    expect(toast.success).toHaveBeenCalledOnce();
+    expect(await reauthenticateClosed(fixture)).toBe(true);
+  });
+
   it('disables the trigger during confirmation and restores it on cancellation', async () => {
     let answer!: (value: boolean) => void;
     const confirmation = vi

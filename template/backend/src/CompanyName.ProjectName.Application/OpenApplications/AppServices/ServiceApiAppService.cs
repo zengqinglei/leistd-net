@@ -16,7 +16,7 @@ namespace CompanyName.ProjectName.Application.OpenApplications.AppServices;
 /// <inheritdoc cref="IServiceApiAppService" />
 /// <remarks>
 /// 服务 API 就是 scope 表里带目录属性的一行（<see cref="ServiceApiCatalog"/>），改动立即生效、不用重启。
-/// 被拒先于确认身份；操作记录的目标是 API 名。
+/// 被拒先于近期验证；操作记录的目标是 API 名。
 /// </remarks>
 internal sealed class ServiceApiAppService(
     IOpenIddictScopeManager scopeManager,
@@ -41,10 +41,7 @@ internal sealed class ServiceApiAppService(
         var owner = input.OwnerClientId.Trim();
         await EnsureOwnerAsync(owner, cancellationToken);
 
-        await reauthenticationGuard.EnsureRecentInOwnLockAsync(
-            ReauthenticationProof.Of(input.CurrentPassword, input.TwoFactorCode, input.Passkey),
-            OperationRecordActions.ServiceApiCreated,
-            cancellationToken);
+        await reauthenticationGuard.EnsureRecentAsync(cancellationToken);
 
         var descriptor = new OpenIddictScopeDescriptor { Name = name, DisplayName = DisplayNameOf(input.DisplayName) };
         descriptor.Resources.Add(audience);
@@ -76,10 +73,7 @@ internal sealed class ServiceApiAppService(
                     $"Partners still hold this service API; revoke their grants first: {string.Join(", ", partners)}")
                 .WithData("Clients", string.Join(", ", partners));
 
-        await reauthenticationGuard.EnsureRecentInOwnLockAsync(
-            ReauthenticationProof.Of(input.CurrentPassword, input.TwoFactorCode, input.Passkey),
-            OperationRecordActions.ServiceApiUpdated,
-            cancellationToken);
+        await reauthenticationGuard.EnsureRecentAsync(cancellationToken);
 
         descriptor.DisplayName = DisplayNameOf(input.DisplayName);
         ServiceApiCatalog.Write(descriptor, owner, input.ExchangeTarget, input.External, input.Disabled);

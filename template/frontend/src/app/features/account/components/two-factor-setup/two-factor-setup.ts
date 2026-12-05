@@ -24,10 +24,7 @@ import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { toDataURL } from 'qrcode';
 import { firstValueFrom } from 'rxjs';
 
-import {
-  ReauthenticateDialog,
-  ReauthenticationProof,
-} from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
+import { ReauthenticateDialog } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
 import { injectReauthentication } from '../../../../core/components/reauthenticate-dialog/reauthentication';
 import { API_ERROR_CODES } from '../../../../core/errors/api-error-codes';
 import {
@@ -40,16 +37,14 @@ import { injectCopyToClipboard } from '../../../../shared/utils/clipboard';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
-import { BeginTwoFactorSetupInputDto } from '../../dtos/account.dto';
 import { AccountService } from '../../services/account-service';
 
 /**
  * 设置两步验证：添加密钥到身份验证器后输入验证码确认。个人设置、换绑与"组织要求启用"的强制页共用；
  * 确认后发出恢复码，二维码在浏览器里生成，密钥不经过第三方服务。
  *
- * 服务端要求"刚认证过"：先不带凭证开始，会话不够新时弹出确认身份的对话框，带上本人交出的凭证重新开始。
- * 换绑时现有验证器上的码同时算确认身份，服务端只校验一次，不再另弹对话框；用恢复码换绑时它不算确认身份，
- * 会话不够新仍要确认。这一次设置失效（过期、别处重新开始、凭据变过）时清掉二维码、密钥与已输入的码，请本人重新开始。
+ * 服务端要求近期验证：登记第一个因子只看认证时刻，换绑要求近期多因素（验证器丢了可在确认身份里用恢复码）。
+ * 会话不满足时弹出确认身份的对话框，验证后重新开始。这一次设置失效（过期、别处重新开始、凭据变过）时清掉二维码、密钥与已输入的码，请本人重新开始。
  */
 @Component({
   selector: 'app-two-factor-setup',
@@ -86,10 +81,8 @@ export class TwoFactorSetup implements OnInit {
   /** 是否提供"取消"：组织要求启用时没有退路，不给这个按钮。 */
   readonly cancellable = input(true);
   readonly cancelled = output<void>();
-  /** 换绑：现有验证器上的码或一个恢复码。首次启用时为 null。 */
-  readonly proof = input<Pick<BeginTwoFactorSetupInputDto, 'code' | 'recoveryCode'> | null>(null);
-  /** 换绑出示的码或恢复码不对：交回调用方重新输入。 */
-  readonly proofRejected = output<void>();
+  /** 换绑：本人已启用身份验证器，确认后替换现有的那一个（要求近期多因素验证）。 */
+  readonly replacing = input(false);
 
   /**
    * 设置所处的阶段：加载中、等本人确认身份、可扫码确认、已失效、启动失败。
@@ -108,8 +101,12 @@ export class TwoFactorSetup implements OnInit {
   });
   protected readonly code = this.verificationForm.code().value;
   protected readonly submitting = computed(() => this.verificationForm().submitting());
-  /** 会话不够新：确认身份后带上凭证重新开始。 */
+  /** 会话不满足近期验证：确认身份后重新开始。 */
   protected readonly reauth = injectReauthentication();
+  /** 对话框打开期间背后显示"等确认身份"，不闪成加载中。 */
+  protected readonly shownStage = computed(() =>
+    this.reauth.visible() && this.stage() === 'loading' ? 'reauth' : this.stage(),
+  );
   protected readonly copied = this.clipboard.copied;
 
   private setupId: string | null = null;
@@ -123,82 +120,62 @@ export class TwoFactorSetup implements OnInit {
         ?.match(/.{1,4}/g)
         ?.join(' ') ?? '',
   );
-  protected readonly replacing = computed(() => this.proof() !== null);
 
   // 生成待启用密钥是写请求，不放构造函数：组件实例化（含测试装配）不应改变服务端状态。
   ngOnInit(): void {
     this.start();
   }
 
-  /** 开始（或重新开始）一次设置；`reauthProof` 是确认身份的对话框交出的凭证。 */
-  protected start(reauthProof?: ReauthenticationProof): void {
+  /**
+   * 开始（或重新开始）一次设置。会话不满足近期验证时服务端要求确认身份，对话框打开期间背后保持
+   * "等确认身份"；本人取消时个人设置里视同取消，强制设置页留下重新打开的入口。
+   */
+  protected start(): void {
     const generation = ++this.generation;
     this.clearSetup();
-    // 带着凭证重试时对话框还开着，背后保持"等确认身份"，不闪成加载中
-    if (reauthProof === undefined) {
-      this.stage.set('loading');
-    }
-    this.accountService.beginTwoFactorSetup(this.beginInput(reauthProof)).subscribe({
-      next: async (setup) => {
-        if (generation !== this.generation) {
-          return;
-        }
-        this.reauth.complete();
-        this.setupId = setup.setupId;
-        this.secret.set(setup.secret);
-        this.stage.set('ready');
-        try {
-          const qr = await this.renderQrCode(setup.otpAuthUri);
-          if (generation === this.generation) {
-            this.qrDataUrl.set(qr);
+    this.stage.set('loading');
+    let started = false;
+    this.reauth
+      .execute(() => this.accountService.beginTwoFactorSetup())
+      .subscribe({
+        next: async (setup) => {
+          if (generation !== this.generation) {
+            return;
           }
-        } catch {
-          // 二维码生成失败时仍可手动输入密钥
-        }
-      },
-      error: (error: unknown) => {
-        if (generation !== this.generation) {
-          return;
-        }
-        // 要求确认身份，或对话框里交出的凭证被拒：留在"等确认身份"，原因在对话框里就地说明
-        if (this.reauth.handleError(error, reauthProof, (next) => this.start(next))) {
+          started = true;
+          this.setupId = setup.setupId;
+          this.secret.set(setup.secret);
+          this.stage.set('ready');
+          try {
+            const qr = await this.renderQrCode(setup.otpAuthUri);
+            if (generation === this.generation) {
+              this.qrDataUrl.set(qr);
+            }
+          } catch {
+            // 二维码生成失败时仍可手动输入密钥
+          }
+        },
+        complete: () => {
+          if (generation !== this.generation || started) {
+            return;
+          }
+          // 本人关掉了确认身份的对话框
           this.stage.set('reauth');
-          return;
-        }
-        const proofRejected =
-          errorCode(error) === API_ERROR_CODES.twoFactorCodeInvalid && reauthProof === undefined;
-        // 换绑表单里出示的是验证码时，它可能刚在登录时用过：同一个码只能用一次，提示等新码
-        this.showError(error, proofRejected && this.proof()?.code !== undefined);
-        if (proofRejected) {
-          // 换绑表单里出示的码或恢复码不对：交回调用方重新输入
-          this.proofRejected.emit();
-          return;
-        }
-        this.stage.set('failed');
-      },
-    });
+          if (this.cancellable()) {
+            this.cancelled.emit();
+          }
+        },
+        error: (error: unknown) => {
+          if (generation !== this.generation) {
+            return;
+          }
+          this.showError(error);
+          this.stage.set('failed');
+        },
+      });
   }
 
-  /**
-   * 开始设置的请求体。对话框交出验证码（换绑而会话不够新、验证器还在）时，它同时证明持有现有因素，
-   * 服务端只校验一次，不再另带恢复码或口令；交出口令时与换绑表单里的恢复码一起提交。
-   */
-  private beginInput(reauthProof?: ReauthenticationProof): BeginTwoFactorSetupInputDto {
-    if (reauthProof?.twoFactorCode !== undefined) {
-      return { code: reauthProof.twoFactorCode };
-    }
-    return { ...this.proof(), password: reauthProof?.password, passkey: reauthProof?.passkey };
-  }
-
-  /** 本人关掉了确认身份的对话框：个人设置里视同取消；强制设置页没有退路，留下重新打开的入口。 */
-  protected onReauthVisibleChange(visible: boolean): void {
-    this.reauth.setVisible(visible);
-    if (!visible && this.stage() === 'reauth' && this.cancellable()) {
-      this.cancelled.emit();
-    }
-  }
-
-  /** 强制设置页上重新打开确认身份：不带凭证重新开始，由服务端决定是否仍需确认。 */
+  /** 强制设置页上重新打开确认身份：重新开始，由服务端决定是否仍需确认。 */
   protected retryReauthentication(): void {
     this.start();
   }
@@ -252,19 +229,13 @@ export class TwoFactorSetup implements OnInit {
     this.code.set('');
   }
 
-  /** `codeRejected`：被拒的是本人输入的验证码，补一句刚用过的码要等新码。 */
-  private showError(error: unknown, codeRejected = false): void {
-    const message = applicationErrorMessage(error);
+  private showError(error: unknown): void {
     //#if (IncludeLocalization)
-    const hint = codeRejected ? this.transloco.translate('common.twoFactorCodeReuseHint') : '';
     toast.error(this.transloco.translate('common.requestError'), {
-      description: hint ? `${message} ${hint}` : message,
+      description: applicationErrorMessage(error),
     });
     //#else
-    const hint = codeRejected ? this.t('common.twoFactorCodeReuseHint') : '';
-    toast.error(this.t('common.requestError'), {
-      description: hint ? `${message} ${hint}` : message,
-    });
+    toast.error(this.t('common.requestError'), { description: applicationErrorMessage(error) });
     //#endif
   }
 }
@@ -280,7 +251,6 @@ const ENGLISH: Record<string, string> = {
   'common.requestError': 'Request error',
   'common.retry': 'Retry',
   'common.cancel': 'Cancel',
-  'common.twoFactorCodeReuseHint': 'If you just used this code, wait for a new one.',
   'account.twoFactor.scanTitle': '1. Add this account to your authenticator app',
   'account.twoFactor.scanHint':
     'Scan the QR code with an app such as Google Authenticator, Microsoft Authenticator or Tencent Authenticator.',

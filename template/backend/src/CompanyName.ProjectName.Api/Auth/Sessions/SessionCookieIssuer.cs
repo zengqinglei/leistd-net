@@ -71,28 +71,47 @@ public sealed class SessionCookieIssuer(
     /// 这次出示的是一次认证（二次验证通过）：认证时刻同时改为此刻。登记新因子（启用身份验证器、登记通行密钥）只证明持有它，
     /// 不改认证时刻：近期认证与 OIDC <c>max_age</c> 仍按登录的那一刻判定。
     /// </param>
-    public async Task UpgradeToMultiFactorAsync(HttpContext httpContext, bool authenticatedNow)
+    public Task UpgradeToMultiFactorAsync(HttpContext httpContext, bool authenticatedNow) =>
+        RenewTicketAsync(httpContext, identity =>
+        {
+            if (!identity.HasClaim(MultiFactorClaims.AuthenticationMethodsClaimType, MultiFactorClaims.MultiFactorMethod))
+                identity.AddClaim(MultiFactorClaims.Create());
+            if (authenticatedNow)
+                SetAuthenticatedNow(identity);
+        });
+
+    /// <summary>没有第二因子的本人用口令重新验证过：认证时刻改为此刻，并去掉可能残留的多因素标记（例如删掉了最后一把通行密钥），保持单因素语义。</summary>
+    /// <remarks>与 <see cref="UpgradeToMultiFactorAsync"/> 同样直接改写服务端票据；不是凭会话 Cookie 认证的请求什么也不做。</remarks>
+    public Task RefreshAuthenticationTimeAsync(HttpContext httpContext) =>
+        RenewTicketAsync(httpContext, identity =>
+        {
+            foreach (var claim in identity.FindAll(MultiFactorClaims.AuthenticationMethodsClaimType)
+                         .Where(claim => claim.Value == MultiFactorClaims.MultiFactorMethod).ToArray())
+                identity.RemoveClaim(claim);
+            SetAuthenticatedNow(identity);
+        });
+
+    private async Task RenewTicketAsync(HttpContext httpContext, Action<ClaimsIdentity> change)
     {
-        // 带 Authorization 头的请求由 Bearer 认证（见智能方案），出示因子的不是这枚 Cookie 的主人
+        // 带 Authorization 头的请求由 Bearer 认证（见智能方案），出示凭证的不是这枚 Cookie 的主人
         if (httpContext.Request.Headers.ContainsKey(HeaderNames.Authorization)) return;
         var result = await httpContext.AuthenticateAsync(AuthenticationSchemeNames.SessionCookie);
         if (!result.Succeeded ||
             !result.Properties.Items.TryGetValue(DistributedTicketStore.TicketKeyProperty, out var key) || key is null)
             return;
 
-        var identity = (ClaimsIdentity)result.Principal.Identity!;
-        if (!MultiFactorClaims.IsPresent(result.Principal))
-            identity.AddClaim(MultiFactorClaims.Create());
-        if (authenticatedNow)
-        {
-            foreach (var claim in identity.FindAll(AuthenticationTimeClaimType).ToArray())
-                identity.RemoveClaim(claim);
-            var now = new DateTimeOffset(DateTime.SpecifyKind(clock.Now, DateTimeKind.Utc)).ToUnixTimeSeconds();
-            identity.AddClaim(new Claim(AuthenticationTimeClaimType,
-                now.ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer64));
-        }
+        change((ClaimsIdentity)result.Principal.Identity!);
         await ticketStore.RenewAsync(key, new AuthenticationTicket(result.Principal, result.Properties,
             AuthenticationSchemeNames.SessionCookie), httpContext.RequestAborted);
+    }
+
+    private void SetAuthenticatedNow(ClaimsIdentity identity)
+    {
+        foreach (var claim in identity.FindAll(AuthenticationTimeClaimType).ToArray())
+            identity.RemoveClaim(claim);
+        var now = new DateTimeOffset(DateTime.SpecifyKind(clock.Now, DateTimeKind.Utc)).ToUnixTimeSeconds();
+        identity.AddClaim(new Claim(AuthenticationTimeClaimType,
+            now.ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer64));
     }
 
     /// <summary>在同一服务端会话上换发 Cookie（主体变化，如结束模拟）。</summary>

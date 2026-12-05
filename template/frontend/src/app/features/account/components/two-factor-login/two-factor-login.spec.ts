@@ -21,7 +21,7 @@ import { AuthService } from '../../../../core/services/auth-service';
 import { LanguageService } from '../../../../core/services/language-service';
 //#endif
 import { SessionContextService } from '../../../../core/services/session-context-service';
-import { TwoFactorLoginOutputDto } from '../../dtos/account.dto';
+import { TwoFactorLoginOutputDto } from '../../../../shared/dtos/account-security.dto';
 import { AccountService } from '../../services/account-service';
 import { TwoFactorLogin } from './two-factor-login';
 

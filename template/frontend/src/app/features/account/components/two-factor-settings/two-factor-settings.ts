@@ -1,17 +1,11 @@
-import { DOCUMENT } from '@angular/common';
 import {
-  viewChild,
-  ElementRef,
-  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   inject,
-  Injector,
   output,
   signal,
 } from '@angular/core';
-import { maxLength, FormField, form, required, pattern } from '@angular/forms/signals';
 //#if (IncludeLocalization)
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 //#endif
@@ -21,21 +15,15 @@ import { toast } from '@spartan-ng/brain/sonner';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmFieldImports } from '@spartan-ng/helm/field';
-import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { firstValueFrom } from 'rxjs';
 import { finalize } from 'rxjs/operators';
 
-import { API_ERROR_CODES } from '../../../../core/errors/api-error-codes';
-import {
-  ApplicationHttpError,
-  applicationErrorMessage,
-} from '../../../../core/errors/application-http-error';
+import { ReauthenticateDialog } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
+import { injectReauthentication } from '../../../../core/components/reauthenticate-dialog/reauthentication';
+import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
+import { ConfirmService } from '../../../../core/feedback/confirm-service';
 import { AuthService } from '../../../../core/services/auth-service';
-import { injectFormSubmission } from '../../../../core/validation/form-submission';
-import { OtpCodeInput } from '../../../../shared/components/otp-code-input/otp-code-input';
 import { StatusDot } from '../../../../shared/directives/status-dot';
 import { TwoFactorStatusOutputDto } from '../../../../shared/dtos/account-security.dto';
 //#if (!IncludeLocalization)
@@ -46,7 +34,7 @@ import { canChooseDefault } from '../../utils/two-factor-methods';
 import { RecoveryCodes } from '../recovery-codes/recovery-codes';
 import { TwoFactorSetup } from '../two-factor-setup/two-factor-setup';
 
-type Mode = 'idle' | 'setup' | 'codes' | 'disable' | 'regenerate' | 'replace' | 'replaceSetup';
+type Mode = 'idle' | 'setup' | 'codes' | 'replaceSetup';
 
 /** 剩余恢复码不多于这个数时提醒重新生成。 */
 const RECOVERY_CODES_LOW = 3;
@@ -55,22 +43,19 @@ const RECOVERY_CODES_LOW = 3;
  * 「账户与安全」面板的一节：两步验证的启用、换绑、停用与恢复码。启用、换绑与停用都会让本人其他设备退出，
  * 面板据 {@link sessionsChanged} 刷新设备列表。
  *
- * 换绑先出示现有验证器上的码；验证器丢了时用一个恢复码（当场用掉），再走与首次启用相同的设置。
- * 不经过"停用"，组织强制两步验证时同样可用。
+ * 换绑、停用与重新生成恢复码都要求近期多因素验证：会话不满足时弹出确认身份（验证器丢了可以用恢复码），
+ * 验证后原样重发，不在表单里另输验证码。换绑不经过"停用"，组织强制两步验证时同样可用。
  */
 @Component({
   selector: 'app-two-factor-settings',
   // prettier-ignore
-  imports: [FormField,
-    NgIcon,
+  imports: [NgIcon,
     ...HlmAlertImports,
     HlmBadge,
     HlmButton,
-    ...HlmFieldImports,
-    HlmInput,
     HlmSpinner,
     HlmSkeleton,
-    OtpCodeInput,
+    ReauthenticateDialog,
     RecoveryCodes,
     StatusDot,
     TwoFactorSetup,
@@ -83,12 +68,9 @@ const RECOVERY_CODES_LOW = 3;
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TwoFactorSettings {
-  private readonly verificationRoot =
-    viewChild.required<ElementRef<HTMLElement>>('verificationRoot');
   private readonly accountService = inject(AccountService);
   private readonly authService = inject(AuthService);
-  private readonly document = inject(DOCUMENT);
-  private readonly injector = inject(Injector);
+  private readonly confirmService = inject(ConfirmService);
   //#if (IncludeLocalization)
   private readonly transloco = inject(TranslocoService);
   //#else
@@ -100,42 +82,14 @@ export class TwoFactorSettings {
   /** 登录默认方式或可用方式变了（设为默认、启用、停用）：面板据此刷新其他各节。 */
   readonly defaultChanged = output<void>();
 
+  /** 停用与重新生成恢复码要求近期多因素：会话不满足时确认身份后重发。 */
+  protected readonly reauth = injectReauthentication();
   protected readonly status = signal<TwoFactorStatusOutputDto | null>(null);
   protected readonly loadFailed = signal(false);
   protected readonly mode = signal<Mode>('idle');
   protected readonly codes = signal<string[]>([]);
-  private readonly operationBusy = signal(false);
-  protected readonly busy = computed(
-    () => this.operationBusy() || this.verificationForm().submitting(),
-  );
-
-  private readonly submitForm = injectFormSubmission();
-  private readonly verificationModel = signal({ code: '', password: '', recoveryCode: '' });
-  readonly verificationForm = form(this.verificationModel, (path) => {
-    maxLength(path.recoveryCode, 64);
-    const needsCode = () =>
-      this.mode() === 'disable' ||
-      this.mode() === 'regenerate' ||
-      (this.mode() === 'replace' && !this.useRecoveryCode());
-    required(path.code, { when: needsCode });
-    pattern(path.code, /^\d{6}$/, { when: needsCode, error: { kind: 'otpCode' } });
-    required(path.password, { when: () => this.mode() === 'disable' && this.hasPassword() });
-    required(path.recoveryCode, {
-      when: () => this.mode() === 'replace' && this.useRecoveryCode(),
-    });
-  });
-  protected readonly code = this.verificationForm.code().value;
-  protected readonly password = this.verificationForm.password().value;
-
-  protected readonly recoveryCode = this.verificationForm.recoveryCode().value;
-  /** 换绑时用恢复码代替验证码（验证器已经丢了）。 */
-  protected readonly useRecoveryCode = signal(false);
-  /** 换绑出示的第二因素，交给设置组件随开始设置一并提交。 */
-  protected readonly proof = signal<{ code?: string; recoveryCode?: string } | null>(null);
-  /** 本人是否设有口令：没有口令的账号停用时只填验证码。 */
-  protected readonly hasPassword = computed(
-    () => this.authService.currentUser()?.hasPassword ?? true,
-  );
+  /** 停用、重新生成或设为默认在途（含等本人确认）：操作按钮不可用。 */
+  protected readonly busy = signal(false);
   /** 身份验证器能用、还有别的方式可选（通行密钥、邮箱验证码）：才有"默认"可言。 */
   protected readonly defaultChoice = computed(() =>
     canChooseDefault(this.status(), 'authenticator'),
@@ -170,55 +124,11 @@ export class TwoFactorSettings {
   }
 
   protected setMode(mode: Mode): void {
-    // 先结束旧控件的焦点会话，否则模板销毁时的 blur 会在 reset 后重新标记 touched。
-    if (['replace', 'disable', 'regenerate'].includes(this.mode())) {
-      const active = this.document.activeElement;
-      if (active instanceof HTMLElement && this.verificationRoot().nativeElement.contains(active)) {
-        active.blur();
-      }
-    }
-    this.verificationForm().reset({ password: '', code: '', recoveryCode: '' });
-    if (mode !== 'replaceSetup') {
-      this.proof.set(null);
-    }
     this.mode.set(mode);
-  }
-
-  protected toggleRecoveryCode(): void {
-    this.useRecoveryCode.update((value) => !value);
-    this.code.set('');
-    this.recoveryCode.set('');
-    // 切换后焦点落在新出现的输入框上
-    const id = this.useRecoveryCode()
-      ? 'two-factor-replace-recovery-code'
-      : 'two-factor-replace-code';
-    afterNextRender(() => this.document.getElementById(id)?.focus(), {
-      injector: this.injector,
-    });
-  }
-
-  protected async startReplace(): Promise<void> {
-    await this.submitForm(
-      this.verificationForm,
-      this.verificationRoot().nativeElement,
-      async () => {
-        if (this.operationBusy()) {
-          return;
-        }
-
-        this.proof.set(
-          this.useRecoveryCode()
-            ? { recoveryCode: this.recoveryCode() }
-            : { code: this.code().replace(/\s/g, '') },
-        );
-        this.setMode('replaceSetup');
-      },
-    );
   }
 
   protected onEnabled(codes: string[]): void {
     const replaced = this.mode() === 'replaceSetup';
-    this.proof.set(null);
     this.codes.set(codes);
     // 已有通行密钥时恢复码不变，服务端不发新的：直接回到状态
     this.mode.set(codes.length > 0 ? 'codes' : 'idle');
@@ -226,12 +136,9 @@ export class TwoFactorSettings {
     this.refreshCurrentUser();
     this.sessionsChanged.emit();
     this.defaultChanged.emit();
-    const message = replaced ? 'account.twoFactor.replacedToast' : 'account.twoFactor.enabledToast';
-    //#if (IncludeLocalization)
-    toast.success(this.transloco.translate(message));
-    //#else
-    toast.success(this.t(message));
-    //#endif
+    this.showSuccess(
+      replaced ? 'account.twoFactor.replacedToast' : 'account.twoFactor.enabledToast',
+    );
   }
 
   protected finishCodes(): void {
@@ -239,51 +146,55 @@ export class TwoFactorSettings {
     this.setMode('idle');
   }
 
+  /** 停用：先确认后果，再在需要时确认身份；任一步取消都不停用。 */
   protected async disable(): Promise<void> {
-    await this.submitForm(
-      this.verificationForm,
-      this.verificationRoot().nativeElement,
-      async () => {
-        if (this.disableBlocked()) {
-          return;
-        }
-
-        await firstValueFrom(
-          this.accountService.disableTwoFactor({
-            // 没有口令的账号只带验证码：带了口令服务端按"方式不具备"拒绝
-            password: this.hasPassword() ? this.password() : undefined,
-            code: this.code().replace(/\s/g, ''),
-          }),
-        );
-        this.setMode('idle');
-        this.reload();
-        this.refreshCurrentUser();
-        this.sessionsChanged.emit();
-        this.defaultChanged.emit();
-        //#if (IncludeLocalization)
-        toast.success(this.transloco.translate('account.twoFactor.disabledToast'));
-        //#else
-        toast.success(this.t('account.twoFactor.disabledToast'));
-        //#endif
-      },
-      (message, error) => this.showError(error, message),
-    );
+    if (this.busy() || this.disableBlocked()) {
+      return;
+    }
+    if (
+      !(await this.confirmAction('account.twoFactor.disableConfirm', 'account.twoFactor.turnOff'))
+    ) {
+      return;
+    }
+    this.reauth
+      .execute(() => this.accountService.disableTwoFactor())
+      .pipe(finalize(() => this.busy.set(false)))
+      .subscribe({
+        next: () => {
+          this.reload();
+          this.refreshCurrentUser();
+          this.sessionsChanged.emit();
+          this.defaultChanged.emit();
+          this.showSuccess('account.twoFactor.disabledToast');
+        },
+        error: (error) => this.showError(error),
+      });
   }
 
+  /** 重新生成恢复码：旧的一组随即作废，先确认后果。 */
   protected async regenerate(): Promise<void> {
-    await this.submitForm(
-      this.verificationForm,
-      this.verificationRoot().nativeElement,
-      async () => {
-        const result = await firstValueFrom(
-          this.accountService.regenerateRecoveryCodes({ code: this.code().replace(/\s/g, '') }),
-        );
-        this.codes.set(result.recoveryCodes);
-        this.mode.set('codes');
-        this.reload();
-      },
-      (message, error) => this.showError(error, message),
-    );
+    if (this.busy()) {
+      return;
+    }
+    if (
+      !(await this.confirmAction(
+        'account.twoFactor.regenerateConfirm',
+        'account.twoFactor.confirmRegenerate',
+      ))
+    ) {
+      return;
+    }
+    this.reauth
+      .execute(() => this.accountService.regenerateRecoveryCodes())
+      .pipe(finalize(() => this.busy.set(false)))
+      .subscribe({
+        next: (result) => {
+          this.codes.set(result.recoveryCodes);
+          this.mode.set('codes');
+          this.reload();
+        },
+        error: (error) => this.showError(error),
+      });
   }
 
   /** 登录时默认先给身份验证器；不增减方式，不要求确认身份。 */
@@ -292,22 +203,37 @@ export class TwoFactorSettings {
       return;
     }
 
-    this.operationBusy.set(true);
+    this.busy.set(true);
     this.accountService
       .setPreferredTwoFactorMethod('authenticator')
-      .pipe(finalize(() => this.operationBusy.set(false)))
+      .pipe(finalize(() => this.busy.set(false)))
       .subscribe({
         next: () => {
           this.reload();
           this.defaultChanged.emit();
-          //#if (IncludeLocalization)
-          toast.success(this.transloco.translate('account.twoFactor.defaultToast'));
-          //#else
-          toast.success(this.t('account.twoFactor.defaultToast'));
-          //#endif
+          this.showSuccess('account.twoFactor.defaultToast');
         },
         error: (error) => this.showError(error),
       });
+  }
+
+  /** 确认后果；确认时置为在途（由调用方的请求结束时复位），取消时不留在途。 */
+  private async confirmAction(message: string, confirmText: string): Promise<boolean> {
+    this.busy.set(true);
+    const confirmed = await this.confirmService.open({
+      //#if (IncludeLocalization)
+      message: this.transloco.translate(message),
+      confirmText: this.transloco.translate(confirmText),
+      //#else
+      message: this.t(message),
+      confirmText: this.t(confirmText),
+      //#endif
+      variant: 'destructive',
+    });
+    if (!confirmed) {
+      this.busy.set(false);
+    }
+    return confirmed;
   }
 
   // 顶栏等处读的是当前用户上的 isTwoFactorEnabled，跟着刷新
@@ -315,24 +241,21 @@ export class TwoFactorSettings {
     this.authService.loadUser().subscribe({ error: () => undefined });
   }
 
-  /**
-   * 停用与重发恢复码都要输入验证码：码被拒时补一句刚用过的码要等新码（同一个码只能用一次，
-   * 刚在登录或别处用过的会被拒）。
-   */
-  private showError(error: unknown, remainingMessage?: string): void {
-    const message = remainingMessage ?? applicationErrorMessage(error);
-    const codeRejected =
-      error instanceof ApplicationHttpError && error.code === API_ERROR_CODES.twoFactorCodeInvalid;
+  private showSuccess(key: string): void {
     //#if (IncludeLocalization)
-    const hint = codeRejected ? this.transloco.translate('common.twoFactorCodeReuseHint') : '';
+    toast.success(this.transloco.translate(key));
+    //#else
+    toast.success(this.t(key));
+    //#endif
+  }
+
+  private showError(error: unknown): void {
+    //#if (IncludeLocalization)
     toast.error(this.transloco.translate('common.requestError'), {
-      description: hint ? `${message} ${hint}` : message,
+      description: applicationErrorMessage(error),
     });
     //#else
-    const hint = codeRejected ? this.t('common.twoFactorCodeReuseHint') : '';
-    toast.error(this.t('common.requestError'), {
-      description: hint ? `${message} ${hint}` : message,
-    });
+    toast.error(this.t('common.requestError'), { description: applicationErrorMessage(error) });
     //#endif
   }
 }
@@ -341,9 +264,7 @@ export class TwoFactorSettings {
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
   'common.requestError': 'Request error',
-  'common.twoFactorCodeReuseHint': 'If you just used this code, wait for a new one.',
   'common.retry': 'Retry',
-  'common.cancel': 'Cancel',
   'account.twoFactor.header': 'Two-factor authentication',
   'account.twoFactor.subtitleOff':
     'Besides your password, sign-in also asks for a code from an authenticator app on your phone.',
@@ -358,28 +279,19 @@ const ENGLISH: Record<string, string> = {
     "Only {{count}} recovery code(s) left. Once they run out, you can't sign in if you lose your phone.",
   'account.twoFactor.requiredByPolicy':
     'Your organization requires two-factor authentication, so it cannot be turned off.',
-  'account.twoFactor.disableHint':
-    'Enter your password and a code from the authenticator app to turn it off.',
-  'account.twoFactor.disableHintNoPassword':
-    'Enter a code from the authenticator app to turn it off.',
-  'account.twoFactor.regenerateHint':
-    'Enter a code from the authenticator app. The old recovery codes stop working.',
-  'account.twoFactor.passwordLabel': 'Current password',
-  'account.twoFactor.codeLabel': 'Verification code',
-  'account.twoFactor.confirmDisable': 'Turn off two-factor authentication',
   'account.twoFactor.confirmRegenerate': 'Regenerate',
+  'account.twoFactor.disableConfirm':
+    'Sign-in will no longer ask for a code from your authenticator app. Other devices will be signed out.',
+  'account.twoFactor.regenerateConfirm':
+    'A new set of recovery codes will be created. The old ones stop working right away.',
+  'account.twoFactor.manageReauthDescription':
+    'Confirm it is you before changing two-factor authentication.',
   'account.twoFactor.enabledToast':
     'Two-factor authentication is on. Other devices were signed out.',
   'account.twoFactor.disabledToast':
     'Two-factor authentication is off. Other devices were signed out.',
   'account.twoFactor.loadFailed': "Couldn't load the two-factor status.",
   'account.twoFactor.replace': 'Replace authenticator',
-  'account.twoFactor.replaceHint':
-    'Enter a code from your current authenticator app. Lost it? Use a recovery code instead; it is used up right away.',
-  'account.twoFactor.useRecoveryCode': "Can't use your authenticator? Use a recovery code",
-  'account.twoFactor.useCode': 'Use an authenticator code instead',
-  'account.twoFactor.recoveryCodeLabel': 'Recovery code',
-  'account.twoFactor.continue': 'Continue',
   'account.twoFactor.default': 'Default',
   'account.twoFactor.setDefault': 'Set as default',
   'account.twoFactor.defaultToast': 'Saved. Sign-in will ask for this method first.',

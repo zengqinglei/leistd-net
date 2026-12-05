@@ -9,6 +9,7 @@ import { EMPTY, of, throwError } from 'rxjs';
 import {
   confirmWithPassword,
   reauthenticateMethod,
+  reauthenticationAuthStub,
 } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog.testing';
 import { ApplicationHttpError } from '../../../../core/errors/application-http-error';
 //#if (IncludeLocalization)
@@ -33,7 +34,11 @@ import type { Mock } from 'vitest';
 /** 组织强制两步验证时的受限会话页：设置完成 → 展示恢复码 → 刷新会话上下文后回到原目标或进入应用。 */
 describe('TwoFactorRequired', () => {
   let fixture: ComponentFixture<TwoFactorRequired>;
-  let auth: { loadUser: Mock; logout: Mock; currentUser: () => unknown };
+  let auth: ReturnType<typeof reauthenticationAuthStub> & {
+    loadUser: Mock;
+    logout: Mock;
+    currentUser: () => unknown;
+  };
   let establish: Mock<() => Promise<void>>;
   let canAccessPlatform: Mock<() => boolean>;
   let navigate: Mock;
@@ -71,9 +76,9 @@ describe('TwoFactorRequired', () => {
 
   beforeEach(async () => {
     auth = {
+      ...reauthenticationAuthStub(),
       loadUser: vi.fn(() => of(undefined)),
       logout: vi.fn(),
-      // 设置组件按当前用户决定确认身份时能出示什么；本页用例不走到那一步
       currentUser: () => ({ hasPassword: true, isTwoFactorEnabled: false }),
     };
     establish = vi.fn(async () => undefined);
@@ -370,11 +375,8 @@ describe('TwoFactorRequired', () => {
       await confirmWithPassword(fixture, 'Secret#123456');
       await settle();
 
-      expect(account.beginPasskeyRegistration).toHaveBeenLastCalledWith({
-        password: 'Secret#123456',
-        twoFactorCode: undefined,
-        passkey: undefined,
-      });
+      expect(auth.verifyPassword).toHaveBeenCalledExactlyOnceWith('Secret#123456');
+      expect(account.beginPasskeyRegistration).toHaveBeenCalledTimes(2);
       expect(create).not.toHaveBeenCalled();
       expect(byTestId('two-factor-required-passkey-continue')).not.toBeNull();
 

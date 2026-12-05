@@ -67,6 +67,9 @@ public sealed class UserController(IUserAppService userAppService) : BaseControl
     /// <summary>启用用户（需要用户更新权限）。</summary>
     [HttpPatch("{id}/enable")]
     [Authorize(Policy = PermissionConstant.Users.Update)]
+#if (RemoteTokenAuth)
+    [RequireStepUp]
+#endif
     [OperationRecordAction(OperationRecordActions.UserEnabled, "id")]
     public async Task EnableAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -76,6 +79,9 @@ public sealed class UserController(IUserAppService userAppService) : BaseControl
     /// <summary>禁用用户（需要用户更新权限）。</summary>
     [HttpPatch("{id}/disable")]
     [Authorize(Policy = PermissionConstant.Users.Update)]
+#if (RemoteTokenAuth)
+    [RequireStepUp]
+#endif
     [OperationRecordAction(OperationRecordActions.UserDisabled, "id")]
     public async Task DisableAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -104,13 +110,13 @@ public sealed class UserController(IUserAppService userAppService) : BaseControl
         await userAppService.UnlockAsync(id, cancellationToken);
     }
 
-    /// <summary>重置用户的两步验证（需要用户更新权限；不能重置自己；管理员的会话不够新时带上自己的当前口令）。</summary>
+    /// <summary>重置用户的两步验证（需要用户更新权限；不能重置自己；要求近期验证）。</summary>
     [HttpPost("{id}/reset-two-factor")]
     [Authorize(Policy = PermissionConstant.Users.Update)]
     [OperationRecordAction(OperationRecordActions.UserTwoFactorReset, "id")]
-    public async Task ResetTwoFactorAsync(Guid id, [FromBody] ResetUserTwoFactorInputDto input, CancellationToken cancellationToken)
+    public async Task ResetTwoFactorAsync(Guid id, CancellationToken cancellationToken)
     {
-        await userAppService.ResetTwoFactorAsync(id, input, cancellationToken);
+        await userAppService.ResetTwoFactorAsync(id, cancellationToken);
     }
 #endif
 
@@ -188,6 +194,9 @@ public sealed class UserController(IUserAppService userAppService) : BaseControl
     /// </remarks>
     [HttpPost("batch/enable")]
     [Authorize(Policy = PermissionConstant.Users.Update)]
+#if (RemoteTokenAuth)
+    [RequireStepUp]
+#endif
     [OperationRecordAction(OperationRecordActions.UserEnabled)]
     public async Task<BatchOperationOutputDto> BatchEnableAsync(
         [FromBody] BatchUsersInputDto input,
@@ -199,6 +208,9 @@ public sealed class UserController(IUserAppService userAppService) : BaseControl
     /// <summary>批量禁用用户（需要用户更新权限）。</summary>
     [HttpPost("batch/disable")]
     [Authorize(Policy = PermissionConstant.Users.Update)]
+#if (RemoteTokenAuth)
+    [RequireStepUp]
+#endif
     [OperationRecordAction(OperationRecordActions.UserDisabled)]
     public async Task<BatchOperationOutputDto> BatchDisableAsync(
         [FromBody] BatchUsersInputDto input,

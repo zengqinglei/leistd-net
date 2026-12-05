@@ -28,6 +28,7 @@
     "Auth:PasskeyVerificationFailed": "The passkey couldn't be verified. Try again.",
     "Auth:ReauthenticationMethodUnavailable": "This verification method isn't available for your account.",
     "Auth:ReauthenticationRequired": "Confirm it's you to continue.",
+    "Auth:RecentVerificationRequired": "Verify it's you to continue.",
     "Auth:RegistrationDisabled": "Self sign-up is not open. Ask an administrator for an account.",
     "Auth:SignInAgainRequired": "Sign in again to continue.",
     "Auth:TwoFactorAlreadyEnabled": "Two-factor authentication is already turned on.",
@@ -53,7 +54,6 @@
     "Client ID": "Client ID",
     "Client type": "Client type",
     "Confirm password": "Confirm password",
-    "Confirm with only one of your password, a verification code, or a passkey.": "Confirm with only one of your password, a verification code, or a passkey.",
     "Connection string": "Connection string",
     "Consent type": "Consent type",
     "Current password": "Current password",
@@ -184,7 +184,11 @@
     "Permission:App.Settings": "System settings",
     "Permission:App.Settings.Display": "Display",
     "Permission:App.Settings.Registration": "Registration",
+//#if (LocalIdentity)
     "Permission:App.Settings.Security": "Sign-in & sessions",
+//#else
+    "Permission:App.Settings.Security": "Security",
+//#endif
     "Permission:App.Settings.ExternalLogin": "External sign-in",
     "Permission:App.Settings.Email": "Email",
     "Permission:App.Settings.Operations": "Operations",
@@ -242,6 +246,8 @@
     "SecurityAlert:PasskeyAdded:Title": "Passkey added",
     "SecurityAlert:PasskeyRemoved:Content": "A passkey was removed from your account. If you didn't do this, contact your administrator.",
     "SecurityAlert:PasskeyRemoved:Title": "Passkey removed",
+    "SecurityAlert:RecentVerificationPolicyChanged:Content": "Another administrator changed when sensitive actions require step-up verification. If this wasn't expected, review the security settings.",
+    "SecurityAlert:RecentVerificationPolicyChanged:Title": "Step-up verification settings changed",
     "SecurityAlert:PasswordChanged:Content": "If you didn't do this, contact your administrator right away.",
     "SecurityAlert:PasswordChanged:Title": "Your password was changed",
 //#if (Email)
@@ -316,6 +322,8 @@
     "Setting:Security.AllowKeepSignedIn": "Allow longer sign-in sessions",
     "Setting:Security.SessionIdleTimeoutDays": "Idle days for longer sign-in sessions",
     "Setting:Security.RememberDeviceDays": "Days to remember two-factor authentication",
+    "Setting:Security.RecentVerification.Enabled": "Step-up verification for sensitive actions",
+    "Setting:Security.RecentVerification.WindowMinutes": "Verification valid for (minutes)",
     "AppSetting:NotificationRetentionOrder": "Unread notifications must be kept at least as long as read ones ({Unread} < {Read} days).",
 //#if (RemoteTokenAuth)
     "AppSetting:ServiceConnectionAddressInvalid": "The address must be an absolute http or https address without credentials, query or fragment.",
@@ -344,7 +352,11 @@
     "SettingGroup:Other": "Other",
     "SettingGroup:Registration": "Registration",
     "SettingGroup:Retention": "Data retention",
+//#if (LocalIdentity)
     "SettingGroup:Security": "Sign-in & sessions",
+//#else
+    "SettingGroup:Security": "Security",
+//#endif
 //#if (RemoteTokenAuth)
     "SettingGroup:ServiceConnections": "Service connections",
 //#endif

@@ -39,19 +39,5 @@
     [saveAction]="handleSave"
   />
 
-  <app-reauthenticate-dialog
-    [visible]="reauth.visible()"
-    (visibleChange)="reauth.setVisible($event)"
-    [saving]="reauth.saving()"
-    [(error)]="reauth.error"
-    [description]="t('openApp.reauth.serviceApi')"
-    [hasPassword]="reauth.hasPassword()"
-    [twoFactorEnabled]="reauth.twoFactorEnabled()"
-    [hasPasskeys]="reauth.hasPasskeys()"
-    [(passkeyFailure)]="reauth.passkeyFailure"
-    [codeRejected]="reauth.codeRejected()"
-    (confirmed)="reauth.confirm($event)"
-    (passkeyRequested)="reauth.confirmWithPasskey()"
-    (signInAgain)="reauth.signInAgain()"
-  />
+  <app-reauthenticate-dialog [reauth]="reauth" [description]="t('openApp.reauth.serviceApi')" />
 </ng-container>

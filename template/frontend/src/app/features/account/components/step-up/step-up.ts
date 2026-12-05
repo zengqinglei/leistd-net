@@ -17,7 +17,6 @@ import { AuthService } from '../../../../core/services/auth-service';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
-import { AccountService } from '../../services/account-service';
 import { AuthShell } from '../auth-shell/auth-shell';
 import {
   TwoFactorChallenge,
@@ -53,7 +52,6 @@ import {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class StepUp implements OnInit {
-  private readonly accountService = inject(AccountService);
   private readonly authService = inject(AuthService);
   private readonly returnUrls = inject(ReturnUrlService);
   private readonly router = inject(Router);
@@ -69,10 +67,10 @@ export class StepUp implements OnInit {
 
   /** 二次验证的服务端入口。 */
   protected readonly api: TwoFactorChallengeApi = {
-    complete: (value) => this.accountService.completeStepUp(value),
-    beginPasskey: () => this.accountService.beginStepUpPasskey(),
+    complete: (value) => this.authService.completeStepUp(value),
+    beginPasskey: () => this.authService.beginStepUpPasskey(),
     //#if (Email)
-    sendEmailCode: () => this.accountService.sendStepUpEmailCode(),
+    sendEmailCode: () => this.authService.sendStepUpEmailCode(),
     //#endif
   };
 
@@ -92,7 +90,7 @@ export class StepUp implements OnInit {
     this.loadError.set(null);
     this.prompt.set(null);
     try {
-      this.prompt.set(twoFactorPromptOf(await lastValueFrom(this.accountService.getStepUp())));
+      this.prompt.set(twoFactorPromptOf(await lastValueFrom(this.authService.getStepUp())));
     } catch (error) {
       this.loadError.set(applicationErrorMessage(error));
     }

@@ -23,10 +23,7 @@ import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { firstValueFrom } from 'rxjs';
 import { finalize } from 'rxjs/operators';
 
-import {
-  ReauthenticateDialog,
-  ReauthenticationProof,
-} from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
+import { ReauthenticateDialog } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
 import { injectReauthentication } from '../../../../core/components/reauthenticate-dialog/reauthentication';
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
@@ -37,8 +34,8 @@ import { TwoFactorStatusOutputDto } from '../../../../shared/dtos/account-securi
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
+import { resendCountdown } from '../../../../shared/utils/resend-countdown';
 import { AccountService } from '../../services/account-service';
-import { resendCountdown } from '../../utils/resend-countdown';
 import { canChooseDefault } from '../../utils/two-factor-methods';
 
 const CODE_INPUT_ID = 'two-factor-email-code';
@@ -124,28 +121,19 @@ export class TwoFactorEmailSettings {
     });
   }
 
-  /** 开始开启：确认是本人后发确认码。 */
-  protected begin(proof?: ReauthenticationProof): void {
+  /** 开始开启：会话不满足近期验证时先确认是本人，再发确认码；取消则不开启。 */
+  protected begin(): void {
     this.operationBusy.set(true);
-    this.accountService
-      .beginEmailTwoFactorSetup({
-        password: proof?.password,
-        twoFactorCode: proof?.twoFactorCode,
-        passkey: proof?.passkey,
-      })
+    this.reauth
+      .execute(() => this.accountService.beginEmailTwoFactorSetup())
       .pipe(finalize(() => this.operationBusy.set(false)))
       .subscribe({
         next: (challenge) => {
-          this.reauth.complete();
           this.code.set('');
           this.challengeId.set(challenge.challengeId);
           this.resend.start(challenge.retryAfterSeconds);
         },
-        error: (error) => {
-          if (!this.reauth.handleError(error, proof, (next) => this.begin(next))) {
-            this.showError(error);
-          }
-        },
+        error: (error) => this.showError(error),
       });
   }
 
@@ -176,11 +164,6 @@ export class TwoFactorEmailSettings {
     this.resend.stop();
   }
 
-  protected onReauthenticationVisibleChange(visible: boolean): void {
-    const saving = this.reauth.saving();
-    this.reauth.setVisible(visible);
-    if (!visible && !saving) this.operationBusy.set(false);
-  }
   protected async turnOff(): Promise<void> {
     if (this.busy()) return;
     this.operationBusy.set(true);
@@ -225,31 +208,18 @@ export class TwoFactorEmailSettings {
       });
   }
 
-  private disable(proof?: ReauthenticationProof): void {
+  private disable(): void {
     this.operationBusy.set(true);
-    this.accountService
-      .disableEmailTwoFactor({
-        password: proof?.password,
-        twoFactorCode: proof?.twoFactorCode,
-        passkey: proof?.passkey,
-      })
-      .pipe(
-        finalize(() => {
-          if (!this.reauth.visible()) this.operationBusy.set(false);
-        }),
-      )
+    this.reauth
+      .execute(() => this.accountService.disableEmailTwoFactor())
+      .pipe(finalize(() => this.operationBusy.set(false)))
       .subscribe({
         next: () => {
-          this.reauth.complete();
           this.reload();
           this.sessionsChanged.emit();
           this.showSuccess('account.twoFactorEmail.disabledToast');
         },
-        error: (error) => {
-          if (!this.reauth.handleError(error, proof, (next) => this.disable(next))) {
-            this.showError(error);
-          }
-        },
+        error: (error) => this.showError(error),
       });
   }
 

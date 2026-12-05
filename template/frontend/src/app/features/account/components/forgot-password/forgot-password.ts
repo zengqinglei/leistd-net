@@ -84,13 +84,13 @@ import {
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
 //#if (Email)
+import { resendCountdown } from '../../../../shared/utils/resend-countdown';
+//#endif
+//#if (Email)
 import { AccountService } from '../../services/account-service';
 //#endif
 //#if (((Email) && (IncludeMultiTenancy)))
 import { hostTenantProbe } from '../../utils/host-tenant-probe';
-//#endif
-//#if (Email)
-import { resendCountdown } from '../../utils/resend-countdown';
 //#endif
 //#if (Email)
 import { CaptchaImage } from '../../widgets/captcha-image/captcha-image';

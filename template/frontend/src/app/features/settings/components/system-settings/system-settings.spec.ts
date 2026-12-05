@@ -5,22 +5,45 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { provideHttpClient } from '@angular/common/http';
 //#endif
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+//#if (LocalIdentity)
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+//#else
 import { ChangeDetectionStrategy, Component } from '@angular/core';
+//#endif
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-//#if (IncludeLocalization || (TenantWorkspace && (IncludeNotifications || IncludeRealTime)))
+//#if (IncludeLocalization || LocalIdentity || (TenantWorkspace && (IncludeNotifications || IncludeRealTime)))
 // prettier-ignore
 import {
+  //#if (LocalIdentity)
+  defer,
+  //#endif
   //#if (TenantWorkspace && (IncludeNotifications || IncludeRealTime))
   EMPTY,
   //#endif
-  //#if (IncludeLocalization)
+  //#if (LocalIdentity)
+  Observable,
+  //#endif
+  //#if (IncludeLocalization || LocalIdentity)
   of,
+  //#endif
+  //#if (LocalIdentity)
+  throwError,
   //#endif
 } from 'rxjs';
 //#endif
 
+//#if (LocalIdentity)
+import {
+  confirmWithCode,
+  reauthenticateCancelButton,
+  reauthenticateClosed,
+  reauthenticateForm,
+  reauthenticationAuthStub,
+  reauthenticationRequired,
+} from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog.testing';
+//#endif
 //#if (TenantWorkspace)
 import { authGuard } from '../../../../core/guards/auth-guard';
 import { workspaceGuard } from '../../../../core/guards/workspace-guard';
@@ -45,6 +68,9 @@ import { SignalRService } from '../../../../core/services/signalr-service';
 import { StartupService } from '../../../../core/services/startup-service';
 //#endif
 import { SettingOutputDto } from '../../../../core/settings/setting.dto';
+//#if (LocalIdentity)
+import { SETTING_WRITE_GUARD, SettingWriteGuard } from '../../settings-page-state';
+//#endif
 //#if (TenantWorkspace)
 import { PersonalSettings } from '../personal-settings/personal-settings';
 import { SettingSection } from '../setting-section/setting-section';
@@ -202,6 +228,98 @@ describe('SystemSettings panels', () => {
     expect(host.querySelector('[data-testid="settings-panel-hint"]')).toBeNull();
   });
 });
+//#if (LocalIdentity)
+
+@Component({
+  selector: 'app-test-guarded-panel',
+  template: '',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class GuardedPanel {
+  static guard: SettingWriteGuard | null = null;
+
+  constructor() {
+    GuardedPanel.guard = inject(SETTING_WRITE_GUARD);
+  }
+}
+
+/**
+ * 系统设置的写入经确认身份：要求近期验证时弹出「确认是你本人」，验证后重发；本人取消时写入不发值就完成，
+ * 面板据此把控件拨回原值。
+ */
+describe('SystemSettings write guard', () => {
+  let auth: ReturnType<typeof reauthenticationAuthStub>;
+  let harness: RouterTestingHarness;
+
+  beforeEach(async () => {
+    auth = reauthenticationAuthStub();
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([
+          {
+            path: 'settings',
+            component: SystemSettings,
+            children: [{ path: ':group', component: GuardedPanel }],
+          },
+        ]),
+        { provide: AuthService, useValue: { ...auth, clearAuthData: () => undefined } },
+        //#if (IncludeLocalization)
+        ...provideTranslocoTesting(['en']),
+        //#endif
+      ],
+    });
+    harness = await RouterTestingHarness.create('/settings/security');
+    TestBed.inject(HttpTestingController)
+      .expectOne('/api/v1/settings')
+      .flush([row('Security.RecentVerification.Enabled', 'Security')]);
+    await harness.fixture.whenStable();
+  });
+
+  afterEach(async () => {
+    await reauthenticateClosed(harness.fixture);
+    TestBed.inject(HttpTestingController).verify();
+  });
+
+  function guardedWrite(): { send: () => Observable<void>; calls: () => number } {
+    let calls = 0;
+    return {
+      send: () =>
+        defer(() => (++calls === 1 ? throwError(() => reauthenticationRequired()) : of(undefined))),
+      calls: () => calls,
+    };
+  }
+
+  it('verifies and sends the write again', async () => {
+    const write = guardedWrite();
+    const sent = vi.fn();
+
+    GuardedPanel.guard!(write.send).subscribe(sent);
+    await vi.waitFor(() => expect(reauthenticateForm()).not.toBeNull());
+    await confirmWithCode(harness.fixture, '123456');
+
+    expect(auth.completeStepUp).toHaveBeenCalledExactlyOnceWith({ code: '123456' });
+    expect(write.calls()).toBe(2);
+    expect(sent).toHaveBeenCalledOnce();
+  });
+
+  it('completes without sending when cancelled', async () => {
+    const write = guardedWrite();
+    const sent = vi.fn();
+    const complete = vi.fn();
+
+    GuardedPanel.guard!(write.send).subscribe({ next: sent, complete });
+    await vi.waitFor(() => expect(reauthenticateForm()).not.toBeNull());
+    reauthenticateCancelButton()!.click();
+    await harness.fixture.whenStable();
+
+    expect(complete).toHaveBeenCalledOnce();
+    expect(sent).not.toHaveBeenCalled();
+    expect(write.calls()).toBe(1);
+  });
+});
+//#endif
 //#if (TenantWorkspace)
 
 describe('SystemSettings startup reads', () => {

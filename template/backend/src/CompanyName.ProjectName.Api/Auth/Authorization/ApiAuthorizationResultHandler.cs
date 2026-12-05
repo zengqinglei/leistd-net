@@ -40,15 +40,9 @@ public sealed class ApiAuthorizationResultHandler : IAuthorizationMiddlewareResu
         {
 #if (RemoteTokenAuth)
             // 只差二次验证不是越权：前端验证后会重发同一请求，不记失败的操作记录
-            if (context.FindStepUpChallenge(authorizeResult) is { } challenge)
+            if (await RespondToStepUpAsync(context, authorizeResult))
             {
-                if (context.Request.Headers.ContainsKey("Authorization"))
-                {
-                    await context.ChallengeStepUpAsync(challenge);
-                    return;
-                }
-
-                throw new BusinessException(challenge.ErrorCode, "Recent multi-factor authentication is required.");
+                return;
             }
 
 #endif
@@ -66,4 +60,24 @@ public sealed class ApiAuthorizationResultHandler : IAuthorizationMiddlewareResu
 
         await defaultHandler.HandleAsync(next, context, policy, authorizeResult);
     }
+#if (RemoteTokenAuth)
+
+    /// <summary>被拒且只差二次验证时按调用方式回应：Bearer 调用方写出 RFC 9470 的 401 并返回 true，浏览器会话抛 <c>Security:StepUpRequired</c>；其余情形返回 false。</summary>
+    /// <remarks>授权阶段与设置写入的端点过滤器（<see cref="SettingWriteStepUpFilter"/>）共用这一种回应。</remarks>
+    internal static async Task<bool> RespondToStepUpAsync(HttpContext context, PolicyAuthorizationResult authorizeResult)
+    {
+        if (context.FindStepUpChallenge(authorizeResult) is not { } challenge)
+        {
+            return false;
+        }
+
+        if (context.Request.Headers.ContainsKey("Authorization"))
+        {
+            await context.ChallengeStepUpAsync(challenge);
+            return true;
+        }
+
+        throw new BusinessException(challenge.ErrorCode, "Recent multi-factor authentication is required.");
+    }
+#endif
 }

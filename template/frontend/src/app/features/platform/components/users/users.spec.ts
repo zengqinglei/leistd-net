@@ -18,9 +18,12 @@ import { of, Subject, throwError } from 'rxjs';
 import {
   confirmWithCode,
   confirmWithPassword,
+  reauthenticateCancelButton,
   reauthenticateClosed,
   reauthenticateErrorText,
   reauthenticateForm,
+  reauthenticationAuthStub,
+  reauthenticationRequired,
 } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog.testing';
 //#endif
 //#if (LocalIdentity)
@@ -48,8 +51,11 @@ describe('Users page query round trip', () => {
   let fixture: ComponentFixture<Users>;
   let component: Users;
   let router: Router;
-  /** 当前用户：管理员操作他人时，确认身份按的是操作者本人的账号状态。 */
   const currentUser = signal<unknown>(null);
+  //#if (LocalIdentity)
+  /** 确认身份用到的认证中心入口：可用方式、二次验证与口令确认。 */
+  let auth: ReturnType<typeof reauthenticationAuthStub>;
+  //#endif
   // prettier-ignore
   let service: Pick<
     MockedObject<UserManagementService>,
@@ -79,6 +85,9 @@ describe('Users page query round trip', () => {
   }
 
   beforeEach(async () => {
+    //#if (LocalIdentity)
+    auth = reauthenticationAuthStub();
+    //#endif
     service = {
       disableUser: vi.fn(),
       getUsers: vi.fn().mockName('UserManagementService.getUsers'),
@@ -99,7 +108,14 @@ describe('Users page query round trip', () => {
         provideHttpClientTesting(),
         {
           provide: AuthService,
-          useValue: { currentUser, loadUser: () => of(undefined), signInAgain: vi.fn() },
+          useValue: {
+            //#if (LocalIdentity)
+            ...auth,
+            //#endif
+            currentUser,
+            loadUser: () => of(undefined),
+            signInAgain: vi.fn(),
+          },
         },
         //#if (IncludeLocalization)
         ...provideTranslocoTesting(['en']),
@@ -129,92 +145,84 @@ describe('Users page query round trip', () => {
 
   //#if (LocalIdentity)
   describe('confirming the administrator', () => {
-    beforeEach(() => currentUser.set({ id: 'admin', hasPassword: true, isTwoFactorEnabled: true }));
-    afterEach(() => currentUser.set(null));
-
-    // 管理员会话不够新：服务端要求确认身份，页面弹出对话框，带上管理员本人的验证码重试同一个重置
-    it('retries the two-factor reset with the administrator code', async () => {
+    // 管理员会话不满足近期多因素：弹出确认身份，用验证器验证后原样重发同一个重置（请求体不带任何证明）
+    it('verifies with an authenticator code and replays the two-factor reset', async () => {
       const target = { id: 'user-2', username: 'bob' } as never;
       service.resetTwoFactor.mockReturnValueOnce(throwError(() => reauthenticationRequired()));
       service.resetTwoFactor.mockReturnValueOnce(of(undefined));
 
       await component.handleResetTwoFactor(target);
       await fixture.whenStable();
-
-      expect(service.resetTwoFactor).toHaveBeenCalledWith('user-2', {
-        password: undefined,
-        twoFactorCode: undefined,
-      });
       expect(reauthenticateForm()).not.toBeNull();
 
       await confirmWithCode(fixture, '123456');
 
-      expect(service.resetTwoFactor).toHaveBeenLastCalledWith('user-2', {
-        password: undefined,
-        twoFactorCode: '123456',
-      });
+      expect(auth.completeStepUp).toHaveBeenCalledExactlyOnceWith({ code: '123456' });
+      expect(service.resetTwoFactor).toHaveBeenCalledTimes(2);
+      expect(service.resetTwoFactor).toHaveBeenLastCalledWith('user-2');
       expect(await reauthenticateClosed(fixture)).toBe(true);
+      expect(component.resettingTwoFactorId()).toBeNull();
     });
 
-    // 重置口令同理：带的是管理员自己的当前口令（currentPassword），新口令（password）原样不变
-    it('retries the password reset with the administrator password', async () => {
-      service.resetPassword.mockReturnValueOnce(throwError(() => reauthenticationRequired()));
+    // 没有第二因子的管理员超出有效期：对话框只给口令，口令确认后重发，新口令原样不变
+    it('confirms with the password for an account without a second factor', async () => {
+      service.resetPassword.mockReturnValueOnce(
+        throwError(() => reauthenticationRequired('Auth:ReauthenticationRequired')),
+      );
       service.resetPassword.mockReturnValueOnce(of(undefined));
 
       component.openResetPasswordDialog('user-2');
       component.handleResetPassword({ password: 'New!Passw0rd' }).subscribe();
       await fixture.whenStable();
 
-      expect(service.resetPassword).toHaveBeenCalledWith('user-2', {
-        password: 'New!Passw0rd',
-        currentPassword: undefined,
-        twoFactorCode: undefined,
-      });
-
       await confirmWithPassword(fixture, 'admin-password');
 
+      expect(auth.verifyPassword).toHaveBeenCalledExactlyOnceWith('admin-password');
       expect(service.resetPassword).toHaveBeenLastCalledWith('user-2', {
         password: 'New!Passw0rd',
-        currentPassword: 'admin-password',
-        twoFactorCode: undefined,
       });
       expect(component.resetPasswordDialogVisible()).toBe(false);
     });
 
-    // 改邮箱或标为已验证时服务端要管理员刚认证过：带上凭证重试同一次保存；凭证被拒就地说明
-    it('retries the user update and keeps a rejected code inside the dialog', async () => {
+    // 验证码不对时原因留在对话框里，原操作不重发；换对的码后才重发一次
+    it('keeps a rejected code inside the dialog and replays only after it passes', async () => {
       const update = { email: 'bob@example.test', isEmailVerified: true };
       service.updateUser.mockReturnValueOnce(throwError(() => reauthenticationRequired()));
-      service.updateUser.mockReturnValueOnce(
+      service.updateUser.mockReturnValueOnce(of(undefined) as never);
+      auth.completeStepUp.mockReturnValueOnce(
         throwError(() => rejection('Auth:TwoFactorCodeInvalid', 'Wait for the next code.')),
       );
-      service.updateUser.mockReturnValueOnce(of(undefined) as never);
       component.selectedUser.set({ id: 'user-2', username: 'bob' } as never);
 
       component.handleSave(update).subscribe();
       await fixture.whenStable();
       await confirmWithCode(fixture, '000000');
 
-      expect(service.updateUser).toHaveBeenNthCalledWith(2, 'user-2', {
-        ...update,
-        password: undefined,
-        twoFactorCode: '000000',
-      });
+      expect(service.updateUser).toHaveBeenCalledOnce();
       expect(reauthenticateErrorText()).toBe('Wait for the next code.');
 
       await confirmWithCode(fixture, '123456');
 
-      expect(service.updateUser).toHaveBeenLastCalledWith('user-2', {
-        ...update,
-        password: undefined,
-        twoFactorCode: '123456',
-      });
+      expect(service.updateUser).toHaveBeenCalledTimes(2);
+      expect(service.updateUser).toHaveBeenLastCalledWith('user-2', update);
+    });
+
+    // 批量停用被要求确认身份而本人取消：不重发、不提示成功，选择保留
+    it('drops a batch when the administrator cancels the verification', async () => {
+      const success = vi.spyOn(toast, 'success');
+      service.batchDisableUsers.mockReturnValueOnce(throwError(() => reauthenticationRequired()));
+      component.rowSelection.set({});
+
+      const done = component.batchSetActive(false);
+      await fixture.whenStable();
+      reauthenticateCancelButton()!.click();
+      await done;
+
+      expect(service.batchDisableUsers).toHaveBeenCalledOnce();
+      expect(success).not.toHaveBeenCalled();
+      expect(await reauthenticateClosed(fixture)).toBe(true);
     });
   });
-
-  function reauthenticationRequired(): ApplicationHttpError {
-    return rejection('Auth:ReauthenticationRequired');
-  }
 
   function rejection(code: string, detail = code): ApplicationHttpError {
     return ApplicationHttpError.from(

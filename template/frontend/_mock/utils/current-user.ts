@@ -14,13 +14,8 @@ import { ROLES } from '../data/authorization';
 import { TENANTS } from '../data/tenant';
 //#endif
 //#if (LocalIdentity)
-import {
-  MOCK_PASSKEYS_AVAILABLE,
-  MOCK_TWO_FACTOR_CODE,
-  MockPasskey,
-  MockUser,
-  USERS,
-} from '../data/user';
+import { TENANT_SETTING_VALUES } from '../data/settings';
+import { MOCK_PASSKEYS_AVAILABLE, MockPasskey, MockUser, USERS } from '../data/user';
 //#endif
 //#if (!(LocalIdentity))
 import { MockUser, USERS } from '../data/user';
@@ -37,17 +32,25 @@ const MOCK_SESSION_TENANT_STORAGE_KEY = 'mock_session_tenant_key';
 const MOCK_SESSION_SUBJECT_STORAGE_KEY = 'mock_session_subject_id';
 /** 会话建立（登录）的时刻，对应真实会话的认证时间；确认身份按它判断"刚认证过"。 */
 const MOCK_SESSION_AUTH_TIME_STORAGE_KEY = 'mock_session_auth_time';
+/** 会话是否经过第二因子（对应真实会话 Cookie 的 `amr=mfa`）；近期验证只认它。 */
+const MOCK_SESSION_MFA_STORAGE_KEY = 'mock_session_mfa';
 //#if (Impersonation)
 const MOCK_SESSION_IMPERSONATOR_STORAGE_KEY = 'mock_session_impersonator';
 //#endif
 
-export function setMockSessionUserId(id: string | null) {
+/**
+ * 建立（或结束）会话；认证时刻记为此刻。`multiFactor` 表示这次经过了第二因子（登录第二步、免口令通行密钥、
+ * 二次验证），口令登录与记住设备免第二步得到的是单因素会话。
+ */
+export function setMockSessionUserId(id: string | null, multiFactor = false) {
   if (id) {
     sessionStorage.setItem(MOCK_SESSION_STORAGE_KEY, id);
     sessionStorage.setItem(MOCK_SESSION_AUTH_TIME_STORAGE_KEY, String(Date.now()));
+    sessionStorage.setItem(MOCK_SESSION_MFA_STORAGE_KEY, String(multiFactor));
   } else {
     sessionStorage.removeItem(MOCK_SESSION_STORAGE_KEY);
     sessionStorage.removeItem(MOCK_SESSION_AUTH_TIME_STORAGE_KEY);
+    sessionStorage.removeItem(MOCK_SESSION_MFA_STORAGE_KEY);
     sessionStorage.removeItem(MOCK_SESSION_TENANT_STORAGE_KEY);
     sessionStorage.removeItem(MOCK_SESSION_SUBJECT_STORAGE_KEY);
     //#if (Impersonation)
@@ -195,9 +198,6 @@ export function setMockSessionIdentity(
 }
 //#if (LocalIdentity)
 
-/** 与后端一致：认证后 15 分钟内算"刚认证过"，敏感操作不必再出示凭证。 */
-const MOCK_RECENT_AUTHENTICATION_MS = 15 * 60_000;
-
 /** 会话认证时间往前推，让下一次敏感操作要求确认身份（演示与测试用）；未登录时什么也不做。 */
 export function expireMockSessionAuthentication(): void {
   if (getMockSessionUserId()) {
@@ -205,12 +205,10 @@ export function expireMockSessionAuthentication(): void {
   }
 }
 
-/** 确认身份时出示的凭证，一次只能一种；各接口的字段名不同，由调用处换成这三个名字。 */
-export interface MockReauthenticationProof {
-  password?: string;
-  twoFactorCode?: string;
-  /** 通行密钥断言（浏览器交回的凭据 JSON），先经 `me/reauthentication/passkey-options` 取选项。 */
-  passkey?: unknown;
+/** 当前会话就地刷新认证时刻；`multiFactor` 时升为多因素（二次验证），否则保持单因素（口令确认）。 */
+export function refreshMockSessionAuthentication(multiFactor: boolean): void {
+  sessionStorage.setItem(MOCK_SESSION_AUTH_TIME_STORAGE_KEY, String(Date.now()));
+  sessionStorage.setItem(MOCK_SESSION_MFA_STORAGE_KEY, String(multiFactor));
 }
 
 /** 仪式的有效期，与后端一致：5 分钟。 */
@@ -317,90 +315,88 @@ export function passkeyVerificationFailed(): MockException {
   });
 }
 
-/**
- * 复刻后端确认身份的可观察规则（见 `ReauthenticationGuard`）：
- * - 出示了不止一种凭证：400 字段错误，不带业务码；
- * - 出示了凭证就只按它判定，不回落到"刚认证过"：本账号不具备这种方式时
- *   `Auth:ReauthenticationMethodUnavailable`，口令或验证码不对时各自的错误码；通行密钥只认这次确认身份的挑战
- *   （没取过或已过期 `Auth:PasskeyCeremonyExpired`），凭据不是本人登记的 `Auth:PasskeyVerificationFailed`；
- * - 没有出示凭证：刚认证过即放行；否则口令、身份验证器与通行密钥都没有时 `Auth:SignInAgainRequired`，
- *   其余 `Auth:ReauthenticationRequired`。
- *
- * 管理员操作他人时传入的是操作者本人。
- */
-export function ensureMockReauthentication(user: MockUser, proof: MockReauthenticationProof): void {
-  const password = proof.password || undefined;
-  const twoFactorCode = proof.twoFactorCode?.replace(/\s/g, '') || undefined;
-  const passkey =
-    typeof proof.passkey === 'object' && proof.passkey !== null ? proof.passkey : undefined;
-  const presented = [password, twoFactorCode, passkey].filter(
-    (value) => value !== undefined,
-  ).length;
+/** 会话的认证时刻在当前租户的敏感操作二次验证有效期内（默认 5 分钟，越界回到默认）。 */
+function mockSessionAuthenticatedRecently(): boolean {
+  const minutes = Number(
+    TENANT_SETTING_VALUES.get(
+      `${getMockSessionTenantKey()}:Security.RecentVerification.WindowMinutes`,
+    ) ?? 5,
+  );
+  const windowMs =
+    (Number.isInteger(minutes) && minutes >= 1 && minutes <= 60 ? minutes : 5) * 60_000;
+  const authenticatedAt = Number(sessionStorage.getItem(MOCK_SESSION_AUTH_TIME_STORAGE_KEY) ?? 0);
+  return Date.now() - authenticatedAt < windowMs;
+}
 
-  if (presented > 1) {
+/**
+ * 登记第一个因子（复刻后端 `EnsureRecentSignInAsync`）：认证时刻在有效期内即可，不要求多因素（此时还没有因子）；
+ * 超出时 `Auth:SignInAgainRequired`，重新登录后回到设置页。已有因子时调用方改用 {@link ensureMockRecentVerification}。
+ */
+export function ensureMockRecentSignIn(): void {
+  if (!mockSessionAuthenticatedRecently()) {
     throw new MockException(400, {
-      errors: [
-        {
-          field: 'twoFactorCode',
-          detail: 'Provide either your current password or a verification code, not both.',
-        },
-      ],
+      code: 'Auth:SignInAgainRequired',
+      message: 'Sign in again to continue.',
     });
   }
+}
 
-  if (passkey !== undefined) {
-    if (!MOCK_PASSKEYS_AVAILABLE || (user.passkeys?.length ?? 0) === 0) {
-      throw new MockException(400, {
-        code: 'Auth:ReauthenticationMethodUnavailable',
-        message: 'This way of confirming your identity is not available for your account.',
-      });
-    }
-    const challenge = takeMockPasskeyCeremony(`reauthentication:${user.id}`);
-    if (!challenge) {
-      throw passkeyCeremonyExpired();
-    }
-    if (!verifyMockPasskeyAssertion(passkey, challenge, user)) {
-      throw passkeyVerificationFailed();
-    }
+/** 本人有第二因子（身份验证器、通行密钥或邮箱验证码）：近期验证要求多因素会话。 */
+function hasSecondFactor(user: MockUser): boolean {
+  return (
+    user.twoFactorEnabled === true ||
+    (MOCK_PASSKEYS_AVAILABLE && (user.passkeys?.length ?? 0) > 0) ||
+    user.emailTwoFactorEnabled === true
+  );
+}
+
+/**
+ * 复刻后端敏感操作二次验证的可观察规则（见 `ReauthenticationGuard`）。设置取当前租户的
+ * `Security.RecentVerification.*`（默认开、5 分钟）：
+ * - `always` 为假（管理他人）且开关关闭：放行；
+ * - 会话是多因素、认证时刻在有效期内：放行；本人没有第二因子、组织也没强制两步验证时只看认证时刻；
+ * - 否则有第二因子时 403 `Auth:RecentVerificationRequired`；组织强制而本人还没因子时 403
+ *   `Auth:TwoFactorSetupRequired`；有本地口令时 `Auth:ReauthenticationRequired`（对话框只给口令），
+ *   都没有时 `Auth:SignInAgainRequired`。
+ *
+ * 判定看的是会话本人（工作区里按宿主账号，不按成员投影）；请求体不带任何证明。
+ */
+export function ensureMockRecentVerification(user: MockUser, always = false): void {
+  const tenantKey = getMockSessionTenantKey();
+  const setting = (name: string) =>
+    TENANT_SETTING_VALUES.get(`${tenantKey}:Security.RecentVerification.${name}`);
+  if (!always && setting('Enabled') === 'false') {
     return;
   }
+  const self = USERS.find((item) => item.id === getMockSessionSubjectId()) ?? user;
+  const recent = mockSessionAuthenticatedRecently();
+  const multiFactor = sessionStorage.getItem(MOCK_SESSION_MFA_STORAGE_KEY) === 'true';
+  const factor = hasSecondFactor(self);
+  const required = TENANT_SETTING_VALUES.get(`${tenantKey}:Security.RequireTwoFactor`) === 'true';
 
-  if (password !== undefined || twoFactorCode !== undefined) {
-    const available = password !== undefined ? !!user.password : user.twoFactorEnabled === true;
-    if (!available) {
-      throw new MockException(400, {
-        code: 'Auth:ReauthenticationMethodUnavailable',
-        message: 'This way of confirming your identity is not available for your account.',
-      });
-    }
-    if (password !== undefined && password !== user.password) {
-      throw new MockException(400, {
-        code: 'Security:CurrentPasswordIncorrect',
-        message: 'The current password is incorrect.',
-      });
-    }
-    if (twoFactorCode !== undefined && twoFactorCode !== MOCK_TWO_FACTOR_CODE) {
-      throw new MockException(400, {
-        code: 'Auth:TwoFactorCodeInvalid',
-        message: `The verification code is incorrect (mock code: ${MOCK_TWO_FACTOR_CODE}).`,
-      });
-    }
+  if (recent && (multiFactor || (!factor && !required))) {
     return;
   }
-
-  const authenticatedAt = Number(sessionStorage.getItem(MOCK_SESSION_AUTH_TIME_STORAGE_KEY) ?? 0);
-  if (Date.now() - authenticatedAt < MOCK_RECENT_AUTHENTICATION_MS) {
-    return;
+  if (factor) {
+    throw new MockException(403, {
+      code: 'Auth:RecentVerificationRequired',
+      message: 'Verify it is you to continue.',
+    });
   }
-
-  throw !user.password && user.twoFactorEnabled !== true && (user.passkeys?.length ?? 0) === 0
+  if (required) {
+    throw new MockException(403, {
+      code: 'Auth:TwoFactorSetupRequired',
+      message: 'Set up two-factor authentication to continue.',
+    });
+  }
+  throw self.password
     ? new MockException(400, {
-        code: 'Auth:SignInAgainRequired',
-        message: 'Sign in again to continue.',
+        code: 'Auth:ReauthenticationRequired',
+        message: 'Confirm your password to continue.',
       })
     : new MockException(400, {
-        code: 'Auth:ReauthenticationRequired',
-        message: 'Confirm your identity to continue.',
+        code: 'Auth:SignInAgainRequired',
+        message: 'Sign in again to continue.',
       });
 }
 //#endif

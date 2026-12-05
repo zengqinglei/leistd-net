@@ -1,5 +1,4 @@
 import { PasskeyOutputDto, WebAuthnJson } from '../../../shared/dtos/account-security.dto';
-import { TwoFactorMethod } from '../../../shared/dtos/auth.dto';
 
 export interface RegisterInputDto {
   username: string;
@@ -13,53 +12,11 @@ export interface RegisterInputDto {
   displayName?: string;
 }
 
-/** 待完成的登录（第一步已通过、尚待第二步）：第二步页凭临时 Cookie 读取，刷新后据此继续。 */
-export interface TwoFactorLoginOutputDto {
-  rememberDeviceDays?: number;
-  /** 能用的方式，按系统顺序，恢复码在最后。 */
-  twoFactorMethods: TwoFactorMethod[];
-  /** 直接给出的方式（本人首选，否则按系统顺序）。 */
-  defaultTwoFactorMethod: TwoFactorMethod;
-  /** 邮箱验证码能用时，收码地址的打码形式。 */
-  maskedEmail?: string | null;
-}
-
-/** 登录第二步：提交其中一种方式的码；待完成的登录由临时 Cookie 表明，不在请求体里。 */
-export interface TwoFactorLoginInputDto {
-  rememberDevice?: boolean;
-  /** 身份验证器上的验证码。 */
-  code?: string;
-  //#if (Email)
-  /** 发到邮箱的验证码。 */
-  emailCode?: string;
-  //#endif
-  /** 通行密钥断言（先经 `two-factor/passkey-options` 取选项）。 */
-  passkey?: WebAuthnJson;
-  recoveryCode?: string;
-}
-
 /** 免口令登录：取选项时拿到的仪式凭据与浏览器交回的断言。 */
 export interface PasskeySignInInputDto {
   keepSignedIn?: boolean;
   ceremony: string;
   credential: WebAuthnJson;
-}
-
-/**
- * 开始登记通行密钥：会话不够新时带上本人的一种凭证（当前口令、身份验证器上的验证码或通行密钥断言，
- * 三选一）；会话刚认证过时都不带。
- */
-export interface BeginPasskeyRegistrationInputDto {
-  password?: string;
-  twoFactorCode?: string;
-  passkey?: WebAuthnJson;
-}
-
-/** 删除通行密钥：会话不够新时带上本人的一种凭证，规则同开始登记。 */
-export interface RemovePasskeyInputDto {
-  password?: string;
-  twoFactorCode?: string;
-  passkey?: WebAuthnJson;
 }
 
 /** 完成登记：浏览器创建的凭据与本人起的名称。 */
@@ -78,39 +35,6 @@ export interface RenamePasskeyInputDto {
   name: string;
 }
 
-/** 重新生成恢复码：出示一个独立因子，身份验证器上的验证码或通行密钥断言，恰好一种。 */
-export type RegenerateRecoveryCodesInputDto =
-  { code: string; passkey?: undefined } | { passkey: WebAuthnJson; code?: undefined };
-//#if (Email)
-
-/** 登录第二步的邮箱验证码已发出。 */
-export interface TwoFactorEmailCodeOutputDto {
-  /** 验证码的有效期（秒）。 */
-  expiresInSeconds: number;
-  /** 多少秒后才能重发。 */
-  retryAfterSeconds: number;
-}
-
-/** 开启或关闭邮箱验证码：会话不够新时带上本人的当前口令、验证码或通行密钥断言（三选一）。 */
-export interface EmailTwoFactorChangeInputDto {
-  password?: string;
-  twoFactorCode?: string;
-  passkey?: WebAuthnJson;
-}
-//#endif
-
-/**
- * 开始设置：会话不够新时带当前口令。换绑时带现有验证器的码（同时算确认身份，不再另带口令），
- * 或一个恢复码（它不算确认身份，会话不够新时仍要口令）。
- */
-export interface BeginTwoFactorSetupInputDto {
-  password?: string;
-  code?: string;
-  recoveryCode?: string;
-  /** 会话不够新时以通行密钥确认身份（与口令二选一）。 */
-  passkey?: WebAuthnJson;
-}
-
 export interface TwoFactorSetupOutputDto {
   /** 这一次设置的 Id，确认时原样带回。 */
   setupId: string;
@@ -122,12 +46,6 @@ export interface TwoFactorSetupOutputDto {
 
 export interface TwoFactorRecoveryCodesOutputDto {
   recoveryCodes: string[];
-}
-
-/** 停用两步验证：有口令的账号口令与验证码都要；没有口令的账号只带验证码。 */
-export interface DisableTwoFactorInputDto {
-  password?: string;
-  code: string;
 }
 
 export interface CaptchaOutputDto {
@@ -173,12 +91,6 @@ export interface UpdateCurrentUserInputDto {
   email: string;
   displayName?: string;
   phoneNumber?: string;
-  /** 本人的当前口令：换邮箱而会话不够新时带上，与 `twoFactorCode` 二选一。 */
-  currentPassword?: string;
-  /** 本人身份验证器上的 6 位验证码：换邮箱而会话不够新时带上，与其余两种凭证三选一。 */
-  twoFactorCode?: string;
-  /** 本人的通行密钥断言：换邮箱而会话不够新时带上，与其余两种凭证三选一。 */
-  passkey?: WebAuthnJson;
 }
 
 /** 设置自己的头像：图片的 data URL（浏览器端已裁剪缩放）；`null` 清除。 */
@@ -193,28 +105,10 @@ export interface ChangePasswordInputDto {
 }
 //#if (ExternalLogin)
 
-/**
- * 没有本地口令的账号设置第一个口令；会话不够新时带上身份验证器上的验证码或通行密钥断言（账号没有口令可出示）。
- */
+/** 没有本地口令的账号设置第一个口令；会话不满足近期验证时服务端要求确认身份（见 `injectReauthentication`）。 */
 export interface SetPasswordInputDto {
   newPassword: string;
   confirmPassword: string;
-  twoFactorCode?: string;
-  passkey?: WebAuthnJson;
-}
-
-/** 外部授权回来后完成绑定：会话不够新时带上本人的当前口令、验证码或通行密钥断言（三选一）。 */
-export interface CompleteExternalLinkInputDto {
-  password?: string;
-  twoFactorCode?: string;
-  passkey?: WebAuthnJson;
-}
-
-/** 解绑外部账号：会话不够新时带上本人的当前口令、验证码或通行密钥断言（三选一）。 */
-export interface UnlinkExternalLoginInputDto {
-  password?: string;
-  twoFactorCode?: string;
-  passkey?: WebAuthnJson;
 }
 
 /** 部署已配置的外部登录提供商。 */

@@ -45,16 +45,19 @@ import {
   WebAuthnFailure,
 } from '../../../../core/webauthn/webauthn-error';
 import { OtpCodeInput } from '../../../../shared/components/otp-code-input/otp-code-input';
-import { PasskeyOptionsOutputDto } from '../../../../shared/dtos/account-security.dto';
+import {
+  PasskeyOptionsOutputDto,
+  TwoFactorLoginInputDto,
+  TwoFactorLoginOutputDto,
+} from '../../../../shared/dtos/account-security.dto';
 import { TwoFactorMethod } from '../../../../shared/dtos/auth.dto';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
-import { TwoFactorLoginInputDto, TwoFactorLoginOutputDto } from '../../dtos/account.dto';
-import { AccountService } from '../../services/account-service';
 //#if (Email)
-import { resendCountdown } from '../../utils/resend-countdown';
+import { resendCountdown } from '../../../../shared/utils/resend-countdown';
 //#endif
+import { AccountService } from '../../services/account-service';
 
 /**
  * 登录第二步：本人此刻能用的方式与默认方式。待完成的登录本身由服务端的 HttpOnly 临时 Cookie 表明，

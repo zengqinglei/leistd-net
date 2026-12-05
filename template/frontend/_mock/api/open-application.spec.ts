@@ -10,6 +10,7 @@ import {
 } from '../../src/app/features/platform/dtos/open-application.dto';
 import { MockException } from '../core/models';
 import { OPEN_APPLICATIONS, SERVICE_APIS, SERVICE_CLIENTS } from '../data/open-applications';
+import { TENANT_SETTING_VALUES } from '../data/settings';
 import { expireMockSessionAuthentication, setMockSessionUserId } from '../utils/current-user';
 import { OPEN_APPLICATION_API } from './open-application';
 
@@ -384,5 +385,19 @@ describe('service client and service API mock', () => {
       'Auth:ReauthenticationRequired',
     );
     expect(SERVICE_CLIENTS).toEqual(clients);
+  });
+
+  // 机器客户端始终要求近期验证：关掉「敏感操作二次验证」也照样询问
+  it('still asks when the step-up switch is off', () => {
+    TENANT_SETTING_VALUES.set('host:Security.RecentVerification.Enabled', 'false');
+    onTestFinished(() => {
+      TENANT_SETTING_VALUES.delete('host:Security.RecentVerification.Enabled');
+    });
+    expireMockSessionAuthentication();
+
+    expect(
+      rejectionOf(() => resetSecret({ params: { id: SERVICE_CLIENTS[1].id }, body: {} })).error
+        .code,
+    ).toBe('Auth:ReauthenticationRequired');
   });
 });

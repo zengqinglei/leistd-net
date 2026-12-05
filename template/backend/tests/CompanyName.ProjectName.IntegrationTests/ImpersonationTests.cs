@@ -356,9 +356,11 @@ public sealed class ImpersonationTests(ProjectWebApplicationFactory factory)
             Assert.Equal("Auth:ReauthenticationRequired", await ErrorCodeAsync(afterRoundTrip));
         }
 
-        using var withPassword = await restored.PostAsJsonAsync(
-            $"/api/v1/users/{targetId}/reset-two-factor", new { Password = ProjectWebApplicationFactory.TestAdminPassword });
-        Assert.Equal(HttpStatusCode.OK, withPassword.StatusCode);
+        using (var verified = await restored.PostAsJsonAsync(
+                   "/api/v1/auth/me/reauthentication/password", new { Password = ProjectWebApplicationFactory.TestAdminPassword }))
+            Assert.True(verified.IsSuccessStatusCode, await verified.Content.ReadAsStringAsync());
+        using var afterVerification = await restored.PostAsJsonAsync($"/api/v1/users/{targetId}/reset-two-factor", new { });
+        Assert.Equal(HttpStatusCode.OK, afterVerification.StatusCode);
     }
 
     private static async Task<Guid> CreateHostUserAsync(HttpClient admin)

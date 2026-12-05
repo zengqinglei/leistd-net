@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace CompanyName.ProjectName.Application.OpenApplications.Dtos;
 
-/// <summary>新建机器客户端；会话不够新时带上操作者本人的确认身份凭证。</summary>
+/// <summary>新建机器客户端。</summary>
 public record CreateServiceClientInputDto : UpdateServiceClientInputDto
 {
     /// <summary>Client ID；格式与保留后缀由应用服务判定。</summary>

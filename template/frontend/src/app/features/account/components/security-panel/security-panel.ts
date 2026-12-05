@@ -31,17 +31,11 @@ import {
 } from '@spartan-ng/helm/input-group';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { firstValueFrom } from 'rxjs';
-//#if (ExternalLogin)
 import { map } from 'rxjs/operators';
-//#endif
 
 import { PasswordLengthMeter } from '../../../../core/components/password-length-meter/password-length-meter';
-//#if (ExternalLogin)
 import { ReauthenticateDialog } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
-//#endif
-//#if (ExternalLogin)
 import { injectReauthentication } from '../../../../core/components/reauthenticate-dialog/reauthentication';
-//#endif
 import { AuthService } from '../../../../core/services/auth-service';
 import { injectFormSubmission } from '../../../../core/validation/form-submission';
 import {
@@ -80,8 +74,8 @@ import { TwoFactorSettings } from '../two-factor-settings/two-factor-settings';
     //#endif
     //#if (ExternalLogin)
     ExternalLogins,
-    ReauthenticateDialog,
     //#endif
+    ReauthenticateDialog,
     HlmButton,
     HlmSpinner,
     PasswordLengthMeter,
@@ -137,6 +131,9 @@ export class SecurityPanel {
   protected readonly hasPassword = computed(
     () => this.authService.currentUser()?.hasPassword ?? true,
   );
+
+  /** 改口令、设置口令都要求近期验证：会话不满足时确认身份，验证后重发。 */
+  protected readonly reauth = injectReauthentication();
 
   private readonly submitForm = injectFormSubmission();
   //#if (ExternalLogin)
@@ -195,31 +192,20 @@ export class SecurityPanel {
     });
   });
 
-  /** 设置口令而会话不够新：确认身份（账号没有口令，只能出示验证码或重新登录）后重试。 */
-  protected readonly reauth = injectReauthentication();
-
   /**
-   * 设置第一个口令。先不带凭证提交，服务端要求确认身份时才弹出对话框；刚完成外部登录的会话可以直接设置。
+   * 设置第一个口令。服务端要求确认身份时才弹出对话框，验证后重发；刚完成外部登录的会话可以直接设置。
    * 成功后刷新当前用户（区块换回"修改密码"）和外部绑定列表（有了口令，最后一个绑定也能解绑了）。
    */
   async onSetPasswordSubmit(): Promise<void> {
     await this.submitForm(this.setForm, this.setFormRoot().nativeElement, async () => {
       const { newPassword, confirmPassword } = this.setModel();
       const result = await firstValueFrom(
-        this.reauth.execute((proof) =>
-          this.accountService
-            .setPassword({
-              newPassword,
-              confirmPassword,
-              twoFactorCode: proof?.twoFactorCode,
-              passkey: proof?.passkey,
-            })
-            .pipe(map(() => true)),
+        this.reauth.execute(() =>
+          this.accountService.setPassword({ newPassword, confirmPassword }).pipe(map(() => true)),
         ),
         { defaultValue: undefined },
       );
       if (result === undefined) return;
-      this.reauth.complete();
       this.setModel.set({ newPassword: '', confirmPassword: '' });
       this.setForm().reset();
       this.showNewPassword.set(false);
@@ -253,9 +239,16 @@ export class SecurityPanel {
   async onSubmit(): Promise<void> {
     await this.submitForm(this.changeForm, this.changeFormRoot().nativeElement, async () => {
       const { currentPassword, newPassword, confirmPassword } = this.formModel();
-      await firstValueFrom(
-        this.accountService.changePassword({ currentPassword, newPassword, confirmPassword }),
+      // 当前口令是改口令本身的输入；会话不满足近期验证时先确认身份，再原样重发。取消则什么也不改
+      const changed = await firstValueFrom(
+        this.reauth.execute(() =>
+          this.accountService
+            .changePassword({ currentPassword, newPassword, confirmPassword })
+            .pipe(map(() => true)),
+        ),
+        { defaultValue: false },
       );
+      if (!changed) return;
       //#if (IncludeLocalization)
       toast.success(this.transloco.translate('common.success'), {
         description: this.transloco.translate('account.changePassword.updateSuccess'),
@@ -291,5 +284,6 @@ const ENGLISH: Record<string, string> = {
   'account.setPassword.submit': 'Set password',
   'account.setPassword.reauthDescription': 'Confirm it is you before setting a password.',
   //#endif
+  'account.changePassword.reauthDescription': 'Confirm it is you before changing your password.',
 };
 //#endif

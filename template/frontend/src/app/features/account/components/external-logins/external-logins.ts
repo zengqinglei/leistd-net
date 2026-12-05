@@ -11,10 +11,7 @@ import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { finalize } from 'rxjs/operators';
 
-import {
-  ReauthenticateDialog,
-  ReauthenticationProof,
-} from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
+import { ReauthenticateDialog } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
 import { injectReauthentication } from '../../../../core/components/reauthenticate-dialog/reauthentication';
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
@@ -128,11 +125,6 @@ export class ExternalLogins {
     }
   }
 
-  protected onReauthenticationVisibleChange(visible: boolean): void {
-    const saving = this.reauth.saving();
-    this.reauth.setVisible(visible);
-    if (!visible && !saving) this.busy.set(null);
-  }
   protected async unlink(provider: string, id: string): Promise<void> {
     if (this.busy() !== null) return;
     this.busy.set(provider);
@@ -162,23 +154,14 @@ export class ExternalLogins {
     }
   }
 
-  /** 先不带凭证解绑；服务端要求确认身份时弹出对话框，带上交出的凭证重试。 */
-  private unlinkConfirmed(provider: string, id: string, proof?: ReauthenticationProof): void {
+  /** 解绑；服务端要求确认身份时弹出对话框，验证后重发，取消则不解绑。 */
+  private unlinkConfirmed(provider: string, id: string): void {
     this.busy.set(provider);
-    this.accountService
-      .unlinkExternalLogin(id, {
-        password: proof?.password,
-        twoFactorCode: proof?.twoFactorCode,
-        passkey: proof?.passkey,
-      })
-      .pipe(
-        finalize(() => {
-          if (!this.reauth.visible()) this.busy.set(null);
-        }),
-      )
+    this.reauth
+      .execute(() => this.accountService.unlinkExternalLogin(id))
+      .pipe(finalize(() => this.busy.set(null)))
       .subscribe({
         next: () => {
-          this.reauth.complete();
           //#if (IncludeLocalization)
           toast.success(this.transloco.translate('account.externalLogins.unlinked'));
           //#else
@@ -186,15 +169,7 @@ export class ExternalLogins {
           //#endif
           this.reload();
         },
-        error: (error) => {
-          if (
-            !this.reauth.handleError(error, proof, (next) =>
-              this.unlinkConfirmed(provider, id, next),
-            )
-          ) {
-            this.showError(error);
-          }
-        },
+        error: (error) => this.showError(error),
       });
   }
 

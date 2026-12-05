@@ -106,19 +106,34 @@
     "twoFactorCodeReuseHint": "If you just used this code, wait for a new one.",
     "reauthenticate": {
       "header": "Confirm it is you",
-      "description": "This change affects how you or someone else signs in. Confirm it is you to continue.",
+      "description": "This is a sensitive action. Confirm it is you to continue.",
       "passwordLabel": "Your current password",
       "codeLabel": "Verification code",
       "codeHint": "Enter the 6-digit code from your authenticator app.",
-      "useCode": "Use an authenticator code instead",
-      "usePassword": "Use your password instead",
-      "usePasskeyInstead": "Use a passkey instead",
+      "emailLabel": "Email verification code",
+      //#if (Email)
+      "emailHint": "We sent a 6-digit code to {{email}}.",
+      "emailPending": "A code will be sent to {{email}}.",
+      "emailSending": "Sending a code to {{email}}…",
+      "resend": "Resend code",
+      "resendIn": "Resend in {{seconds}}s",
+      //#endif
+      "recoveryLabel": "Recovery code",
+      "recoveryHint": "Enter one of the recovery codes you saved.",
+      "use": {
+        "authenticator": "Use an authenticator code instead",
+        "passkey": "Use a passkey instead",
+        //#if (Email)
+        "email": "Use an email code instead",
+        //#endif
+        "recoveryCode": "Use a recovery code instead",
+        "password": "Use your password instead"
+      },
       "passkeyHint": "Use the passkey saved on this device, your phone or a security key.",
       "usePasskey": "Use passkey",
       "passkeyCancelled": "The passkey request was cancelled. Try again when ready.",
       "passkeyFailed": "The passkey couldn't be used. Try again, or choose another way.",
-      "cannotUseAuthenticator": "Can't use your authenticator? Sign in again",
-      "cannotUsePasskey": "Can't use your passkey? Sign in again",
+      "cannotVerify": "Can't use any of these? Sign in again",
       "signInAgainHint": "Your account has no password, passkey or authenticator to confirm with. Sign in again to continue.",
       "signInAgain": "Sign in again",
       "confirm": "Confirm"
