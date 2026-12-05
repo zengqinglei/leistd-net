@@ -287,6 +287,6 @@ const ENGLISH: Record<string, string> = {
   'account.twoFactor.default': 'Default',
   'account.twoFactor.setDefault': 'Set as default',
   'account.twoFactor.defaultToast': 'Saved. Sign-in will ask for this method first.',
-  'account.twoFactorEmail.reauthDescription': 'Confirm it is you before changing how you sign in.',
+  'account.twoFactorEmail.reauthDescription': 'Changing how you sign in affects your next sign-in.',
 };
 //#endif

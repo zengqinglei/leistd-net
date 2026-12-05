@@ -460,7 +460,8 @@ const ENGLISH: Record<string, string> = {
   'account.profile.phoneNumber': 'Phone Number',
   'account.profile.phoneNumberPlaceholder': 'Please enter a phone number',
   'account.profile.discardChanges': 'Discard changes',
-  'account.profile.reauthDescription': 'Confirm it is you before changing your sign-in email.',
+  'account.profile.reauthDescription':
+    'Changing your sign-in email affects how you sign in and recover your account.',
   'common.save': 'Save',
 };
 //#endif

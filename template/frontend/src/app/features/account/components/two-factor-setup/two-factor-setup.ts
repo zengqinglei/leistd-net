@@ -278,8 +278,7 @@ const ENGLISH: Record<string, string> = {
   'account.twoFactor.reauthPending':
     'Confirm it is you before setting up two-factor authentication.',
   'account.twoFactor.reauthOpen': 'Confirm it is you',
-  'account.twoFactor.reauthDescription':
-    'Setting up an authenticator changes how you sign in. Confirm it is you to continue.',
+  'account.twoFactor.reauthDescription': 'Setting up an authenticator changes how you sign in.',
   'account.twoFactor.setupExpired':
     'This setup is no longer valid (it expired or was restarted elsewhere). The key above was discarded.',
   'account.twoFactor.restart': 'Start again',

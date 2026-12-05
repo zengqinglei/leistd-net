@@ -319,8 +319,7 @@ export class TenantStaffSheet {
 
 const ENGLISH: Record<string, string> = {
   'tenants.staff.title': 'Platform staff for {{name}}',
-  'tenants.staff.reauth':
-    'Changing platform staff access is a sensitive action. Confirm it is you to continue.',
+  'tenants.staff.reauth': 'Changing platform staff access changes which tenants they can enter.',
   'tenants.staff.summary': '{{name}} · {{count}} granted',
   'tenants.staff.grant': 'Grant access',
   'tenants.staff.search': 'Search staff',

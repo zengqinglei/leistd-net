@@ -3,7 +3,7 @@
   "staff": {
     "manage": "Platform staff",
     //#if (LocalIdentity)
-    "reauth": "Changing platform staff access is a sensitive action. Confirm it is you to continue.",
+    "reauth": "Changing platform staff access changes which tenants they can enter.",
     //#endif
     "title": "Platform staff for {{name}}",
     "summary": "{{name}} · {{count}} granted",

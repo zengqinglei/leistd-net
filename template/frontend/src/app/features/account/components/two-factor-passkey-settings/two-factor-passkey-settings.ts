@@ -424,7 +424,7 @@ const ENGLISH: Record<string, string> = {
   'account.passkeys.failed': "The passkey request didn't work. Try again.",
   'account.passkeys.currentDevice': 'This device',
   'account.passkeys.loadFailed': "Couldn't load your passkeys.",
-  'account.passkeys.reauthDescription': 'Confirm it is you before changing your passkeys.',
+  'account.passkeys.reauthDescription': 'Changing your passkeys changes how you sign in.',
   'account.passkeys.actions': 'Actions for {{name}}',
 };
 //#endif

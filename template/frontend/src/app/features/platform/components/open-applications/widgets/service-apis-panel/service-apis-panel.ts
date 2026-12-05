@@ -157,6 +157,6 @@ export class ServiceApisPanel {
 const ENGLISH: Record<string, string> = {
   'common.refresh': 'Refresh',
   'openApp.serviceApi.create': 'New service API',
-  'openApp.reauth.serviceApi': 'Changing service APIs needs you to confirm it is you.',
+  'openApp.reauth.serviceApi': 'Changing a service API affects which clients can call it.',
 };
 //#endif

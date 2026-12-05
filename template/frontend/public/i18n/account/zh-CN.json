@@ -7,7 +7,7 @@
     "confirmPassword": "确认新密码",
     "submit": "更新密码",
     "updateSuccess": "密码已更新，其他设备已退出登录",
-    "reauthDescription": "修改密码前，请先确认是你本人。"
+    "reauthDescription": "修改密码会改变你的登录方式。"
   },
   "sessions": {
     "header": "登录设备",
@@ -66,10 +66,10 @@
     "savedCodesConfirm": "我已把恢复码保存到安全的地方",
     "reauthPending": "设置两步验证前，需要先确认是你本人。",
     "reauthOpen": "确认身份",
-    "reauthDescription": "设置身份验证器会改变你的登录方式，请先确认是你本人。",
+    "reauthDescription": "设置身份验证器会改变你的登录方式。",
     "disableConfirm": "登录时将不再要求身份验证器上的验证码，其他设备上的登录会随之退出。",
     "regenerateConfirm": "将生成一组新的恢复码，旧的恢复码立即失效。",
-    "manageReauthDescription": "更改两步验证前，请先确认是你本人。"
+    "manageReauthDescription": "更改两步验证会改变你的登录方式。"
   },
   "twoFactorLogin": {
     "rememberDevice": "此设备 {{days}} 天内不再询问两步验证",
@@ -120,7 +120,7 @@
     "unusedWhileUnavailable": "已启用，但在此之前登录时不会使用它。",
     "enabledToast": "邮箱验证码已启用，其他设备上的登录已退出。",
     "disabledToast": "邮箱验证码已停用，其他设备上的登录已退出。",
-    "reauthDescription": "更改登录方式前，请先确认是你本人。"
+    "reauthDescription": "更改登录方式会影响你之后如何登录。"
   },
   //#endif
   "passkeys": {
@@ -157,7 +157,7 @@
     "failed": "通行密钥操作没有完成，请再试一次。",
     "currentDevice": "当前设备",
     "loadFailed": "无法加载你的通行密钥。",
-    "reauthDescription": "修改通行密钥之前，请先确认是你本人。",
+    "reauthDescription": "修改通行密钥会改变你的登录方式。",
     "actions": "{{name}} 的操作"
   },
   "twoFactorRequired": {
@@ -170,7 +170,7 @@
     "continueHint": "已确认是你本人。在这台设备上创建通行密钥即可完成。",
     "useAuthenticator": "改用身份验证器应用",
     "usePasskey": "改为创建通行密钥",
-    "reauthDescription": "给账号添加通行密钥之前，请先确认是你本人。"
+    "reauthDescription": "添加通行密钥会多一种登录方式。"
   },
   "logoutConfirm": {
     "title": "退出登录？",
@@ -195,8 +195,8 @@
     "linked": "外部账号已绑定",
     "lastMethod": "唯一的登录方式",
     "loadFailed": "无法加载已绑定的外部账号。",
-    "unlinkReauthDescription": "解绑会少一种登录方式，请先确认是你本人。",
-    "linkReauthDescription": "绑定会多一种登录方式，请先确认是你本人。"
+    "unlinkReauthDescription": "解绑会少一种登录方式。",
+    "linkReauthDescription": "绑定会多一种登录方式。"
   },
   "profile": {
     "superAdminTag": "超级管理员",
@@ -233,7 +233,7 @@
     "codeSent": "验证码已发送到 {{email}}",
     "emailVerifiedSuccess": "邮箱已验证",
     "emailVerificationUnavailable": "当前部署还没有配置邮箱验证，暂时无法验证。",
-    "reauthDescription": "修改登录邮箱前，请先确认是你本人。"
+    "reauthDescription": "修改登录邮箱会影响你的登录与找回。"
   },
   "brand": {
     "title": "模板项目",
@@ -370,6 +370,6 @@
     "subtitle": "你目前只能通过第三方账号登录。设置密码后，也可以用用户名或邮箱加密码登录。",
     "submit": "设置密码",
     "success": "密码已设置，现在也可以用邮箱和密码登录。",
-    "reauthDescription": "设置密码前，请先确认是你本人。"
+    "reauthDescription": "设置密码会多一种登录方式。"
   }
 }

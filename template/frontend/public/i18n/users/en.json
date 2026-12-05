@@ -148,8 +148,8 @@
     "assign": "Add roles"
   },
   "reauth": {
-    "manage": "Managing users is a sensitive action. Confirm it is you to continue.",
-    "resetPassword": "Resetting someone's password needs you to confirm it is you.",
-    "resetTwoFactor": "Resetting someone's two-factor authentication needs you to confirm it is you."
+    "manage": "This changes someone else's account status or permissions.",
+    "resetPassword": "After the reset they must sign in with the new password.",
+    "resetTwoFactor": "The reset removes their current two-factor methods."
   }
 }

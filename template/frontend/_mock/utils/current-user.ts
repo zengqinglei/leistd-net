@@ -10,11 +10,13 @@ import { requestWorkspace } from '../core/request-workspace';
 //#if (TenantWorkspace)
 import { ROLES } from '../data/authorization';
 //#endif
+//#if (LocalIdentity)
+import { TENANT_SETTING_VALUES } from '../data/settings';
+//#endif
 //#if (TenantWorkspace)
 import { TENANTS } from '../data/tenant';
 //#endif
 //#if (LocalIdentity)
-import { TENANT_SETTING_VALUES } from '../data/settings';
 import { MOCK_PASSKEYS_AVAILABLE, MockPasskey, MockUser, USERS } from '../data/user';
 //#endif
 //#if (!(LocalIdentity))

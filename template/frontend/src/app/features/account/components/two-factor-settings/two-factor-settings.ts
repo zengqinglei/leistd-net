@@ -285,7 +285,7 @@ const ENGLISH: Record<string, string> = {
   'account.twoFactor.regenerateConfirm':
     'A new set of recovery codes will be created. The old ones stop working right away.',
   'account.twoFactor.manageReauthDescription':
-    'Confirm it is you before changing two-factor authentication.',
+    'Changing two-factor authentication changes how you sign in.',
   'account.twoFactor.enabledToast':
     'Two-factor authentication is on. Other devices were signed out.',
   'account.twoFactor.disabledToast':

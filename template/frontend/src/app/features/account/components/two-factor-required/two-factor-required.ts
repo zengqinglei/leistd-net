@@ -209,8 +209,7 @@ const ENGLISH: Record<string, string> = {
     'Identity confirmed. Create the passkey on this device to finish.',
   'account.twoFactorRequired.useAuthenticator': 'Use an authenticator app instead',
   'account.twoFactorRequired.usePasskey': 'Create a passkey instead',
-  'account.twoFactorRequired.reauthDescription':
-    'Confirm it is you before adding a passkey to your account.',
+  'account.twoFactorRequired.reauthDescription': 'Adding a passkey adds a way to sign in.',
   'account.passkeys.currentDevice': 'This device',
   'account.passkeys.cancelled': 'The passkey request was cancelled.',
   'account.passkeys.alreadyRegistered': 'This device already has a passkey for your account.',

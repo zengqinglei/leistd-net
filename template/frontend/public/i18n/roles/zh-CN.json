@@ -17,7 +17,7 @@
   "saved": "角色已保存",
   "deleted": "角色已删除",
   //#if (LocalIdentity)
-  "reauth": "修改角色及其权限是敏感操作，需要先确认是你本人。",
+  "reauth": "修改角色及其权限会改变成员能做的事。",
   //#endif
   "deleteTitle": "删除角色",
   "deleteDescription": "确定删除“{{name}}”？其权限授予也会一并清理。",

@@ -952,10 +952,9 @@ const ENGLISH: Record<string, string> = {
   'users.batch.partial': '{{succeeded}} succeeded, {{failed}} failed',
   'common.success': 'Success',
   //#if (LocalIdentity)
-  'users.reauth.manage': 'Managing users is a sensitive action. Confirm it is you to continue.',
-  'users.reauth.resetPassword': "Resetting someone's password needs you to confirm it is you.",
-  'users.reauth.resetTwoFactor':
-    "Resetting someone's two-factor authentication needs you to confirm it is you.",
+  'users.reauth.manage': "This changes someone else's account status or permissions.",
+  'users.reauth.resetPassword': 'After the reset they must sign in with the new password.',
+  'users.reauth.resetTwoFactor': 'The reset removes their current two-factor methods.',
   //#endif
 };
 //#endif

@@ -148,8 +148,8 @@
     "assign": "追加角色"
   },
   "reauth": {
-    "manage": "管理用户是敏感操作，需要先确认是你本人。",
-    "resetPassword": "重置他人的密码，需要先确认是你本人。",
-    "resetTwoFactor": "重置他人的两步验证，需要先确认是你本人。"
+    "manage": "这会改变他人的账号状态或权限。",
+    "resetPassword": "重置后对方需要用新密码登录。",
+    "resetTwoFactor": "重置会移除对方现有的两步验证方式。"
   }
 }
