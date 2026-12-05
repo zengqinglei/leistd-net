@@ -25,6 +25,6 @@
 
 ## 4. 验证
 
-- `identity-workspace`：status-badge 两个 spec 文件 7 条用例通过，ESLint 与 Prettier 通过。
+- `identity-workspace`：status-badge 两个 spec 文件 7 条用例通过；首轮 CI 暴露 6 个消费方 spec（操作记录表、分布式事件表、Webhook 投递与订阅表、用户表）仍读 `aria-describedby`，改为断言可访问名称后前端全量 198 个文件 2329 条通过，lint 通过。
 - 新用例在旧写法下会失败（旧写法的可访问名称只有标签，不含原因）。
 - 读取成本 `fullstack-crud` 70691，上限 70700。
