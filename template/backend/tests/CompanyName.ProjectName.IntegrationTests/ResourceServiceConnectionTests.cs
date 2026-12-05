@@ -7,7 +7,6 @@ using System.Text.Json;
 using CompanyName.ProjectName.Application.Permissions.Provider;
 using CompanyName.ProjectName.Application.Settings.Errors;
 using CompanyName.ProjectName.Application.Settings.Provider;
-using CompanyName.ProjectName.Infrastructure.Users;
 using Leistd.Authorization.Constants;
 using Leistd.Authorization.Grants;
 using Leistd.Security.Errors;
