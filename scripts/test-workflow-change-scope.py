@@ -433,7 +433,8 @@ def check_quality_aggregation():
         for mode, path in [('internal', 'README.md'), ('generated', 'template/docs/standards/testing.md'),
                            ('package', 'framework/NuGet.md'), ('gate-document', 'template/docs/standards/frontend-spartan.md'),
                            ('frontend', 'template/frontend/src/app/app.ts'), ('representative', '.github/workflows/ci.yml'),
-                           ('release', 'README.md')]:
+                           ('release', 'README.md'), ('release-grade', 'template/frontend/src/app/app.ts'),
+                           ('release-grade-documentation', 'README.md')]:
             git(repo, 'reset', '--hard', base)
             git(repo, 'clean', '-fd')
             append_input(repo, path)
@@ -441,6 +442,14 @@ def check_quality_aggregation():
             if mode == 'release':
                 plan = planner.create_plan('full', base, 'workflow_dispatch', git(repo, 'rev-parse', 'HEAD'), release_channel='beta')
                 assert plan['ReleaseRequired'] and plan['ContainerSmoke'] and all(plan['Jobs'].values()), plan
+            elif mode.startswith('release-grade'):
+                # A ready PR into develop: code carries the release responsibilities, documentation stays documentation.
+                plan = planner.create_plan('core', base, 'pull_request', '', release_grade=True)
+                if mode == 'release-grade':
+                    assert plan['Tier'] == 'full' and plan['ReleaseGrade'] and not plan['ReleaseRequired'], plan
+                    assert plan['ContainerSmoke'] and all(plan['Jobs'].values()) and plan['ScenarioSelection'] == 'all', plan
+                else:
+                    assert plan['Mode'] == 'documentation' and plan['Tier'] == 'core' and not plan['ReleaseGrade'], plan
             else:
                 plan = planner.create_plan('core', base, 'pull_request', '')
             candidate = plan['CandidateSha']
@@ -470,8 +479,9 @@ def check_quality_aggregation():
                 if invalid == plan: continue
                 state = json.loads(json.dumps(normal)); state['quality-plan']['outputs']['validation_plan'] = json.dumps(invalid)
                 check(state, False)
-            if mode == 'release':
-                # A publication plan may not mark PG/OIDC not applicable or drop container scope, even with consistent job states.
+            if mode in ('release', 'release-grade'):
+                # A publication or release-grade plan may not mark PG/OIDC not applicable or drop container scope,
+                # even with consistent job states.
                 for name, mutate in [('postgresql-e2e', lambda p: p['Jobs'].update({'postgresql-e2e': False})),
                                      ('oidc-e2e', lambda p: p['Jobs'].update({'oidc-e2e': False})),
                                      ('container', lambda p: (p.update(ContainerSmoke=False), [g.update(Containers=[]) for g in p['Slices']]))]:
@@ -704,15 +714,21 @@ def check_release_links():
                 assert code == 0, (channel, has_guide, 'notes', log)
                 body = parse_outputs(output)['content']
                 assert ('## 升级指南' in body) == has_guide and (guide_url in body) == has_guide, (channel, has_guide, body)
+                # stable reuses a develop push run (source candidate = head); beta reuses the merged PR run.
+                source = 'd' * 40 if channel == 'stable' else 'a' * 40
+                evidence = dict(QualityExecution='reuse', QualityValidated=True, ReleaseChannel=channel,
+                                QualityReuse=dict(Verified=True, RunId=41, Attempt=2, HeadSha='d' * 40, CandidateSha=source, Tree='e' * 40))
+                code, output, log = run_pwsh(repo, substitute(notes['run'], values), {'VALIDATION_PLAN': json.dumps(evidence)})
+                reused_body = parse_outputs(output)['content']
+                assert code == 0 and '/actions/runs/41/attempts/2' in reused_body and 'd' * 40 in reused_body and 'e' * 40 in reused_body, log
+                assert '本次依赖审计与最终产物验证另行执行' in reused_body
                 if channel == 'stable':
-                    evidence = dict(QualityExecution='reuse', QualityValidated=True,
-                                    QualityReuse=dict(Verified=True, RunId=41, Attempt=2, HeadSha='d' * 40, Tree='e' * 40))
-                    code, output, log = run_pwsh(repo, substitute(notes['run'], values), {'VALIDATION_PLAN': json.dumps(evidence)})
-                    reused_body = parse_outputs(output)['content']
-                    assert code == 0 and '/actions/runs/41/attempts/2' in reused_body and 'd' * 40 in reused_body and 'e' * 40 in reused_body, log
-                    assert '本次依赖审计与最终产物验证另行执行' in reused_body
-                    evidence['QualityReuse']['Verified'] = False
-                    code, _, _ = run_pwsh(repo, substitute(notes['run'], values), {'VALIDATION_PLAN': json.dumps(evidence)})
+                    assert f"develop `{'d' * 40}`" in reused_body and 'PR ' not in reused_body, reused_body
+                else:
+                    assert f"PR 测试合并 `{'a' * 40}`、PR head `{'d' * 40}`" in reused_body and 'develop `' not in reused_body, reused_body
+                for field, value in [('Verified', False), ('CandidateSha', '')]:
+                    invalid = json.loads(json.dumps(evidence)); invalid['QualityReuse'][field] = value
+                    code, _, _ = run_pwsh(repo, substitute(notes['run'], values), {'VALIDATION_PLAN': json.dumps(invalid)})
                     assert code != 0, 'Unverified evidence must not appear in release notes'
 
                 values['steps.links.outputs.packageReleaseNotes'] = outputs['packageReleaseNotes']
@@ -1105,8 +1121,8 @@ def check_template_release_notes():
                               '## 新功能', '', '### template', '', '- 模板新能力', '',
                               '## 修复', '', '### frontend', '', '- 前端修复', ''])
         assert body.startswith(expected) and '框架能力' not in body and '发布 v0.13.0' not in body and '升级说明' not in body, body
-        evidence = dict(QualityExecution='reuse', QualityValidated=True,
-                        QualityReuse=dict(Verified=True, RunId=41, Attempt=2, HeadSha='d' * 40, Tree='e' * 40))
+        evidence = dict(QualityExecution='reuse', QualityValidated=True, ReleaseChannel='stable',
+                        QualityReuse=dict(Verified=True, RunId=41, Attempt=2, HeadSha='d' * 40, CandidateSha='d' * 40, Tree='e' * 40))
         code, output, log = run_pwsh(repo, substitute(step['run'], values), {'VALIDATION_PLAN': json.dumps(evidence)})
         reused_body = parse_outputs(output)['content']
         assert code == 0 and reused_body.startswith(expected) and '/actions/runs/41/attempts/2' in reused_body, log
@@ -1604,6 +1620,14 @@ def check_reuse_plan_wiring():
     assert upload[0]['with'] == dict(name='quality-plan-${{ github.run_id }}-${{ github.run_attempt }}',
                                      path='.tmp/quality-plan.json', **{'if-no-files-found': 'error'})
     assert "'--output', '.tmp/quality-plan.json'" in scope_step('ci.yml', 'quality-plan', 'plan')
+    # Release grade: the default PR actions plus draft -> ready; only a ready same-repository PR into develop asks for it.
+    assert workflow[True]['pull_request'] == dict(branches=['main', 'develop'],
+                                                  types=['opened', 'synchronize', 'reopened', 'ready_for_review'])
+    planning = next(s for s in jobs['quality-plan']['steps'] if s.get('id') == 'plan')
+    assert planning['env']['RELEASE_GRADE'] == (
+        "${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && "
+        "github.event.pull_request.base.ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository }}")
+    assert "if os.environ['RELEASE_GRADE'] == 'true':\n    arguments += ['--release-grade', 'true']" in planning['run'], planning['run']
     for name in ('docs-sync', 'docs-sync-windows'):
         assert jobs[name]['needs'] == 'quality-plan'
         assert jobs[name]['if'] == "fromJSON(needs.quality-plan.outputs.validation_plan).QualityExecution != 'reuse'"
@@ -1740,6 +1764,13 @@ def check_reuse_release_predicates():
             pass
         else:
             raise AssertionError('JSON reads must be real and lazy, not substituted with false')
+    # A template-only develop push that reused a PR: no beta, but the template package is still validated.
+    template_only = {**base, 'ReleaseRequired': False, 'QualityExecution': 'reuse', 'QualityReuse': dict(Verified=True),
+                     'TemplateRelease': dict(Required=False, Changed=True)}
+    skipped_release = {'needs.candidate.outputs.needed': 'false', 'needs.release.result': 'skipped'}
+    assert allowed('template-release', template_only, skipped_release)
+    assert not allowed('release', template_only, skipped_release) and not allowed('release', template_only)
+    assert not allowed('template-release', {**template_only, 'QualityReuse': dict(Verified=False)}, skipped_release)
     assert not allowed('release', base, {'needs.candidate.outputs.needed': 'false'})
     assert not allowed('release', {**base, 'ReleaseRequired': False})
     assert not allowed('template-release', base, {'needs.release.result': 'failure'})

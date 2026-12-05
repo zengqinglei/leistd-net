@@ -65,6 +65,7 @@ def main():
         prove_dependency_audit_inputs(planner)
         prove_release_reuse(planner, repo, base, out, run)
         prove_pr_documentation(planner, repo, base, out, run)
+        prove_pr_reuse(planner, repo, base, out, run)
         core = {name for name, info in scenarios.items() if 'core' in info['Slices']}
         front = 'template/frontend/src/app/core/services/notification-service.ts'
         back = 'template/backend/src/CompanyName.ProjectName.Api/Controllers/AuthController.cs'
@@ -303,7 +304,7 @@ def prove_release_reuse(planner, repo, base, out, run):
     with mock.patch.dict(os.environ, env), mock.patch.object(planner, 'actions_get', side_effect=api), \
             mock.patch.object(planner, 'actions_quality_plan', side_effect=lambda artifact: clone(state['plan'])):
         witness, reason = planner.verified_release_quality(head)
-        assert witness == dict(Verified=True, RunId=41, Attempt=2, HeadSha=source, Tree=tree, PlanArtifactId=73), reason
+        assert witness == dict(Verified=True, RunId=41, Attempt=2, HeadSha=source, CandidateSha=source, Tree=tree, PlanArtifactId=73), reason
         plan = planner.create_plan('full', base, 'push', head, release_channel='stable')
         assert plan['QualityExecution'] == 'reuse' and plan['QualityReuse'] == witness and not plan['QualityValidated'], plan
         assert plan['CandidateSha'] == head and plan['ReleaseRequired'] and plan['TemplateRelease']['Required'] and plan['DependencyAudit']
@@ -393,7 +394,8 @@ def prove_release_reuse(planner, repo, base, out, run):
     for job in states:
         invalid = clone(states); invalid[job]['result'] = 'failure' if job in ('quality-plan', 'dependency-audit') else 'success'
         summary_check('reuse-summary-reject-' + job, invalid, False)
-    for field, value in [('Verified', False), ('HeadSha', head), ('Tree', 'f' * 40), ('Attempt', 0), ('PlanArtifactId', 0)]:
+    for field, value in [('Verified', False), ('HeadSha', head), ('CandidateSha', head), ('Tree', 'f' * 40), ('Attempt', 0),
+                         ('PlanArtifactId', 0)]:
         invalid = clone(states); changed = clone(plan); changed['QualityReuse'][field] = value
         invalid['quality-plan']['outputs']['validation_plan'] = json.dumps(changed)
         summary_check('reuse-summary-witness-' + field, invalid, False)
@@ -433,6 +435,8 @@ def prove_pr_documentation(planner, repo, base, out, run):
     event(source_head, action='opened')
     with mock.patch.dict(os.environ, env):
         source = planner.create_plan('core', base, 'pull_request', '')
+        graded_source = planner.create_plan('core', base, 'pull_request', '', release_grade=True)
+    assert graded_source['Tier'] == 'full' and graded_source['ReleaseGrade'] and source['ReleaseGrade'] is False
     assert source['PullRequest']['CandidateSha'] == source_merge and source['PrDocumentation']['Verified'] is False
     head = commit(source_head, 'docs/increment.md', 'Documentation increment\n')
     candidate = merge(head)
@@ -462,6 +466,16 @@ def prove_pr_documentation(planner, repo, base, out, run):
         # GitHub may omit run-to-PR relationships; the immutable candidate plan still binds the source PR.
         state['runs'][0]['pull_requests'] = []; state['current']['pull_requests'] = []
         assert planner.create_plan('core', base, 'pull_request', '')['PrDocumentation']['Verified']
+        state = clone(original)
+        # A release-grade preceding head: a ready PR's docs-only synchronize inherits it, and the result is not release grade.
+        state['source'] = clone(graded_source)
+        graded = planner.create_plan('core', base, 'pull_request', '', release_grade=True)
+        assert graded['PrDocumentation']['Verified'] and graded['Mode'] == 'documentation' and graded['Tier'] == 'core', graded['Reason']
+        assert graded['ReleaseGrade'] is False and not graded['ContainerSmoke'] and not any(graded['Jobs'].values()), graded
+        state['source']['ReleaseGrade'] = False
+        fallback = planner.create_plan('core', base, 'pull_request', '', release_grade=True)
+        assert not fallback['PrDocumentation']['Verified'] and fallback['ReleaseGrade'] and fallback['Tier'] == 'full', fallback['Reason']
+        records.append('full-source-without-release-grade')
         state = clone(original)
         def reject(label, mutate):
             nonlocal state
@@ -581,6 +595,245 @@ def prove_pr_documentation(planner, repo, base, out, run):
     (out / 'pr-documentation-fixtures.json').write_text(json.dumps(records, indent=2))
     git('checkout', '--detach', '-q', base)
     print(f'PASS PR documentation increments: same base, generated/package scope, two-edge chain, {len(records)} fallbacks and real aggregation', flush=True)
+
+
+def prove_pr_reuse(planner, repo, base, out, run):
+    """Release-grade PR plans, the develop push reusing the merged PR attempt, its fallbacks and both summary sources."""
+    import yaml
+    clone = lambda value: json.loads(json.dumps(value))
+    def git(*args):
+        return subprocess.check_output(['git', *args], cwd=repo, text=True, stderr=subprocess.PIPE).strip()
+    def commit(parent, path, content):
+        git('checkout', '--detach', '-q', parent)
+        target = repo / path; target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text((target.read_text() if target.exists() else '') + content)
+        git('add', path); git('commit', '-qm', 'fixture input')
+        return git('rev-parse', 'HEAD')
+    # The PR head misses a develop documentation commit, so its tested merge (and the develop merge) differ in tree from the head.
+    git('tag', 'v0.13.0-beta.10', base)
+    target_base = commit(base, 'docs/develop-update.md', 'Develop update\n')
+    pr_head = commit(base, 'template/frontend/src/app/core/services/notification-service.ts', '\n// release-grade fixture\n')
+    docs_head = commit(base, 'docs/release-grade.md', 'Release-grade documentation\n')
+    git('checkout', '--detach', '-q', target_base)
+    git('merge', '--no-ff', '-q', '-m', 'PR test merge', pr_head)
+    pr_merge = git('rev-parse', 'HEAD')
+    tree = git('rev-parse', 'HEAD^{tree}')
+    assert git('rev-parse', pr_head + '^{tree}') != tree
+    other_tree = commit(pr_merge, 'README.md', '\nOther merge tree\n')
+    other_merge = git('commit-tree', other_tree + '^{tree}', '-p', target_base, '-p', pr_head, '-m', 'other test merge')
+    other_workflow = commit(pr_merge, '.github/workflows/ci.yml', '\n# other workflow\n')
+    head = git('commit-tree', tree, '-p', target_base, '-p', pr_head, '-m', 'Merge pull request #23')
+    repository = 'fixture/repo'
+    event_path = out / 'pr-reuse-event.json'
+    event_path.write_text(json.dumps(dict(action='ready_for_review', before='', pull_request=dict(
+        number=23, draft=False, head=dict(sha=pr_head, repo=dict(full_name=repository)),
+        base=dict(sha=target_base, ref='develop', repo=dict(full_name=repository))))))
+    validator = out / 'pr-reuse-validate.ps1'
+    validator.write_text("$ErrorActionPreference = 'Stop'\n. ./scripts/template-matrix-scenarios.ps1\n. ./scripts/quality-validation-plan.ps1\n"
+                         "$tier = (Get-Content $args[0] -Raw | ConvertFrom-Json).Tier\n$null = Read-QualityValidationPlan $args[0] $tier\n")
+    def validate(label, value, error=''):
+        path = out / (label + '.json'); path.write_text(json.dumps(value))
+        result = subprocess.run(['pwsh', '-NoProfile', '-File', str(validator), str(path)], cwd=repo,
+                                capture_output=True, text=True, encoding='utf-8', errors='replace')
+        assert (result.returncode == 0) == (not error) and error in result.stderr, (label, result.stdout + result.stderr)
+    # R3: a ready PR into develop carries every release responsibility; a draft keeps core; documentation rules come first.
+    git('checkout', '--detach', '-q', pr_merge)
+    with mock.patch.dict(os.environ, dict(GITHUB_EVENT_PATH=str(event_path), GITHUB_REPOSITORY=repository, GITHUB_WORKFLOW_SHA=pr_merge)):
+        draft = planner.create_plan('core', target_base, 'pull_request', '')
+        source_plan = planner.create_plan('core', target_base, 'pull_request', '', release_grade=True)
+    assert draft['Tier'] == 'core' and draft['Mode'] == 'frontend' and draft['ReleaseGrade'] is False, draft['Reason']
+    assert source_plan['Tier'] == 'full' and source_plan['Mode'] == 'full' and source_plan['ReleaseGrade'] is True, source_plan['Reason']
+    assert source_plan['Event'] == 'pull_request' and source_plan['ReleaseChannel'] == '' and not source_plan['ReleaseRequired']
+    assert all(source_plan['Jobs'].values()) and source_plan['ContainerSmoke'] and source_plan['ScenarioSelection'] == 'all'
+    assert source_plan['FrameworkTestSelection'] == 'all' and source_plan['ConsumerProjects'] is None
+    assert source_plan['CandidateSha'] == source_plan['PullRequest']['CandidateSha'] == source_plan['WorkflowSha'] == pr_merge
+    assert all(group['Containers'] == [name for name in group['Scenarios'] if name in planner.coverage.load_scenarios()[name]['Containers']]
+               for group in source_plan['Slices'])
+    planner.full_quality_source(source_plan, pr_merge, True)
+    for tier, event, candidate, channel in [('full', 'pull_request', '', ''), ('core', 'push', pr_merge, 'beta'),
+                                            ('core', 'pull_request', pr_merge, '')]:
+        try:
+            planner.create_plan(tier, target_base, event, candidate, release_channel=channel, release_grade=True)
+        except ValueError as error:
+            assert 'Release grade applies only to a direct PR' in str(error)
+        else:
+            raise AssertionError('Release grade outside a direct PR must fail explicitly')
+    validate('release-grade-valid', source_plan)
+    validate('release-grade-draft-valid', draft)
+    for label, mutate, error in [
+            ('container', lambda p: (p.update(ContainerSmoke=False), [g.update(Containers=[]) for g in p['Slices']]), 'Publication requires full'),
+            ('job-oidc', lambda p: p['Jobs'].update({'oidc-e2e': False}), 'Publication requires full'),
+            ('job-postgresql', lambda p: p['Jobs'].update({'postgresql-e2e': False}), 'Publication requires full'),
+            ('channel', lambda p: p.update(ReleaseChannel='beta'), 'Invalid release-grade PR plan'),
+            ('reuse', lambda p: p.update(Event='push'), 'Invalid release-grade PR plan'),
+            ('field', lambda p: p.pop('ReleaseGrade'), 'Invalid quality plan')]:
+        invalid = clone(source_plan); mutate(invalid)
+        validate('release-grade-reject-' + label, invalid, error)
+    git('checkout', '--detach', '-q', docs_head)
+    documentation = planner.create_plan('core', base, 'pull_request', '', release_grade=True)
+    assert documentation['Mode'] == 'documentation' and documentation['Tier'] == 'core' and documentation['ReleaseGrade'] is False
+    print('PASS release-grade PR plan: ready code PR full, draft core, documentation first, validator counterexamples', flush=True)
+    # R4/R5: the develop push of the same tree freezes the PR attempt; the bare PR job names must match the workflow.
+    git('checkout', '--detach', '-q', head)
+    workflow = yaml.safe_load((repo / '.github/workflows/ci.yml').read_text())
+    assert 'ready_for_review' in workflow[True]['pull_request']['types']
+    names = set()
+    for key in ['quality-plan', 'docs-sync', 'docs-sync-windows', *source_plan['Jobs'], 'template-matrix']:
+        label = workflow['jobs'][key]['name']
+        if key == 'template-generation':
+            names.update(label.replace('${{ matrix.shard }}', shard) for shard in workflow['jobs'][key]['strategy']['matrix']['shard'])
+        elif key == 'template-slices':
+            names.update(label.replace('${{ matrix.slice.title }}', group['title']) for group in source_plan['Slices'])
+        else: names.add(label)
+    assert names == planner.quality_job_names(source_plan, ''), 'PR job names must match the real workflow'
+    assert {'quality / ' + name for name in names} == planner.quality_job_names(source_plan)
+    owner = dict(id=17, full_name=repository)
+    source_run = dict(id=51, run_attempt=1, head_sha=pr_head, head_branch='feature', event='pull_request',
+                      path='.github/workflows/ci.yml', status='completed', conclusion='success',
+                      repository=owner, head_repository=owner, pull_requests=[])
+    good = dict(runs=[source_run], current=clone(source_run), plan=source_plan,
+                jobs=[dict(name=name, status='completed', conclusion='success') for name in sorted(names)],
+                artifacts=[dict(id=83, name='quality-plan-51-1', expired=False,
+                                workflow_run=dict(id=51, repository_id=17, head_repository_id=17, head_sha=pr_head, head_branch='feature'))])
+    state = clone(good)
+    def api(endpoint):
+        if endpoint.startswith('workflows/ci.yml/runs?'):
+            assert 'head_sha=' + pr_head in endpoint and 'event=pull_request' in endpoint and 'branch=' not in endpoint
+            key, items = 'workflow_runs', state['runs']
+        elif endpoint.startswith('workflows/release.yml/runs?'):
+            key, items = 'workflow_runs', []  # the non-publication push has no verified documentation baseline
+        elif endpoint == 'runs/51/attempts/1/jobs?per_page=100': key, items = 'jobs', state['jobs']
+        elif endpoint == 'runs/51/artifacts?per_page=100': key, items = 'artifacts', state['artifacts']
+        elif endpoint == 'runs/51': return state['current']
+        else: raise AssertionError('Unexpected API request: ' + endpoint)
+        return dict(total_count=len(items), **{key: items})
+    records = []
+    env = dict(GITHUB_REPOSITORY=repository, GITHUB_REF_NAME='develop', GH_TOKEN='fixture-token')
+    with mock.patch.dict(os.environ, env), mock.patch.object(planner, 'actions_get', side_effect=api), \
+            mock.patch.object(planner, 'actions_quality_plan', side_effect=lambda artifact: clone(state['plan'])):
+        witness, reason = planner.verified_pr_quality(head)
+        assert witness == dict(Verified=True, RunId=51, Attempt=1, HeadSha=pr_head, CandidateSha=pr_merge, Tree=tree,
+                               PlanArtifactId=83), reason
+        # A template-only develop push needs no beta, yet it reuses, audits live and validates the template package.
+        plan = planner.create_plan('full', target_base, 'push', head, release_channel='beta')
+        assert plan['QualityExecution'] == 'reuse' and plan['QualityReuse'] == witness and not plan['QualityValidated'], plan['Reason']
+        assert not plan['ReleaseRequired'] and plan['TemplateRelease']['Changed'] and not plan['TemplateRelease']['Required'], plan
+        assert plan['DependencyAudit'] and not planner.dependency_audit('beta', 'push', plan['ChangedPaths']), 'Reuse forces the live audit'
+        assert plan['Mode'] == 'full' and all(plan['Jobs'].values()) and plan['ContainerSmoke'] and plan['ReleaseGrade'] is False
+        def reject(label, mutate):
+            nonlocal state
+            state = clone(good); mutate(state)
+            evidence, why = planner.verified_pr_quality(head)
+            assert evidence == planner.no_quality_reuse() and why.startswith('Full: PR quality reuse unavailable'), (label, why, evidence)
+            records.append(dict(case=label, reason=why))
+        for field, value in [('status', 'in_progress'), ('conclusion', 'failure'), ('conclusion', 'cancelled'), ('event', 'push'),
+                             ('path', '.github/workflows/release.yml'), ('head_sha', 'f' * 40),
+                             ('head_repository', dict(id=99, full_name='fork/repo')), ('repository', dict(id=99, full_name='other/repo'))]:
+            reject('run-' + field + '-' + str(value), lambda s, f=field, v=value: s['runs'][0].update({f: v}))
+        reject('older-green-newer-failed', lambda s: s['runs'].append(dict(s['runs'][0], id=52, conclusion='failure')))
+        reject('no-runs', lambda s: s.update(runs=[]))
+        reject('attempt-changed', lambda s: s['current'].update(run_attempt=2))
+        reject('draft-core-source', lambda s: s.update(plan=clone(draft)))
+        for field, value in [('ReleaseGrade', False), ('Event', 'push'), ('ReleaseChannel', 'beta'), ('Tier', 'core'),
+                             ('ContainerSmoke', False), ('ScenarioSelection', 'representative'), ('QualityExecution', 'reuse'),
+                             ('FrameworkTestSelection', 'affected'), ('ConsumerProjects', [])]:
+            reject('plan-' + field, lambda s, f=field, v=value: s['plan'].update({f: v}))
+        reject('plan-job-oidc-e2e', lambda s: s['plan']['Jobs'].update({'oidc-e2e': False}))
+        reject('candidate-not-github-sha', lambda s: s['plan'].update(CandidateSha=other_merge))
+        reject('candidate-wrong-head', lambda s: s['plan']['PullRequest'].update(HeadSha=target_base))
+        reject('candidate-wrong-parents', lambda s: s['plan']['PullRequest'].update(BaseSha=base))
+        reject('candidate-other-repository', lambda s: s['plan']['PullRequest'].update(Repository='fork/repo'))
+        reject('tree-differs', lambda s: (s['plan'].update(CandidateSha=other_merge, WorkflowSha=other_merge),
+                                          s['plan']['PullRequest'].update(CandidateSha=other_merge)))
+        reject('workflow-differs', lambda s: s['plan'].update(WorkflowSha=other_workflow))
+        reject('workflow-missing', lambda s: s['plan'].update(WorkflowSha=''))
+        for name in ('模板全场景矩阵', '模板 OIDC 跨服务端到端', '模板有效形态生成 · control'):
+            reject('missing-job-' + name, lambda s, n=name: s.update(jobs=[j for j in s['jobs'] if j['name'] != n]))
+        for conclusion in ['failure', 'cancelled', 'skipped']:
+            reject('job-' + conclusion, lambda s, v=conclusion: s['jobs'][0].update(conclusion=v))
+        reject('artifact-missing', lambda s: s.update(artifacts=[]))
+        reject('artifact-expired', lambda s: s['artifacts'][0].update(expired=True))
+        reject('artifact-old-attempt', lambda s: s['artifacts'][0].update(name='quality-plan-51-0'))
+        reject('artifact-fork-owner', lambda s: s['artifacts'][0]['workflow_run'].update(head_repository_id=99))
+        state = clone(good)
+        assert 'two-parent' in planner.verified_pr_quality(pr_head)[1]
+        records.append(dict(case='single-parent', reason='two-parent'))
+        state['plan']['ContainerSmoke'] = False
+        fallback = planner.create_plan('full', target_base, 'push', head, release_channel='beta')
+        assert fallback['QualityExecution'] == 'current' and fallback['QualityReuse'] == planner.no_quality_reuse()
+        assert all(fallback['Jobs'].values()) and fallback['ContainerSmoke'] and not fallback['DependencyAudit'], fallback
+        assert fallback['Reason'].startswith('Full: PR quality reuse unavailable') and 'ContainerSmoke' in fallback['Reason']
+        state = clone(good)
+        # Only the develop push reuses a PR; other branches, events and publication channels keep their own rules.
+        with mock.patch.object(planner, 'verified_pr_quality', side_effect=AssertionError('Unexpected PR reuse query')):
+            for event, channel, branch in [('push', 'beta', 'main'), ('workflow_dispatch', 'beta', 'develop'), ('push', '', 'develop')]:
+                with mock.patch.dict(os.environ, dict(GITHUB_REF_NAME=branch)):
+                    assert planner.create_plan('full', target_base, event, head, release_channel=channel)['QualityExecution'] == 'current'
+    with mock.patch.dict(os.environ, env), mock.patch.object(planner, 'actions_get', side_effect=OSError('unavailable')):
+        evidence, why = planner.verified_pr_quality(head)
+        assert not evidence['Verified'] and why == 'Full: PR quality reuse unavailable (OSError)', why
+    (out / 'pr-reuse-fixtures.json').write_text(json.dumps(records, ensure_ascii=False, indent=2))
+    print(f'PASS PR same-tree reuse: {len(records)} source counterexamples and full fallback', flush=True)
+    # Execute the actual summary with the beta witness: reused jobs skipped, the live audit required, the witness frozen.
+    summary = next(s['run'] for s in workflow['jobs']['template-matrix']['steps'] if s.get('id') == 'quality')
+    complete = next(s['run'] for s in workflow['jobs']['template-matrix']['steps'] if s.get('id') == 'complete')
+    states = {name: dict(result='skipped', outputs={}) for name in workflow['jobs']['template-matrix']['needs']}
+    states['quality-plan'] = dict(result='success', outputs=dict(validation_plan=json.dumps(plan)))
+    states['dependency-audit']['result'] = 'success'
+    script = out / 'pr-reuse-summary.ps1'; script.write_text(summary)
+    output = out / 'pr-reuse-summary-output.txt'
+    def summary_check(label, jobs, success):
+        output.unlink(missing_ok=True)
+        with mock.patch.dict(os.environ, dict(NEEDS_JSON=json.dumps(jobs), CANDIDATE_SHA=head, PLAN_SCOPE='full', GITHUB_OUTPUT=str(output))):
+            run(label, ['pwsh', '-NoProfile', '-File', str(script)], repo, success)
+        if success: assert output.read_text().splitlines() == ['dynamic=false', 'framework_tests=false', 'tier=full']
+    summary_check('pr-reuse-summary-valid', states, True)
+    for job in states:
+        invalid = clone(states); invalid[job]['result'] = 'failure' if job in ('quality-plan', 'dependency-audit') else 'success'
+        summary_check('pr-reuse-summary-reject-' + job, invalid, False)
+    # The beta audit: skipped or switched off is rejected, like a failure.
+    invalid = clone(states); invalid['dependency-audit']['result'] = 'skipped'
+    summary_check('pr-reuse-summary-audit-skipped', invalid, False)
+    invalid = clone(states); changed = clone(plan); changed['DependencyAudit'] = False
+    invalid['quality-plan']['outputs']['validation_plan'] = json.dumps(changed); invalid['dependency-audit']['result'] = 'skipped'
+    summary_check('pr-reuse-summary-audit-off', invalid, False)
+    for field, value in [('Verified', False), ('HeadSha', target_base), ('CandidateSha', pr_head), ('CandidateSha', other_merge),
+                         ('Tree', 'f' * 40), ('RunId', 0)]:
+        invalid = clone(states); changed = clone(plan); changed['QualityReuse'][field] = value
+        invalid['quality-plan']['outputs']['validation_plan'] = json.dumps(changed)
+        summary_check('pr-reuse-summary-witness-' + field + '-' + str(value)[:7], invalid, False)
+    for field, value in [('ReleaseChannel', ''), ('Event', 'pull_request'), ('ReleaseGrade', True)]:
+        invalid = clone(states); changed = clone(plan); changed[field] = value
+        invalid['quality-plan']['outputs']['validation_plan'] = json.dumps(changed)
+        summary_check('pr-reuse-summary-plan-' + field, invalid, False)
+    script.write_text(complete)
+    with mock.patch.dict(os.environ, dict(VALIDATION_PLAN=json.dumps(plan), GITHUB_OUTPUT=str(output))):
+        output.unlink(missing_ok=True); run('pr-reuse-summary-output', ['pwsh', '-NoProfile', '-File', str(script)], repo)
+        final = json.loads(output.read_text().removeprefix('validation_plan='))
+        assert final['QualityValidated'] is True and final['QualityReuse'] == plan['QualityReuse']
+    # R6: main never inherits a PR through develop; a reused develop attempt is not current evidence.
+    stable = git('commit-tree', tree, '-p', base, '-p', head, '-m', 'Merge develop into main')
+    git('checkout', '--detach', '-q', stable)
+    develop_run = dict(id=61, run_attempt=1, head_sha=head, head_branch='develop', event='push', path='.github/workflows/release.yml',
+                       status='completed', conclusion='success', repository=owner, head_repository=owner)
+    develop_jobs = [dict(name=name, status='completed', conclusion='success') for name in planner.quality_job_names(plan)]
+    develop_artifacts = [dict(id=93, name='quality-plan-61-1', expired=False,
+                              workflow_run=dict(id=61, repository_id=17, head_repository_id=17, head_sha=head, head_branch='develop'))]
+    def develop_api(endpoint):
+        if endpoint.startswith('workflows/release.yml/runs?'): return dict(total_count=1, workflow_runs=[develop_run])
+        if endpoint == 'runs/61/attempts/1/jobs?per_page=100': return dict(total_count=len(develop_jobs), jobs=develop_jobs)
+        if endpoint == 'runs/61/artifacts?per_page=100': return dict(total_count=1, artifacts=develop_artifacts)
+        if endpoint == 'runs/61': return develop_run
+        raise AssertionError('Unexpected API request: ' + endpoint)
+    with mock.patch.dict(os.environ, dict(env, GITHUB_REF_NAME='main')), mock.patch.object(planner, 'actions_get', side_effect=develop_api), \
+            mock.patch.object(planner, 'actions_quality_plan', side_effect=lambda artifact: clone(plan)):
+        evidence, why = planner.verified_release_quality(stable)
+        assert not evidence['Verified'] and 'QualityExecution' in why, why
+        main_plan = planner.create_plan('full', base, 'push', stable, release_channel='stable')
+        assert main_plan['QualityExecution'] == 'current' and all(main_plan['Jobs'].values()) and main_plan['DependencyAudit'], main_plan['Reason']
+    git('tag', '-d', 'v0.13.0-beta.10')
+    git('checkout', '--detach', '-q', base)
+    print('PASS PR reuse summary: beta witness, live audit rejection, stable falls back to full after a reused develop', flush=True)
 
 
 def prove_dependency_audit_inputs(planner):

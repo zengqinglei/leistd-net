@@ -11,7 +11,7 @@
 文档与代码使用[计划器](../../scripts/plan-quality-checks.py)的唯一输入分类，读取完整 base→候选差异；删除和跨边界移动计入两端。
 
 - 未知路径、空差异、force push、无法确认依赖或基准时，直接 PR 跑[代表场景冒烟](../template/quality-assurance.md#pr-增量保证)，其他触发方式完整验证。
-- 直接 PR 可按责任缩小；手动、定时和实际发布候选保留完整责任；stable 同树复用按下述规则承接代码证据。
+- 草稿与 fork PR 可按责任缩小；非草稿、目标为 develop 的同仓库 PR 执行放行级计划；手动、定时和实际发布候选保留完整责任；develop 与 stable 的同树复用按下述规则承接代码证据。
 
 | 文档输入 | 必过责任 |
 | --- | --- |
@@ -30,7 +30,7 @@
 
 ### 同一 PR 的文档增量
 
-直接 PR 的 `synchronize` 可承接前一 head 已成功的责任，合并候选验证方式保持不变。`PullRequest` 分别记录 Number、Repository、HeadSha、BaseSha、CandidateSha；`PrDocumentation` 冻结来源链。
+直接 PR 的 `synchronize` 可承接前一 head 已成功的责任（来源是 core 或放行级计划均可），合并候选验证方式保持不变；承接产生的计划不带 `ReleaseGrade`，不能作为 develop 复用的来源，合入后 develop 当场执行 full。`PullRequest` 分别记录 Number、Repository、HeadSha、BaseSha、CandidateSha；`PrDocumentation` 冻结来源链。
 
 - 先确认 `before` 是当前分支 head 的祖先，分支增量全部属于已有 `internal`、`generated-doc`、`package-doc` 分类。
 - 使用工作流自带 token 的 `actions: read` 查询同仓库、同 PR、同 `ci.yml` 对 `before` 的最新运行与最新 attempt；计划作业、必过汇总及运行均须成功。固定该 attempt 的计划构件，并核对其归属、head/base/合并候选与实际 Git 父提交。
@@ -79,7 +79,7 @@ candidate 与 CI 分别查询 Actions API；失败、取消、进行中、缺失
 
 模板场景的档位、执行组与 full 分组依据见[模板矩阵](../template/quality-assurance.md#模板矩阵)。
 
-PR 墙钟中位 ≤ 510 秒、各路径总交付成本中位低于基线的目标，按[成本观测](#成本观测)在切换后观测判定，不能以功能验收或单次耗时认定达标。
+草稿 PR 墙钟中位 ≤ 510 秒、放行级 PR 墙钟中位 ≤ 25 分钟、应发布 beta 的合入从 PR 首次运行到 beta 发布完成的墙钟中位低于基线、每次合入总交付成本中位不高于基线 1.2 倍的目标，按[成本观测](#成本观测)在切换后观测判定，不能以功能验收或单次耗时认定达标。
 
 `quality-plan` 独立 checkout 固定候选与完整历史，输出 Version 4 的输入分类、Jobs、档位/模式、场景/容器及两份基线；被 `release.yml` 复用时以调用方传入的同一候选与基线计算，放行只认汇总输出的计划。framework-pack 按责任只打包一次，不可变 artifact 供消费者下载；不适用时连 SDK 安装一起跳过。每个作业直接检查计划中的自身责任，汇总始终运行。规划作业的新增 runner 时间计入净成本。
 
@@ -93,15 +93,27 @@ PR 墙钟中位 ≤ 510 秒、各路径总交付成本中位低于基线的目�
 
 前端依赖审计依赖实时漏洞库，stable 每次仍执行且须成功；最终 Framework/模板包的打包、隔离消费、来源证明、nuget.org 还原与升级闸门也保持现场执行，不复用包产物。两种 Release 正文均记录复用来源。beta、PR 与手动 stable 的验证责任不变；develop push 与最高正式版同树的例外见[同内容判据](#develop-与正式版内容相同)。
 
+### develop 发版复用 PR 同树证据
+
+develop push 的 beta 候选可复用合入它的 PR 在放行级计划下的当场执行，条件全部成立才命中：
+
+- 候选是两父合并提交，第二父等于来源 PR 的 head；来源是同仓库、目标 develop、`pull_request` 事件的 `ci.yml` 运行，取该 head 的最新运行与最新 attempt（关闭重开取更新的运行；部分重跑缺本 attempt 的计划或完整作业即回退）。
+- 来源计划 `ReleaseGrade=true`，责任逐项等于[放行责任](#放行责任)；来源 `CandidateSha` 是该运行的测试合并提交，父提交为 `[PR.BaseSha, PR.HeadSha]`，从固定 SHA 读取的树等于候选树；来源实际执行的 `ci.yml`（计划记录的 workflow 版本，按文件内容比较）与候选树中的版本一致。
+- 逐项作业（直接 PR 的作业名没有 `quality / ` 前缀）与汇总成功；远端核验只在计划作业做一次并冻结见证，汇总只核对见证与本次状态。
+
+命中时 `QualityExecution=reuse`，`QualityReuse` 另存来源测试合并 SHA 并按其树验收，`HeadSha` 绑定候选第二父；依赖审计强制执行且须成功，最终 Framework/模板包打包、隔离消费、来源证明与发布按产物适用条件现场执行，Release 正文写明来源 PR。任一条件不成立都带原因回退当场 full；squash 或 rebase 合入得不到两父关系，同样回退。
+
+stable 的复用来源仍只接受 develop 当场执行的运行：develop 已复用 PR 时，main 同树发布当场执行 full，其成本按成本观测单列。
+
 ### 成本观测
 
-成本只读 GitHub API、按"每次合入"重建：PR 的全部 ci.yml 运行与每个 attempt，加合并提交上 release.yml 的 push 运行，逐项列出 run ID 与 attempt。总交付成本是全部作业运行时长之和，纯质量成本只算质量作业；按完整、前端、后端、框架、文档路径分别统计，失败、取消和重跑都计入。每类至少 5 次合入才给中位结论，样本不足时不宣称达标。切换后观测 7 天，与切换前的结果比较：PR 墙钟中位 ≤ 510 秒，且各路径总交付成本中位低于基线。
+成本只读 GitHub API、按"每次合入"重建：PR 的全部 ci.yml 运行与每个 attempt，加合并提交上 release.yml 的 push 运行，逐项列出 run ID 与 attempt。总交付成本是全部作业运行时长之和，纯质量成本只算质量作业；按完整、前端、后端、框架、文档路径分别统计，失败、取消和重跑都计入。每类至少 5 次合入才给中位结论，样本不足时不宣称达标。切换后观测 7 天，与切换前按同一规则取样比较：草稿 PR 墙钟中位 ≤ 510 秒；放行级 PR 墙钟中位 ≤ 25 分钟；应发布 beta 的合入，从 PR 首次运行到 beta 发布完成的墙钟中位低于基线（应发布未完成的运行单列，无需发布 beta 的合入只计成本）；每次合入的总交付成本中位不高于基线 1.2 倍（放行级预跑把成本前移到 PR）。同时报告复用命中率与排队时间；窗口内 stable 同树全量的 runner 时长计入当期并单列。
 
 ## 同候选输入计划
 
 选择与发布输入分类唯一实现为 `scripts/plan-quality-checks.py`。
 
-- 直接 PR 的计划一律是 `core` 档：完整 base→候选差异非空且全部输入都已建模时按选择器收窄（`ScenarioSelection=selector`），否则是代表场景冒烟（`representative`）；文档责任另取并集。
+- 草稿与 fork PR 的计划是 `core` 档（非草稿、目标为 develop 的同仓库 PR 先按文档规则判定，其余是放行级计划，见[develop 发版复用 PR 同树证据](#develop-发版复用-pr-同树证据)）：完整 base→候选差异非空且全部输入都已建模时按选择器收窄（`ScenarioSelection=selector`），否则是代表场景冒烟（`representative`）；文档责任另取并集。
 - 其他触发方式的计划都是 `full`（`all`），没有场景的文档计划记为 `none`。
 - 场景的选择规则见[PR 增量保证](../template/quality-assurance.md#pr-增量保证)。
 
@@ -171,7 +183,7 @@ Framework 依赖闭包只裁剪各自含单一 PackageReference 的空 restore/b
 
 ## 放行责任
 
-放行候选（develop beta、main 正式版与手动发布，即计划 `ReleaseRequired=true`）在发布前必须证明下表每一项；本表是放行责任的唯一出处，其他文档只链接这里。计划器对放行候选无条件设置 `ContainerSmoke=true`，不论输入分类；计划验证拒绝放行计划中任何作业不适用（含 PostgreSQL 与 OIDC）或缺少容器责任。汇总 `template-matrix` 逐项核对，任一项缺失、失败、取消或计数为 0 都以非零退出。同树复用按[上述规则](#正式发布复用同树质量证据)承接这些代码责任，本次实时依赖审计仍须成功：
+放行候选（develop beta、main 正式版与手动发布，即计划 `ReleaseRequired=true`）在发布前必须证明下表每一项，放行级 PR 计划（`ReleaseGrade=true`）同样逐项证明；本表是放行责任的唯一出处，其他文档只链接这里。计划器对放行候选无条件设置 `ContainerSmoke=true`，不论输入分类；计划验证拒绝放行计划中任何作业不适用（含 PostgreSQL 与 OIDC）或缺少容器责任。汇总 `template-matrix` 逐项核对，任一项缺失、失败、取消或计数为 0 都以非零退出。同树复用按[上述规则](#正式发布复用同树质量证据)承接这些代码责任，本次实时依赖审计仍须成功：
 
 | 责任 | 判据 | 汇总核对 |
 | --- | --- | --- |

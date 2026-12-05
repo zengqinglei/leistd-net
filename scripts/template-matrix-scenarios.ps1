@@ -5,7 +5,7 @@
 # 与有效能力的可达两两组合；PR 只承担 plan-quality-checks.py 的增量保证，全局覆盖由放行前的 full 证明。
 $scenarioMap = [ordered]@{
     "identity" = @{
-        Slices = @{ full = "full-01"; core = "identity" }
+        Slices = @{ full = "full-08"; core = "identity" }
         Arguments = @(); Frontend = $true; Lint = $true
         Present = @(
             ".github/workflows/ci.yml",
@@ -37,7 +37,7 @@ $scenarioMap = [ordered]@{
         ForbiddenTokens = @("DistributedEvent", "distributed-event", "external-auth", "ExternalLoginUrlOutputDto", "ExternalLoginCallbackInputDto", "Webhook", "webhook")
     }
     "resource" = @{
-        Slices = @{ full = "full-04" }
+        Slices = @{ full = "full-05" }
         Arguments = @("--service-role","Resource"); Frontend = $true; Lint = $true
         Present = @(
             "backend/src/{name}.Infrastructure/Persistence/Migrations/Resource",
@@ -68,7 +68,7 @@ $scenarioMap = [ordered]@{
         ForbiddenTokens = @("DistributedEvent", "distributed-event", "App.Tenants", "useHash", "withHashLocation", "LoginInputDto", "usernameOrEmail", "Webhook", "webhook")
     }
     "standalone" = @{
-        Slices = @{ full = "full-03" }
+        Slices = @{ full = "full-06" }
         # Cookie 会话形态：有本地用户与租户控制面，但不签发 OIDC 令牌。
         # 目的是不让内部系统带着用不到的授权服务器上线——未使用的 /connect/* 端点
         # 与 OpenIddict 存储不是"多余代码"，是需要防护、打补丁、审计的攻击面
@@ -98,7 +98,7 @@ $scenarioMap = [ordered]@{
         )
     }
     "standalone-workspace-minimal" = @{
-        Slices = @{ full = "full-03" }
+        Slices = @{ full = "full-07" }
         Arguments = @("--service-role", "Standalone", "--tenant-staff-access", "Workspace", "--include-email", "false", "--include-operation-records", "false")
         Frontend = $true; Lint = $true
         Present = @("backend/src/{name}.Api/DependencyInjection.cs")
@@ -107,7 +107,7 @@ $scenarioMap = [ordered]@{
         ForbiddenTokens = @("ImpersonationService", "App.Tenants.Impersonation")
     }
     "standalone-workspace" = @{
-        Slices = @{ full = "full-03" }
+        Slices = @{ full = "full-02" }
         Arguments = @("--service-role", "Standalone", "--tenant-staff-access", "Workspace", "--include-real-time", "--include-notifications", "--include-localization", "--include-external-login")
         Frontend = $true; Lint = $true
         Present = @("frontend/src/app/layout/components/default-sidebar/default-sidebar.ts")
@@ -116,7 +116,7 @@ $scenarioMap = [ordered]@{
         ForbiddenTokens = @("ImpersonationService", "App.Tenants.Impersonation", "canImpersonate", "onImpersonate")
     }
     "identity-workspace" = @{
-        Slices = @{ full = "full-02" }
+        Slices = @{ full = "full-01" }
         Arguments = @("--service-role", "Identity", "--tenant-staff-access", "Workspace", "--include-real-time", "--include-notifications", "--include-localization", "--include-external-login", "--include-webhooks", "--include-distributed-events")
         Frontend = $true; Lint = $true; Verify = $true
         Present = @("frontend/src/app/layout/components/default-sidebar/default-sidebar.ts")
@@ -125,7 +125,7 @@ $scenarioMap = [ordered]@{
         ForbiddenTokens = @("ImpersonationService", "App.Tenants.Impersonation", "canImpersonate", "onImpersonate")
     }
     "resource-workspace" = @{
-        Slices = @{ full = "full-04" }
+        Slices = @{ full = "full-07" }
         Arguments = @("--service-role", "Resource", "--tenant-staff-access", "Workspace", "--include-real-time", "--include-notifications", "--include-localization", "--include-external-login", "--include-webhooks", "--include-distributed-events")
         Frontend = $true; Lint = $true
         Present = @("frontend/src/app/layout/components/default-sidebar/default-sidebar.ts")
@@ -134,7 +134,7 @@ $scenarioMap = [ordered]@{
         ForbiddenTokens = @("ImpersonationService", "App.Tenants.Impersonation", "canImpersonate", "onImpersonate")
     }
     "identity-notifications" = @{
-        Slices = @{ full = "full-02" }
+        Slices = @{ full = "full-06" }
         # 带 Webhook：通知与 Webhook 同开的条件行由这里生成（场景覆盖闸门 full 档）
         Arguments = @("--include-notifications", "--include-webhooks"); Frontend = $true; Lint = $true
         Present = @(
@@ -150,7 +150,7 @@ $scenarioMap = [ordered]@{
         }
     }
     "resource-notifications" = @{
-        Slices = @{ full = "full-04" }
+        Slices = @{ full = "full-01" }
         Arguments = @("--service-role","Resource","--include-notifications"); Frontend = $true; Lint = $true
         Present = @(
             "backend/src/{name}.Application/Notifications/Constants/AppNotificationTypes.cs",
@@ -166,7 +166,7 @@ $scenarioMap = [ordered]@{
         ForbiddenTokens = @("useHash", "withHashLocation", "LoginInputDto", "usernameOrEmail")
     }
     "identity-external-login" = @{
-        Slices = @{ full = "full-03" }
+        Slices = @{ full = "full-04" }
         Arguments = @("--include-external-login"); Frontend = $true; Lint = $true
         Present = @("backend/src/{name}.Api/Controllers/ExternalAuthController.cs", "frontend/src/app/features/account/components/external-auth-callback")
         Absent = @()
@@ -174,7 +174,7 @@ $scenarioMap = [ordered]@{
         ReadmeExcludes = @()
     }
     "standalone-external-login" = @{
-        Slices = @{ full = "full-02"; core = "standalone-external-login" }
+        Slices = @{ full = "full-05"; core = "standalone-external-login" }
         Arguments = @("--service-role", "Standalone", "--include-external-login"); Frontend = $true; Lint = $true
         Present = @("backend/src/{name}.Api/Controllers/ExternalAuthController.cs", "frontend/src/app/features/account/components/external-auth-callback")
         Absent = @("backend/src/{name}.Api/Controllers/ConnectController.cs", "backend/src/{name}.Api/Options/OAuthServerOptions.cs", "backend/src/{name}.Application/Auth/Options/OAuthResourceOptions.cs", "backend/src/{name}.Api/Auth/Sessions/DistributedTicketStore.cs")
@@ -196,7 +196,7 @@ $scenarioMap = [ordered]@{
     # 曾漏过的实例：ExternalAuthController 的 InvalidState 工厂在「外部登录 + 本地化」
     # 同时开启时才编译失败（只开外部登录时 WithCode 那行被裁掉，只开本地化时整个文件被裁掉）。
     "identity-all-features" = @{
-        Slices = @{ full = "full-05"; core = "identity-all-features" }
+        Slices = @{ full = "full-02"; core = "identity-all-features" }
         Arguments = @("--include-notifications","--include-real-time","--include-external-login","--include-localization")
         Frontend = $true; Lint = $true; Verify = $true
         Present = @(
@@ -219,7 +219,7 @@ $scenarioMap = [ordered]@{
         }
     }
     "resource-localization" = @{
-        Slices = @{ full = "full-03" }
+        Slices = @{ full = "full-01" }
         Arguments = @("--service-role","Resource","--include-localization"); Frontend = $true; Lint = $true
         Present = @("backend/src/{name}.Api/Resources/en.json", "frontend/public/i18n/en.json", "frontend/src/app/core/services/language-service.ts")
         Absent = @("backend/src/{name}.Api/Controllers/AuthController.cs", "frontend/src/app/features/account")
@@ -229,7 +229,7 @@ $scenarioMap = [ordered]@{
         ForbiddenTokens = @("useHash", "withHashLocation", "LoginInputDto", "usernameOrEmail")
     }
     "identity-capabilities-01" = @{
-        Slices = @{ full = "full-01" }
+        Slices = @{ full = "full-07" }
         Arguments = @("--service-role", "Identity", "--include-frontend", "true", "--include-multi-tenancy", "false", "--include-real-time", "false", "--include-email", "false", "--include-operation-records", "false", "--include-notifications", "false", "--include-external-login", "false", "--include-localization", "false")
         Frontend = $true; Lint = $true
         Present = @("backend/src/{name}.Api/Controllers/AuthController.cs")
@@ -237,7 +237,7 @@ $scenarioMap = [ordered]@{
         ReadmeContains = @(); ReadmeExcludes = @()
     }
     "standalone-capabilities-02" = @{
-        Slices = @{ full = "full-04" }
+        Slices = @{ full = "full-08" }
         Arguments = @("--service-role", "Standalone", "--include-frontend", "true", "--include-multi-tenancy", "false", "--include-real-time", "false", "--include-email", "false", "--include-operation-records", "false", "--include-notifications", "false", "--include-external-login", "false", "--include-localization", "false")
         Frontend = $true; Lint = $true
         Present = @("backend/src/{name}.Api/Controllers/AuthController.cs")
@@ -245,7 +245,7 @@ $scenarioMap = [ordered]@{
         ReadmeContains = @(); ReadmeExcludes = @()
     }
     "resource-capabilities-03" = @{
-        Slices = @{ full = "full-03"; core = "resource-capabilities-03" }
+        Slices = @{ full = "full-04"; core = "resource-capabilities-03" }
         Arguments = @("--include-distributed-events", "true", "--service-role", "Resource", "--include-frontend", "false", "--include-multi-tenancy", "false", "--include-real-time", "false", "--include-email", "false", "--include-operation-records", "false", "--include-notifications", "false", "--include-external-login", "false", "--include-localization", "false")
         Frontend = $false; Lint = $true
         Present = @("backend/src/{name}.DbMigrator/Runners/ResourceAdminBootstrapRunner.cs")
@@ -255,7 +255,7 @@ $scenarioMap = [ordered]@{
         ForbiddenTokens = @("Webhook", "webhook")
     }
     "resource-capabilities-04" = @{
-        Slices = @{ full = "full-03" }
+        Slices = @{ full = "full-05" }
         Arguments = @("--include-distributed-events", "true", "--service-role", "Resource", "--include-frontend", "false", "--include-multi-tenancy", "true", "--include-real-time", "true", "--include-email", "false", "--include-operation-records", "true", "--include-notifications", "true", "--include-external-login", "false", "--include-localization", "true", "--include-webhooks", "true")
         Frontend = $false; Lint = $true
         Present = @("backend/src/{name}.DbMigrator/Runners/ResourceAdminBootstrapRunner.cs", "backend/src/{name}.Application/Webhooks")
@@ -263,7 +263,7 @@ $scenarioMap = [ordered]@{
         ReadmeContains = @(); ReadmeExcludes = @()
     }
     "identity-capabilities-05" = @{
-        Slices = @{ full = "full-01" }
+        Slices = @{ full = "full-04" }
         Arguments = @("--include-distributed-events", "true", "--service-role", "Identity", "--include-frontend", "true", "--include-multi-tenancy", "true", "--include-real-time", "false", "--include-email", "false", "--include-operation-records", "false", "--include-notifications", "true", "--include-external-login", "false", "--include-localization", "false")
         Frontend = $true; Lint = $true
         Present = @("backend/src/{name}.Api/Controllers/AuthController.cs")
@@ -271,7 +271,7 @@ $scenarioMap = [ordered]@{
         ReadmeContains = @(); ReadmeExcludes = @()
     }
     "identity-tenant-management-without-history" = @{
-        Slices = @{ full = "full-05" }
+        Slices = @{ full = "full-08" }
         Arguments = @("--service-role", "Identity", "--include-multi-tenancy", "true", "--include-operation-records", "false", "--include-email", "false", "--include-notifications", "true", "--include-localization", "true")
         Frontend = $true; Lint = $true
         Present = @("backend/src/{name}.Infrastructure/Persistence/IdentityControlDbContext.cs", "frontend/src/app/features/platform/components/tenants/tenants.ts")
@@ -280,7 +280,7 @@ $scenarioMap = [ordered]@{
         ForbiddenTokens = @("ImpersonationService", "App.Tenants.Impersonation", "canImpersonate", "onImpersonate")
     }
     "standalone-capabilities-06" = @{
-        Slices = @{ full = "full-05" }
+        Slices = @{ full = "full-03" }
         Arguments = @("--include-distributed-events", "true", "--service-role", "Standalone", "--include-frontend", "true", "--include-multi-tenancy", "true", "--include-real-time", "true", "--include-email", "true", "--include-operation-records", "false", "--include-notifications", "false", "--include-external-login", "true", "--include-localization", "false")
         Frontend = $true; Lint = $true
         Present = @("backend/src/{name}.Api/Controllers/AuthController.cs")
@@ -288,7 +288,7 @@ $scenarioMap = [ordered]@{
         ReadmeContains = @(); ReadmeExcludes = @()
     }
     "standalone-capabilities-07" = @{
-        Slices = @{ full = "full-02" }
+        Slices = @{ full = "full-05" }
         Arguments = @("--service-role", "Standalone", "--include-frontend", "true", "--include-multi-tenancy", "false", "--include-real-time", "true", "--include-email", "false", "--include-operation-records", "false", "--include-notifications", "true", "--include-external-login", "true", "--include-localization", "true", "--include-webhooks", "true")
         Frontend = $true; Lint = $true
         Present = @("backend/src/{name}.Api/Controllers/AuthController.cs", "frontend/src/app/features/platform/components/webhooks")
@@ -296,7 +296,7 @@ $scenarioMap = [ordered]@{
         ReadmeContains = @(); ReadmeExcludes = @()
     }
     "identity-capabilities-08" = @{
-        Slices = @{ full = "full-02" }
+        Slices = @{ full = "full-07" }
         Arguments = @("--include-distributed-events", "true", "--service-role", "Identity", "--include-frontend", "true", "--include-multi-tenancy", "false", "--include-real-time", "true", "--include-email", "true", "--include-operation-records", "true", "--include-notifications", "false", "--include-external-login", "false", "--include-localization", "false", "--ci", "gitlab")
         Frontend = $true; Lint = $true; Verify = $true
         Present = @("backend/src/{name}.Api/Controllers/AuthController.cs", ".gitlab-ci.yml")
@@ -304,7 +304,7 @@ $scenarioMap = [ordered]@{
         ReadmeContains = @(); ReadmeExcludes = @()
     }
     "resource-capabilities-09" = @{
-        Slices = @{ full = "full-05" }
+        Slices = @{ full = "full-03" }
         Arguments = @("--service-role", "Resource", "--include-frontend", "true", "--include-multi-tenancy", "false", "--include-real-time", "false", "--include-email", "false", "--include-operation-records", "false", "--include-notifications", "false", "--include-external-login", "false", "--include-localization", "false", "--include-webhooks", "true")
         Frontend = $true; Lint = $true
         Present = @("backend/src/{name}.DbMigrator/Runners/ResourceAdminBootstrapRunner.cs", "frontend/src/app/features/platform/components/webhooks")
@@ -312,7 +312,7 @@ $scenarioMap = [ordered]@{
         ReadmeContains = @(); ReadmeExcludes = @()
     }
     "resource-host-api-realtime" = @{
-        Slices = @{ full = "full-04" }
+        Slices = @{ full = "full-08" }
         Arguments = @("--service-role", "Resource", "--include-frontend", "false", "--include-multi-tenancy", "false", "--include-real-time", "true", "--include-operation-records", "false", "--ci", "none")
         Frontend = $false; Lint = $true; Verify = $true
         Present = @("backend/tests/{name}.IntegrationTests/ResourceHostPrincipalTests.cs", "backend/tests/{name}.IntegrationTests/RealTimeSubscriptionTests.cs")
@@ -320,7 +320,7 @@ $scenarioMap = [ordered]@{
         ReadmeContains = @(); ReadmeExcludes = @()
     }
     "resource-host-browser-notifications" = @{
-        Slices = @{ full = "full-01" }
+        Slices = @{ full = "full-02" }
         Arguments = @("--service-role", "Resource", "--include-multi-tenancy", "false", "--include-notifications", "true", "--include-operation-records", "false", "--include-localization", "true")
         Frontend = $true; Lint = $true
         Present = @("backend/tests/{name}.IntegrationTests/ResourceHostPrincipalTests.cs", "backend/tests/{name}.IntegrationTests/ResourceBrowserSessionTests.cs", "frontend/src/app/core/services/notification-service.ts")
@@ -329,7 +329,7 @@ $scenarioMap = [ordered]@{
     }
     # 出站 Webhook：本地身份带示例事件 user.created 与后台页面；词条走 webhooks scope。
     "webhooks" = @{
-        Slices = @{ full = "full-01"; core = "webhooks" }
+        Slices = @{ full = "full-03"; core = "webhooks" }
         Arguments = @("--include-webhooks", "--include-multi-tenancy", "true", "--include-localization"); Frontend = $true; Lint = $true
         Present = @(
             "backend/src/{name}.Application/Webhooks",
@@ -368,7 +368,7 @@ $scenarioMap = [ordered]@{
     }
     # 纯 API Resource：本地用户是投影，不声明示例事件，只有内置 webhook.test；迁移在 Resource 一侧。
     "resource-api-webhooks" = @{
-        Slices = @{ full = "full-03" }
+        Slices = @{ full = "full-06" }
         Arguments = @("--service-role", "Resource", "--include-frontend", "false", "--include-webhooks"); Frontend = $false; Lint = $true
         Present = @("backend/src/{name}.Application/Webhooks", "docs/standards/webhooks.md")
         Absent = @("frontend", "backend/src/{name}.Infrastructure/Persistence/Migrations/Identity")
@@ -380,7 +380,7 @@ $scenarioMap = [ordered]@{
         }
     }
     "distributed-events" = @{
-        Slices = @{ full = "full-01"; core = "distributed-events" }
+        Slices = @{ full = "full-06"; core = "distributed-events" }
         Arguments = @("--include-distributed-events", "--include-webhooks", "--include-multi-tenancy", "true", "--include-localization"); Frontend = $true; Lint = $true
         Present = @("frontend/src/app/features/platform/components/distributed-events", "frontend/src/app/features/platform/services/distributed-event-service.ts", "frontend/src/app/features/platform/dtos/distributed-event.dto.ts", "frontend/_mock/api/distributed-event.ts", "frontend/public/i18n/distributed-events", "frontend/e2e/distributed-events.e2e.ts", "docs/standards/distributed-events.md")
         Absent = @("backend/src/{name}.Infrastructure/Persistence/Migrations/Resource")
@@ -450,11 +450,14 @@ $MatrixSlices = [ordered]@{
         "distributed-events"        = "Identity 分布式事件与前端"
     }
     full = [ordered]@{
-        "full-01" = "Identity 默认、租户通知、Resource 浏览器通知与出站 Webhook"
-        "full-02" = "Standalone 外部登录（含容器）与 Identity 通知、GitLab"
-        "full-03" = "Standalone 默认、Resource 纯 API（含容器与 Webhook）与本地化"
-        "full-04" = "Resource 默认、通知与实时、Identity 本地化"
-        "full-05" = "Identity 全开（Verify）、租户无历史与 Standalone 全量"
+        "full-01" = "Identity 工作区、Resource 通知与本地化"
+        "full-02" = "Identity 全开（Verify）、Standalone 工作区与 Resource 浏览器通知"
+        "full-03" = "出站 Webhook、Standalone 能力组合与 Resource 分布式事件"
+        "full-04" = "Identity 本地化与外部登录、Resource 纯 API（含容器）"
+        "full-05" = "Standalone 外部登录（含容器）、Resource 默认与能力组合"
+        "full-06" = "Identity 通知与分布式事件、Standalone 默认与 Resource Webhook"
+        "full-07" = "Resource 工作区、Standalone 精简工作区与 Identity 能力组合"
+        "full-08" = "Identity 默认与租户无历史、Standalone 与 Resource 实时"
     }
 }
 
