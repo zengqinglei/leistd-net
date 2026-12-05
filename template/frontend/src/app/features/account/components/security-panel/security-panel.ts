@@ -284,6 +284,7 @@ const ENGLISH: Record<string, string> = {
   'account.setPassword.submit': 'Set password',
   'account.setPassword.reauthDescription': 'Setting a password adds a way to sign in.',
   //#endif
-  'account.changePassword.reauthDescription': 'Changing your password changes how you sign in.',
+  'account.changePassword.reauthDescription':
+    'Afterwards you sign in with the new password and other devices are signed out.',
 };
 //#endif

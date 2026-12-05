@@ -7,7 +7,7 @@
     "confirmPassword": "Confirm new password",
     "submit": "Update password",
     "updateSuccess": "Password updated. Other devices have been signed out.",
-    "reauthDescription": "Changing your password changes how you sign in."
+    "reauthDescription": "Afterwards you sign in with the new password and other devices are signed out."
   },
   "sessions": {
     "header": "Signed-in devices",

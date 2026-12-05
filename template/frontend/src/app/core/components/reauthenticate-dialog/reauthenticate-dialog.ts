@@ -143,9 +143,14 @@ export class ReauthenticateDialog {
       .filter((method) => method !== this.method()),
   );
 
-  /** 展开列表里的方式：口令只在账号没有第二因子时单独出现，不会与其他方式并列。 */
-  protected readonly listedAlternatives = computed(() =>
-    this.alternatives().filter((method): method is TwoFactorMethod => method !== 'password'),
+  /**
+   * 展开列表里的方式：列表占住正文，含当前方式以便原路返回；
+   * 口令只在账号没有第二因子时单独出现，不会与其他方式并列。
+   */
+  protected readonly listedMethods = computed(() =>
+    this.reauth()
+      .methods()
+      .filter((method): method is TwoFactorMethod => method !== 'password'),
   );
   /** 两种以上备选时，方式列表是否展开。 */
   protected readonly showAlternatives = signal(false);
