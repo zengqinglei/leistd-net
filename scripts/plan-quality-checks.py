@@ -177,18 +177,27 @@ def changed_paths(base: str, head: str) -> list[str]:
 
 
 def actions_request(endpoint: str) -> Request:
+    return repository_request('actions/' + endpoint)
+
+
+def repository_request(endpoint: str) -> Request:
     repository = os.environ.get('GITHUB_REPOSITORY', '')
     token = os.environ.get('GH_TOKEN', '')
     if not re.fullmatch(r'[\w.-]+/[\w.-]+', repository) or not token:
         raise ValueError('Actions credentials unavailable')
     api = os.environ.get('GITHUB_API_URL', 'https://api.github.com').rstrip('/')
-    return Request(api + '/repos/' + repository + '/actions/' + endpoint,
+    return Request(api + '/repos/' + repository + '/' + endpoint,
                    headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json',
                             'X-GitHub-Api-Version': '2022-11-28'})
 
 
 def actions_get(endpoint: str) -> dict:
     with urlopen(actions_request(endpoint), timeout=15) as response:
+        return json.load(response)
+
+
+def repository_get(endpoint: str):
+    with urlopen(repository_request(endpoint), timeout=15) as response:
         return json.load(response)
 
 
@@ -350,8 +359,9 @@ def verified_release_quality(head: str) -> tuple[dict, str]:
 def verified_pr_quality(head: str) -> tuple[dict, str]:
     """Freeze the merged PR's same-tree release-grade attempt before any current develop jobs can be skipped.
 
-    The candidate's second parent is the PR head; the witness also keeps the PR's tested merge commit,
-    whose tree (not the head's) must equal the candidate tree.
+    The candidate must be the merge commit of exactly one merged PR into develop, whose head is the second
+    parent; only that PR's runs count. The witness also keeps the PR's tested merge commit, whose tree (not
+    the head's) must equal the candidate tree.
     """
     try:
         parents = git('show', '-s', '--format=%P', head).split()
@@ -360,8 +370,15 @@ def verified_pr_quality(head: str) -> tuple[dict, str]:
         source = parents[1]
         tree = git('rev-parse', head + '^{tree}')
         repository = os.environ['GITHUB_REPOSITORY'].lower()
+        merged = [pr for pr in repository_get(f'commits/{head}/pulls?per_page=100')
+                  if pr['base']['ref'] == 'develop' and pr['merged_at'] and pr['merge_commit_sha'] == head]
+        if len(merged) != 1 or merged[0]['head']['sha'] != source or type(merged[0]['number']) is not int:
+            raise ValueError('Candidate is not the merge commit of exactly one PR into develop')
+        number = merged[0]['number']
         query = urlencode(dict(head_sha=source, event='pull_request', per_page=100))
         runs = complete_actions_list('workflows/ci.yml/runs?' + query, 'workflow_runs')
+        # Other PRs on the same head are not this merge's evidence; an unlinked run must still prove the PR below.
+        runs = [run for run in runs if not run['pull_requests'] or any(pr['number'] == number for pr in run['pull_requests'])]
         if not runs:
             raise ValueError('No source PR quality run')
         run = max(runs, key=lambda entry: entry['id'])
@@ -370,27 +387,27 @@ def verified_pr_quality(head: str) -> tuple[dict, str]:
             if (value['head_sha'] != source or value['event'] != 'pull_request' or
                     value['path'] != '.github/workflows/ci.yml' or value['status'] != 'completed' or
                     value['conclusion'] != 'success' or value['repository']['full_name'].lower() != repository or
-                    value['head_repository']['full_name'].lower() != repository):
-                raise ValueError('Latest source PR run is not a successful same-repository pull_request run')
+                    value['head_repository']['full_name'].lower() != repository or
+                    not any(pr['number'] == number for pr in value['pull_requests'])):
+                raise ValueError('Latest source PR run is not a successful same-repository run of the merged PR')
 
         trusted_run(run)
         run_id, attempt, artifact, jobs, plan = quality_attempt(run, source)
-        context, candidate, workflow = plan['PullRequest'], plan['CandidateSha'], plan['WorkflowSha']
-        if (context['HeadSha'] != source or context['CandidateSha'] != candidate or
+        context, candidate = plan['PullRequest'], plan['CandidateSha']
+        if (context['Number'] != number or context['HeadSha'] != source or context['CandidateSha'] != candidate or
                 context['Repository'].lower() != repository):
             raise ValueError('Source PR candidate differs')
-        for sha in (candidate, workflow):
-            if not re.fullmatch('[0-9a-f]{40}', sha):
-                raise ValueError('Invalid source candidate or workflow commit')
-            try:
-                git('cat-file', '-e', sha + '^{commit}')
-            except subprocess.CalledProcessError:
-                git('fetch', '--no-tags', 'origin', sha)
+        # The run executed ci.yml from its tested merge commit (github.sha); with the tree check below this also
+        # proves the executed workflow equals the candidate's.
+        if plan['WorkflowSha'] != candidate or not re.fullmatch('[0-9a-f]{40}', candidate):
+            raise ValueError('Source workflow commit differs from its candidate')
+        try:
+            git('cat-file', '-e', candidate + '^{commit}')
+        except subprocess.CalledProcessError:
+            git('fetch', '--no-tags', 'origin', candidate)
         validate_pr_context(context)
         if git('rev-parse', candidate + '^{tree}') != tree:
             raise ValueError('Candidate and PR merge trees differ')
-        if git('show', workflow + ':.github/workflows/ci.yml') != git('show', head + ':.github/workflows/ci.yml'):
-            raise ValueError('Source workflow differs from the candidate')
         full_quality_source(plan, candidate, True)
         for name in quality_job_names(plan, ''):
             found = [job for job in jobs if job['name'] == name]

@@ -623,6 +623,8 @@ def prove_pr_reuse(planner, repo, base, out, run):
     other_merge = git('commit-tree', other_tree + '^{tree}', '-p', target_base, '-p', pr_head, '-m', 'other test merge')
     other_workflow = commit(pr_merge, '.github/workflows/ci.yml', '\n# other workflow\n')
     head = git('commit-tree', tree, '-p', target_base, '-p', pr_head, '-m', 'Merge pull request #23')
+    # Same parents and tree as the tested merge, yet not the commit the PR run checked out.
+    same_tree_merge = git('commit-tree', tree, '-p', target_base, '-p', pr_head, '-m', 'another merge of the same tree')
     repository = 'fixture/repo'
     event_path = out / 'pr-reuse-event.json'
     event_path.write_text(json.dumps(dict(action='ready_for_review', before='', pull_request=dict(
@@ -664,6 +666,8 @@ def prove_pr_reuse(planner, repo, base, out, run):
             ('container', lambda p: (p.update(ContainerSmoke=False), [g.update(Containers=[]) for g in p['Slices']]), 'Publication requires full'),
             ('job-oidc', lambda p: p['Jobs'].update({'oidc-e2e': False}), 'Publication requires full'),
             ('job-postgresql', lambda p: p['Jobs'].update({'postgresql-e2e': False}), 'Publication requires full'),
+            ('generated-documentation', lambda p: p.update(GeneratedDocumentation=False), 'Publication requires full'),
+            ('package-documentation', lambda p: p.update(PackageDocumentation=False), 'Publication requires full'),
             ('channel', lambda p: p.update(ReleaseChannel='beta'), 'Invalid release-grade PR plan'),
             ('reuse', lambda p: p.update(Event='push'), 'Invalid release-grade PR plan'),
             ('field', lambda p: p.pop('ReleaseGrade'), 'Invalid quality plan')]:
@@ -690,8 +694,9 @@ def prove_pr_reuse(planner, repo, base, out, run):
     owner = dict(id=17, full_name=repository)
     source_run = dict(id=51, run_attempt=1, head_sha=pr_head, head_branch='feature', event='pull_request',
                       path='.github/workflows/ci.yml', status='completed', conclusion='success',
-                      repository=owner, head_repository=owner, pull_requests=[])
-    good = dict(runs=[source_run], current=clone(source_run), plan=source_plan,
+                      repository=owner, head_repository=owner, pull_requests=[dict(number=23)])
+    merged_pr = dict(number=23, base=dict(ref='develop'), merged_at='2026-12-06T00:00:00Z', merge_commit_sha=head, head=dict(sha=pr_head))
+    good = dict(runs=[source_run], current=clone(source_run), plan=source_plan, pulls=[merged_pr],
                 jobs=[dict(name=name, status='completed', conclusion='success') for name in sorted(names)],
                 artifacts=[dict(id=83, name='quality-plan-51-1', expired=False,
                                 workflow_run=dict(id=51, repository_id=17, head_repository_id=17, head_sha=pr_head, head_branch='feature'))])
@@ -707,9 +712,13 @@ def prove_pr_reuse(planner, repo, base, out, run):
         elif endpoint == 'runs/51': return state['current']
         else: raise AssertionError('Unexpected API request: ' + endpoint)
         return dict(total_count=len(items), **{key: items})
+    def pulls(endpoint):
+        assert endpoint == f'commits/{head}/pulls?per_page=100', endpoint
+        return clone(state['pulls'])
     records = []
     env = dict(GITHUB_REPOSITORY=repository, GITHUB_REF_NAME='develop', GH_TOKEN='fixture-token')
     with mock.patch.dict(os.environ, env), mock.patch.object(planner, 'actions_get', side_effect=api), \
+            mock.patch.object(planner, 'repository_get', side_effect=pulls), \
             mock.patch.object(planner, 'actions_quality_plan', side_effect=lambda artifact: clone(state['plan'])):
         witness, reason = planner.verified_pr_quality(head)
         assert witness == dict(Verified=True, RunId=51, Attempt=1, HeadSha=pr_head, CandidateSha=pr_merge, Tree=tree,
@@ -731,6 +740,30 @@ def prove_pr_reuse(planner, repo, base, out, run):
                              ('head_repository', dict(id=99, full_name='fork/repo')), ('repository', dict(id=99, full_name='other/repo'))]:
             reject('run-' + field + '-' + str(value), lambda s, f=field, v=value: s['runs'][0].update({f: v}))
         reject('older-green-newer-failed', lambda s: s['runs'].append(dict(s['runs'][0], id=52, conclusion='failure')))
+        # The candidate binds exactly one merged PR into develop; only that PR's runs are its evidence.
+        for label, mutate in [('none', lambda s: s.update(pulls=[])),
+                              ('unmerged', lambda s: s['pulls'][0].update(merged_at=None)),
+                              ('base-main', lambda s: s['pulls'][0].update(base=dict(ref='main'))),
+                              ('other-merge-commit', lambda s: s['pulls'][0].update(merge_commit_sha=pr_merge)),
+                              ('other-head', lambda s: s['pulls'][0].update(head=dict(sha=target_base))),
+                              ('ambiguous', lambda s: s['pulls'].append(dict(s['pulls'][0], number=24)))]:
+            reject('merged-pr-' + label, mutate)
+        reject('run-unlinked', lambda s: s['runs'][0].update(pull_requests=[]))
+        reject('run-other-pr-only', lambda s: s['runs'][0].update(pull_requests=[dict(number=24)]))
+        reject('plan-other-pr', lambda s: s['plan']['PullRequest'].update(Number=24))
+        # A newer successful run of another PR on the same head and tree is never adopted.
+        state = clone(good)
+        state['runs'].append(dict(source_run, id=52, pull_requests=[dict(number=24)]))
+        assert planner.verified_pr_quality(head)[0]['RunId'] == 51
+        records.append(dict(case='other-pr-newer-success-ignored', reason='run 51 kept'))
+        # The merged PR's latest run inherited a documentation increment: not release grade, so develop runs full.
+        classes = {name: [] for name in ('internal', 'generated-doc', 'package-doc', 'frontend', 'backend', 'framework', 'unknown')}
+        classes['internal'] = ['docs/increment.md']
+        increment = planner.pr_documentation_scope(dict(source_plan, PrDocumentation=dict(Verified=True, Sources=[dict(
+            RunId=50, Attempt=1, HeadSha=target_base, BaseSha=target_base, CandidateSha=pr_merge, PlanArtifactId=82)])),
+            classes['internal'], classes)
+        assert increment['Mode'] == 'documentation' and increment['ReleaseGrade'] is False
+        reject('latest-documentation-increment', lambda s: s.update(plan=clone(increment)))
         reject('no-runs', lambda s: s.update(runs=[]))
         reject('attempt-changed', lambda s: s['current'].update(run_attempt=2))
         reject('draft-core-source', lambda s: s.update(plan=clone(draft)))
@@ -746,6 +779,9 @@ def prove_pr_reuse(planner, repo, base, out, run):
         reject('tree-differs', lambda s: (s['plan'].update(CandidateSha=other_merge, WorkflowSha=other_merge),
                                           s['plan']['PullRequest'].update(CandidateSha=other_merge)))
         reject('workflow-differs', lambda s: s['plan'].update(WorkflowSha=other_workflow))
+        # Both candidate fields rebound to another same-parent, same-tree commit; the run and its workflow commit stay.
+        reject('candidate-rebound-same-tree', lambda s: (s['plan'].update(CandidateSha=same_tree_merge),
+                                                         s['plan']['PullRequest'].update(CandidateSha=same_tree_merge)))
         reject('workflow-missing', lambda s: s['plan'].update(WorkflowSha=''))
         for name in ('模板全场景矩阵', '模板 OIDC 跨服务端到端', '模板有效形态生成 · control'):
             reject('missing-job-' + name, lambda s, n=name: s.update(jobs=[j for j in s['jobs'] if j['name'] != n]))
@@ -769,7 +805,7 @@ def prove_pr_reuse(planner, repo, base, out, run):
             for event, channel, branch in [('push', 'beta', 'main'), ('workflow_dispatch', 'beta', 'develop'), ('push', '', 'develop')]:
                 with mock.patch.dict(os.environ, dict(GITHUB_REF_NAME=branch)):
                     assert planner.create_plan('full', target_base, event, head, release_channel=channel)['QualityExecution'] == 'current'
-    with mock.patch.dict(os.environ, env), mock.patch.object(planner, 'actions_get', side_effect=OSError('unavailable')):
+    with mock.patch.dict(os.environ, env), mock.patch.object(planner, 'repository_get', side_effect=OSError('unavailable')):
         evidence, why = planner.verified_pr_quality(head)
         assert not evidence['Verified'] and why == 'Full: PR quality reuse unavailable (OSError)', why
     (out / 'pr-reuse-fixtures.json').write_text(json.dumps(records, ensure_ascii=False, indent=2))

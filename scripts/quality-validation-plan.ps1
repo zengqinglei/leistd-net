@@ -109,6 +109,7 @@ function Read-QualityValidationPlan([string]$Path, [string]$ExpectedTier) {
     # 发布候选与放行级 PR 的放行责任：全部作业（含 PG/OIDC，不得不适用）、全部场景、全部框架测试与两个容器场景
     if (($plan.ReleaseRequired -or $template.Required -or $plan.ReleaseGrade) -and ($plan.Mode -cne 'full' -or $plan.Tier -cne 'full' -or -not $plan.ContainerSmoke -or
         $plan.FrameworkTestSelection -cne 'all' -or $null -ne $plan.ConsumerProjects -or
+        -not $plan.GeneratedDocumentation -or -not $plan.PackageDocumentation -or
         $selected.Count -ne $registered.Count -or @($jobNames | Where-Object { -not $plan.Jobs.$_ }).Count -gt 0)) {
         throw 'Publication requires full candidate validation.'
     }

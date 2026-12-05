@@ -52,9 +52,9 @@ OIDC 端到端（`scripts/test-template-oidc-e2e.ps1`）只放跨进程才能证
 
 ### 档位与分片
 
-- **`core`**：草稿与 fork PR 的代表场景，即默认产物 `identity`、Verify 场景 `identity-all-features`、出站 Webhook 场景 `webhooks`，以及两个容器场景（含前端的 `standalone-external-login`、纯 API 的 `resource-capabilities-03`）。每片恰好一个场景；两个容器场景必须属于每一档。
+- **`core`**：草稿、fork 及目标为 main 的同仓库 PR 的代表场景，即默认产物 `identity`、Verify 场景 `identity-all-features`、出站 Webhook 场景 `webhooks`，以及两个容器场景（含前端的 `standalone-external-login`、纯 API 的 `resource-capabilities-03`）。每片恰好一个场景；两个容器场景必须属于每一档。
 - **`full`**：执行登记全集、真实集成及适用容器，发布等待同 SHA 的完整结果。每片至少一个场景。
-- **全局覆盖只由 `full` 证明**：`check-template-scenario-coverage.py` 对全部模板文件求值文件级 modifiers、嵌套条件与 computed 符号，要求 `full` 登记场景生成每个可达条件行，并覆盖有效能力的全部可达两两组合；PR 不承担这两项。新增条件分支让闸门变红时，补登记场景或改写条件，不删除闸门；场景一个不删。
+- **全局覆盖只由 `full` 证明**：`check-template-scenario-coverage.py` 对全部模板文件求值文件级 modifiers、嵌套条件与 computed 符号，要求 `full` 登记场景生成每个可达条件行，并覆盖有效能力的全部可达两两组合；走 `core` 的 PR（草稿、fork，以及目标为 main 的 PR）不承担这两项，放行级 PR 与发布前的 `full` 承担。新增条件分支让闸门变红时，补登记场景或改写条件，不删除闸门；场景一个不删。
 - **执行方式**：人工复现 CI 失败只用 `scripts/test-template-matrix.ps1 -Scenarios <失败场景>`；CI 每片一个作业，使用计划的 `-Tier <档位> -Slice <片名>`，不能与 `-Scenarios` 混用。
 - **阶段**：默认人工及 full 档每个入选场景保留生成形态、还原/构建、运行时冒烟、后端单测/集成测试、lint、前端构建、全部 spec 发现与浏览器测试。直接 PR 的局部计划按[同候选输入计划](../framework/ci-release-gates.md#同候选输入计划)选择必要阶段，不能用手动跳过代替计划。Resource 纯 API 的 Lint/Frontend/Test 阶段明确记为 not-applicable，汇总按场景元数据核对，拒绝伪造 pass。
 - **容器**：容器检查由 `-ContainerSmoke` 挂到两档共有的含前端 Standalone 与纯 API Resource 场景，清单使用 `$ContainerScenarios`；PR 按完整 base→head 差异判定，范围不明时执行容器验证。
@@ -90,7 +90,7 @@ full 的八个逻辑组按最近三次 full 运行（release.yml run 47501196551
   - 承诺范围：只承诺代表场景冒烟，不承诺每个改动分支都被生成。代价是 CI 脚本或共享配置改坏时，可能合入 develop 后才在 full 暴露；develop 推送挂着 beta 发布，坏候选不会发布。
   - 计划验证拒绝缺少代表场景、阶段裁剪或框架/消费收窄的代表计划；脏树仍完整验证，本地先形成提交。
 - **无条件源码**（不含条件块、也没有文件级条件的文件）只保证 `core` 内的消费者。共享声明可能破坏只存在于非 `core` 场景的消费者，这类缺陷由 develop 的 full 发现，是接受的代价；夹具 `selector-shared-declaration` 写明了这一点。
-- **只改框架**：取 `core` 全部场景作为下游冒烟，不跑形态生成。
+- **只改框架**（`core` 路径）：取 `core` 全部场景作为下游冒烟，不跑形态生成；放行级 PR 仍执行 `full` 与形态生成。
 - **PostgreSQL/OIDC**：只在改动命中计划器登记的路径时运行，登记范围见[同候选输入计划](../framework/ci-release-gates.md#同候选输入计划)。
 
 反例在 `scripts/test-quality-validation-plan.py`：嵌套叶子、`elif` 各臂、computed 符号与 computed 变化、被裁掉的一侧、删除与重命名、sources/modifiers/symbols 变化，每例都选中正确的场景或改跑代表场景冒烟，并按行独立复算选择是否满足保证；同一未知输入在直接 PR 上是代表场景冒烟，在各发布通道上是 full，降档后的发布计划被拒绝。develop 的 full 失败沿用 Actions 的失败通知，不另建 issue 机制。

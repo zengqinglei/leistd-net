@@ -16,6 +16,8 @@ on:
 permissions:
   contents: read
   actions: read
+  # quality 调用 ci.yml，其计划器读取合并提交对应的 PR；被调用工作流的权限不能超过这里
+  pull-requests: read
 
 jobs:
   candidate:

@@ -32,6 +32,8 @@ on:
 permissions:
   contents: read
   actions: read
+  # 计划器经 commits/{sha}/pulls 确认 develop 合并提交对应的唯一 PR（复用 PR 证据）
+  pull-requests: read
 
 # 直接 PR 默认是 core 档：能证明时收窄为代表场景加改动条件分支，不能证明时跑代表场景冒烟（完整阶段）。
 # 非草稿、目标为 develop 的同仓库 PR 是放行级：代码输入由计划器给出 full 档（ReleaseGrade），文档规则仍优先；
