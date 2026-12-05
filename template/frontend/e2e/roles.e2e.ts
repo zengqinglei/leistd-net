@@ -26,7 +26,11 @@ test(
     await editDialog.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('row').filter({ hasText: renamed })).toBeVisible();
 
-    await page.getByRole('row').filter({ hasText: renamed }).getByRole('button', { name: 'Actions' }).click();
+    await page
+      .getByRole('row')
+      .filter({ hasText: renamed })
+      .getByRole('button', { name: 'Actions' })
+      .click();
     await page.getByRole('menuitem', { name: `Delete - ${renamed}` }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
     await expect(page.getByRole('row').filter({ hasText: renamed })).toHaveCount(0);
