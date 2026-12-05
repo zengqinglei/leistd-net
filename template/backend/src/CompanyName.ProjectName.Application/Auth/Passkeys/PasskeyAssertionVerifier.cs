@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 
 namespace CompanyName.ProjectName.Application.Auth.Passkeys;
 
-/// <summary>用通行密钥证明是本人：登录第二步、免口令登录与确认身份共用的断言校验。</summary>
+/// <summary>用通行密钥证明是本人：登录第二步、免口令登录与二次验证共用的断言校验。</summary>
 /// <remarks>
 /// 先按响应里的凭据 Id 找到已登记的通行密钥，再用它校验断言；通过后记下新的计数器与备份状态。
 /// 找不到、不属于预期的用户、协议校验不通过都只返回失败，原因只进日志：回给浏览器的一律是"验证没有通过"。

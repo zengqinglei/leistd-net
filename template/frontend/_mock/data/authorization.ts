@@ -202,6 +202,11 @@ export const PERMISSION_DEFINITIONS = [
           //#if (LocalIdentity)
           leaf(PERMISSIONS.settings.registration, 'Registration', PERMISSIONS.settings.default),
           leaf(PERMISSIONS.settings.security, 'Sign-in & sessions', PERMISSIONS.settings.default),
+          //#else
+          // 资源服务的安全分组只有进程级的敏感操作二次验证
+          leaf(PERMISSIONS.settings.security, 'Security', PERMISSIONS.settings.default),
+          //#endif
+          //#if (LocalIdentity)
           //#if (ExternalLogin)
           leaf(
             PERMISSIONS.settings.externalLogin,

@@ -40,12 +40,12 @@ public sealed class ServiceClientController(IServiceClientAppService serviceClie
     [HttpPost("{id}/reset-secret")]
     [OperationRecordAction(OperationRecordActions.ServiceClientSecretReset, "id")]
     public Task<ResetOpenApplicationSecretOutputDto> ResetSecretAsync(
-        string id, [FromBody] ResetServiceClientSecretInputDto input, CancellationToken cancellationToken) =>
-        serviceClientAppService.ResetSecretAsync(id, input, cancellationToken);
+        string id, CancellationToken cancellationToken) =>
+        serviceClientAppService.ResetSecretAsync(id, cancellationToken);
 
-    /// <summary>删除机器客户端（幂等）；会话不够新时请求体带上确认身份凭证。</summary>
+    /// <summary>删除机器客户端（幂等）；要求近期验证。</summary>
     [HttpDelete("{id}")]
     [OperationRecordAction(OperationRecordActions.ServiceClientDeleted, "id")]
-    public Task DeleteAsync(string id, [FromBody] DeleteServiceClientInputDto? input, CancellationToken cancellationToken) =>
-        serviceClientAppService.DeleteAsync(id, input, cancellationToken);
+    public Task DeleteAsync(string id, CancellationToken cancellationToken) =>
+        serviceClientAppService.DeleteAsync(id, cancellationToken);
 }

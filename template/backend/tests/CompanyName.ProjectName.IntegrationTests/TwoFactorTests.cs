@@ -200,8 +200,9 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
         Assert.Equal("Auth:UserTemporarilyLockedOut", last);
     }
 
+    // 停用要求近期多因素：开久了先被拦下，二次验证后重发即可停用
     [Fact]
-    public async Task Disabling_requires_password_and_code()
+    public async Task Disabling_requires_a_recent_multi_factor_session()
     {
         var (host, clock) = CreateHost();
         using var _ = host;
@@ -210,16 +211,13 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
         var setup = await BeginSetupAsync(session.Client);
         var secret = setup.Secret;
         await EnableAsync(session.Client, setup, clock);
-        Step(clock);
+        clock.Advance(StaleSessionAge);
 
-        using (var wrongPassword = await session.Client.PostAsJsonAsync("/api/v1/auth/me/two-factor/disable",
-                   new { Password = Password + "x", Code = Code(secret, clock) }))
-        {
-            Assert.Equal(HttpStatusCode.BadRequest, wrongPassword.StatusCode);
-        }
+        using (var stale = await session.Client.PostAsJsonAsync("/api/v1/auth/me/two-factor/disable", new { }))
+            Assert.Equal("Auth:RecentVerificationRequired", await ErrorCodeAsync(stale));
+        await StepUpAsync(session.Client, new { Code = Code(secret, clock) });
 
-        using var disable = await session.Client.PostAsJsonAsync("/api/v1/auth/me/two-factor/disable",
-            new { Password, Code = Code(secret, clock) });
+        using var disable = await session.Client.PostAsJsonAsync("/api/v1/auth/me/two-factor/disable", new { });
         Assert.Equal(HttpStatusCode.OK, disable.StatusCode);
 
         using var direct = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
@@ -239,7 +237,7 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
         using var session = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
 
         using (var regenerate = await session.Client.PostAsJsonAsync(
-                   "/api/v1/auth/me/two-factor/recovery-codes", new { Code = "000000" }))
+                   "/api/v1/auth/me/two-factor/recovery-codes", new { }))
         {
             Assert.Equal(HttpStatusCode.Conflict, regenerate.StatusCode);
             Assert.Equal("Auth:TwoFactorNotEnabled", await ErrorCodeAsync(regenerate));
@@ -250,13 +248,6 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
         await EnableAsync(session.Client, setup, clock);
         Step(clock);
 
-        // 已启用又不出示第二因素：不是换绑，按"已启用"拒绝，不计入再认证失败
-        using (var setupAgain = await session.Client.PostAsJsonAsync("/api/v1/auth/me/two-factor/setup", new { }))
-        {
-            Assert.Equal(HttpStatusCode.Conflict, setupAgain.StatusCode);
-            Assert.Equal("Auth:TwoFactorAlreadyEnabled", await ErrorCodeAsync(setupAgain));
-        }
-
         // 用过的那一次设置不能再确认：启用时安全版本已换过
         using (var enableAgain = await session.Client.PostAsJsonAsync(
                    "/api/v1/auth/me/two-factor/enable", new { setup.SetupId, Code = Code(secret, clock) }))
@@ -265,12 +256,11 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
             Assert.Equal("Auth:TwoFactorSetupExpired", await ErrorCodeAsync(enableAgain));
         }
 
-        // 原密钥仍在用：恢复码数没变，下一步的验证码照样能重发恢复码
+        // 原密钥仍在用：恢复码数没变，启用它的会话是近期多因素，照样能重发恢复码
         var status = await session.Client.GetFromJsonAsync<JsonElement>("/api/v1/auth/me/two-factor");
         Assert.True(status.GetProperty("enabled").GetBoolean());
         Assert.Equal(RecoveryCodes.Count, status.GetProperty("recoveryCodesLeft").GetInt32());
-        using var regenerated = await session.Client.PostAsJsonAsync(
-            "/api/v1/auth/me/two-factor/recovery-codes", new { Code = Code(secret, clock) });
+        using var regenerated = await session.Client.PostAsJsonAsync("/api/v1/auth/me/two-factor/recovery-codes", new { });
         Assert.Equal(HttpStatusCode.OK, regenerated.StatusCode);
     }
 
@@ -377,9 +367,9 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
         Assert.Equal(HttpStatusCode.OK, (await direct.Client.GetAsync("/api/v1/auth/me")).StatusCode);
     }
 
-    // 会话超过"刚认证过"的窗口：绑定验证器要当场出示口令，错的口令按再认证失败处理
+    // 会话超过有效期：登记第一个因子不做二次验证（还没有因子），要求重新登录
     [Fact]
-    public async Task Binding_from_an_older_session_requires_the_current_password()
+    public async Task Binding_a_first_factor_from_an_older_session_asks_to_sign_in_again()
     {
         var (host, clock) = CreateHost();
         using var _ = host;
@@ -389,19 +379,15 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
 
         using (var bare = await session.Client.PostAsJsonAsync(SetupUrl, new { }))
         {
-            Assert.Equal("Auth:ReauthenticationRequired", await ErrorCodeAsync(bare));
+            Assert.Equal("Auth:SignInAgainRequired", await ErrorCodeAsync(bare));
         }
 
-        using (var wrong = await session.Client.PostAsJsonAsync(SetupUrl, new { Password = Password + "x" }))
-        {
-            Assert.Equal("Security:CurrentPasswordIncorrect", await ErrorCodeAsync(wrong));
-        }
-
-        var setup = await BeginSetupAsync(session.Client, new { Password });
-        await EnableAsync(session.Client, setup, clock);
+        using var again = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
+        var setup = await BeginSetupAsync(again.Client);
+        await EnableAsync(again.Client, setup, clock);
     }
 
-    // 受限会话（组织要求而本人未启用）只是"受限"，不等于"刚认证过"：开久了同样要口令
+    // 受限会话（组织要求而本人未启用）只是"受限"，不等于"刚认证过"：开久了同样要重新登录
     [Fact]
     public async Task A_restricted_setup_session_still_needs_a_recent_sign_in()
     {
@@ -416,11 +402,12 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
 
             using (var bare = await restricted.Client.PostAsJsonAsync(SetupUrl, new { }))
             {
-                Assert.Equal("Auth:ReauthenticationRequired", await ErrorCodeAsync(bare));
+                Assert.Equal("Auth:SignInAgainRequired", await ErrorCodeAsync(bare));
             }
 
-            var setup = await BeginSetupAsync(restricted.Client, new { Password });
-            using var enable = await restricted.Client.PostAsJsonAsync(
+            using var again = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
+            var setup = await BeginSetupAsync(again.Client);
+            using var enable = await again.Client.PostAsJsonAsync(
                 "/api/v1/auth/me/two-factor/enable", new { setup.SetupId, Code = Code(setup.Secret, clock) });
             Assert.Equal(HttpStatusCode.OK, enable.StatusCode);
         }
@@ -489,7 +476,7 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
         using var second = await SignInWithCodeAsync(host, username, original.Secret, clock);
         Step(clock);
 
-        var replacement = await BeginSetupAsync(session.Client, new { Code = Code(original.Secret, clock) });
+        var replacement = await BeginSetupAsync(session.Client);
         Step(clock);
         var newCodes = await EnableAsync(session.Client, replacement, clock);
 
@@ -515,13 +502,8 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
             var (_, token) = await PasswordStepAsync(host, username);
             using var recovered = await SecondStepAsync(host, token, new { RecoveryCode = oldCodes[0] });
 
-            // 恢复码只换得一次重新绑定，不能换出新的恢复码
-            using (var regenerate = await recovered.PostAsJsonAsync(RecoveryCodesUrl, new { Code = oldCodes[1] }))
-            {
-                Assert.Equal(HttpStatusCode.BadRequest, regenerate.StatusCode);
-            }
-
-            var replacement = await BeginSetupAsync(recovered, new { RecoveryCode = oldCodes[1] });
+            // 恢复码完成的第二步使会话成为近期多因素：直接换绑
+            var replacement = await BeginSetupAsync(recovered);
             var newCodes = await EnableAsync(recovered, replacement, clock);
 
             var status = await recovered.GetFromJsonAsync<JsonElement>("/api/v1/auth/me/two-factor");
@@ -539,23 +521,6 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
         }
     }
 
-    // 换绑出示的恢复码不对：按再认证失败拒绝，不开始设置，也不用掉任何恢复码
-    [Fact]
-    public async Task Replacing_with_a_wrong_recovery_code_starts_nothing()
-    {
-        var (host, clock) = CreateHost();
-        using var _ = host;
-        var username = await CreateUserAsync(host, "tfa_replace_wrong");
-        using var session = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
-        var setup = await BeginSetupAsync(session.Client);
-        await EnableAsync(session.Client, setup, clock);
-
-        using var rejected = await session.Client.PostAsJsonAsync(SetupUrl, new { RecoveryCode = "AAAA-BBBB-CCCC-DDDD" });
-        Assert.Equal("Auth:TwoFactorCodeInvalid", await ErrorCodeAsync(rejected));
-        var status = await session.Client.GetFromJsonAsync<JsonElement>("/api/v1/auth/me/two-factor");
-        Assert.Equal(RecoveryCodes.Count, status.GetProperty("recoveryCodesLeft").GetInt32());
-    }
-
     // 管理员不能经用户管理重置自己的两步验证：那会绕过停用要的口令与验证码，也绕过组织的强制策略
     [Fact]
     public async Task An_administrator_cannot_reset_their_own_two_factor()
@@ -570,9 +535,9 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
         Assert.Equal("User:SelfTwoFactorResetForbidden", await ErrorCodeAsync(reset));
     }
 
-    // 管理员会话不够新时，重置别人的两步验证要出示自己的口令：被盗的管理员会话不能直接拆掉别人的第二道门
+    // 管理员会话开久了，重置别人的两步验证要先用自己的口令重新验证：被盗的管理员会话不能直接拆掉别人的第二道门
     [Fact]
-    public async Task Resetting_someone_else_from_an_older_admin_session_requires_the_admin_password()
+    public async Task Resetting_someone_else_from_an_older_admin_session_requires_reverification()
     {
         var (host, clock) = CreateHost();
         using var _ = host;
@@ -588,42 +553,12 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
         }
 
         Assert.True(await IsTwoFactorEnabledAsync(admin.Client, username));
-        using var reset = await admin.Client.PostAsJsonAsync(
-            $"/api/v1/users/{userId}/reset-two-factor", new { Password = ProjectWebApplicationFactory.TestAdminPassword });
+        using (var verified = await admin.Client.PostAsJsonAsync(
+                   "/api/v1/auth/me/reauthentication/password", new { Password = ProjectWebApplicationFactory.TestAdminPassword }))
+            Assert.True(verified.IsSuccessStatusCode);
+        using var reset = await admin.Client.PostAsJsonAsync($"/api/v1/users/{userId}/reset-two-factor", new { });
         Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
         Assert.False(await IsTwoFactorEnabledAsync(admin.Client, username));
-    }
-
-    // 第一次重发停在提交之前、仍持着锁，第二次用同一步的码只能等它提交后再读：步序已用，拒绝
-    [Fact]
-    public async Task Concurrent_regeneration_accepts_one_totp_step_and_commits_one_new_code_set()
-    {
-        var gate = new RecorderGate(OperationRecordActions.AuthTwoFactorRecoveryCodesRegenerated);
-        var waits = new LockWaitProbe();
-        var (host, clock) = CreateHost(services => Install(services, gate, waits));
-        using var _ = host;
-        var username = await CreateUserAsync(host, "tfa_regen_race");
-        using var session = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
-        var userId = await CurrentUserIdAsync(session.Client);
-        var setup = await BeginSetupAsync(session.Client);
-        var secret = setup.Secret;
-        var old = await EnableAsync(session.Client, setup, clock);
-        Step(clock);
-        var code = Code(secret, clock);
-
-        var first = session.Client.PostAsJsonAsync(RecoveryCodesUrl, new { Code = code });
-        await gate.Entered;
-        waits.Arm(UserCredentialLock.Key(userId));
-        var second = session.Client.PostAsJsonAsync(RecoveryCodesUrl, new { Code = code });
-        await waits.AssertWaitingAsync(second);
-        gate.Release();
-
-        using var firstResponse = await first;
-        using var secondResponse = await second;
-        Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
-        Assert.Equal("Auth:TwoFactorCodeInvalid", await ErrorCodeAsync(secondResponse));
-        var (_, challenge) = await PasswordStepAsync(host, username);
-        Assert.Equal("Auth:TwoFactorCodeInvalid", await SecondStepErrorAsync(host, challenge, new { RecoveryCode = old[0] }));
     }
 
     // 重发停在提交之前、仍持着锁：登录第二步拿旧恢复码只能等它提交后再读，读到的已是新的一组
@@ -644,7 +579,7 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
         var (_, token) = await PasswordStepAsync(host, username);
         using var login = PendingSignIn.Client(host, token);
 
-        var regenerate = session.Client.PostAsJsonAsync(RecoveryCodesUrl, new { Code = Code(secret, clock) });
+        var regenerate = session.Client.PostAsJsonAsync(RecoveryCodesUrl, new { });
         await gate.Entered;
         waits.Arm(UserCredentialLock.Key(userId));
         var consume = login.PostAsJsonAsync("/api/v1/auth/two-factor", new { RecoveryCode = old[0] });
@@ -674,7 +609,7 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
         {
             var signedInAt = clock.GetUtcNow().UtcDateTime;
             using var restricted = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
-            clock.Advance(TimeSpan.FromMinutes(5));
+            clock.Advance(TimeSpan.FromMinutes(4));
 
             var setup = await BeginSetupAsync(restricted.Client);
             using var enable = await restricted.Client.PostAsJsonAsync(
@@ -687,11 +622,11 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
             Assert.True(current.GetProperty("creationTime").GetDateTime() <= signedInAt.AddSeconds(1),
                 "completing setup must keep the session created at sign-in, not register a new one");
 
-            // 离登录已超过 15 分钟、离完成设置还没有：换邮箱要确认身份，说明认证时间没有被设置推后
+            // 离登录已超过有效期、离完成设置还没有：换邮箱要二次验证，说明认证时间没有被设置推后
             clock.Advance(TimeSpan.FromMinutes(11));
             using var change = await restricted.Client.PutAsJsonAsync("/api/v1/auth/me",
                 new { Username = username, Email = $"later-{username}@example.test" });
-            Assert.Equal("Auth:ReauthenticationRequired", await ErrorCodeAsync(change));
+            Assert.Equal("Auth:RecentVerificationRequired", await ErrorCodeAsync(change));
         }
         finally
         {
@@ -711,7 +646,7 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
         {
             using var restricted = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
             using var change = await restricted.Client.PutAsJsonAsync("/api/v1/auth/me",
-                new { Username = username, Email = $"attacker-{username}@example.test", CurrentPassword = Password });
+                new { Username = username, Email = $"attacker-{username}@example.test" });
             Assert.Equal(HttpStatusCode.Forbidden, change.StatusCode);
             Assert.Equal("Auth:TwoFactorSetupRequired", await ErrorCodeAsync(change));
         }
@@ -777,7 +712,7 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
         using var admin = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
         var userId = await UserIdAsync(admin.Client, username);
 
-        var regenerate = session.Client.PostAsJsonAsync(RecoveryCodesUrl, new { Code = Code(secret, clock) });
+        var regenerate = session.Client.PostAsJsonAsync(RecoveryCodesUrl, new { });
         await gate.Entered;
         waits.Arm(UserCredentialLock.Key(userId));
         var reset = admin.Client.PostAsJsonAsync($"/api/v1/users/{userId}/reset-two-factor", new { });
@@ -794,11 +729,11 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
     }
 
     // 调用期失败：成功记录在提交之前就抛出，整个工作单元回滚——新恢复码没有落库、旧的一组仍然可用，
-    // 验证码的步序也没有记下（同一个码还能再重发一次），也没有留下成功记录。
+    // 也没有留下成功记录。
     // 这与"提交之后才写出"的失败不同：数据库存储的成功记录随业务同一事务提交，日志存储在提交后写出、
     // 写不出只报告不回滚（见框架 operation-records 文档），那一类由组件自己的测试覆盖
     [Fact]
-    public async Task Regeneration_rolls_back_codes_and_totp_step_when_the_success_record_fails()
+    public async Task Regeneration_rolls_back_codes_when_the_success_record_fails()
     {
         var gate = new RecorderGate(OperationRecordActions.AuthTwoFactorRecoveryCodesRegenerated) { Fail = true };
         var (host, clock) = CreateHost(services => gate.Install(services));
@@ -811,7 +746,7 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
         Step(clock);
         gate.Release();
 
-        using (var failed = await session.Client.PostAsJsonAsync(RecoveryCodesUrl, new { Code = Code(secret, clock) }))
+        using (var failed = await session.Client.PostAsJsonAsync(RecoveryCodesUrl, new { }))
         {
             Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
         }
@@ -821,7 +756,7 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
         using var signedInWithOldCode = await SecondStepAsync(host, token, new { RecoveryCode = old[0] });
 
         gate.Fail = false;
-        using var retried = await session.Client.PostAsJsonAsync(RecoveryCodesUrl, new { Code = Code(secret, clock) });
+        using var retried = await session.Client.PostAsJsonAsync(RecoveryCodesUrl, new { });
         Assert.Equal(HttpStatusCode.OK, retried.StatusCode);
         using var admin = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
         var userId = await UserIdAsync(admin.Client, username);
@@ -969,14 +904,23 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
         return secret;
     }
 
-    /// <summary>开始一次设置（首次启用，或带上 <paramref name="proof"/> 换绑）。</summary>
-    private static async Task<Setup> BeginSetupAsync(HttpClient client, object? proof = null)
+    /// <summary>开始一次设置（首次启用，或在近期多因素会话里换绑）。</summary>
+    private static async Task<Setup> BeginSetupAsync(HttpClient client)
     {
-        using var response = await client.PostAsJsonAsync("/api/v1/auth/me/two-factor/setup", proof ?? new { });
+        using var response = await client.PostAsJsonAsync("/api/v1/auth/me/two-factor/setup", new { });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.StartsWith("otpauth://totp/", body.RootElement.GetProperty("otpAuthUri").GetString());
         return new Setup(body.RootElement.GetProperty("setupId").GetGuid(), body.RootElement.GetProperty("secret").GetString()!);
+    }
+
+    /// <summary>经二次验证端点把会话升为多因素（先取方式，建立本会话的挑战）。</summary>
+    private static async Task StepUpAsync(HttpClient client, object input)
+    {
+        using (var begin = await client.GetAsync("/api/v1/auth/step-up"))
+            Assert.Equal(HttpStatusCode.OK, begin.StatusCode);
+        using var completed = await client.PostAsJsonAsync("/api/v1/auth/step-up", input);
+        Assert.True(completed.IsSuccessStatusCode, await completed.Content.ReadAsStringAsync());
     }
 
     private static async Task<List<string>> EnableAsync(HttpClient client, Setup setup, FakeTimeProvider clock)

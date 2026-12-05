@@ -609,7 +609,7 @@ public sealed class ExternalLoginLinkTests
 
     // 绑定等于给账号加一种登录方式：开久了的会话要出示当前口令。要口令时票据不消费，带口令重试同一张票据即可；用过之后不能重放
     [Fact]
-    public async Task Linking_from_an_older_session_requires_the_current_password_without_burning_the_ticket()
+    public async Task Linking_from_an_older_session_requires_reverification_without_burning_the_ticket()
     {
         using var factory = new ProjectWebApplicationFactory();
         var provider = new ExternalOAuthBackchannel();
@@ -629,14 +629,16 @@ public sealed class ExternalLoginLinkTests
         const string url = "/api/v1/external-auth/github/link/complete";
         using (var bare = await PostWithCookiesAsync(host, cookies, url, new { }))
             Assert.Equal("Auth:ReauthenticationRequired", await ErrorCodeAsync(bare));
-        using (var wrong = await PostWithCookiesAsync(host, cookies, url, new { Password = Password + "x" }))
+        using (var wrong = await session.Client.PostAsJsonAsync(ReverifyUrl, new { Password = Password + "x" }))
             Assert.Equal("Security:CurrentPasswordIncorrect", await ErrorCodeAsync(wrong));
         Assert.Equal(default, GithubLink(await ReadLinksAsync(session.Client)).ValueKind);
 
-        using (var linked = await PostWithCookiesAsync(host, cookies, url, new { Password }))
+        using (var verified = await session.Client.PostAsJsonAsync(ReverifyUrl, new { Password }))
+            Assert.True(verified.IsSuccessStatusCode, await verified.Content.ReadAsStringAsync());
+        using (var linked = await PostWithCookiesAsync(host, cookies, url, new { }))
             Assert.True(linked.StatusCode == HttpStatusCode.OK, await linked.Content.ReadAsStringAsync());
         Assert.Equal("gh-link-reauth", GithubLink(await ReadLinksAsync(session.Client)).GetProperty("providerAccountLabel").GetString());
-        using (var replay = await PostWithCookiesAsync(host, cookies, url, new { Password }))
+        using (var replay = await PostWithCookiesAsync(host, cookies, url, new { }))
             Assert.Equal("ExternalAuth:InvalidState", await ErrorCodeAsync(replay));
     }
 
@@ -678,8 +680,8 @@ public sealed class ExternalLoginLinkTests
         Assert.True(body.RootElement.GetProperty("requiresTwoFactor").GetBoolean());
     }
 
-    // 绑定的近期认证只在消费票据前判一次：判过之后在绑定的凭据锁前等到超出窗口，也照常绑定，不会在票据作废后才要口令。
-    // 预检自己也短暂取本人的锁（第一次获取），停在第二次获取——绑定本身——之前
+    // 绑定的近期验证只在消费票据前判一次：判过之后在绑定的凭据锁前等到超出有效期，也照常绑定，不会在票据作废后才要求验证。
+    // 预检只读会话、不取锁，停在第一次获取——绑定本身——之前
     [Fact]
     public async Task A_link_that_passed_the_check_completes_even_if_the_window_closes_while_it_waits()
     {
@@ -694,12 +696,12 @@ public sealed class ExternalLoginLinkTests
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(clock);
             gate.GateLock(services, key => key.EndsWith(userId.ToString("N"), StringComparison.Ordinal)
-                && Interlocked.Increment(ref acquisitions) == 2);
+                && Interlocked.Increment(ref acquisitions) == 1);
         }));
         var username = await CreateUserAsync(host, "link_window");
         userId = await UserIdOfAsync(host, username);
         using var session = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
-        clock.Advance(TimeSpan.FromMinutes(14));
+        clock.Advance(TimeSpan.FromMinutes(4));
 
         provider.User = External("gh-link-window");
         var (_, stateCookie) = await StartAsync(session.Client, "link");
@@ -784,19 +786,19 @@ public sealed class ExternalLoginLinkTests
             Assert.Equal(HttpStatusCode.OK, missing.StatusCode);
         using (var bare = await session.Client.DeleteAsync($"/api/v1/external-auth/links/{linkId}"))
             Assert.Equal("Auth:ReauthenticationRequired", await ErrorCodeAsync(bare));
-        using (var wrong = await UnlinkAsync(session.Client, linkId, new { Password = Password + "x" }))
-            Assert.Equal("Security:CurrentPasswordIncorrect", await ErrorCodeAsync(wrong));
         Assert.Equal(linkId, LinkIdOf(await ReadLinksAsync(session.Client)));
         Assert.Equal(stamp, await ReadSecurityStampAsync(host, username));
 
-        using (var unlinked = await UnlinkAsync(session.Client, linkId, new { Password }))
+        using (var verified = await session.Client.PostAsJsonAsync(ReverifyUrl, new { Password }))
+            Assert.True(verified.IsSuccessStatusCode, await verified.Content.ReadAsStringAsync());
+        using (var unlinked = await session.Client.DeleteAsync($"/api/v1/external-auth/links/{linkId}"))
             Assert.Equal(HttpStatusCode.OK, unlinked.StatusCode);
         Assert.Equal(JsonValueKind.Undefined, GithubLink(await ReadLinksAsync(session.Client)).ValueKind);
     }
 
-    // 绑定预检也认验证码；预检与登录第二步同时用同一个码，凭据锁把两边排成先后，至多一个成功，票据在预检失败时不消费
+    // 有第二因子的人开久了的会话：绑定预检要求二次验证，票据不消费；会话升级后用同一张票据重试即可
     [Fact]
-    public async Task A_code_confirms_a_link_once_even_when_a_sign_in_races_for_it()
+    public async Task A_two_factor_user_steps_up_before_linking_and_keeps_the_ticket()
     {
         using var factory = new ProjectWebApplicationFactory();
         var provider = new ExternalOAuthBackchannel();
@@ -806,7 +808,7 @@ public sealed class ExternalLoginLinkTests
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(clock);
         }));
-        var username = await CreateUserAsync(host, "link_code_race");
+        var username = await CreateUserAsync(host, "link_step_up");
         using var session = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
         string secret;
         using (var begin = await session.Client.PostAsJsonAsync("/api/v1/auth/me/two-factor/setup", new { }))
@@ -819,39 +821,22 @@ public sealed class ExternalLoginLinkTests
         }
 
         clock.Advance(TimeSpan.FromMinutes(16));
-        var code = CodeAt(secret, clock);
-        using var passwordStep = ProjectWebApplicationFactory.CreateProjectClient(host);
-        using var first = await passwordStep.PostAsJsonAsync("/api/v1/auth/session-login", new { UsernameOrEmail = username, Password });
-        var token = PendingSignIn.Read(host, first) ?? throw new InvalidOperationException("The first step wrote no pending sign-in cookie.");
         provider.User = External("gh-link-code");
         var (_, stateCookie) = await StartAsync(session.Client, "link");
         const string url = "/api/v1/external-auth/github/link/complete";
 
-        using var secondStep = PendingSignIn.Client(host, token);
-        var responses = await Task.WhenAll(
-            PostWithCookiesAsync(host, $"{session.Cookie}; {stateCookie}", url, new { TwoFactorCode = code }),
-            secondStep.PostAsJsonAsync("/api/v1/auth/two-factor", new { Code = code }));
-        try
-        {
-            Assert.Equal(1, responses.Count(response => response.IsSuccessStatusCode));
-            Assert.Equal("Auth:TwoFactorCodeInvalid", await ErrorCodeAsync(responses.Single(response => !response.IsSuccessStatusCode)));
-        }
-        finally
-        {
-            foreach (var response in responses)
-                response.Dispose();
-        }
-
-        // 预检输掉时票据还在，带下一个码重试同一张票据即可
-        if (!responses[0].IsSuccessStatusCode)
-        {
-            clock.Advance(TimeSpan.FromSeconds(Totp.StepSeconds));
-            using var retried = await PostWithCookiesAsync(host, $"{session.Cookie}; {stateCookie}", url, new { TwoFactorCode = CodeAt(secret, clock) });
+        using (var challenged = await PostWithCookiesAsync(host, $"{session.Cookie}; {stateCookie}", url, new { }))
+            Assert.Equal("Auth:RecentVerificationRequired", await ErrorCodeAsync(challenged));
+        using (await session.Client.GetAsync("/api/v1/auth/step-up"))
+        using (var stepUp = await session.Client.PostAsJsonAsync("/api/v1/auth/step-up", new { Code = CodeAt(secret, clock) }))
+            Assert.True(stepUp.IsSuccessStatusCode, await stepUp.Content.ReadAsStringAsync());
+        using (var retried = await PostWithCookiesAsync(host, $"{session.Cookie}; {stateCookie}", url, new { }))
             Assert.True(retried.StatusCode == HttpStatusCode.OK, await retried.Content.ReadAsStringAsync());
-        }
 
         Assert.Equal("gh-link-code", GithubLink(await ReadLinksAsync(session.Client)).GetProperty("providerAccountLabel").GetString());
     }
+
+    private const string ReverifyUrl = "/api/v1/auth/me/reauthentication/password";
 
     private static async Task<(string Username, Guid Id)> CreateVerifiedUserAsync(WebApplicationFactory<Program> host, string prefix)
     {
@@ -977,12 +962,6 @@ public sealed class ExternalLoginLinkTests
         var (state, stateCookie) = await StartAsync(session.Client, "link");
         return await PostWithCookiesAsync(host, $"{session.Cookie}; {stateCookie}",
             "/api/v1/external-auth/github/link/complete", new { });
-    }
-
-    private static async Task<HttpResponseMessage> UnlinkAsync(HttpClient client, Guid linkId, object proof)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/external-auth/links/{linkId}") { Content = JsonContent.Create(proof) };
-        return await client.SendAsync(request);
     }
 
     private static string CodeAt(string secret, FakeTimeProvider clock) =>

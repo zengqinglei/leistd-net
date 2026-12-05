@@ -7,13 +7,14 @@ import { By } from '@angular/platform-browser';
 import { toast } from '@spartan-ng/brain/sonner';
 import { EMPTY, Observable, of, Subject, throwError } from 'rxjs';
 
-//#if (ExternalLogin)
 import {
   confirmWithCode,
+  reauthenticateCancelButton,
   reauthenticateClosed,
   reauthenticateForm,
+  reauthenticationAuthStub,
+  reauthenticationRequired,
 } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog.testing';
-//#endif
 import { ApplicationHttpError } from '../../../../core/errors/application-http-error';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing';
@@ -128,7 +129,7 @@ describe('SecurityPanel', () => {
         { provide: AccountService, useValue: account },
         {
           provide: AuthService,
-          useValue: { currentUser, loadUser, signInAgain: vi.fn() },
+          useValue: { ...reauthenticationAuthStub(), currentUser, loadUser },
         },
         {
           provide: AccountPreferencesService,
@@ -261,6 +262,39 @@ describe('SecurityPanel', () => {
     expect(panel.saving()).toBe(false);
   });
 
+  // 改口令要求近期验证：会话不满足时确认身份，验证后原样重发同一次修改；取消则不改、输入保留
+  it('replays the password change after confirming identity', async () => {
+    account.changePassword
+      .mockReturnValueOnce(throwError(() => reauthenticationRequired()))
+      .mockReturnValueOnce(of(undefined));
+    await fill(valid);
+    submitButton().click();
+    await fixture.whenStable();
+
+    expect(reauthenticateForm()).not.toBeNull();
+    await confirmWithCode(fixture, '123456');
+
+    expect(account.changePassword).toHaveBeenCalledTimes(2);
+    expect(account.changePassword).toHaveBeenLastCalledWith(valid);
+    expect(toast.success).toHaveBeenCalledOnce();
+    expect(await reauthenticateClosed(fixture)).toBe(true);
+  });
+
+  it('keeps the input and changes nothing when the confirmation is cancelled', async () => {
+    account.changePassword.mockReturnValueOnce(throwError(() => reauthenticationRequired()));
+    await fill(valid);
+    submitButton().click();
+    await fixture.whenStable();
+
+    reauthenticateCancelButton()!.click();
+    expect(await reauthenticateClosed(fixture)).toBe(true);
+
+    expect(account.changePassword).toHaveBeenCalledOnce();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(panel.changeForm.currentPassword().value()).toBe(valid.currentPassword);
+  });
+
   it('blocks a second submit while the change is in flight', async () => {
     const response = new Subject<void>();
     account.changePassword.mockReturnValue(response);
@@ -351,7 +385,6 @@ describe('SecurityPanel', () => {
       expect(account.setPassword).toHaveBeenCalledExactlyOnceWith({
         newPassword,
         confirmPassword: newPassword,
-        twoFactorCode: undefined,
       });
       expect(await reauthenticateClosed(fixture)).toBe(true);
       expect(loadUser).toHaveBeenCalled();
@@ -360,16 +393,7 @@ describe('SecurityPanel', () => {
 
     it('confirms identity with the code when the session is not recent', async () => {
       account.setPassword
-        .mockReturnValueOnce(
-          throwError(() =>
-            ApplicationHttpError.from(
-              new HttpErrorResponse({
-                status: 400,
-                error: { code: 'Auth:ReauthenticationRequired' },
-              }),
-            ),
-          ),
-        )
+        .mockReturnValueOnce(throwError(() => reauthenticationRequired()))
         .mockReturnValueOnce(of(undefined));
 
       await submitNewPassword();
@@ -378,10 +402,10 @@ describe('SecurityPanel', () => {
 
       await confirmWithCode(fixture, '123456');
 
+      expect(account.setPassword).toHaveBeenCalledTimes(2);
       expect(account.setPassword).toHaveBeenLastCalledWith({
         newPassword,
         confirmPassword: newPassword,
-        twoFactorCode: '123456',
       });
       expect(toast.success).toHaveBeenCalledOnce();
     });

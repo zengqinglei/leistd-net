@@ -27,6 +27,9 @@
       "title": "会话"
     },
     //#endif
+    "recentVerification": {
+      "title": "敏感操作二次验证"
+    },
     //#if (Email)
     "smtp": {
       "title": "SMTP 发信"
@@ -67,6 +70,7 @@
     //#if (ExternalLogin)
     "externalLoginOff": "关闭后登录页不再显示这个渠道的按钮，只用它登录的人将无法登录，直到重新开启；已保存的凭据保留。",
     //#endif
+    "recentVerificationOff": "管理角色、权限和他人账号时不再要求管理员再次验证。修改本人账户安全和这组设置本身仍会要求。",
     "requireTwoFactor": "这会改变所有人的登录要求：开启后，还没设置两步验证的人下次登录时必须先设置；关闭后不再强制。"
   },
   "secret": {
@@ -164,7 +168,7 @@
     //#else
     "Registration": "是否开放自助注册、新用户的验证要求与验证码时效",
     //#endif
-    "Security": "登录失败锁定、两步验证要求与会话空闲时限",
+    "Security": "登录失败锁定、两步验证要求、会话空闲时限与敏感操作二次验证",
     //#if (ExternalLogin)
     "ExternalLogin": "用 GitHub、Google 等第三方账号登录：各渠道的开关与客户端凭据",
     //#endif
@@ -174,6 +178,9 @@
     //#endif
     //#if (IncludeOperationRecords || IncludeNotifications)
     "Retention": "过期数据保留多久、何时清理",
+    //#endif
+    //#if (RemoteTokenAuth)
+    "Security": "管理角色、用户等敏感操作的二次验证",
     //#endif
     //#if (RemoteTokenAuth)
     "ServiceConnections": "本服务调用 Identity 的机器凭据与地址；留空沿用部署配置",

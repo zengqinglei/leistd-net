@@ -13,6 +13,7 @@ import {
   reauthenticateErrorText,
   reauthenticateForm,
   reauthenticateMethod,
+  reauthenticationAuthStub,
 } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog.testing';
 import { ApplicationHttpError } from '../../../../core/errors/application-http-error';
 //#if (IncludeLocalization)
@@ -50,6 +51,7 @@ describe('ProfilePanel', () => {
   let currentUser: WritableSignal<unknown>;
   let setCurrentUser: Mock;
   let loadUser: Mock;
+  let auth: ReturnType<typeof reauthenticationAuthStub>;
   let account: {
     updateCurrentUser: Mock;
     setAvatar: Mock;
@@ -63,6 +65,7 @@ describe('ProfilePanel', () => {
     currentUser = signal<unknown>(initialUser);
     setCurrentUser = vi.fn((user: unknown) => currentUser.set(user));
     loadUser = vi.fn(() => of(currentUser()));
+    auth = reauthenticationAuthStub();
     account = {
       updateCurrentUser: vi.fn(),
       setAvatar: vi.fn(),
@@ -84,7 +87,7 @@ describe('ProfilePanel', () => {
         //#endif
         {
           provide: AuthService,
-          useValue: { currentUser, setCurrentUser, loadUser, signInAgain: vi.fn() },
+          useValue: { ...auth, currentUser, setCurrentUser, loadUser },
         },
         { provide: AccountService, useValue: account },
         //#if (Email)
@@ -138,11 +141,11 @@ describe('ProfilePanel', () => {
     );
   }
 
-  // 换邮箱而会话不够新：先不带凭证提交，服务端要求时才弹出确认身份，带上验证码重试同一次保存
-  it('asks to confirm identity only when required and retries the save with the code', async () => {
+  // 换邮箱而会话不满足近期验证：服务端要求时才弹出确认身份，第二因子验证通过后原样重发同一次保存，请求体不带凭证
+  it('asks to confirm identity only when required and replays the save after verifying', async () => {
     const saved = { ...initialUser, email: 'alice@new.example.com' };
     account.updateCurrentUser
-      .mockReturnValueOnce(rejection('Auth:ReauthenticationRequired'))
+      .mockReturnValueOnce(rejection('Auth:RecentVerificationRequired'))
       .mockReturnValueOnce(of(saved));
     const panel = fixture.componentInstance;
     panel.profileForm.email().value.set('alice@new.example.com');
@@ -151,99 +154,51 @@ describe('ProfilePanel', () => {
     panel.onSubmit();
     await fixture.whenStable();
 
-    expect(account.updateCurrentUser.mock.calls[0][0].currentPassword).toBeUndefined();
-    expect(account.updateCurrentUser.mock.calls[0][0].twoFactorCode).toBeUndefined();
     expect(reauthenticateForm()).not.toBeNull();
+    expect(reauthenticateMethod()).toBe('authenticator');
     expect(setCurrentUser).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
 
     await confirmWithCode(fixture, '123456');
 
+    expect(auth.completeStepUp).toHaveBeenCalledExactlyOnceWith({ code: '123456' });
     expect(account.updateCurrentUser).toHaveBeenCalledTimes(2);
-    const retried = account.updateCurrentUser.mock.calls[1][0];
-    expect(retried).toMatchObject({ email: 'alice@new.example.com', twoFactorCode: '123456' });
-    expect(retried.currentPassword).toBeUndefined();
+    expect(account.updateCurrentUser.mock.calls[1][0]).toEqual(
+      account.updateCurrentUser.mock.calls[0][0],
+    );
+    expect(account.updateCurrentUser.mock.calls[1][0]).toEqual({
+      username: 'alice',
+      email: 'alice@new.example.com',
+      displayName: 'Alice',
+      phoneNumber: undefined,
+    });
     expect(setCurrentUser).toHaveBeenCalledExactlyOnceWith(saved);
     expect(await reauthenticateClosed(fixture)).toBe(true);
   });
 
-  it('keeps a wrong password inside the dialog and retries with the next one', async () => {
+  // 没有第二因子的账号超出有效期：对话框只给口令，口令确认后重发
+  it('confirms with the password when the account has no second factor', async () => {
     const saved = { ...initialUser, email: 'alice@new.example.com' };
     account.updateCurrentUser
       .mockReturnValueOnce(rejection('Auth:ReauthenticationRequired'))
-      .mockReturnValueOnce(
-        rejection('Security:CurrentPasswordIncorrect', 'The current password is incorrect.'),
-      )
       .mockReturnValueOnce(of(saved));
     const panel = fixture.componentInstance;
     panel.profileForm.email().value.set('alice@new.example.com');
     panel.onSubmit();
     await fixture.whenStable();
 
-    await confirmWithPassword(fixture, 'wrong-password');
-
-    expect(account.updateCurrentUser.mock.calls[1][0]).toMatchObject({
-      currentPassword: 'wrong-password',
-    });
-    expect(reauthenticateErrorText()).toBe('The current password is incorrect.');
-    expect(toast.error).not.toHaveBeenCalled();
-
-    await confirmWithPassword(fixture, 'current-password');
-
-    expect(account.updateCurrentUser.mock.calls[2][0]).toMatchObject({
-      currentPassword: 'current-password',
-    });
-    expect(account.updateCurrentUser.mock.calls[2][0].twoFactorCode).toBeUndefined();
-    expect(setCurrentUser).toHaveBeenCalledExactlyOnceWith(saved);
-  });
-
-  // 验证码确认时得知两步验证已在别处停用：刷新当前用户只换掉可选的方式，重试的仍是第一次提交的那份资料
-  it('retries the submitted profile after refreshing the current user for another method', async () => {
-    const refreshed = { ...initialUser, isTwoFactorEnabled: false };
-    loadUser.mockImplementation(() => {
-      currentUser.set(refreshed);
-      return of(refreshed);
-    });
-    const saved = { ...refreshed, email: 'alice@new.example.com' };
-    account.updateCurrentUser
-      .mockReturnValueOnce(rejection('Auth:ReauthenticationRequired'))
-      .mockReturnValueOnce(rejection('Auth:ReauthenticationMethodUnavailable'))
-      .mockReturnValueOnce(of(saved));
-    const panel = fixture.componentInstance;
-    panel.profileForm.email().value.set('alice@new.example.com');
-    panel.profileForm.displayName().value.set('Alice Smith');
-    panel.profileForm.phoneNumber().value.set('+81 3 1234 5678');
-    panel.onSubmit();
-    await fixture.whenStable();
-
-    await confirmWithCode(fixture, '123456');
-
-    expect(loadUser).toHaveBeenCalledOnce();
-    expect(currentUser()).toBe(refreshed);
     expect(reauthenticateMethod()).toBe('password');
-    // 刷新的是账号状态，资料没变：未保存的修改留在表单里
-    expect(panel.profileForm.email().value()).toBe('alice@new.example.com');
-    expect(panel.profileForm.displayName().value()).toBe('Alice Smith');
-
     await confirmWithPassword(fixture, 'current-password');
 
-    expect(account.updateCurrentUser).toHaveBeenCalledTimes(3);
-    expect(account.updateCurrentUser.mock.calls[2][0]).toEqual({
-      username: 'alice',
-      email: 'alice@new.example.com',
-      displayName: 'Alice Smith',
-      phoneNumber: '+81 3 1234 5678',
-      currentPassword: 'current-password',
-      twoFactorCode: undefined,
-    });
+    expect(auth.verifyPassword).toHaveBeenCalledExactlyOnceWith('current-password');
+    expect(account.updateCurrentUser).toHaveBeenCalledTimes(2);
     expect(setCurrentUser).toHaveBeenCalledExactlyOnceWith(saved);
-    expect(await reauthenticateClosed(fixture)).toBe(true);
   });
 
-  // 等确认期间资料被别处改动、表单随之重填：重试仍发第一次提交的资料，不改发重填后的值
-  it('retries the submitted profile even when the form was refilled meanwhile', async () => {
+  // 等确认期间资料被别处改动、表单随之重填：重发仍是第一次提交的资料，不改发重填后的值
+  it('replays the submitted profile even when the form was refilled meanwhile', async () => {
     account.updateCurrentUser
-      .mockReturnValueOnce(rejection('Auth:ReauthenticationRequired'))
+      .mockReturnValueOnce(rejection('Auth:RecentVerificationRequired'))
       .mockReturnValueOnce(of({ ...initialUser, email: 'alice@new.example.com' }));
     const panel = fixture.componentInstance;
     panel.profileForm.email().value.set('alice@new.example.com');
@@ -254,22 +209,20 @@ describe('ProfilePanel', () => {
     await fixture.whenStable();
     expect(panel.profileForm.email().value()).toBe('alice@example.com');
 
-    await confirmWithPassword(fixture, 'current-password');
+    await confirmWithCode(fixture, '123456');
 
     expect(account.updateCurrentUser.mock.calls[1][0]).toMatchObject({
       email: 'alice@new.example.com',
       displayName: 'Alice',
-      currentPassword: 'current-password',
     });
   });
 
-  // 刚在登录时用过的码不能马上再用：错误下方提示等待新码，同一个错误码，不放宽重放
-  it('suggests waiting for a new code when the confirmation code is rejected', async () => {
-    account.updateCurrentUser
-      .mockReturnValueOnce(rejection('Auth:ReauthenticationRequired'))
-      .mockReturnValueOnce(
-        rejection('Auth:TwoFactorCodeInvalid', 'The verification code is incorrect.'),
-      );
+  // 刚在登录时用过的码不能马上再用：错误留在对话框里并提示等待新码，原请求不重发
+  it('keeps a rejected code inside the dialog without replaying the save', async () => {
+    account.updateCurrentUser.mockReturnValueOnce(rejection('Auth:RecentVerificationRequired'));
+    auth.completeStepUp.mockReturnValueOnce(
+      rejection('Auth:TwoFactorCodeInvalid', 'The verification code is incorrect.') as never,
+    );
     const panel = fixture.componentInstance;
     panel.profileForm.email().value.set('alice@new.example.com');
     panel.onSubmit();
@@ -279,10 +232,12 @@ describe('ProfilePanel', () => {
 
     expect(reauthenticateErrorText()).toBe('The verification code is incorrect.');
     expect(reauthenticateCodeReuseHint()).not.toBe('');
+    expect(account.updateCurrentUser).toHaveBeenCalledOnce();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it('does not save when the confirmation is cancelled', async () => {
-    account.updateCurrentUser.mockReturnValueOnce(rejection('Auth:ReauthenticationRequired'));
+    account.updateCurrentUser.mockReturnValueOnce(rejection('Auth:RecentVerificationRequired'));
     const panel = fixture.componentInstance;
     panel.profileForm.email().value.set('alice@new.example.com');
     panel.onSubmit();

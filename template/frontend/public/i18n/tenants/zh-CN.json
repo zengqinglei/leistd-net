@@ -2,6 +2,9 @@
   //#if (TenantWorkspace)
   "staff": {
     "manage": "平台人员",
+    //#if (LocalIdentity)
+    "reauth": "修改平台人员的访问是敏感操作，需要先确认是你本人。",
+    //#endif
     "title": "{{name}} 的平台人员",
     "summary": "{{name}} · 已授予 {{count}} 人",
     "grant": "授予访问",

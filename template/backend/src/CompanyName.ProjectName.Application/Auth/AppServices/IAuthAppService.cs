@@ -50,7 +50,6 @@ public interface IAuthAppService : IAppService
     Task<ClaimsPrincipal> CompletePasskeySignInAsync(
         PasskeySignInInputDto input,
         CancellationToken cancellationToken = default);
-#if (OpenIddictServer)
 
     /// <summary>二次验证（step-up）：本人此刻能用的第二步方式，方式与登录第二步一致。</summary>
     /// <remarks>开着第二步却一种都用不了时按登录的原因拒绝；一种都没设置时以 <c>Auth:TwoFactorMethodUnavailable</c> 拒绝。</remarks>
@@ -66,7 +65,13 @@ public interface IAuthAppService : IAppService
 
     /// <summary>二次验证：校验一种第二因子（失败计入登录锁定）；通过后由调用方把当前会话升为多因素。</summary>
     Task CompleteStepUpAsync(TwoFactorLoginInputDto input, CancellationToken cancellationToken = default);
-#endif
+
+    /// <summary>没有第二因子的本人用口令重新验证（失败计入登录锁定）；通过后由调用方刷新会话的认证时刻、去掉多因素标记。</summary>
+    /// <remarks>有第二因子或没有本地口令时以 <c>Auth:ReauthenticationMethodUnavailable</c> 拒绝且不计数。</remarks>
+    Task ReauthenticateWithPasswordAsync(ReauthenticatePasswordInputDto input, CancellationToken cancellationToken = default);
+
+    /// <summary>管理他人的敏感操作前的近期验证（开关关闭时放行）；供组件端点（角色授权替换）的端点过滤器调用，业务入口在各自的应用服务里判定。</summary>
+    Task EnsureRecentVerificationForOthersAsync(CancellationToken cancellationToken = default);
 #if (Email)
 
     /// <summary>登录第二步：把验证码发到本人的已验证邮箱；邮箱方式此刻不能用时以 <c>Auth:TwoFactorMethodUnavailable</c> 拒绝，
@@ -104,7 +109,7 @@ public interface IAuthAppService : IAppService
 #if (ExternalLogin)
 
     /// <summary>给没有本地口令的账号设置第一个口令。成功后撤销本人除当前会话以外的全部会话。</summary>
-    /// <remarks>已有口令时以 <c>Security:PasswordAlreadySet</c> 拒绝；会话不够新时要出示验证码，没开两步验证的要重新登录。</remarks>
+    /// <remarks>已有口令时以 <c>Security:PasswordAlreadySet</c> 拒绝；要求近期验证（见 <c>IReauthenticationGuard.EnsureRecentAsync</c>）。</remarks>
     Task SetPasswordAsync(SetPasswordInputDto input, CancellationToken cancellationToken = default);
 #endif
 }

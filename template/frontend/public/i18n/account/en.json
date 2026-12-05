@@ -6,7 +6,8 @@
     "newPassword": "New password",
     "confirmPassword": "Confirm new password",
     "submit": "Update password",
-    "updateSuccess": "Password updated. Other devices have been signed out."
+    "updateSuccess": "Password updated. Other devices have been signed out.",
+    "reauthDescription": "Confirm it is you before changing your password."
   },
   "sessions": {
     "header": "Signed-in devices",
@@ -38,11 +39,7 @@
     "regenerate": "Regenerate recovery codes",
     "recoveryCodesLeft": "{{count}} unused recovery code(s) left",
     "requiredByPolicy": "Your organization requires two-factor authentication, so it cannot be turned off.",
-    "disableHint": "Enter your password and a code from the authenticator app to turn it off.",
-    "regenerateHint": "Enter a code from the authenticator app. The old recovery codes stop working.",
-    "passwordLabel": "Current password",
     "codeLabel": "Verification code",
-    "confirmDisable": "Turn off two-factor authentication",
     "confirmRegenerate": "Regenerate",
     "enabledToast": "Two-factor authentication is on. Other devices were signed out.",
     "disabledToast": "Two-factor authentication is off. Other devices were signed out.",
@@ -61,21 +58,18 @@
     "downloadCodes": "Download",
     "savedCodes": "I've saved them",
     "replace": "Replace authenticator",
-    "replaceHint": "Enter a code from your current authenticator app. Lost it? Use a recovery code instead; it is used up right away.",
-    "useRecoveryCode": "Can't use your authenticator? Use a recovery code",
-    "useCode": "Use an authenticator code instead",
-    "recoveryCodeLabel": "Recovery code",
-    "continue": "Continue",
     "replaceConfirm": "Verify and replace",
     "replacedToast": "Authenticator replaced. The old one and its recovery codes no longer work, and other devices were signed out.",
     "setupExpired": "This setup is no longer valid (it expired or was restarted elsewhere). The key above was discarded.",
     "restart": "Start again",
-    "disableHintNoPassword": "Enter a code from the authenticator app to turn it off.",
     "recoveryCodesLow": "Only {{count}} recovery code(s) left. Once they run out, you can't sign in if you lose your phone.",
     "savedCodesConfirm": "I've saved my recovery codes somewhere safe",
     "reauthPending": "Confirm it is you before setting up two-factor authentication.",
     "reauthOpen": "Confirm it is you",
-    "reauthDescription": "Setting up an authenticator changes how you sign in. Confirm it is you to continue."
+    "reauthDescription": "Setting up an authenticator changes how you sign in. Confirm it is you to continue.",
+    "disableConfirm": "Sign-in will no longer ask for a code from your authenticator app. Other devices will be signed out.",
+    "regenerateConfirm": "A new set of recovery codes will be created. The old ones stop working right away.",
+    "manageReauthDescription": "Confirm it is you before changing two-factor authentication."
   },
   "twoFactorLogin": {
     "rememberDevice": "Skip two-step verification on this device for {{days}} days",

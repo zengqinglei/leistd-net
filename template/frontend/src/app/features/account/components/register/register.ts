@@ -51,10 +51,10 @@ import { OtpCodeInput } from '../../../../shared/components/otp-code-input/otp-c
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
-import { AccountService } from '../../services/account-service';
 //#if (Email)
-import { resendCountdown } from '../../utils/resend-countdown';
+import { resendCountdown } from '../../../../shared/utils/resend-countdown';
 //#endif
+import { AccountService } from '../../services/account-service';
 import { CaptchaImage } from '../../widgets/captcha-image/captcha-image';
 //#if (ExternalLogin)
 import { ExternalLoginButtons } from '../../widgets/external-login-buttons/external-login-buttons';

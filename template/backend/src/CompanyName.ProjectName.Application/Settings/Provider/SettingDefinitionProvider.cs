@@ -52,7 +52,10 @@ public class SettingDefinitionProvider(
     IOptions<TelemetrySettingsOptions> telemetrySettings) : ISettingDefinitionProvider
 {
 #else
-public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> telemetrySettings) : ISettingDefinitionProvider
+/// <param name="recentVerificationDefaults">敏感操作二次验证两项的部署基线（组合根按 <c>Leistd:Security:StepUp</c> 设置）。</param>
+public class SettingDefinitionProvider(
+    IOptions<TelemetrySettingsOptions> telemetrySettings,
+    IOptions<RecentVerificationDefaultsOptions> recentVerificationDefaults) : ISettingDefinitionProvider
 {
 #endif
     /// <inheritdoc />
@@ -232,6 +235,10 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
             .AsInteger(0, sessionOptions.Value.RememberDeviceMaxDays)
             .IsVisibleToClients = true;
 
+        // 敏感操作二次验证：开关只管「管理他人」的敏感操作，本人账户安全、机器客户端与这组设置本身始终要求。
+        // 只认多因素：会话带多因素标记且认证时刻在有效期内；本人没有第二因子时只看认证时刻
+        AddRecentVerification(context, SettingScopes.Tenant, true, SettingConstant.Security.DefaultRecentVerificationWindowMinutes);
+
 #if (ExternalLogin)
 
         // 外部登录也是进程级的：认证方案与回调地址整个部署共用。开关默认值取部署基线（模板基线为关闭）；
@@ -271,6 +278,10 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
             .WithSecretSuffix()
             .IsEncrypted = true;
         AddServiceConnection(context, SettingConstant.ServiceConnections.IdentityBaseAddress, "Identity address");
+
+        // 敏感操作二次验证是进程级的：租户请求的判定与新标签页的 OIDC 登录入口读同一份值。默认值取部署配置 Leistd:Security:StepUp
+        AddRecentVerification(
+            context, SettingScopes.Host, recentVerificationDefaults.Value.Enabled, recentVerificationDefaults.Value.WindowMinutes);
 
 #endif
         // 日志是**进程级**的：一个进程只有一套日志管道，按租户各存一份无从生效，
@@ -382,6 +393,26 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
             .IsVisibleToClients = true;
     }
 #endif
+
+    private static void AddRecentVerification(ISettingDefinitionContext context, SettingScopes scopes, bool enabled, int windowMinutes)
+    {
+        context.Add(
+            SettingConstant.Security.RecentVerificationEnabled,
+            defaultValue: enabled ? "true" : "false",
+            scopes: scopes,
+            displayName: "Step-up verification for sensitive actions",
+            group: SettingConstant.Groups.Security)
+            .AsBoolean()
+            .IsVisibleToClients = true;
+        context.Add(
+            SettingConstant.Security.RecentVerificationWindowMinutes,
+            defaultValue: windowMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            scopes: scopes,
+            displayName: "Verification valid for (minutes)",
+            group: SettingConstant.Groups.Security)
+            .AsInteger(SettingConstant.Security.MinRecentVerificationWindowMinutes, SettingConstant.Security.MaxRecentVerificationWindowMinutes)
+            .IsVisibleToClients = true;
+    }
 #if (Email)
 
     private static ISettingDefinition AddEmail(ISettingDefinitionContext context, string name, string displayName)

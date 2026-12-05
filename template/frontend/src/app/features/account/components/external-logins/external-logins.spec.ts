@@ -10,6 +10,7 @@ import {
   reauthenticateClosed,
   reauthenticateErrorText,
   reauthenticateForm,
+  reauthenticationAuthStub,
 } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog.testing';
 import { ApplicationHttpError } from '../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
@@ -32,6 +33,7 @@ describe('ExternalLogins', () => {
   >;
 
   const currentUser = signal({ hasPassword: true, isTwoFactorEnabled: true });
+  let auth: ReturnType<typeof reauthenticationAuthStub>;
 
   const github = {
     provider: 'github',
@@ -50,6 +52,7 @@ describe('ExternalLogins', () => {
   }
 
   beforeEach(() => {
+    auth = reauthenticationAuthStub();
     account = {
       getExternalLogins: vi.fn().mockName('AccountService.getExternalLogins'),
       unlinkExternalLogin: vi.fn().mockName('AccountService.unlinkExternalLogin'),
@@ -62,7 +65,7 @@ describe('ExternalLogins', () => {
         { provide: ConfirmService, useValue: { open: () => Promise.resolve(true) } },
         {
           provide: AuthService,
-          useValue: { currentUser, loadUser: () => of(undefined), signInAgain: vi.fn() },
+          useValue: { ...auth, currentUser, loadUser: () => of(undefined) },
         },
         {
           provide: AccountPreferencesService,
@@ -146,16 +149,16 @@ describe('ExternalLogins', () => {
     expect(host.querySelectorAll('[data-testid="external-login-row"]')).toHaveLength(1);
   });
 
-  // 解绑会少一种登录方式：先不带凭证解绑，服务端要求确认身份时才弹出对话框，带上凭证重试
-  it('confirms identity only when required and retries the unlink with the proof', async () => {
+  // 解绑会少一种登录方式：服务端要求确认身份时才弹出对话框，验证没通过时留在对话框里，通过后原样重发
+  it('confirms identity only when required and replays the unlink after verifying', async () => {
     account.unlinkExternalLogin
-      .mockReturnValueOnce(throwError(() => rejection('Auth:ReauthenticationRequired')))
-      .mockReturnValueOnce(
-        throwError(() =>
-          rejection('Security:CurrentPasswordIncorrect', 'The current password is incorrect.'),
-        ),
-      )
+      .mockReturnValueOnce(throwError(() => rejection('Auth:RecentVerificationRequired')))
       .mockReturnValueOnce(of(undefined));
+    auth.completeStepUp.mockReturnValueOnce(
+      throwError(() =>
+        rejection('Auth:TwoFactorCodeInvalid', 'The verification code is incorrect.'),
+      ) as never,
+    );
     const host = await render({
       hasPassword: true,
       providers: [github, { provider: 'google', link: null }],
@@ -164,30 +167,21 @@ describe('ExternalLogins', () => {
     host.querySelector<HTMLButtonElement>('[data-testid="external-login-unlink"]')!.click();
     await fixture.whenStable();
 
-    expect(account.unlinkExternalLogin).toHaveBeenCalledWith('l1', {
-      password: undefined,
-      twoFactorCode: undefined,
-    });
+    expect(account.unlinkExternalLogin).toHaveBeenCalledExactlyOnceWith('l1');
     expect(reauthenticateForm()).not.toBeNull();
     expect(
       host.querySelector<HTMLButtonElement>('[data-testid="external-login-unlink"]')!.disabled,
     ).toBe(true);
 
-    await confirmWithPassword(fixture, 'wrong-password');
+    await confirmWithCode(fixture, '000000');
 
-    expect(account.unlinkExternalLogin).toHaveBeenLastCalledWith('l1', {
-      password: 'wrong-password',
-      twoFactorCode: undefined,
-    });
-    expect(reauthenticateErrorText()).toBe('The current password is incorrect.');
-    expect(account.getExternalLogins).toHaveBeenCalledOnce();
+    expect(reauthenticateErrorText()).toBe('The verification code is incorrect.');
+    expect(account.unlinkExternalLogin).toHaveBeenCalledOnce();
 
     await confirmWithCode(fixture, '123456');
 
-    expect(account.unlinkExternalLogin).toHaveBeenLastCalledWith('l1', {
-      password: undefined,
-      twoFactorCode: '123456',
-    });
+    expect(account.unlinkExternalLogin).toHaveBeenCalledTimes(2);
+    expect(account.unlinkExternalLogin).toHaveBeenLastCalledWith('l1');
     expect(account.getExternalLogins).toHaveBeenCalledTimes(2);
     expect(await reauthenticateClosed(fixture)).toBe(true);
   });
@@ -240,7 +234,7 @@ describe('ExternalLogins', () => {
     expect(button.disabled).toBe(false);
   });
 
-  it('holds the unlink lock until the credential retry request completes', async () => {
+  it('holds the unlink lock until the replayed request completes', async () => {
     const response = new Subject<void>();
     account.unlinkExternalLogin
       .mockReturnValueOnce(throwError(() => rejection('Auth:ReauthenticationRequired')))

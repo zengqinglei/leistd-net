@@ -23,6 +23,7 @@ public static class AuthErrorCodes
     public const string PasskeyVerificationFailed = "Auth:PasskeyVerificationFailed";
     public const string ReauthenticationMethodUnavailable = "Auth:ReauthenticationMethodUnavailable";
     public const string ReauthenticationRequired = "Auth:ReauthenticationRequired";
+    public const string RecentVerificationRequired = "Auth:RecentVerificationRequired";
     public const string RegistrationDisabled = "Auth:RegistrationDisabled";
     public const string SignInAgainRequired = "Auth:SignInAgainRequired";
     public const string TwoFactorAlreadyEnabled = "Auth:TwoFactorAlreadyEnabled";

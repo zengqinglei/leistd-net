@@ -34,4 +34,7 @@
       </div>
     }
   </app-settings-shell>
+  <!--#if (LocalIdentity)-->
+  <app-reauthenticate-dialog [reauth]="reauth" />
+  <!--#endif-->
 </ng-container>

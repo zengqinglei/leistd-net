@@ -107,9 +107,9 @@ public sealed class PasswordlessAccountTests
         Assert.Equal(HttpStatusCode.OK, set.StatusCode);
     }
 
-    // 开久了但开着两步验证：要的是验证码（不是重新登录），给了验证码就能设置
+    // 开久了但开着两步验证：要的是二次验证（不是重新登录），会话升为多因素后重发即可设置
     [Fact]
-    public async Task An_older_session_with_two_factor_confirms_the_first_password_with_a_code()
+    public async Task An_older_session_with_two_factor_steps_up_before_setting_the_first_password()
     {
         using var context = Context.Create();
         context.Provider.User = External("gh-set-code");
@@ -118,8 +118,11 @@ public sealed class PasswordlessAccountTests
         context.Clock.Advance(StaleSessionAge);
 
         using (var bare = await SetPasswordAsync(session))
-            Assert.Equal("Auth:ReauthenticationRequired", await ErrorCodeAsync(bare));
-        using var set = await SetPasswordAsync(session, twoFactorCode: context.Code(secret));
+            Assert.Equal("Auth:RecentVerificationRequired", await ErrorCodeAsync(bare));
+        using (await session.GetAsync(StepUpUrl))
+        using (var stepUp = await session.PostAsJsonAsync(StepUpUrl, new { Code = context.Code(secret) }))
+            Assert.True(stepUp.IsSuccessStatusCode, await stepUp.Content.ReadAsStringAsync());
+        using var set = await SetPasswordAsync(session);
         Assert.Equal(HttpStatusCode.OK, set.StatusCode);
     }
 
@@ -142,32 +145,26 @@ public sealed class PasswordlessAccountTests
         Assert.Equal("Auth:TwoFactorChallengeExpired", await ErrorCodeAsync(second));
     }
 
-    // 没有口令的账号停用两步验证只要验证码；给口令是"这种方式不具备"，不计入失败
+    // 没有口令的账号停用两步验证：启用它的会话已是近期多因素，直接停用，不要口令
     [Fact]
-    public async Task Disabling_two_factor_without_a_password_needs_only_the_code()
+    public async Task Disabling_two_factor_without_a_password_needs_a_recent_multi_factor_session()
     {
         using var context = Context.Create();
         context.Provider.User = External("gh-disable");
         using var session = await context.SignInExternallyAsync();
         var userId = (await context.MeAsync(session)).GetProperty("id").GetGuid();
-        var (secret, _) = await context.EnableTwoFactorAsync(session);
-        context.Step();
+        await context.EnableTwoFactorAsync(session);
 
-        using (var withPassword = await session.PostAsJsonAsync(DisableUrl, new { Password = "anything", Code = context.Code(secret) }))
-            Assert.Equal("Auth:ReauthenticationMethodUnavailable", await ErrorCodeAsync(withPassword));
-        Assert.Equal(0, (await context.ReadUserAsync(userId)).Lockout.AccessFailedCount);
-
-        using var disabled = await session.PostAsJsonAsync(DisableUrl, new { Code = context.Code(secret) });
+        using var disabled = await session.PostAsJsonAsync(DisableUrl, new { });
         Assert.Equal(HttpStatusCode.OK, disabled.StatusCode);
         Assert.False((await context.ReadUserAsync(userId)).TwoFactorEnabled);
     }
 
     /// <summary>
-    /// 丢了验证器、会话又开久了的纯外部用户：恢复码不是通用的确认身份凭证，换绑先被要求确认身份（被拒不耗恢复码）；
-    /// 重新走外部登录、第二步用掉一个恢复码得到新会话，回到换绑再用掉另一个恢复码完成换绑。
+    /// 丢了验证器、会话又开久了的纯外部用户：换绑要求近期多因素，在二次验证里用掉一个恢复码，会话升级后完成换绑。
     /// </summary>
     [Fact]
-    public async Task A_passwordless_user_who_lost_the_authenticator_recovers_by_signing_in_again()
+    public async Task A_passwordless_user_who_lost_the_authenticator_steps_up_with_a_recovery_code()
     {
         using var context = Context.Create();
         context.Provider.User = External("gh-recover");
@@ -176,46 +173,22 @@ public sealed class PasswordlessAccountTests
         var (_, recoveryCodes) = await context.EnableTwoFactorAsync(stale);
         context.Clock.Advance(StaleSessionAge);
 
-        using (var rejected = await stale.PostAsJsonAsync(SetupUrl, new { RecoveryCode = recoveryCodes[0] }))
-            Assert.Equal("Auth:ReauthenticationRequired", await ErrorCodeAsync(rejected));
-        Assert.Equal(recoveryCodes.Count, (await context.ReadUserAsync(userId)).RecoveryCodesLeft);
-
-        var token = await context.FirstStepExternallyAsync();
-        using var recovered = await context.SecondStepAsync(token, new { RecoveryCode = recoveryCodes[0] });
+        using (var rejected = await stale.PostAsJsonAsync(SetupUrl, new { }))
+            Assert.Equal("Auth:RecentVerificationRequired", await ErrorCodeAsync(rejected));
+        using (await stale.GetAsync(StepUpUrl))
+        using (var stepUp = await stale.PostAsJsonAsync(StepUpUrl, new { RecoveryCode = recoveryCodes[0] }))
+            Assert.True(stepUp.IsSuccessStatusCode, await stepUp.Content.ReadAsStringAsync());
         Assert.Equal(recoveryCodes.Count - 1, (await context.ReadUserAsync(userId)).RecoveryCodesLeft);
 
-        using var begin = await recovered.PostAsJsonAsync(SetupUrl, new { RecoveryCode = recoveryCodes[1] });
+        using var begin = await stale.PostAsJsonAsync(SetupUrl, new { });
         Assert.True(begin.StatusCode == HttpStatusCode.OK, await begin.Content.ReadAsStringAsync());
         using var setup = JsonDocument.Parse(await begin.Content.ReadAsStringAsync());
         var newSecret = setup.RootElement.GetProperty("secret").GetString()!;
         context.Step();
-        using var enable = await recovered.PostAsJsonAsync("/api/v1/auth/me/two-factor/enable",
+        using var enable = await stale.PostAsJsonAsync("/api/v1/auth/me/two-factor/enable",
             new { SetupId = setup.RootElement.GetProperty("setupId").GetGuid(), Code = context.Code(newSecret) });
         Assert.Equal(HttpStatusCode.OK, enable.StatusCode);
         Assert.Equal(RecoveryCodes.Count, (await context.ReadUserAsync(userId)).RecoveryCodesLeft);
-    }
-
-    // 只剩最后一个恢复码：登录第二步用掉它之后没有可出示的第二因素，换绑被拒、两步验证保持启用（需要管理员重置）
-    [Fact]
-    public async Task With_one_recovery_code_left_a_passwordless_user_cannot_replace_after_signing_in()
-    {
-        using var context = Context.Create();
-        context.Provider.User = External("gh-last-code");
-        using var session = await context.SignInExternallyAsync();
-        var userId = (await context.MeAsync(session)).GetProperty("id").GetGuid();
-        var (_, recoveryCodes) = await context.EnableTwoFactorAsync(session);
-        var last = recoveryCodes[^1];
-        await context.KeepOnlyRecoveryCodeAsync(userId, last);
-        context.Clock.Advance(StaleSessionAge);
-
-        var token = await context.FirstStepExternallyAsync();
-        using var recovered = await context.SecondStepAsync(token, new { RecoveryCode = last });
-
-        using (var reused = await recovered.PostAsJsonAsync(SetupUrl, new { RecoveryCode = last }))
-            Assert.Equal("Auth:TwoFactorCodeInvalid", await ErrorCodeAsync(reused));
-        using (var bare = await recovered.PostAsJsonAsync(SetupUrl, new { }))
-            Assert.Equal("Auth:TwoFactorAlreadyEnabled", await ErrorCodeAsync(bare));
-        Assert.True((await context.ReadUserAsync(userId)).TwoFactorEnabled);
     }
 
     // 解绑最后一种登录方式注定被拒：先于确认身份拒绝，开久了的会话也直接得到"先设置密码"，不消耗凭证
@@ -237,9 +210,10 @@ public sealed class PasswordlessAccountTests
 
     private const string SetupUrl = "/api/v1/auth/me/two-factor/setup";
     private const string DisableUrl = "/api/v1/auth/me/two-factor/disable";
+    private const string StepUpUrl = "/api/v1/auth/step-up";
 
-    private static Task<HttpResponseMessage> SetPasswordAsync(HttpClient client, string password = NewPassword, string? twoFactorCode = null) =>
-        client.PostAsJsonAsync("/api/v1/auth/me/password", new { NewPassword = password, ConfirmPassword = password, TwoFactorCode = twoFactorCode });
+    private static Task<HttpResponseMessage> SetPasswordAsync(HttpClient client, string password = NewPassword) =>
+        client.PostAsJsonAsync("/api/v1/auth/me/password", new { NewPassword = password, ConfirmPassword = password });
 
     private static ExternalUserInfo External(string id) => new()
     {

@@ -35,7 +35,7 @@ import {
 } from '@spartan-ng/helm/input-group';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { firstValueFrom, combineLatest, defer, EMPTY, of, Subject } from 'rxjs';
+import { firstValueFrom, combineLatest, defer, EMPTY, map, Observable, of, Subject } from 'rxjs';
 import { catchError, filter, finalize, startWith, switchMap, tap } from 'rxjs/operators';
 
 import { DialogClose } from '../../../../core/components/dialog-close/dialog-close';
@@ -77,6 +77,9 @@ interface PermissionGroupRender extends PermissionGroupView {
   grantedCount: number;
 }
 
+/** 写入的包装：收到发出写入的函数，返回包装后的写入；完成而不发值表示本人取消。 */
+type WriteGuard = (send: () => Observable<unknown>) => Observable<unknown>;
+
 /**
  * 角色权限编辑器。授予是纯加法，没有"拒绝"：收回能力应调整角色构成，减法会让有效权限不可组合。
  *
@@ -117,6 +120,10 @@ export class PermissionGrantDialog {
   /** 角色展示名，仅用于标题。 */
   readonly roleName = input('');
   readonly saved = output<void>();
+  /**
+   * 写入的包装（页面经它确认身份）：完成而不发值表示本人取消，对话框保持打开、不提示。默认原样发出。
+   */
+  readonly guard = input<WriteGuard>((send) => send());
 
   private readonly permissionService = inject(PermissionManagementService);
   //#if (IncludeLocalization)
@@ -289,12 +296,16 @@ export class PermissionGrantDialog {
 
     await this.submitForm(this.selectionForm, this.selectionRoot().nativeElement, async () => {
       try {
-        await firstValueFrom(
-          this.permissionService.replaceRoleGrants(roleId, {
-            expectedVersion: this.version(),
-            permissionNames: [...this.granted()],
-          }),
+        const input = { expectedVersion: this.version(), permissionNames: [...this.granted()] };
+        const sent = await firstValueFrom(
+          this.guard()(() => this.permissionService.replaceRoleGrants(roleId, input)).pipe(
+            map(() => true),
+          ),
+          { defaultValue: false },
         );
+        if (!sent) {
+          return;
+        }
 
         //#if (IncludeLocalization)
         toast.success(this.transloco.translate('permissions.saved'));

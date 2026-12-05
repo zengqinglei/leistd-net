@@ -163,18 +163,7 @@
   </section>
 
   <app-reauthenticate-dialog
-    [visible]="reauth.visible()"
-    (visibleChange)="onReauthenticationVisibleChange($event)"
-    [saving]="reauth.saving()"
-    [(error)]="reauth.error"
+    [reauth]="reauth"
     [description]="t('account.twoFactorEmail.reauthDescription')"
-    [hasPassword]="reauth.hasPassword()"
-    [twoFactorEnabled]="reauth.twoFactorEnabled()"
-    [hasPasskeys]="reauth.hasPasskeys()"
-    [(passkeyFailure)]="reauth.passkeyFailure"
-    [codeRejected]="reauth.codeRejected()"
-    (confirmed)="reauth.confirm($event)"
-    (passkeyRequested)="reauth.confirmWithPasskey()"
-    (signInAgain)="reauth.signInAgain()"
   />
 </ng-container>

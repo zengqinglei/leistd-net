@@ -12,10 +12,7 @@ import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { defer, EMPTY, forkJoin, Subject, tap } from 'rxjs';
 import { catchError, finalize, startWith, switchMap } from 'rxjs/operators';
 
-import {
-  ReauthenticateDialog,
-  ReauthenticationProof,
-} from '../../../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
+import { ReauthenticateDialog } from '../../../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
 import { injectReauthentication } from '../../../../../../core/components/reauthenticate-dialog/reauthentication';
 import { applicationErrorMessage } from '../../../../../../core/errors/application-http-error';
 //#if (!IncludeLocalization)
@@ -23,7 +20,6 @@ import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
 import {
   CreateServiceApiInputDto,
-  ReauthenticationProofInputDto,
   ServiceApiOutputDto,
   ServiceClientOutputDto,
   UpdateServiceApiInputDto,
@@ -31,15 +27,6 @@ import {
 import { OpenApplicationService } from '../../../../services/open-application-service';
 import { ServiceApiEditDialog } from '../service-api-edit-dialog/service-api-edit-dialog';
 import { ServiceApiTable } from '../service-api-table/service-api-table';
-
-/** 再认证证明按本接口的字段名带上；首次提交不带。 */
-function proofFields(proof?: ReauthenticationProof): ReauthenticationProofInputDto {
-  return {
-    currentPassword: proof?.password,
-    twoFactorCode: proof?.twoFactorCode,
-    passkey: proof?.passkey,
-  };
-}
 
 /**
  * 服务 API 页签：列表全量展示，新建与编辑经确认身份；没有删除，只能停用。
@@ -130,20 +117,13 @@ export class ServiceApisPanel {
   readonly handleSave = (data: CreateServiceApiInputDto | UpdateServiceApiInputDto) => {
     const editing = this.editingApi();
     return this.reauth
-      .execute((proof) =>
+      .execute(() =>
         editing
-          ? this.service.updateServiceApi(editing.name, {
-              ...(data as UpdateServiceApiInputDto),
-              ...proofFields(proof),
-            })
-          : this.service.createServiceApi({
-              ...(data as CreateServiceApiInputDto),
-              ...proofFields(proof),
-            }),
+          ? this.service.updateServiceApi(editing.name, data as UpdateServiceApiInputDto)
+          : this.service.createServiceApi(data as CreateServiceApiInputDto),
       )
       .pipe(
         tap(() => {
-          this.reauth.complete();
           //#if (IncludeLocalization)
           toast.success(this.transloco.translate('common.success'), {
             description: this.transloco.translate(

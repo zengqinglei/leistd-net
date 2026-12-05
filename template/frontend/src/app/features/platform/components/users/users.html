@@ -220,6 +220,7 @@
     [rolesLoading]="rolesLoading()"
     [rolesError]="rolesError()"
     (reloadRoles)="loadRoleOptions()"
+    [guard]="guarded"
     (saved)="onRolesSaved()"
   />
   <!--#if (LocalIdentity)-->
@@ -228,25 +229,14 @@
     [saveAction]="handleResetPassword"
   />
   <app-reauthenticate-dialog
-    [visible]="reauth.visible()"
-    (visibleChange)="onReauthenticationVisibleChange($event)"
-    [saving]="reauth.saving()"
-    [(error)]="reauth.error"
+    [reauth]="reauth"
     [description]="
       reauthAction() === 'resetPassword'
         ? t('users.reauth.resetPassword')
         : reauthAction() === 'resetTwoFactor'
           ? t('users.reauth.resetTwoFactor')
-          : t('users.reauth.update')
+          : t('users.reauth.manage')
     "
-    [hasPassword]="reauth.hasPassword()"
-    [twoFactorEnabled]="reauth.twoFactorEnabled()"
-    [hasPasskeys]="reauth.hasPasskeys()"
-    [(passkeyFailure)]="reauth.passkeyFailure"
-    [codeRejected]="reauth.codeRejected()"
-    (confirmed)="reauth.confirm($event)"
-    (passkeyRequested)="reauth.confirmWithPasskey()"
-    (signInAgain)="reauth.signInAgain()"
   />
   <!--#endif-->
 </ng-container>

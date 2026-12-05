@@ -10,7 +10,6 @@ import {
   GetOpenApplicationsInputDto,
   OpenApplicationOutputDto,
   OpenApplicationScopeOutputDto,
-  ReauthenticationProofInputDto,
   ResetOpenApplicationSecretOutputDto,
   ServiceApiOutputDto,
   ServiceClientOutputDto,
@@ -104,18 +103,15 @@ export class OpenApplicationService {
     return this.http.put<ServiceClientOutputDto>(`${this.baseUrl}/service-clients/${id}`, data);
   }
 
-  resetServiceClientSecret(
-    id: string,
-    proof: ReauthenticationProofInputDto,
-  ): Observable<ResetOpenApplicationSecretOutputDto> {
+  resetServiceClientSecret(id: string): Observable<ResetOpenApplicationSecretOutputDto> {
     return this.http.post<ResetOpenApplicationSecretOutputDto>(
       `${this.baseUrl}/service-clients/${id}/reset-secret`,
-      proof,
+      {},
     );
   }
 
-  deleteServiceClient(id: string, proof: ReauthenticationProofInputDto): Observable<void> {
-    return this.http.delete<void>(`${this.baseUrl}/service-clients/${id}`, { body: proof });
+  deleteServiceClient(id: string): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/service-clients/${id}`);
   }
 
   getServiceApis(): Observable<ServiceApiOutputDto[]> {

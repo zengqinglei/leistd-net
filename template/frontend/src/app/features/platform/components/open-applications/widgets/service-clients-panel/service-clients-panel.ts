@@ -34,10 +34,7 @@ import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { defer, EMPTY, firstValueFrom, forkJoin, Subject, tap } from 'rxjs';
 import { catchError, debounceTime, finalize, map, startWith, switchMap } from 'rxjs/operators';
 
-import {
-  ReauthenticateDialog,
-  ReauthenticationProof,
-} from '../../../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
+import { ReauthenticateDialog } from '../../../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
 import { injectReauthentication } from '../../../../../../core/components/reauthenticate-dialog/reauthentication';
 import { applicationErrorMessage } from '../../../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../../../core/feedback/confirm-service';
@@ -48,7 +45,6 @@ import { englishText } from '../../../../../../shared/utils/english-text';
 import { keywordMatchesQuery } from '../../../../../../shared/utils/table-query-state';
 import {
   CreateServiceClientInputDto,
-  ReauthenticationProofInputDto,
   ServiceApiOutputDto,
   ServiceClientKind,
   ServiceClientOutputDto,
@@ -58,15 +54,6 @@ import { OpenApplicationService } from '../../../../services/open-application-se
 import { SecretRevealDialog, SecretRevealKind } from '../secret-reveal-dialog/secret-reveal-dialog';
 import { ServiceClientEditDialog } from '../service-client-edit-dialog/service-client-edit-dialog';
 import { ServiceClientTable } from '../service-client-table/service-client-table';
-
-/** 再认证证明按本接口的字段名带上；首次提交不带，序列化后是 `{}`。 */
-function proofFields(proof?: ReauthenticationProof): ReauthenticationProofInputDto {
-  return {
-    currentPassword: proof?.password,
-    twoFactorCode: proof?.twoFactorCode,
-    passkey: proof?.passkey,
-  };
-}
 
 /**
  * 机器客户端页签：列表全量取回、按名称或 Client ID 与类别在页面上过滤（条件记在 URL 里）；
@@ -227,17 +214,13 @@ export class ServiceClientsPanel {
   readonly handleSave = (data: CreateServiceClientInputDto | UpdateServiceClientInputDto) => {
     const editing = this.editingClient();
     return this.reauth
-      .execute((proof) =>
+      .execute(() =>
         editing
-          ? this.service.updateServiceClient(editing.id, { ...data, ...proofFields(proof) })
-          : this.service.createServiceClient({
-              ...(data as CreateServiceClientInputDto),
-              ...proofFields(proof),
-            }),
+          ? this.service.updateServiceClient(editing.id, data)
+          : this.service.createServiceClient(data as CreateServiceClientInputDto),
       )
       .pipe(
         tap((result) => {
-          this.reauth.complete();
           this.notifySuccess(
             editing ? 'openApp.serviceClient.toast.updated' : 'openApp.serviceClient.toast.created',
           );
@@ -271,13 +254,10 @@ export class ServiceClientsPanel {
       if (!confirmed) return;
 
       const result = await firstValueFrom(
-        this.reauth.execute((proof) =>
-          this.service.resetServiceClientSecret(client.id, proofFields(proof)),
-        ),
+        this.reauth.execute(() => this.service.resetServiceClientSecret(client.id)),
         { defaultValue: undefined },
       );
       if (!result) return;
-      this.reauth.complete();
       this.showSecret(client, result.clientSecret, 'reset');
       this.reloadList();
     } catch (error: unknown) {
@@ -308,13 +288,12 @@ export class ServiceClientsPanel {
       if (!confirmed) return;
 
       const deleted = await firstValueFrom(
-        this.reauth.execute((proof) =>
-          this.service.deleteServiceClient(client.id, proofFields(proof)).pipe(map(() => true)),
+        this.reauth.execute(() =>
+          this.service.deleteServiceClient(client.id).pipe(map(() => true)),
         ),
         { defaultValue: false },
       );
       if (!deleted) return;
-      this.reauth.complete();
       this.notifySuccess('openApp.serviceClient.toast.deleted');
       this.reloadList();
     } catch (error: unknown) {

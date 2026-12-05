@@ -141,6 +141,11 @@ public class PermissionDefinitionProvider : IPermissionDefinitionProvider
 #if (LocalIdentity)
         settingsPermission.AddChild(PermissionConstant.Settings.Registration, displayName: "Registration");
         settingsPermission.AddChild(PermissionConstant.Settings.Security, displayName: "Sign-in & sessions");
+#else
+        // 资源服务的安全分组只有进程级的敏感操作二次验证
+        settingsPermission.AddChild(PermissionConstant.Settings.Security, displayName: "Security", side: MultiTenancySides.Host);
+#endif
+#if (LocalIdentity)
 #if (ExternalLogin)
         settingsPermission.AddChild(PermissionConstant.Settings.ExternalLogin, displayName: "External sign-in", side: MultiTenancySides.Host);
 #endif

@@ -21,7 +21,7 @@ import { HlmCheckboxImports } from '@spartan-ng/helm/checkbox';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, map, Observable } from 'rxjs';
 
 import { DialogClose } from '../../../../../../core/components/dialog-close/dialog-close';
 import { injectFormSubmission } from '../../../../../../core/validation/form-submission';
@@ -33,6 +33,9 @@ import { englishText } from '../../../../../../shared/utils/english-text';
 import { RoleBriefDto } from '../../../../dtos/role.dto';
 import { UserManagementOutputDto } from '../../../../dtos/user-management.dto';
 import { UserManagementService } from '../../../../services/user-management-service';
+
+/** 写入的包装：收到发出写入的函数，返回包装后的写入；完成而不发值表示本人取消。 */
+type WriteGuard = (send: () => Observable<unknown>) => Observable<unknown>;
 
 /** 用户角色分配对话框：与资料编辑分离，只调用 `PUT /api/v1/users/{id}/roles`（要求 `App.Users.ManageRoles`）。 */
 @Component({
@@ -62,6 +65,10 @@ export class UserRolesDialog {
   readonly reloadRoles = output<void>();
   readonly availableRoles = input<RoleBriefDto[]>([]);
   readonly saved = output<void>();
+  /**
+   * 写入的包装（页面经它确认身份）：完成而不发值表示本人取消，对话框保持打开、不提示。默认原样发出。
+   */
+  readonly guard = input<WriteGuard>((send) => send());
 
   private readonly userService = inject(UserManagementService);
   //#if (IncludeLocalization)
@@ -117,9 +124,16 @@ export class UserRolesDialog {
     }
 
     await this.submitForm(this.selectionForm, this.selectionFormRoot().nativeElement, async () => {
-      await firstValueFrom(
-        this.userService.replaceUserRoles(user.id, { roleIds: [...this.selected()] }),
+      const roleIds = [...this.selected()];
+      const sent = await firstValueFrom(
+        this.guard()(() => this.userService.replaceUserRoles(user.id, { roleIds })).pipe(
+          map(() => true),
+        ),
+        { defaultValue: false },
       );
+      if (!sent) {
+        return;
+      }
 
       //#if (IncludeLocalization)
       toast.success(this.transloco.translate('users.rolesDialog.saved'));

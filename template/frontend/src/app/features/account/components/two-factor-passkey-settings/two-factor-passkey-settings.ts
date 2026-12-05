@@ -26,12 +26,10 @@ import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmItemImports } from '@spartan-ng/helm/item';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { firstValueFrom, lastValueFrom } from 'rxjs';
+import { firstValueFrom } from 'rxjs';
+import { finalize } from 'rxjs/operators';
 
-import {
-  ReauthenticateDialog,
-  ReauthenticationProof,
-} from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
+import { ReauthenticateDialog } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
 import { API_ERROR_CODES } from '../../../../core/errors/api-error-codes';
 import {
   ApplicationHttpError,
@@ -42,7 +40,7 @@ import { AccountPreferencesService } from '../../../../core/services/account-pre
 import { AuthService } from '../../../../core/services/auth-service';
 import { injectFormSubmission } from '../../../../core/validation/form-submission';
 import { PASSKEY_NAME_MAX_LENGTH } from '../../../../core/webauthn/passkey-device-name';
-import { getPasskey, passkeySupport } from '../../../../core/webauthn/webauthn';
+import { passkeySupport } from '../../../../core/webauthn/webauthn';
 import { ImeGuard } from '../../../../shared/directives/ime-guard';
 import { StatusDot } from '../../../../shared/directives/status-dot';
 import {
@@ -198,15 +196,6 @@ export class TwoFactorPasskeySettings {
     });
   }
 
-  protected onReauthVisibleChange(visible: boolean): void {
-    const saving = this.reauth.saving();
-    this.registration.setReauthVisible(visible);
-    if (!visible && !saving) {
-      this.busy.set(false);
-      this.removingId.set(null);
-    }
-  }
-
   protected beginRename(passkey: PasskeyOutputDto): void {
     this.renamingId.set(passkey.id);
     this.renameModel.set({ name: passkey.name });
@@ -247,7 +236,7 @@ export class TwoFactorPasskeySettings {
     );
   }
 
-  /** 删除前先确认；会话不够新时服务端要求确认身份，凭证随请求体出示。 */
+  /** 删除前先确认；会话不满足近期多因素时服务端要求确认身份，验证后重发。 */
   protected async remove(passkey: PasskeyOutputDto): Promise<void> {
     if (this.working() || this.removalBlocked()) {
       return;
@@ -267,31 +256,21 @@ export class TwoFactorPasskeySettings {
     this.removeConfirmed(passkey);
   }
 
-  private removeConfirmed(passkey: PasskeyOutputDto, proof?: ReauthenticationProof): void {
-    this.accountService
-      .removePasskey(passkey.id, {
-        password: proof?.password,
-        twoFactorCode: proof?.twoFactorCode,
-        passkey: proof?.passkey,
-      })
-      .subscribe({
-        next: () => {
-          this.reauth.complete();
+  private removeConfirmed(passkey: PasskeyOutputDto): void {
+    this.reauth
+      .execute(() => this.accountService.removePasskey(passkey.id))
+      .pipe(
+        finalize(() => {
           this.busy.set(false);
           this.removingId.set(null);
+        }),
+      )
+      .subscribe({
+        next: () => {
           this.afterFactorsChanged();
           toast.success(this.text('account.passkeys.removedToast'));
         },
-        error: (error) => {
-          if (
-            this.reauth.handleError(error, proof, (next) => this.removeConfirmed(passkey, next))
-          ) {
-            return;
-          }
-          this.busy.set(false);
-          this.removingId.set(null);
-          this.showError(error);
-        },
+        error: (error) => this.showError(error),
       });
   }
 
@@ -316,24 +295,32 @@ export class TwoFactorPasskeySettings {
   }
 
   /**
-   * 只有通行密钥的人重新生成恢复码：用通行密钥证明（这次点击里调起浏览器），不认口令与恢复码。
+   * 只有通行密钥的人重新生成恢复码：旧的一组随即作废，先确认后果；会话不满足近期多因素时确认身份后重发。
    */
   protected async regenerate(): Promise<void> {
     if (this.working()) {
       return;
     }
     this.busy.set(true);
-    try {
-      const { options } = await lastValueFrom(this.authService.beginPasskeyReauthentication());
-      const passkey = await getPasskey(options);
-      const result = await lastValueFrom(this.accountService.regenerateRecoveryCodes({ passkey }));
-      this.codes.set(result.recoveryCodes);
-      this.reload();
-    } catch (error) {
-      this.showError(error);
-    } finally {
+    const confirmed = await this.confirmService.open({
+      message: this.text('account.twoFactor.regenerateConfirm'),
+      confirmText: this.text('account.twoFactor.confirmRegenerate'),
+      variant: 'destructive',
+    });
+    if (!confirmed) {
       this.busy.set(false);
+      return;
     }
+    this.reauth
+      .execute(() => this.accountService.regenerateRecoveryCodes())
+      .pipe(finalize(() => this.busy.set(false)))
+      .subscribe({
+        next: (result) => {
+          this.codes.set(result.recoveryCodes);
+          this.reload();
+        },
+        error: (error) => this.showError(error),
+      });
   }
 
   protected finishCodes(): void {
@@ -394,6 +381,9 @@ const ENGLISH: Record<string, string> = {
   'account.twoFactor.setDefault': 'Set as default',
   'account.twoFactor.defaultToast': 'Saved. Sign-in will ask for this method first.',
   'account.twoFactor.regenerate': 'Regenerate recovery codes',
+  'account.twoFactor.regenerateConfirm':
+    'A new set of recovery codes will be created. The old ones stop working right away.',
+  'account.twoFactor.confirmRegenerate': 'Regenerate',
   'account.twoFactor.recoveryCodesLeft': '{{count}} unused recovery code(s) left',
   'account.passkeys.header': 'Passkeys',
   'account.passkeys.subtitle':

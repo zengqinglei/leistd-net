@@ -21,11 +21,11 @@ import { TranslocoLoader, TranslocoService } from '@jsverse/transloco';
 //#endif
 import { toast } from '@spartan-ng/brain/sonner';
 // prettier-ignore
-import { EMPTY, firstValueFrom,
+import { EMPTY, firstValueFrom, ignoreElements,
   //#if (IncludeLocalization)
   of,
   //#endif
-  Subject, throwError } from 'rxjs';
+  Subject, throwError, timer } from 'rxjs';
 import { userEvent } from 'vitest/browser';
 
 import { ApplicationHttpError } from '../../../../core/errors/application-http-error';
@@ -2774,6 +2774,38 @@ describe('SettingSection extension points', () => {
     expect(host.querySelector('hlm-spinner')).toBeNull();
     expect(host.querySelector('[role="alert"]')).toBeNull();
     expect(host.querySelector('ng-icon[name="lucideCircleCheck"]')).toBeNull();
+  });
+
+  // 开关点过就显示了新值：本人取消确认身份时拨回原值，不写入、不重发。包装同步完成（直接返回 EMPTY，
+  // 开关来不及重绘）与稍后完成（对话框里点取消）两种时机都要回去
+  describe.each([
+    ['synchronously', () => EMPTY],
+    ['asynchronously', () => timer(0).pipe(ignoreElements())],
+  ])('when the write guard cancels %s', (_, cancelled) => {
+    it('turns the switch back without writing', async () => {
+      const guard = vi.fn(cancelled);
+      const name = 'Probe.Switch';
+      const fixture = await render([row({ name, isBoolean: true, defaultValue: 'true' })], {
+        providers: [{ provide: SETTING_WRITE_GUARD, useValue: guard }],
+      });
+      const host = fixture.nativeElement as HTMLElement;
+      const control = () =>
+        host.querySelector<HTMLElement>(`[data-testid="setting-switch-${name}"] [role="switch"]`)!;
+
+      control().click();
+      await vi.waitFor(() => expect(guard).toHaveBeenCalledOnce());
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(control().getAttribute('aria-checked')).toBe('true');
+      });
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(control().getAttribute('aria-checked')).toBe('true');
+      TestBed.inject(HttpTestingController).expectNone(settingWrite);
+      expect(guard).toHaveBeenCalledOnce();
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+    });
   });
 
   // 包装拿到的是发出写入的函数：确认身份后重放，写入照常落定

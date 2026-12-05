@@ -8,9 +8,9 @@ import {
   confirmWithCode,
   confirmWithPassword,
   reauthenticateClosed,
-  reauthenticateErrorText,
   reauthenticateForm,
   reauthenticateMethod,
+  reauthenticationAuthStub,
 } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog.testing';
 import { ApplicationHttpError } from '../../../../core/errors/application-http-error';
 //#if (IncludeLocalization)
@@ -37,11 +37,11 @@ describe('TwoFactorSetup', () => {
   let account: Pick<MockedObject<AccountService>, 'beginTwoFactorSetup' | 'enableTwoFactor'>;
 
   const host = () => fixture.nativeElement as HTMLElement;
-  /** 确认身份按当前用户的账号状态给出可选方式。 */
   const currentUser = signal<unknown>({ hasPassword: true, isTwoFactorEnabled: false });
-  const signInAgain = vi.fn();
+  let auth: ReturnType<typeof reauthenticationAuthStub>;
 
   beforeEach(() => {
+    auth = reauthenticationAuthStub();
     account = {
       beginTwoFactorSetup: vi.fn().mockName('AccountService.beginTwoFactorSetup'),
       enableTwoFactor: vi.fn().mockName('AccountService.enableTwoFactor'),
@@ -59,7 +59,7 @@ describe('TwoFactorSetup', () => {
       // prettier-ignore
       providers: [
         { provide: AccountService, useValue: account },
-        { provide: AuthService, useValue: { currentUser, loadUser: () => of(undefined), signInAgain } },
+        { provide: AuthService, useValue: { ...auth, currentUser, loadUser: () => of(undefined) } },
         //#if (IncludeLocalization)
         ...provideTranslocoTesting(['en']),
         //#endif
@@ -196,38 +196,47 @@ describe('TwoFactorSetup', () => {
     expect(image()?.getAttribute('src')).toBe('data:image/png;base64,fresh');
   });
 
-  // 会话不够新：弹出确认身份，带上口令重新开始；确认之前不显示任何密钥
-  it('confirms identity when the session is not recent and restarts with the password', async () => {
-    account.beginTwoFactorSetup
-      .mockReturnValueOnce(throwError(() => failure('Auth:ReauthenticationRequired')))
-      .mockReturnValueOnce(
-        throwError(() =>
-          failure('Security:CurrentPasswordIncorrect', 'The current password is incorrect.'),
-        ),
-      );
+  // 会话不满足近期验证：弹出确认身份，验证后重新开始；确认之前不显示任何密钥
+  it('confirms identity when required and restarts the setup after verifying', async () => {
+    account.beginTwoFactorSetup.mockReturnValueOnce(
+      throwError(() => failure('Auth:RecentVerificationRequired')),
+    );
+    fixture.componentRef.setInput('replacing', true);
     fixture.detectChanges();
     await fixture.whenStable();
 
-    expect(account.beginTwoFactorSetup).toHaveBeenCalledWith({ password: undefined });
-    expect(reauthenticateMethod()).toBe('password');
+    expect(account.beginTwoFactorSetup).toHaveBeenCalledExactlyOnceWith();
+    expect(reauthenticateMethod()).toBe('authenticator');
     expect(host().querySelector('[data-testid="two-factor-setup-reauth"]')).not.toBeNull();
     expect(host().querySelector('[data-testid="two-factor-secret"]')).toBeNull();
 
-    await confirmWithPassword(fixture, 'wrong-password');
+    await confirmWithCode(fixture, '123456');
 
-    expect(reauthenticateErrorText()).toBe('The current password is incorrect.');
-
-    await confirmWithPassword(fixture, 'current-password');
-
-    expect(account.beginTwoFactorSetup).toHaveBeenLastCalledWith({ password: 'current-password' });
+    expect(auth.completeStepUp).toHaveBeenCalledExactlyOnceWith({ code: '123456' });
+    expect(account.beginTwoFactorSetup).toHaveBeenCalledTimes(2);
     expect(host().querySelector('[data-testid="two-factor-secret"]')).not.toBeNull();
     expect(await reauthenticateClosed(fixture)).toBe(true);
+  });
+
+  // 没有第二因子、超出有效期：只给口令，确认后重新开始
+  it('confirms with the password when the account has no second factor yet', async () => {
+    account.beginTwoFactorSetup.mockReturnValueOnce(
+      throwError(() => failure('Auth:ReauthenticationRequired')),
+    );
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(reauthenticateMethod()).toBe('password');
+    await confirmWithPassword(fixture, 'current-password');
+
+    expect(auth.verifyPassword).toHaveBeenCalledExactlyOnceWith('current-password');
+    expect(host().querySelector('[data-testid="two-factor-secret"]')).not.toBeNull();
   });
 
   // 个人设置里关掉对话框视同取消，回到两步验证一节
   it('cancels the setup when the identity prompt is dismissed', async () => {
     account.beginTwoFactorSetup.mockReturnValueOnce(
-      throwError(() => failure('Auth:ReauthenticationRequired')),
+      throwError(() => failure('Auth:RecentVerificationRequired')),
     );
     const cancelled = vi.fn();
     fixture.componentInstance.cancelled.subscribe(cancelled);
@@ -244,7 +253,7 @@ describe('TwoFactorSetup', () => {
   it('offers to confirm again on the required setup page after the prompt is dismissed', async () => {
     fixture.componentRef.setInput('cancellable', false);
     account.beginTwoFactorSetup.mockReturnValueOnce(
-      throwError(() => failure('Auth:ReauthenticationRequired')),
+      throwError(() => failure('Auth:RecentVerificationRequired')),
     );
     fixture.detectChanges();
     await fixture.whenStable();
@@ -263,10 +272,8 @@ describe('TwoFactorSetup', () => {
     expect(host().querySelector('[data-testid="two-factor-secret"]')).not.toBeNull();
   });
 
-  // 没有本地口令也没开两步验证：对话框只给"重新登录"，不再自动重试
-  it('tells an account without a password to sign in again', async () => {
-    currentUser.set({ hasPassword: false, isTwoFactorEnabled: false });
-    onTestFinished(() => currentUser.set({ hasPassword: true, isTwoFactorEnabled: false }));
+  // 登记第一个因子而会话已超出有效期（或没有可出示的凭证）：对话框只给"重新登录"，不再自动重试
+  it('asks to sign in again when the enrollment session is too old', async () => {
     account.beginTwoFactorSetup.mockReturnValueOnce(
       throwError(() => failure('Auth:SignInAgainRequired')),
     );
@@ -279,43 +286,8 @@ describe('TwoFactorSetup', () => {
       .click();
     await fixture.whenStable();
 
-    expect(signInAgain).toHaveBeenCalledOnce();
+    expect(auth.signInAgain).toHaveBeenCalledOnce();
     expect(account.beginTwoFactorSetup).toHaveBeenCalledOnce();
-  });
-
-  // 换绑而会话不够新、验证器还在：对话框里的验证码同时证明持有旧因素，只带它，不再带恢复码或口令
-  it('replaces with the dialog code alone when a recovery-code replacement needs confirmation', async () => {
-    currentUser.set({ hasPassword: false, isTwoFactorEnabled: true });
-    onTestFinished(() => currentUser.set({ hasPassword: true, isTwoFactorEnabled: false }));
-    fixture.componentRef.setInput('proof', { recoveryCode: 'AAAA-BBBB' });
-    account.beginTwoFactorSetup.mockReturnValueOnce(
-      throwError(() => failure('Auth:ReauthenticationRequired')),
-    );
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    await confirmWithCode(fixture, '123456');
-
-    expect(account.beginTwoFactorSetup).toHaveBeenLastCalledWith({ code: '123456' });
-  });
-
-  // 换绑：随开始设置出示现有的第二因素；不对时交回调用方重新输入
-  it('sends the replacement proof and hands a rejected one back', async () => {
-    fixture.componentRef.setInput('proof', { recoveryCode: 'AAAA-BBBB' });
-    account.beginTwoFactorSetup.mockReturnValueOnce(
-      throwError(() => failure('Auth:TwoFactorCodeInvalid')),
-    );
-    const rejected = vi.fn();
-    fixture.componentInstance.proofRejected.subscribe(rejected);
-
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    expect(account.beginTwoFactorSetup).toHaveBeenCalledWith({
-      recoveryCode: 'AAAA-BBBB',
-      password: undefined,
-    });
-    expect(rejected).toHaveBeenCalledOnce();
   });
 
   function submitButton(): HTMLButtonElement {
