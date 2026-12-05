@@ -1,6 +1,6 @@
 import { inject, Signal, signal } from '@angular/core';
 import { toast } from '@spartan-ng/brain/sonner';
-import { lastValueFrom } from 'rxjs';
+import { firstValueFrom } from 'rxjs';
 
 import {
   injectReauthentication,
@@ -59,10 +59,15 @@ export function injectPasskeyRegistration(
     try {
       const credential = await createPasskey(creationOptions);
       const name = currentPasskeyDeviceName() ?? options.text('account.passkeys.currentDevice');
-      const result = await lastValueFrom(
-        accountService.completePasskeyRegistration({ credential, name }),
+      // 完成时服务端按当前会话再判一次：浏览器里停留期间跨过了有效期，同样确认身份（或重新登录）后重发同一份凭据
+      const result = await firstValueFrom(
+        reauth.execute(() => accountService.completePasskeyRegistration({ credential, name })),
+        { defaultValue: null },
       );
-      options.registered(result);
+      // 本人关掉了确认身份的对话框：放弃这一次
+      if (result !== null) {
+        options.registered(result);
+      }
     } catch (error) {
       if (!notifyWebAuthnFailure(error, options.text)) {
         options.failed(error);

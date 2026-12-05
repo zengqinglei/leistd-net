@@ -1,8 +1,16 @@
 //#if (TenantWorkspace)
 import { Location } from '@angular/common';
+//#if (LocalIdentity)
+import { HttpRequest, provideHttpClient, withInterceptors } from '@angular/common/http';
+//#else
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
+//#endif
+//#else
+//#if (LocalIdentity)
+import { HttpRequest, provideHttpClient } from '@angular/common/http';
 //#else
 import { provideHttpClient } from '@angular/common/http';
+//#endif
 //#endif
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 //#if (LocalIdentity)
@@ -11,7 +19,11 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 //#endif
 import { TestBed } from '@angular/core/testing';
+//#if (LocalIdentity)
+import { provideRouter, Router, withComponentInputBinding } from '@angular/router';
+//#else
 import { provideRouter, Router } from '@angular/router';
+//#endif
 import { RouterTestingHarness } from '@angular/router/testing';
 //#if (IncludeLocalization || LocalIdentity || (TenantWorkspace && (IncludeNotifications || IncludeRealTime)))
 // prettier-ignore
@@ -67,12 +79,17 @@ import { SignalRService } from '../../../../core/services/signalr-service';
 //#if (TenantWorkspace)
 import { StartupService } from '../../../../core/services/startup-service';
 //#endif
+//#if (LocalIdentity)
+import { SettingService } from '../../../../core/settings/setting-service';
+//#endif
 import { SettingOutputDto } from '../../../../core/settings/setting.dto';
 //#if (LocalIdentity)
 import { SETTING_WRITE_GUARD, SettingWriteGuard } from '../../settings-page-state';
 //#endif
 //#if (TenantWorkspace)
 import { PersonalSettings } from '../personal-settings/personal-settings';
+//#endif
+//#if (TenantWorkspace || LocalIdentity)
 import { SettingSection } from '../setting-section/setting-section';
 //#endif
 import { SystemSettings } from './system-settings';
@@ -317,6 +334,87 @@ describe('SystemSettings write guard', () => {
     expect(complete).toHaveBeenCalledOnce();
     expect(sent).not.toHaveBeenCalled();
     expect(write.calls()).toBe(1);
+  });
+});
+
+/**
+ * 真实面板的写入链：面板用 `firstValueFrom` 取写入结果，收到重发成功的第一个值就退订。
+ * 对话框必须在交出这个值之前收起，否则停在「验证中」，取消与 Esc 都不可用。
+ */
+describe('SystemSettings write guard on a settings panel', () => {
+  const name = 'Probe.Switch';
+  let auth: ReturnType<typeof reauthenticationAuthStub>;
+  let harness: RouterTestingHarness;
+  let http: HttpTestingController;
+
+  const probe = (tenantValue: string | null): SettingOutputDto => ({
+    ...row(name, 'Security'),
+    isBoolean: true,
+    defaultValue: 'false',
+    tenantValue,
+  });
+
+  beforeEach(async () => {
+    auth = reauthenticationAuthStub();
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter(
+          [
+            {
+              path: 'settings',
+              component: SystemSettings,
+              children: [{ path: ':group', component: SettingSection, data: { scope: 'system' } }],
+            },
+          ],
+          withComponentInputBinding(),
+        ),
+        { provide: AuthService, useValue: { ...auth, clearAuthData: () => undefined } },
+        //#if (IncludeLocalization)
+        ...provideTranslocoTesting(['en']),
+        //#endif
+      ],
+    });
+    harness = await RouterTestingHarness.create('/settings/security');
+    http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/settings').flush([probe(null)]);
+    await harness.fixture.whenStable();
+  });
+
+  afterEach(async () => {
+    await reauthenticateClosed(harness.fixture);
+    http.verify();
+  });
+
+  it('closes the dialog after the replayed write and lets the next write through', async () => {
+    // 第一次写入要求近期验证；重发与之后的写入走真实请求，响应异步到达（同步完成的桩测不出提前退订）
+    const save = vi
+      .spyOn(TestBed.inject(SettingService), 'saveSetting')
+      .mockImplementationOnce(() => throwError(() => reauthenticationRequired()));
+    const host = harness.fixture.nativeElement as HTMLElement;
+    const control = () =>
+      host.querySelector<HTMLElement>(`[data-testid="setting-switch-${name}"] [role="switch"]`)!;
+    const write = (request: HttpRequest<unknown>) =>
+      request.method === 'PUT' && request.url.startsWith('/api/v1/settings/');
+
+    control().click();
+    await vi.waitFor(() => expect(reauthenticateForm()).not.toBeNull());
+    await confirmWithCode(harness.fixture, '123456');
+    await vi.waitFor(() => http.expectOne(write).flush(null));
+    await vi.waitFor(() => http.expectOne('/api/v1/settings').flush([probe('true')]));
+
+    expect(await reauthenticateClosed(harness.fixture)).toBe(true);
+
+    harness.fixture.detectChanges();
+    control().click();
+    await vi.waitFor(() => http.expectOne(write).flush(null));
+    await vi.waitFor(() => http.expectOne('/api/v1/settings').flush([probe('false')]));
+    await harness.fixture.whenStable();
+
+    expect(save).toHaveBeenCalledTimes(3);
+    expect(auth.completeStepUp).toHaveBeenCalledOnce();
+    expect(reauthenticateForm()).toBeNull();
   });
 });
 //#endif

@@ -22,6 +22,13 @@ using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
 using OpenIddict.Validation;
+#if (IncludeNotifications)
+using System.Collections.Concurrent;
+using CompanyName.ProjectName.Application.Auth.SecurityAlerts;
+using CompanyName.ProjectName.Domain.Users.Entities;
+using CompanyName.ProjectName.Infrastructure.Persistence;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+#endif
 
 namespace CompanyName.ProjectName.IntegrationTests;
 
@@ -288,7 +295,66 @@ public sealed class ResourceStepUpTests
         Assert.Equal(HttpStatusCode.NoContent, saved.StatusCode);
     }
 
-    private static async Task SetHostSettingAsync(IServiceProvider services, string name, string value)
+#if (IncludeNotifications)
+    /// <summary>改这组宿主级策略后，本服务宿主里的其他管理员收到安全提醒，操作者本人不收。</summary>
+    [Fact]
+    public async Task Changing_the_step_up_settings_alerts_the_other_host_administrators()
+    {
+        using var rsa = RSA.Create(2048);
+        var key = new RsaSecurityKey(rsa) { KeyId = "step-up-test" };
+        var alerts = new ConcurrentQueue<(Guid UserId, SecurityAlertKind Kind)>();
+        using var production = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        await using var host = WithSecondFactor(production, true).WithWebHostBuilder(builder => builder
+            .UseSetting("Authentication:Audience", Audience)
+            .ConfigureTestServices(services =>
+            {
+                services.Configure<OpenIddictValidationOptions>(options =>
+                {
+                    options.Configuration = new OpenIddictConfiguration { Issuer = new Uri(Issuer) };
+                    options.Configuration.SigningKeys.Add(key);
+                });
+                services.Replace(ServiceDescriptor.Transient<ISecurityAlertPublisher>(_ => new RecordingAlerts(alerts)));
+            }));
+        var actorId = Guid.CreateVersion7();
+        var otherId = Guid.CreateVersion7();
+        await AddHostAdministratorAsync(host.Services, actorId);
+        await AddHostAdministratorAsync(host.Services, otherId);
+        await GrantSettingsAsync(host.Services, actorId);
+        await GrantAsync(host.Services, null, actorId, PermissionConstant.Settings.Security);
+
+        using var multiFactor = Bearer(host, Token(key, actorId, tenantId: null, acr: "mfa"));
+        using var saved = await multiFactor.PutAsJsonAsync("/api/v1/settings/current-tenant",
+            new { name = SettingConstant.Security.RecentVerificationWindowMinutes, value = "10" });
+
+        Assert.Equal(HttpStatusCode.NoContent, saved.StatusCode);
+        var received = alerts.Where(alert => alert.Kind == SecurityAlertKind.RecentVerificationPolicyChanged).ToList();
+        Assert.Contains((otherId, SecurityAlertKind.RecentVerificationPolicyChanged), received);
+        Assert.DoesNotContain(received, alert => alert.UserId == actorId);
+    }
+
+    private static async Task AddHostAdministratorAsync(IServiceProvider services, Guid subjectId)
+    {
+        await using var scope = services.CreateAsyncScope();
+        using var host = scope.ServiceProvider.GetRequiredService<ICurrentTenant>().Change(null);
+        var db = scope.ServiceProvider.GetRequiredService<MyProjectDbContext>();
+        var user = new User(subjectId, $"admin-{subjectId:N}", $"{subjectId:N}@example.test");
+        user.MarkAsSuperAdmin();
+        db.Add(user);
+        await db.SaveChangesAsync();
+    }
+
+    private sealed class RecordingAlerts(ConcurrentQueue<(Guid UserId, SecurityAlertKind Kind)> log) : ISecurityAlertPublisher
+    {
+        public Task PublishAsync(Guid userId, SecurityAlert alert, CancellationToken cancellationToken = default)
+        {
+            log.Enqueue((userId, alert.Kind));
+            return Task.CompletedTask;
+        }
+    }
+
+#endif
+    /// <summary>写一项宿主级设置（资源服务的敏感操作二次验证两项是宿主级）。</summary>
+    internal static async Task SetHostSettingAsync(IServiceProvider services, string name, string value)
     {
         await using var scope = services.CreateAsyncScope();
         using var host = scope.ServiceProvider.GetRequiredService<ICurrentTenant>().Change(null);

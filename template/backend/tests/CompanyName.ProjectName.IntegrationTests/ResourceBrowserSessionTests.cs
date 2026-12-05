@@ -10,6 +10,7 @@ using CompanyName.ProjectName.Infrastructure.Persistence;
 using Leistd.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 #endif
+using CompanyName.ProjectName.Application.Settings.Provider;
 using CompanyName.ProjectName.Application.Shared;
 using CompanyName.ProjectName.Api.Auth.Sessions;
 using Leistd.ServiceClient.Abstractions;
@@ -888,10 +889,15 @@ public sealed class ResourceBrowserSessionTests
 
         var query = AuthorizationRequest(challenge);
         Assert.Equal("mfa", query["acr_values"]);
-        Assert.Equal("900", query["max_age"]);
+        Assert.Equal("300", query["max_age"]);
         var plainQuery = AuthorizationRequest(plain);
         Assert.False(plainQuery.ContainsKey("acr_values"));
         Assert.False(plainQuery.ContainsKey("max_age"));
+
+        // 有效期取宿主设置，改了下一次登录挑战即生效
+        await ResourceStepUpTests.SetHostSettingAsync(host.Services, SettingConstant.Security.RecentVerificationWindowMinutes, "2");
+        using var shortened = await Client(host, cookie).GetAsync("/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete");
+        Assert.Equal("120", AuthorizationRequest(shortened)["max_age"]);
     }
 
     /// <summary>验证标签页里认证中心的当前用户换了人：回调不签入，原会话照旧是原来的人，也不落到通知发起页的完成页。</summary>

@@ -1,8 +1,8 @@
 using CompanyName.ProjectName.Application.Settings.Options;
 using Leistd.Settings.Definitions;
 using Microsoft.Extensions.Options;
-#if (LocalIdentity)
 using System.Globalization;
+#if (LocalIdentity)
 using CompanyName.ProjectName.Application.Users.Options;
 using CompanyName.ProjectName.Domain.Auth.Options;
 #endif
@@ -406,7 +406,7 @@ public class SettingDefinitionProvider(
             .IsVisibleToClients = true;
         context.Add(
             SettingConstant.Security.RecentVerificationWindowMinutes,
-            defaultValue: windowMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            defaultValue: windowMinutes.ToString(CultureInfo.InvariantCulture),
             scopes: scopes,
             displayName: "Verification valid for (minutes)",
             group: SettingConstant.Groups.Security)

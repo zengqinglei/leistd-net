@@ -229,6 +229,27 @@ public sealed class RecentVerificationTests(ProjectWebApplicationFactory factory
         using var begun = await again.Client.PostAsJsonAsync(SetupUrl, new { });
         Assert.Equal(HttpStatusCode.OK, begun.StatusCode);
     }
+
+    // 扫码期间跨过了有效期：确认这一步同样要求重新登录；重新登录后重新开始，登记完成
+    [Fact]
+    public async Task Confirming_a_first_factor_after_the_window_asks_to_sign_in_again_then_completes()
+    {
+        var (host, clock) = CreateHost();
+        using var _host = host;
+        var (username, userId) = await CreateUserAsync(host, "rv_enroll_confirm");
+        using var session = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
+        var (setupId, secret) = await BeginSetupAsync(session.Client);
+        clock.Advance(BeyondWindow);
+
+        using (var stale = await session.Client.PostAsJsonAsync(EnableUrl, new { SetupId = setupId, Code = Code(secret, clock) }))
+            Assert.Equal("Auth:SignInAgainRequired", await ErrorCodeAsync(stale));
+
+        using var again = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
+        var (freshId, freshSecret) = await BeginSetupAsync(again.Client);
+        using var enabled = await again.Client.PostAsJsonAsync(EnableUrl, new { SetupId = freshId, Code = Code(freshSecret, clock) });
+        Assert.Equal(HttpStatusCode.OK, enabled.StatusCode);
+        Assert.True((await ReadUserAsync(host, userId)).TwoFactorEnabled);
+    }
 #if (IncludeNotifications)
 
     [Fact]
@@ -263,6 +284,7 @@ public sealed class RecentVerificationTests(ProjectWebApplicationFactory factory
 #endif
 
     private const string SetupUrl = "/api/v1/auth/me/two-factor/setup";
+    private const string EnableUrl = "/api/v1/auth/me/two-factor/enable";
     private const string PasswordUrl = "/api/v1/auth/me/reauthentication/password";
 
     private (WebApplicationFactory<Program> Host, FakeTimeProvider Clock) CreateHost(Action<IServiceCollection>? configure = null)
@@ -276,6 +298,14 @@ public sealed class RecentVerificationTests(ProjectWebApplicationFactory factory
             configure?.Invoke(services);
         }));
         return (host, clock);
+    }
+
+    private static async Task<(Guid SetupId, string Secret)> BeginSetupAsync(HttpClient client)
+    {
+        using var begin = await client.PostAsJsonAsync(SetupUrl, new { });
+        Assert.Equal(HttpStatusCode.OK, begin.StatusCode);
+        using var setup = JsonDocument.Parse(await begin.Content.ReadAsStringAsync());
+        return (setup.RootElement.GetProperty("setupId").GetGuid(), setup.RootElement.GetProperty("secret").GetString()!);
     }
 
     /// <summary>登录并启用两步验证；返回启用它的那个会话（已是多因素）与密钥。</summary>

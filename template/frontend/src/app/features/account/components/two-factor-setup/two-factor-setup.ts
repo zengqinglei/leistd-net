@@ -198,10 +198,17 @@ export class TwoFactorSetup implements OnInit {
           return;
         }
 
+        const code = this.code().replace(/\s/g, '');
         try {
+          // 扫码期间可能跨过了有效期：服务端在确认时再判一次，确认身份（或重新登录）后重发
           const result = await firstValueFrom(
-            this.accountService.enableTwoFactor(setupId, this.code().replace(/\s/g, '')),
+            this.reauth.execute(() => this.accountService.enableTwoFactor(setupId, code)),
+            { defaultValue: null },
           );
+          // 本人关掉了确认身份的对话框：验证码留在框里，可以再提交
+          if (result === null) {
+            return;
+          }
           this.enabled.emit(result.recoveryCodes);
         } catch (error) {
           if (errorCode(error) === API_ERROR_CODES.twoFactorSetupExpired) {

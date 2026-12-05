@@ -29,7 +29,7 @@ const METHODS_CHANGED: ReadonlySet<string> = new Set([
  */
 export interface Reauthentication {
   /**
-   * 发出原请求；服务端要求确认身份时打开对话框，验证通过后原样重发。成功时关闭对话框，
+   * 发出原请求；服务端要求确认身份时打开对话框，验证通过后原样重发。收到成功值（先于交给订阅方）时关闭对话框，
    * 本人取消时完成而不发出值。
    */
   execute<T>(request: () => Observable<T>): Observable<T>;
@@ -263,7 +263,11 @@ export function injectReauthentication(): Reauthentication {
         const attempt = () => {
           subscriptions.add(
             request().subscribe({
-              next: (value) => subscriber.next(value),
+              // 先收起对话框再交出值：`firstValueFrom` 等调用方收到第一个值就同步退订，等不到 complete
+              next: (value) => {
+                complete();
+                subscriber.next(value);
+              },
               complete: () => {
                 complete();
                 subscriber.complete();
