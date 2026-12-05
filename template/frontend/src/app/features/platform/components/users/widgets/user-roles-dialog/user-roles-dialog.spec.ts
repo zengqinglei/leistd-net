@@ -39,6 +39,7 @@ import type { Mock } from 'vitest';
       [user]="user()"
       [availableRoles]="availableRoles()"
       [rolesLoading]="rolesLoading()"
+      [rolesError]="rolesError()"
       (saved)="savedCount = savedCount + 1"
     />
   `,
@@ -53,6 +54,7 @@ class HostComponent {
   ];
   readonly availableRoles = signal(this.roles);
   readonly rolesLoading = signal(false);
+  readonly rolesError = signal<string | null>(null);
   savedCount = 0;
 }
 
@@ -171,6 +173,30 @@ describe('UserRolesDialog', () => {
     await tapAt(document.getElementById('role-role-admin')!, -20, 0);
     await fixture.whenStable();
     expect(dialog.isSelected('role-admin')).toBe(true);
+  });
+
+  // 定高取能放下各状态的最小档（h-120：英文说明折两行时，失败态的 Empty 加重试放不进 h-96）：加载、失败、空态都不出现正文滚动
+  it('fits the loading, failed and empty states in the fixed height without scrolling', async () => {
+    const body = () =>
+      document.querySelector<HTMLElement>('[data-slot="dialog-content"] [data-dialog-body]')!;
+    const fits = () => expect(body().scrollHeight).toBeLessThanOrEqual(body().clientHeight);
+
+    host.availableRoles.set([]);
+    host.rolesLoading.set(true);
+    await fixture.whenStable();
+    expect(body().querySelector('app-list-loading')).not.toBeNull();
+    fits();
+
+    host.rolesLoading.set(false);
+    host.rolesError.set('Role options failed');
+    await fixture.whenStable();
+    expect(body().querySelector('[data-testid="roles-retry"]')).not.toBeNull();
+    fits();
+
+    host.rolesError.set(null);
+    await fixture.whenStable();
+    expect(body().querySelector('[data-testid="roles-empty"]')).not.toBeNull();
+    fits();
   });
 
   // 高度在打开时确定：加载中只有行骨架（不叠加空态、不放裸 spinner），加载完成（含为空）弹窗高度不变

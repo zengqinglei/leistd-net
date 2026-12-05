@@ -14,7 +14,7 @@
       *hlmDialogPortal
       [showCloseButton]="false"
       (keydown.escape)="closeGuard.requestClose($event)"
-      class="h-96 min-w-[min(28rem,calc(100vw_-_2rem))] sm:max-w-md"
+      class="h-120 min-w-[min(28rem,calc(100vw_-_2rem))] sm:max-w-md"
     >
       <hlm-dialog-header>
         <h2 hlmDialogTitle>{{ t('users.batch.rolesTitle', { count: userCount() }) }}</h2>
@@ -23,7 +23,7 @@
       <form #selectionRoot novalidate (submit)="$event.preventDefault(); onSave()">
         <div data-dialog-body class="flex flex-col">
           @if (rolesLoading()) {
-            <app-list-loading class="py-2" [rows]="4" checkbox />
+            <app-list-loading class="py-2" [rows]="4" [lines]="1" checkbox />
           } @else if (rolesError(); as error) {
             <div hlmEmpty>
               <div hlmEmptyHeader role="alert">
@@ -109,7 +109,11 @@
             [disabled]="saving() || rolesLoading() || !!rolesError() || selectedIds().length === 0"
           >
             @if (saving()) {
-              <hlm-spinner class="text-base" data-icon="inline-start" />
+              <hlm-spinner
+                [aria-label]="t('app.startup.loading')"
+                class="text-base"
+                data-icon="inline-start"
+              />
             }
             {{ t('users.batch.assign') }}
           </button>
