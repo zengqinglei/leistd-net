@@ -290,6 +290,70 @@ describe('TwoFactorSetup', () => {
     expect(account.beginTwoFactorSetup).toHaveBeenCalledOnce();
   });
 
+  // 已有因子时添加或换绑：扫码期间跨过了有效期，确认这一步要求近期多因素，验证后重发同一份确认
+  it('confirms identity when confirming the setup requires it and sends the same confirmation again', async () => {
+    account.enableTwoFactor
+      .mockReturnValueOnce(throwError(() => failure('Auth:RecentVerificationRequired')))
+      .mockReturnValue(of({ recoveryCodes: ['code-1'] }));
+    const enabled = vi.fn();
+    fixture.componentInstance.enabled.subscribe(enabled);
+    fixture.componentRef.setInput('replacing', true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    await typeCode('123456');
+    submitButton().click();
+    await vi.waitFor(() => expect(reauthenticateMethod()).toBe('authenticator'));
+    await confirmWithCode(fixture, '654321');
+    await vi.waitFor(() => expect(enabled).toHaveBeenCalledWith(['code-1']));
+
+    expect(auth.completeStepUp).toHaveBeenCalledExactlyOnceWith({ code: '654321' });
+    expect(account.enableTwoFactor).toHaveBeenCalledTimes(2);
+    expect(account.enableTwoFactor).toHaveBeenLastCalledWith('setup-1', '123456');
+    expect(await reauthenticateClosed(fixture)).toBe(true);
+  });
+
+  // 登记第一个因子、扫码期间跨过了有效期：确认这一步给出"重新登录"；登录回来重新开始，登记完成
+  it('asks to sign in again when confirming the first factor too late, then completes after signing in', async () => {
+    account.enableTwoFactor.mockReturnValueOnce(
+      throwError(() => failure('Auth:SignInAgainRequired')),
+    );
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    await typeCode('123456');
+    submitButton().click();
+    await vi.waitFor(() => expect(reauthenticateMethod()).toBe('signInAgain'));
+    reauthenticateForm()!
+      .querySelector<HTMLButtonElement>('[data-testid="reauthenticate-sign-in-again-submit"]')!
+      .click();
+    await fixture.whenStable();
+
+    expect(auth.signInAgain).toHaveBeenCalledOnce();
+    expect(account.enableTwoFactor).toHaveBeenCalledOnce();
+
+    // 重新登录后回到设置页：组件重新创建，开始新的一次设置并确认
+    fixture.destroy();
+    account.beginTwoFactorSetup.mockReturnValue(
+      of({
+        setupId: 'setup-2',
+        secret: 'JBSWY3DPEHPK3PXP',
+        otpAuthUri: 'otpauth://totp/App:alice?secret=JBSWY3DPEHPK3PXP',
+      }),
+    );
+    account.enableTwoFactor.mockReturnValue(of({ recoveryCodes: ['code-1'] }));
+    fixture = TestBed.createComponent(TwoFactorSetup);
+    const enabled = vi.fn();
+    fixture.componentInstance.enabled.subscribe(enabled);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    await typeCode('234567');
+    submitButton().click();
+    await vi.waitFor(() => expect(enabled).toHaveBeenCalledWith(['code-1']));
+    expect(account.enableTwoFactor).toHaveBeenLastCalledWith('setup-2', '234567');
+  });
+
   function submitButton(): HTMLButtonElement {
     return host().querySelector<HTMLButtonElement>('[data-testid="two-factor-enable"]')!;
   }

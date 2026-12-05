@@ -21,7 +21,7 @@ import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { firstValueFrom } from 'rxjs';
-import { finalize } from 'rxjs/operators';
+import { finalize, map } from 'rxjs/operators';
 
 import { ReauthenticateDialog } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
 import { injectReauthentication } from '../../../../core/components/reauthenticate-dialog/reauthentication';
@@ -147,9 +147,18 @@ export class TwoFactorEmailSettings {
           return;
         }
 
-        await firstValueFrom(
-          this.accountService.enableEmailTwoFactor({ challengeId, code: this.code().trim() }),
+        const code = this.code().trim();
+        // 收信期间可能跨过了有效期：服务端在确认时再判一次，确认身份（或重新登录）后重发
+        const enabled = await firstValueFrom(
+          this.reauth
+            .execute(() => this.accountService.enableEmailTwoFactor({ challengeId, code }))
+            .pipe(map(() => true)),
+          { defaultValue: false },
         );
+        // 本人关掉了确认身份的对话框：验证码留在框里，可以再提交
+        if (!enabled) {
+          return;
+        }
         this.cancel();
         this.reload();
         this.sessionsChanged.emit();

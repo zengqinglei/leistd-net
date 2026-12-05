@@ -45,7 +45,11 @@ import {
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
-import { SETTING_WRITE_GUARD, SettingWriteGuard, SettingsPageState } from '../../settings-page-state';
+import {
+  SETTING_WRITE_GUARD,
+  SettingWriteGuard,
+  SettingsPageState,
+} from '../../settings-page-state';
 import { SettingsPanelLink, SettingsShell } from '../../widgets/settings-shell/settings-shell';
 
 /**

@@ -258,6 +258,31 @@ describe('TwoFactorPasskeySettings', () => {
     expect(account.completePasskeyRegistration).toHaveBeenCalledTimes(1);
   });
 
+  // 浏览器里停留期间跨过了有效期：完成这一步要求近期多因素，验证后重发同一份凭据，不再调起创建
+  it('confirms identity when completing the registration requires it and sends the same credential again', async () => {
+    const create = vi
+      .spyOn(navigator.credentials, 'create')
+      .mockResolvedValue(fakeAttestation('cred-new'));
+    vi.spyOn(navigator.credentials, 'get').mockResolvedValue(fakeAssertion('cred-1'));
+    account.completePasskeyRegistration
+      .mockReturnValueOnce(throwError(() => reauthenticationRequired()))
+      .mockReturnValue(of({ passkey: LAPTOP, recoveryCodes: [] }));
+    await render({ ...NONE, passkeys: [LAPTOP] });
+    account.getTwoFactorStatus.mockReturnValue(of({ ...NONE, passkeys: [LAPTOP, SECURITY_KEY] }));
+
+    byTestId('passkeys-add')!.click();
+    await settle();
+    await vi.waitFor(() => expect(reauthenticateMethod()).toBe('passkey'));
+    await confirmWithPasskey(fixture);
+    await vi.waitFor(() => expect(account.completePasskeyRegistration).toHaveBeenCalledTimes(2));
+    await settle();
+
+    expect(create).toHaveBeenCalledTimes(1);
+    const [first, second] = account.completePasskeyRegistration.mock.calls;
+    expect(second![0]).toStrictEqual(first![0]);
+    expect(auth.loadUser).toHaveBeenCalled();
+  });
+
   it('treats a cancelled browser prompt as a neutral note and registers nothing', async () => {
     vi.spyOn(navigator.credentials, 'create').mockRejectedValue(webAuthnError('NotAllowedError'));
     await render(NONE);

@@ -1,7 +1,9 @@
 #if (IncludeNotifications)
-#if (LocalIdentity)
+#if (LocalIdentity || RemoteTokenAuth)
 using CompanyName.ProjectName.Api.Notifications;
 using CompanyName.ProjectName.Application.Auth.SecurityAlerts;
+#endif
+#if (LocalIdentity)
 using CompanyName.ProjectName.Application.Notifications.Constants;
 #endif
 #if (Email)
@@ -17,7 +19,7 @@ using Leistd.Notifications.Settings.Options;
 #if (IncludeRealTime)
 using Leistd.RealTime.AspNetCore.SignalR.Hubs;
 #endif
-#if (LocalIdentity || Email)
+#if (LocalIdentity || RemoteTokenAuth || Email)
 using Microsoft.Extensions.DependencyInjection.Extensions;
 #endif
 
@@ -50,9 +52,13 @@ public static class NotificationExtensions
         services.AddEmailNotifications();
         services.TryAddTransient<INotificationRecipientResolver, UserEmailRecipientResolver>();
 #endif
+#if (LocalIdentity || RemoteTokenAuth)
 #if (LocalIdentity)
         // 安全提醒（新设备登录、密码、邮箱与两步验证变更、账号锁定）经通知组件发给本人：
         // 有意替换应用层默认不发的实现，Replace 与 AddApplicationServices 的先后无关
+#else
+        // 安全提醒（敏感操作二次验证策略被改，发给其他管理员）经通知组件发出
+#endif
         services.Replace(ServiceDescriptor.Transient<ISecurityAlertPublisher, NotificationSecurityAlertPublisher>());
 #endif
 
