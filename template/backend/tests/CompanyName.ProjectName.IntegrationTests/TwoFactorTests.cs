@@ -113,6 +113,36 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
         Assert.Equal(total, named);
     }
 
+    /// <summary>同一浏览器换人登录：请求还带着另一个人的会话，「登录成功」的操作人仍是刚登录的本人。</summary>
+    [Fact]
+    public async Task Login_success_over_another_persons_session_records_the_new_person()
+    {
+        var (host, _) = CreateHost();
+        using var _ = host;
+        var username = await CreateUserAsync(host, "tfa_switch");
+        using var admin = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
+        using (var switched = await admin.Client.PostAsJsonAsync(
+            "/api/v1/auth/session-login", new { UsernameOrEmail = username, Password, KeepSignedIn = false }))
+        {
+            Assert.Equal(HttpStatusCode.OK, switched.StatusCode);
+        }
+
+        Guid userId;
+        using (var own = await ProjectWebApplicationFactory.LoginAsync(host, username, Password))
+        {
+            userId = await CurrentUserIdAsync(own.Client);
+        }
+
+        // 两次登录（带着管理员会话的一次、单独的一次）都写本人的名字，没有一条记成管理员。
+        // 带着会话再登录会接管原会话，查询另开一个管理员会话
+        using var reader = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var total = await OperationRecordQueries.CountSucceededAsync(
+            host, reader.Client, OperationRecordActions.AuthLoginSucceeded, userId.ToString());
+        Assert.Equal(2, total);
+        Assert.Equal(total, await OperationRecordQueries.CountSucceededAsync(
+            host, reader.Client, OperationRecordActions.AuthLoginSucceeded, userId.ToString(), actorName: username));
+    }
+
     /// <summary>第一步通过之后凭据变了，未完成的挑战随之作废。</summary>
     /// <remarks>
     /// 挑战绑定账号安全版本；重置口令时必须作废，撤销已有会话无法替代这一检查。
