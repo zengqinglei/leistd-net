@@ -14,6 +14,9 @@ using Leistd.Notifications.EntityFrameworkCore.Options;
 using CompanyName.ProjectName.Infrastructure.Auth.OAuth.Options;
 using Leistd.Settings.Hosting.Options;
 #endif
+#if (RemoteTokenAuth)
+using Leistd.ServiceClient.OAuth.Options;
+#endif
 
 namespace CompanyName.ProjectName.Api.Configuration;
 
@@ -80,6 +83,15 @@ public static class HostSettingBindings
                 SettingConstant.ExternalLogin.GithubEnabled, SettingConstant.ExternalLogin.GithubClientId, SettingConstant.ExternalLogin.GithubClientSecret);
             BindExternalLogin(bindings, "Google",
                 SettingConstant.ExternalLogin.GoogleEnabled, SettingConstant.ExternalLogin.GoogleClientId, SettingConstant.ExternalLogin.GoogleClientSecret);
+#endif
+#if (RemoteTokenAuth)
+            // 工作负载凭据与 Identity 地址直接覆盖服务客户端读的键（嵌套节，直接列配置键），不参与选项的整组校验：
+            // 凭据在取令牌时校验、地址在新建客户端时读取，地址写法已在写入入口校验（ServiceConnectionSettingValidator）。
+            // Leistd:ServiceAuth 节本身仍由部署提供：组合根按它是否存在决定装不装认证处理器
+            const string serviceAuth = ServiceAuthenticationOptions.SectionName;
+            bindings.Bind(SettingConstant.ServiceConnections.ClientId, [$"{serviceAuth}:{nameof(ServiceAuthenticationOptions.ClientId)}"]);
+            bindings.Bind(SettingConstant.ServiceConnections.ClientSecret, [$"{serviceAuth}:{nameof(ServiceAuthenticationOptions.ClientSecret)}"]);
+            bindings.Bind(SettingConstant.ServiceConnections.IdentityBaseAddress, ["Leistd:ServiceClients:Identity:BaseAddress"]);
 #endif
         });
 #if (ExternalLogin)

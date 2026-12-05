@@ -8,10 +8,12 @@ import { TranslocoService } from '@jsverse/transloco';
 //#endif
 import { PaginationState, SortingState } from '@tanstack/angular-table';
 import { BehaviorSubject } from 'rxjs';
+import { page, userEvent } from 'vitest/browser';
 
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
 //#endif
+import { readRowMenu } from '../../../../../../shared/utils/row-menu.testing';
 import { expectAriaSortOnSortedHeaderOnly } from '../../../../../../shared/utils/table-sorting.testing';
 import { RoleOutputDto } from '../../../../dtos/role.dto';
 import { RoleTable } from './role-table';
@@ -235,5 +237,57 @@ describe('RoleTable', () => {
     expect(buttons[1].disabled).toBe(false);
     fixture.detectChanges();
     expect(buttons[0].disabled).toBe(false);
+  });
+
+  // 删除是破坏性操作：桌面端不平铺，只在「…」分隔线之后；菜单里非破坏性项是行内按钮的窄屏副本
+  it('keeps deletion in the menu after a separator on every viewport', async () => {
+    fixture.componentRef.setInput('canManagePermissions', true);
+    await page.viewport(1280, 800);
+    onTestFinished(() => page.viewport(1280, 800));
+    for (const block of await fixture.getDeferBlocks())
+      await block.render(DeferBlockState.Complete);
+    await fixture.whenStable();
+    const host = fixture.nativeElement as HTMLElement;
+    const trigger = () => host.querySelector<HTMLElement>('tbody button[aria-haspopup="menu"]')!;
+    const settle = () => fixture.whenStable();
+
+    expect(host.querySelector('tbody button.text-destructive')).toBeNull();
+    expect(await readRowMenu(trigger(), settle)).toEqual(['!lucideTrash2']);
+
+    await page.viewport(390, 844);
+    expect(await readRowMenu(trigger(), settle)).toEqual([
+      'lucideKeyRound',
+      'lucidePencil',
+      '|',
+      '!lucideTrash2',
+    ]);
+
+    // 没有删除权限时桌面端菜单只剩窄屏副本：触发器隐藏
+    await page.viewport(1280, 800);
+    fixture.componentRef.setInput('canDelete', false);
+    await fixture.whenStable();
+    expect(trigger().checkVisibility()).toBe(false);
+  });
+
+  // 桌面端菜单里不渲染行内按钮的窄屏副本：键盘打开后焦点直接落在可见的删除项上，回车即触发
+  it('opens the desktop menu by keyboard onto the visible delete item', async () => {
+    fixture.componentRef.setInput('canManagePermissions', true);
+    await page.viewport(1280, 800);
+    for (const block of await fixture.getDeferBlocks())
+      await block.render(DeferBlockState.Complete);
+    await fixture.whenStable();
+    const deleted: RoleOutputDto[] = [];
+    component.delete.subscribe((value) => deleted.push(value));
+    const trigger = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+      'tbody button[aria-haspopup="menu"]',
+    )!;
+
+    trigger.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    await expect.poll(() => document.activeElement?.getAttribute('variant')).toBe('destructive');
+    expect(document.querySelectorAll('hlm-dropdown-menu [hlmDropdownMenuItem]')).toHaveLength(1);
+    await userEvent.keyboard('{Enter}');
+
+    expect(deleted).toEqual([component.roles()[0]]);
   });
 });

@@ -22,6 +22,7 @@ import {
 } from '../../../../../../shared/utils/coarse-pointer.testing';
 import { focusWithKeyboard } from '../../../../../../shared/utils/keyboard-focus.testing';
 import { parkPointer } from '../../../../../../shared/utils/pointer.testing';
+import { readRowMenu } from '../../../../../../shared/utils/row-menu.testing';
 import { expectAriaSortOnSortedHeaderOnly } from '../../../../../../shared/utils/table-sorting.testing';
 import { UserManagementOutputDto } from '../../../../dtos/user-management.dto';
 import { UserTable } from './user-table';
@@ -272,15 +273,17 @@ describe('UserTable', () => {
     fixture.detectChanges();
 
     onTestFinished(() => document.querySelector('.cdk-overlay-container')?.remove());
+    await page.viewport(1280, 800);
     const menu = await openRowMenu();
     // 图标名是属性绑定，不反射成 attribute，按文案（或未装词条时的键名）找
     expect(menu.textContent).toMatch(/Disable|users\.tooltip\.disable/);
+    // 桌面端编辑是行内按钮，菜单里不渲染它的窄屏副本
+    expect(menu.querySelector('ng-icon[name="lucidePencil"]')).toBeNull();
     //#if (!LocalIdentity)
     // 资料由签发方维护，本服务不提供编辑入口
-    expect(menu.querySelector('ng-icon[name="lucidePencil"]')).toBeNull();
     expect(host().querySelector('ng-icon[name="lucidePencil"]')).toBeNull();
     //#else
-    expect(menu.querySelector('ng-icon[name="lucidePencil"]')).not.toBeNull();
+    expect(host().querySelector('tbody ng-icon[name="lucidePencil"]')).not.toBeNull();
     //#endif
 
     fixture.componentRef.setInput('canUpdate', false);
@@ -347,12 +350,13 @@ describe('UserTable', () => {
     const reason = menu.querySelector('[data-testid="user-super-admin-reason"]')!;
     expect(reason.textContent).toMatch(SUPER_ADMIN_REASON);
     const disabled = Array.from(menu.querySelectorAll<HTMLButtonElement>('button:disabled'));
+    // 桌面端编辑与分配角色是行内按钮，菜单里不渲染它们的窄屏副本
     //#if (LocalIdentity)
-    // 编辑、分配角色、重置密码、重置两步验证、停用、删除
-    expect(disabled.length).toBe(6);
+    // 重置密码、重置两步验证、停用、删除
+    expect(disabled.length).toBe(4);
     //#else
-    // 分配角色、停用、删除
-    expect(disabled.length).toBe(3);
+    // 停用、删除
+    expect(disabled.length).toBe(2);
     //#endif
     for (const button of disabled) {
       expect(button.getAttribute('aria-describedby')).toBe(reason.id);
@@ -432,6 +436,54 @@ describe('UserTable', () => {
     fixture.componentRef.setInput('canUpdate', true);
     fixture.detectChanges();
     expect(getComputedStyle(rowMenuTrigger()!).display).not.toBe('none');
+  });
+
+  // 按后果认定的破坏性项（重置凭据、停用、删除）只在分隔线之后；解锁、启用留在之前。
+  // 桌面端分隔线之前只有行内按钮的窄屏副本时，分隔线随之隐藏
+  it('puts credential resets, disabling and deletion after a separator', async () => {
+    await page.viewport(1280, 800);
+    onTestFinished(() => page.viewport(1280, 800));
+    onTestFinished(() => document.querySelector('.cdk-overlay-container')?.remove());
+    const inactive = { ...user('2', 'bob'), isActive: false, isLockedOut: true };
+    fixture.componentRef.setInput('users', [user('1', 'alice'), inactive]);
+    fixture.componentRef.setInput('canManageRoles', false);
+    const [table] = await fixture.getDeferBlocks();
+    await table.render(DeferBlockState.Complete);
+    await fixture.whenStable();
+    const trigger = (index: number) =>
+      host().querySelectorAll<HTMLElement>('tbody button[aria-haspopup="menu"]')[index];
+    const settle = () => fixture.whenStable();
+
+    //#if (LocalIdentity)
+    expect(await readRowMenu(trigger(0), settle)).toEqual([
+      '!lucideKey',
+      '!lucideBan',
+      '!lucideTrash2',
+    ]);
+    expect(await readRowMenu(trigger(1), settle)).toEqual([
+      'lucideLockOpen',
+      'lucideCircleCheck',
+      '|',
+      '!lucideKey',
+      '!lucideTrash2',
+    ]);
+
+    await page.viewport(390, 844);
+    expect(await readRowMenu(trigger(0), settle)).toEqual([
+      'lucidePencil',
+      '|',
+      '!lucideKey',
+      '!lucideBan',
+      '!lucideTrash2',
+    ]);
+    //#else
+    expect(await readRowMenu(trigger(0), settle)).toEqual(['!lucideBan', '!lucideTrash2']);
+    expect(await readRowMenu(trigger(1), settle)).toEqual([
+      'lucideCircleCheck',
+      '|',
+      '!lucideTrash2',
+    ]);
+    //#endif
   });
 
   it('flags collapsed columns on narrow viewports but not on desktop', () => {

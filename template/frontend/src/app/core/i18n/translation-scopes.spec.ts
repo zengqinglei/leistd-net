@@ -14,8 +14,9 @@ import {
 } from '@jsverse/transloco';
 import { defer, of, Subject, throwError } from 'rxjs';
 
+import { FirstNavigationRecovery } from '../routing/first-navigation-recovery';
 import { LanguageService } from '../services/language-service';
-import { resolveTranslationScopes, TranslationScopeRecovery } from './translation-scopes';
+import { resolveTranslationScopes } from './translation-scopes';
 import { provideTranslocoTesting } from './transloco.testing';
 
 @Component({
@@ -161,7 +162,7 @@ describe('translation scope routing', () => {
     const harness = await RouterTestingHarness.create();
     const router = TestBed.inject(Router);
     const location = TestBed.inject(Location);
-    const recovery = TestBed.inject(TranslationScopeRecovery);
+    const recovery = TestBed.inject(FirstNavigationRecovery);
     const first = '/users?sort=name#list';
     const latest = '/users?sort=role#members';
 
@@ -226,7 +227,7 @@ describe('translation scope routing', () => {
     expect(document.documentElement.lang).toBe('en');
     expect(TestBed.inject(TranslocoService).translate('common.save')).toBe('Save');
     expect(errorHandler.handleError).toHaveBeenCalledTimes(1);
-    expect(TestBed.inject(TranslationScopeRecovery).failedUrl()).toBeNull();
+    expect(TestBed.inject(FirstNavigationRecovery).failedUrl()).toBeNull();
   });
 
   it('keeps the alias on first entry and when switching languages', async () => {
@@ -345,7 +346,7 @@ describe('translation scope routing', () => {
     await language.initialized;
     const harness = await RouterTestingHarness.create();
     const router = TestBed.inject(Router);
-    const recovery = TestBed.inject(TranslationScopeRecovery);
+    const recovery = TestBed.inject(FirstNavigationRecovery);
     const url = '/people?source=inline#details';
     expect(await router.navigateByUrl(url)).toBe(false);
     expect(harness.routeNativeElement).toBeNull();
@@ -483,7 +484,7 @@ describe('translation scope routing', () => {
     expect(zh).toHaveBeenCalledTimes(1);
     expect(en).toHaveBeenCalledTimes(1);
     unavailable = false;
-    await TestBed.inject(TranslationScopeRecovery).retry();
+    await TestBed.inject(FirstNavigationRecovery).retry();
     harness.detectChanges();
     expect(en).toHaveBeenCalledTimes(2);
     expect(zh).toHaveBeenCalledTimes(1);

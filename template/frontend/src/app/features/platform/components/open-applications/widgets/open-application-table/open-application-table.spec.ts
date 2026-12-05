@@ -22,6 +22,7 @@ import {
   setCoarsePointer,
   tapAt,
 } from '../../../../../../shared/utils/coarse-pointer.testing';
+import { readRowMenu } from '../../../../../../shared/utils/row-menu.testing';
 import { expectAriaSortOnSortedHeaderOnly } from '../../../../../../shared/utils/table-sorting.testing';
 import { OpenApplicationOutputDto } from '../../../../dtos/open-application.dto';
 import { OpenApplicationTable } from './open-application-table';
@@ -392,5 +393,31 @@ describe('OpenApplicationTable', () => {
     expect(buttons[1].disabled).toBe(false);
     fixture.detectChanges();
     expect(buttons[0].disabled).toBe(false);
+  });
+
+  // 重置密钥使旧密钥立即失效、删除不可恢复：桌面端不平铺，只在「…」分隔线之后
+  it('keeps secret reset and deletion in the menu after a separator', async () => {
+    fixture.componentRef.setInput('applications', [application('1')]);
+    fixture.componentRef.setInput('canDelete', true);
+    await page.viewport(1280, 800);
+    onTestFinished(() => page.viewport(1280, 800));
+    for (const block of await fixture.getDeferBlocks())
+      await block.render(DeferBlockState.Complete);
+    await fixture.whenStable();
+    const host = fixture.nativeElement as HTMLElement;
+    const trigger = () => host.querySelector<HTMLElement>('tbody button[aria-haspopup="menu"]')!;
+    const settle = () => fixture.whenStable();
+
+    expect(host.querySelector('tbody button.text-destructive')).toBeNull();
+    expect(host.querySelector('tbody ng-icon[name="lucideRefreshCw"]')).toBeNull();
+    expect(await readRowMenu(trigger(), settle)).toEqual(['!lucideRefreshCw', '!lucideTrash2']);
+
+    await page.viewport(390, 844);
+    expect(await readRowMenu(trigger(), settle)).toEqual([
+      'lucidePencil',
+      '|',
+      '!lucideRefreshCw',
+      '!lucideTrash2',
+    ]);
   });
 });

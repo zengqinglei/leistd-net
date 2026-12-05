@@ -118,6 +118,10 @@
     "Critical": "Logs only failures that stop the service from working. Almost the same as turning logging off."
   },
   "settingHints": {
+    //#if (RemoteTokenAuth)
+    "serviceClientSecret": "Write-only; only the last 4 characters are shown. When not set, the secret from the deployment configuration is used.",
+    "identityBaseAddress": "Base address of Identity for machine calls, such as https://identity.example.com/. Clients created after saving use it.",
+    //#endif
     "telemetryExportEnabled": "Sends logs, metrics and traces over OTLP to a collector or observability platform.",
     "telemetryExportEndpoint": "OTLP base address, such as https://otel.example.com:4318. Logs, metrics and traces go to /v1/logs, /v1/metrics and /v1/traces under it, over http/protobuf only.",
     "telemetryExportHeaders": "Authentication headers for the collector or platform, written as key1=value1,key2=value2. Write-only: the saved value is never shown."
@@ -170,6 +174,9 @@
     //#endif
     //#if (IncludeOperationRecords || IncludeNotifications)
     "Retention": "How long expired data is kept before it is cleaned up",
+    //#endif
+    //#if (RemoteTokenAuth)
+    "ServiceConnections": "Machine credentials and address this service uses to call Identity. Leave blank to use the deployment values",
     //#endif
     "Operations": "Log detail, request logging and telemetry export"
   },

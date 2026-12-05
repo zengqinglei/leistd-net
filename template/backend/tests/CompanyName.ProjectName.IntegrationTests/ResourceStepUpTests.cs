@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using CompanyName.ProjectName.Application.Permissions.Provider;
+using CompanyName.ProjectName.Application.Settings.Provider;
 using Leistd.Authorization.Constants;
 using Leistd.Authorization.Grants;
 using Leistd.MultiTenancy.Context;
@@ -21,7 +22,7 @@ using OpenIddict.Validation;
 
 namespace CompanyName.ProjectName.IntegrationTests;
 
-/// <summary>资源服务的二次验证：示例端点（成员角色分配）在授权阶段判定，按调用方式回应。</summary>
+/// <summary>资源服务的二次验证：示例端点（成员角色分配）与系统设置写入在授权阶段判定，按调用方式回应。</summary>
 public sealed class ResourceStepUpTests
 {
     private const string Issuer = "https://identity.test/";
@@ -102,7 +103,8 @@ public sealed class ResourceStepUpTests
     }
 
     [Fact]
-    public async Task A_failed_second_factor_lookup_is_not_treated_as_exempt()
+    // 查询失败按"有第二因子"处理：照常挑战（403 带码），不豁免，也不答 5xx——否则改错的服务连接再也存不回去
+    public async Task A_failed_second_factor_lookup_is_not_treated_as_exempt_and_still_challenges()
     {
         using var factory = new ProjectWebApplicationFactory();
         await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
@@ -115,8 +117,9 @@ public sealed class ResourceStepUpTests
 
         using var response = await ReplaceRolesAsync(session.Client, subjectId);
 
-        Assert.False(response.IsSuccessStatusCode);
-        Assert.NotEqual(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(SecurityErrorCodes.StepUpRequired, problem.GetProperty("code").GetString());
     }
 
     [Fact]
@@ -182,6 +185,75 @@ public sealed class ResourceStepUpTests
         using var forbidden = await ReplaceRolesAsync(machine, memberId);
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
         Assert.Single(queried);
+    }
+
+    /// <summary>系统设置的写入端点要求近期多因素认证；读取不受影响，分组照常可管理（界面不会提前藏起设置）。</summary>
+    [Fact]
+    public async Task Writing_system_settings_requires_step_up_while_reading_them_does_not()
+    {
+        using var factory = new ProjectWebApplicationFactory();
+        await using var host = WithSecondFactor(factory, true);
+        var subjectId = Guid.CreateVersion7();
+        await GrantSettingsAsync(host.Services, subjectId);
+        using var session = ProjectWebApplicationFactory.CreateResourceSession(host, subjectId, tenantId: null);
+        using (var me = await session.Client.GetAsync("/api/v1/auth/me"))
+            Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+
+        using (var read = await session.Client.GetAsync("/api/v1/settings"))
+        {
+            Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+            var settings = await read.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(settings.EnumerateArray()
+                .Single(setting => setting.GetProperty("name").GetString() == SettingConstant.ServiceConnections.ClientId)
+                .GetProperty("canManage").GetBoolean());
+        }
+
+        using var response = await WriteSettingAsync(session.Client);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(SecurityErrorCodes.StepUpRequired, problem.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task A_bearer_settings_write_gets_the_rfc_9470_challenge_and_passes_after_multi_factor()
+    {
+        using var rsa = RSA.Create(2048);
+        var key = new RsaSecurityKey(rsa) { KeyId = "step-up-test" };
+        using var production = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        await using var host = WithSecondFactor(production, true).WithWebHostBuilder(builder => builder
+            .UseSetting("Authentication:Audience", Audience)
+            .ConfigureTestServices(services => services.Configure<OpenIddictValidationOptions>(options =>
+            {
+                options.Configuration = new OpenIddictConfiguration { Issuer = new Uri(Issuer) };
+                options.Configuration.SigningKeys.Add(key);
+            })));
+        var subjectId = Guid.CreateVersion7();
+        await GrantSettingsAsync(host.Services, subjectId);
+
+        using var singleFactor = Bearer(host, Token(key, subjectId, tenantId: null, acr: null));
+        using (var read = await singleFactor.GetAsync("/api/v1/settings"))
+            Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        using (var challenged = await WriteSettingAsync(singleFactor))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, challenged.StatusCode);
+            Assert.Contains("error=\"insufficient_user_authentication\"", Assert.Single(challenged.Headers.WwwAuthenticate).ToString());
+        }
+
+        using var multiFactor = Bearer(host, Token(key, subjectId, tenantId: null, acr: "mfa"));
+        using var allowed = await WriteSettingAsync(multiFactor);
+        Assert.Equal(HttpStatusCode.NoContent, allowed.StatusCode);
+    }
+
+    private static Task<HttpResponseMessage> WriteSettingAsync(HttpClient client) =>
+        client.PutAsJsonAsync("/api/v1/settings/current-tenant",
+            new { name = SettingConstant.ServiceConnections.ClientId, value = "rotated-worker" });
+
+    // 宿主主体：系统设置入口与服务连接分组（侧别 Host）
+    private static async Task GrantSettingsAsync(IServiceProvider services, Guid subjectId)
+    {
+        await GrantAsync(services, null, subjectId, PermissionConstant.Settings.Default);
+        await GrantAsync(services, null, subjectId, PermissionConstant.Settings.ServiceConnections);
     }
 
     private static WebApplicationFactory<Program> WithSecondFactor(WebApplicationFactory<Program> factory, bool hasSecondFactor,

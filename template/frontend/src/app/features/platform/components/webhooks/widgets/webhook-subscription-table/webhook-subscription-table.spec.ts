@@ -3,6 +3,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, DeferBlockState, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
+import { page } from 'vitest/browser';
 
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
@@ -10,6 +11,7 @@ import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.t
 import { TruncatedTooltip } from '../../../../../../shared/directives/truncated-tooltip';
 import { focusWithKeyboard } from '../../../../../../shared/utils/keyboard-focus.testing';
 import { parkPointer } from '../../../../../../shared/utils/pointer.testing';
+import { readRowMenu } from '../../../../../../shared/utils/row-menu.testing';
 import { WebhookSubscriptionOutputDto } from '../../../../dtos/webhook.dto';
 import { WebhookSubscriptionTable } from './webhook-subscription-table';
 
@@ -121,5 +123,52 @@ describe('WebhookSubscriptionTable', () => {
     expect(
       host().querySelector('[data-testid="webhook-disabled-reason"]')?.textContent?.trim(),
     ).toBe(reason);
+  });
+
+  // 轮换使旧签名密钥失效、停用让待投递记录失败、删除不可恢复：都在「…」分隔线之后；启用留在之前
+  it('puts secret rotation, disabling and deletion after a separator', async () => {
+    fixture.componentRef.setInput('canManage', true);
+    await page.viewport(1280, 800);
+    onTestFinished(() => page.viewport(1280, 800));
+    await fixture.whenStable();
+    const trigger = (index: number) =>
+      host().querySelectorAll<HTMLElement>('tbody button[aria-haspopup="menu"]')[index];
+    const settle = () => fixture.whenStable();
+
+    expect(await readRowMenu(trigger(0), settle)).toEqual([
+      'lucideList',
+      '|',
+      '!lucideKeyRound',
+      '!lucidePowerOff',
+      '!lucideTrash2',
+    ]);
+    expect(await readRowMenu(trigger(1), settle)).toEqual([
+      'lucideList',
+      'lucidePower',
+      '|',
+      '!lucideKeyRound',
+      '!lucideTrash2',
+    ]);
+  });
+
+  // 只读：sm 起平铺查看投递；<sm 与可管理行一样收进「…」，菜单只有这一项
+  it('folds the read-only view-deliveries action into the menu on narrow screens', async () => {
+    await page.viewport(390, 844);
+    onTestFinished(() => page.viewport(1280, 800));
+    await fixture.whenStable();
+    const row = () => host().querySelector('tbody tr')!;
+    const trigger = () => row().querySelector<HTMLElement>('button[aria-haspopup="menu"]')!;
+    const flat = () =>
+      [...row().querySelectorAll<HTMLElement>('button[hlmBtn]')].find((button) =>
+        button.querySelector('ng-icon[name="lucideList"]'),
+      )!;
+
+    expect(flat().checkVisibility()).toBe(false);
+    expect(await readRowMenu(trigger(), () => fixture.whenStable())).toEqual(['lucideList']);
+
+    await page.viewport(1280, 800);
+    await fixture.whenStable();
+    expect(flat().checkVisibility()).toBe(true);
+    expect(trigger().checkVisibility()).toBe(false);
   });
 });

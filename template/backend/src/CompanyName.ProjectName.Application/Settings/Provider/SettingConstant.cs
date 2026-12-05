@@ -30,6 +30,10 @@ public static class SettingConstant
         /// <summary>数据保留：过期数据（操作记录、通知）保留多久、是否清理，进程级。</summary>
         public const string Retention = "Retention";
 #endif
+#if (RemoteTokenAuth)
+        /// <summary>服务连接：本服务调用 Identity 的机器凭据与地址，进程级。</summary>
+        public const string ServiceConnections = "ServiceConnections";
+#endif
 
 #if (LocalIdentity)
         /// <summary>注册与验证：租户各自的注册策略。</summary>
@@ -121,6 +125,28 @@ public static class SettingConstant
         public const string ExportHeaders = "Telemetry.Export.Headers";
     }
 
+#if (RemoteTokenAuth)
+    /// <summary>服务连接：本服务的工作负载凭据与 Identity 地址。</summary>
+    /// <remarks>
+    /// <para><b>进程级</b>：一个进程只有一个工作负载身份。设置值经宿主级设置配置源覆盖 <c>Leistd:ServiceAuth</c> 的
+    /// ClientId、ClientSecret 与 <c>Leistd:ServiceClients:Identity:BaseAddress</c>；ClientId 与地址的代码默认值是部署基线，
+    /// 密钥是机密设置、没有默认值，未设置时就是部署配置里的密钥，清除覆盖值即回到部署配置。</para>
+    /// <para>不必重启：换 ClientId 后下一次机器调用取新令牌；只换密钥时已缓存的令牌用到过期，下一次实际取令牌用新密钥；
+    /// 地址在新建客户端时读取。签发者（Authority）与 scope 是部署键，不在这里。</para>
+    /// </remarks>
+    public static class ServiceConnections
+    {
+        /// <summary>机器客户端 ID（<c>Leistd:ServiceAuth:ClientId</c>）。</summary>
+        public const string ClientId = "ServiceConnections.ClientId";
+
+        /// <summary>机器客户端密钥（<c>Leistd:ServiceAuth:ClientSecret</c>）。机密设置：加密落库、只写不读。</summary>
+        public const string ClientSecret = "ServiceConnections.ClientSecret";
+
+        /// <summary>Identity 基址（<c>Leistd:ServiceClients:Identity:BaseAddress</c>），绝对 http/https 地址。</summary>
+        public const string IdentityBaseAddress = "ServiceConnections.Identity.BaseAddress";
+    }
+
+#endif
 #if (IncludeOperationRecords)
     /// <summary>操作记录保留期。</summary>
     /// <remarks>

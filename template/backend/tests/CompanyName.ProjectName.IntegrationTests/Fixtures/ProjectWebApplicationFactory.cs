@@ -24,6 +24,7 @@ using Leistd.EventBus.Distributed.Transport;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 #endif
 #if (!LocalIdentity)
+using System.Globalization;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using CompanyName.ProjectName.Api.Auth.Authorization;
@@ -432,6 +433,8 @@ internal sealed class ResourceTestAuthenticationHandler(
     public const string EmailVerifiedHeader = "X-Project-Test-Email-Verified";
     public const string SubjectHeader = "X-Project-Test-Subject";
     public const string TenantHeader = "X-Project-Test-Tenant";
+    /// <summary>带上即视为刚完成多因素认证（<c>acr=mfa</c>、<c>auth_time</c> 取当前时刻），满足二次验证。</summary>
+    public const string MultiFactorHeader = "X-Project-Test-Multi-Factor";
 
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
@@ -446,6 +449,11 @@ internal sealed class ResourceTestAuthenticationHandler(
 
         if (Request.Headers[EmailVerifiedHeader].SingleOrDefault() is { } verified)
             claims.Add(new Claim("email_verified", verified));
+        if (Request.Headers.ContainsKey(MultiFactorHeader))
+        {
+            claims.Add(new Claim("acr", "mfa"));
+            claims.Add(new Claim("auth_time", DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)));
+        }
 #if (TenantWorkspace)
         foreach (var (header, claim) in new[] { ("X-Project-Test-Home", "home_sub"), ("X-Project-Test-Username", "preferred_username"), ("X-Project-Test-DisplayName", "name") })
             if (Request.Headers[header].SingleOrDefault() is { } value) claims.Add(new Claim(claim, value));

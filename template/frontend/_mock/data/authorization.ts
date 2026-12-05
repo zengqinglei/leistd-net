@@ -212,6 +212,13 @@ export const PERMISSION_DEFINITIONS = [
           //#if (IncludeOperationRecords || IncludeNotifications)
           leaf(PERMISSIONS.settings.retention, 'Data retention', PERMISSIONS.settings.default),
           //#endif
+          //#if (RemoteTokenAuth)
+          leaf(
+            PERMISSIONS.settings.serviceConnections,
+            'Service connections',
+            PERMISSIONS.settings.default,
+          ),
+          //#endif
         ],
       },
     ],

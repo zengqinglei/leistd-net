@@ -12,6 +12,9 @@ using Leistd.Authorization.Constants;
 using Leistd.Notifications.AspNetCore.Endpoints;
 #endif
 using Leistd.OperationRecords.AspNetCore.Attributes;
+#if (RemoteTokenAuth)
+using Leistd.Security.AspNetCore.StepUp;
+#endif
 #if (IncludeOperationRecords)
 using Leistd.OperationRecords.AspNetCore.Endpoints;
 #endif
@@ -53,6 +56,11 @@ public static class ComponentEndpoints
 #if (LocalIdentity)
             // 界面启动就要读：受限会话（要求两步验证而本人未启用）也得能渲染出两步验证设置页
             .WithMetadataOn(SettingEndpoints.GetName, new AllowDuringTwoFactorSetupAttribute())
+#endif
+#if (RemoteTokenAuth)
+            // 写系统设置（含服务连接的机器凭据）要求近期多因素认证；本人没有第二因子时豁免（RequireFactor = false）。
+            // 只挂在写入端点：放进写入策略或分组策略会让读取算出的 canManage 为假，旧会话在提交前就看不到设置
+            .WithMetadataOn(SettingEndpoints.SetForCurrentTenantName, new RequireStepUpAttribute())
 #endif
             ;
 

@@ -13,6 +13,9 @@ import {
   lucideLogIn,
   //#endif
   lucideMail,
+  //#if (RemoteTokenAuth)
+  lucidePlug,
+  //#endif
   lucideSettings,
   lucideShieldCheck,
   lucideUserPlus,
@@ -49,6 +52,9 @@ const GROUP_ICONS: Readonly<Record<string, string>> = {
   //#if (IncludeOperationRecords || IncludeNotifications)
   Retention: 'lucideArchive',
   //#endif
+  //#if (RemoteTokenAuth)
+  ServiceConnections: 'lucidePlug',
+  //#endif
 };
 
 /**
@@ -67,6 +73,9 @@ const GROUP_ICONS: Readonly<Record<string, string>> = {
       lucideLogIn,
       //#endif
       lucideMail,
+      //#if (RemoteTokenAuth)
+      lucidePlug,
+      //#endif
       lucideSettings,
       lucideShieldCheck,
       lucideUserPlus,
@@ -120,7 +129,12 @@ export class SystemSettings {
       const description = descriptions[group.key] ?? '';
       return {
         path: groupPath(group.key),
+        //#if (IncludeLocalization)
         label: group.label,
+        //#else
+        // 不含本地化时后端不翻译分组名，这里给英文标题；未登记的分组用原值
+        label: GROUP_LABELS[group.key] ?? group.label,
+        //#endif
         icon: GROUP_ICONS[group.key] ?? 'lucideSettings',
         //#if (IncludeMultiTenancy)
         // 生效范围接在说明后（句首标点由词条给出）；分组没有专属说明时单独成句
@@ -201,6 +215,20 @@ export class SystemSettings {
 }
 //#if (!IncludeLocalization)
 
+/** 不含本地化时各分组的标题，与后端 `en.json` 的 `SettingGroup:*` 同步。 */
+const GROUP_LABELS: Readonly<Record<string, string>> = {
+  Display: 'Display',
+  Registration: 'Registration',
+  Security: 'Sign-in & sessions',
+  ExternalLogin: 'External sign-in',
+  Email: 'Email',
+  Notifications: 'Notifications',
+  Retention: 'Data retention',
+  ServiceConnections: 'Service connections',
+  Operations: 'Operations',
+  Other: 'Other',
+};
+
 /** 不含本地化时各分组的说明，与 `en.json` 的 `groupDescriptions` 同步；未登记的分组没有说明。 */
 // prettier-ignore
 const GROUP_DESCRIPTIONS: Readonly<Record<string, string>> = {
@@ -225,6 +253,10 @@ const GROUP_DESCRIPTIONS: Readonly<Record<string, string>> = {
   //#endif
   //#if (IncludeOperationRecords || IncludeNotifications)
   Retention: 'How long expired data is kept before it is cleaned up',
+  //#endif
+  //#if (RemoteTokenAuth)
+  ServiceConnections:
+    'Machine credentials and address this service uses to call Identity. Leave blank to use the deployment values',
   //#endif
   Operations: 'Log detail, request logging and telemetry export',
 };

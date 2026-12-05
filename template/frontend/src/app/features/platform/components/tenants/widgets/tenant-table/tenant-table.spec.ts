@@ -5,13 +5,14 @@ import { ComponentFixture, DeferBlockState, TestBed } from '@angular/core/testin
 import { provideRouter } from '@angular/router';
 import { PaginationState } from '@tanstack/angular-table';
 import { BehaviorSubject } from 'rxjs';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
 //#endif
 import { focusWithKeyboard } from '../../../../../../shared/utils/keyboard-focus.testing';
 import { parkPointer } from '../../../../../../shared/utils/pointer.testing';
+import { readRowMenu } from '../../../../../../shared/utils/row-menu.testing';
 import { TenantOutputDto } from '../../../../dtos/tenant.dto';
 import { TenantTable } from './tenant-table';
 
@@ -188,6 +189,9 @@ describe('TenantTable', () => {
 
   //#else
   it('keeps tenant management actions without an impersonation entry', async () => {
+    // 窄屏菜单收齐全部操作（桌面端编辑是行内按钮，菜单里不渲染副本）
+    await page.viewport(390, 844);
+    onTestFinished(() => page.viewport(1280, 800));
     const [tableBlock] = await fixture.getDeferBlocks();
     await tableBlock.render(DeferBlockState.Complete);
     await fixture.whenStable();
@@ -321,5 +325,45 @@ describe('TenantTable', () => {
     expect(buttons[1].disabled).toBe(false);
     fixture.detectChanges();
     expect(buttons[0].disabled).toBe(false);
+  });
+
+  // 停用撤销租户全部访问、删除不可恢复：都在「…」分隔线之后；启用不是破坏性操作，留在分隔线之前
+  it('puts deactivation and deletion after a separator, activation before it', async () => {
+    const inactive = { ...tenant('2', 'globex'), isActive: false } as TenantOutputDto;
+    fixture.componentRef.setInput('tenants', [tenant('1', 'acme'), inactive]);
+    await page.viewport(1280, 800);
+    onTestFinished(() => page.viewport(1280, 800));
+    const [tableBlock] = await fixture.getDeferBlocks();
+    await tableBlock.render(DeferBlockState.Complete);
+    await fixture.whenStable();
+    const host = fixture.nativeElement as HTMLElement;
+    const trigger = (index: number) =>
+      host.querySelectorAll<HTMLElement>('tbody button[aria-haspopup="menu"]')[index];
+    const settle = () => fixture.whenStable();
+    //#if (Impersonation)
+    fixture.componentRef.setInput('canImpersonate', false);
+    await settle();
+    //#endif
+    //#if (TenantWorkspace)
+    fixture.componentRef.setInput('canStaffAccess', false);
+    await settle();
+    //#endif
+
+    // 桌面端分隔线之前只有详情与编辑的窄屏副本：分隔线随之隐藏
+    expect(await readRowMenu(trigger(0), settle)).toEqual(['!lucideBan', '!lucideTrash2']);
+    expect(await readRowMenu(trigger(1), settle)).toEqual([
+      'lucideCircleCheck',
+      '|',
+      '!lucideTrash2',
+    ]);
+
+    await page.viewport(390, 844);
+    expect(await readRowMenu(trigger(0), settle)).toEqual([
+      'lucideInfo',
+      'lucidePencil',
+      '|',
+      '!lucideBan',
+      '!lucideTrash2',
+    ]);
   });
 });

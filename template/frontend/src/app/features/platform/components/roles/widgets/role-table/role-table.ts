@@ -64,7 +64,10 @@ import {
   tableSortIcon,
   toggleTableSort,
 } from '../../../../../../shared/utils/table-sorting';
-import { tableViewportSignal } from '../../../../../../shared/utils/table-viewport';
+import {
+  smViewportSignal,
+  tableViewportSignal,
+} from '../../../../../../shared/utils/table-viewport';
 import { RoleOutputDto } from '../../../../dtos/role.dto';
 
 /** 角色列表表格：列优先级驱动响应式收纳，隐藏列由行展开补偿，分页与排序状态由父组件单向下发。 */
@@ -143,6 +146,8 @@ export class RoleTable {
   readonly managePermissions = output<RoleOutputDto>();
 
   protected readonly tableViewport = tableViewportSignal();
+  /** 达到 `sm` 时操作列平铺；菜单里的窄屏副本按它渲染，键盘焦点不会落到隐藏项。 */
+  protected readonly smViewport = smViewportSignal();
   /** 主列内容外层：最窄一档下长名称截断，不撑宽表格（见 TITLE_COLUMN_META）。 */
   protected readonly titleContentClass = TITLE_CONTENT_CLASS;
   private readonly tableFit = viewChild(TableFit);

@@ -153,7 +153,7 @@
                             </div>
                           }
                           @case ('actions') {
-                            <!-- 操作列（7 项 > 3）：桌面端显示 2 个高频操作 + … 溢出菜单；<sm 全部收进菜单省列宽。
+                            <!-- 操作列：桌面端平铺编辑与分配角色，其余进 … 菜单，重置凭据、停用与删除在分隔线之后；<sm 全部收进菜单。
                              规则见 docs/standards/frontend-lists.md §2。 -->
                             <div class="flex items-center justify-end gap-0.5">
                               <!-- 内置超管行（他人查看）：行内按钮置灰。禁用按钮收不到悬停与焦点，
@@ -254,10 +254,13 @@
                                   }
                                   <hlm-dropdown-menu-group>
                                     <!--#if (LocalIdentity)-->
-                                    @if (canUpdate() && !isPlatformAccount(row.original)) {
+                                    @if (
+                                      !smViewport() &&
+                                      canUpdate() &&
+                                      !isPlatformAccount(row.original)
+                                    ) {
                                       <button
                                         hlmDropdownMenuItem
-                                        class="sm:hidden"
                                         [disabled]="isOtherSuperAdmin(row.original)"
                                         [attr.aria-describedby]="superAdminReasonId(row.original)"
                                         (click)="edit.emit(row.original.id)"
@@ -267,10 +270,9 @@
                                       </button>
                                     }
                                     <!--#endif-->
-                                    @if (canManageRoles()) {
+                                    @if (!smViewport() && canManageRoles()) {
                                       <button
                                         hlmDropdownMenuItem
-                                        class="sm:hidden"
                                         [disabled]="isOtherSuperAdmin(row.original)"
                                         [attr.aria-describedby]="superAdminReasonId(row.original)"
                                         (click)="manageRoles.emit(row.original)"
@@ -280,18 +282,6 @@
                                       </button>
                                     }
                                     <!--#if (LocalIdentity)-->
-                                    <!-- 重置密码走 Users.Update 策略，与编辑同权限裁剪，避免制造必然 403 的入口。 -->
-                                    @if (canUpdate() && !isPlatformAccount(row.original)) {
-                                      <button
-                                        hlmDropdownMenuItem
-                                        [disabled]="isOtherSuperAdmin(row.original)"
-                                        [attr.aria-describedby]="superAdminReasonId(row.original)"
-                                        (click)="resetPassword.emit(row.original.id)"
-                                      >
-                                        <ng-icon name="lucideKey" />
-                                        {{ t('users.tooltip.resetPassword') }}
-                                      </button>
-                                    }
                                     @if (
                                       canUpdate() &&
                                       !isPlatformAccount(row.original) &&
@@ -307,86 +297,108 @@
                                         {{ t('users.tooltip.unlock') }}
                                       </button>
                                     }
-                                    @if (
-                                      canUpdate() &&
-                                      !isPlatformAccount(row.original) &&
-                                      row.original.isTwoFactorEnabled
-                                    ) {
-                                      <!-- 本人行：会绕过个人设置里停用要的口令与验证码和组织的强制策略，服务端同样拒绝；置灰并就地说明 -->
-                                      <button
-                                        hlmDropdownMenuItem
-                                        data-testid="user-reset-two-factor"
-                                        [disabled]="
-                                          resettingTwoFactorId() !== null ||
-                                          isOtherSuperAdmin(row.original) ||
-                                          isSelf(row.original)
-                                        "
-                                        [attr.aria-describedby]="
-                                          isSelf(row.original)
-                                            ? 'user-self-reset-two-factor-' + row.original.id
-                                            : superAdminReasonId(row.original)
-                                        "
-                                        (click)="resetTwoFactor.emit(row.original)"
-                                      >
-                                        @if (resettingTwoFactorId() === row.original.id) {
-                                          <hlm-spinner class="text-base" data-icon="inline-start" />
-                                        } @else {
-                                          <ng-icon name="lucideShieldOff" />
-                                        }
-                                        {{ t('users.tooltip.resetTwoFactor') }}
-                                      </button>
-                                      @if (isSelf(row.original)) {
-                                        <p
-                                          [id]="'user-self-reset-two-factor-' + row.original.id"
-                                          data-testid="user-self-reset-two-factor-reason"
-                                          class="px-1.5 pb-1 text-xs text-muted-foreground"
-                                        >
-                                          {{ t('users.tooltip.selfNoResetTwoFactor') }}
-                                        </p>
-                                      }
-                                    }
                                     <!--#endif-->
-                                    @if (canUpdate()) {
-                                      <!-- 本人行：停用会当场作废自己的会话，服务端同样拒绝；置灰并就地说明原因，禁用项上的提示悬停不到。 -->
+                                    @if (canUpdate() && !row.original.isActive) {
                                       <button
                                         hlmDropdownMenuItem
-                                        [disabled]="
-                                          isSuperAdmin(row.original) || isSelf(row.original)
-                                        "
-                                        [attr.aria-describedby]="
-                                          isSelf(row.original)
-                                            ? 'user-self-disable-' + row.original.id
-                                            : superAdminReasonId(row.original)
-                                        "
+                                        [disabled]="isSuperAdmin(row.original)"
+                                        [attr.aria-describedby]="superAdminReasonId(row.original)"
                                         (click)="toggleActive.emit(row.original)"
                                       >
-                                        <ng-icon
-                                          [name]="
-                                            row.original.isActive
-                                              ? 'lucideBan'
-                                              : 'lucideCircleCheck'
-                                          "
-                                        />
-
-                                        {{
-                                          row.original.isActive
-                                            ? t('users.tooltip.disable')
-                                            : t('users.tooltip.enable')
-                                        }}
+                                        <ng-icon name="lucideCircleCheck" />
+                                        {{ t('users.tooltip.enable') }}
                                       </button>
-                                      @if (isSelf(row.original)) {
-                                        <p
-                                          [id]="'user-self-disable-' + row.original.id"
-                                          data-testid="user-self-disable-reason"
-                                          class="px-1.5 pb-1 text-xs text-muted-foreground"
-                                        >
-                                          {{ t('users.tooltip.selfNoDisable') }}
-                                        </p>
-                                      }
                                     }
                                   </hlm-dropdown-menu-group>
-                                  @if (canDelete() && !isPlatformAccount(row.original)) {
+                                  <!-- 破坏性项按后果认定：重置密码与两步验证使旧凭据失效，停用撤销访问，删除不可恢复 -->
+                                  @if (
+                                    hasDestructiveActions(row.original) && hasMenuLead(row.original)
+                                  ) {
                                     <hlm-dropdown-menu-separator />
+                                  }
+                                  <!--#if (LocalIdentity)-->
+                                  <!-- 重置密码走 Users.Update 策略，与编辑同权限裁剪，避免制造必然 403 的入口。 -->
+                                  @if (canUpdate() && !isPlatformAccount(row.original)) {
+                                    <button
+                                      hlmDropdownMenuItem
+                                      variant="destructive"
+                                      [disabled]="isOtherSuperAdmin(row.original)"
+                                      [attr.aria-describedby]="superAdminReasonId(row.original)"
+                                      (click)="resetPassword.emit(row.original.id)"
+                                    >
+                                      <ng-icon name="lucideKey" />
+                                      {{ t('users.tooltip.resetPassword') }}
+                                    </button>
+                                  }
+                                  @if (
+                                    canUpdate() &&
+                                    !isPlatformAccount(row.original) &&
+                                    row.original.isTwoFactorEnabled
+                                  ) {
+                                    <!-- 本人行：会绕过个人设置里停用要的口令与验证码和组织的强制策略，服务端同样拒绝；置灰并就地说明 -->
+                                    <button
+                                      hlmDropdownMenuItem
+                                      variant="destructive"
+                                      data-testid="user-reset-two-factor"
+                                      [disabled]="
+                                        resettingTwoFactorId() !== null ||
+                                        isOtherSuperAdmin(row.original) ||
+                                        isSelf(row.original)
+                                      "
+                                      [attr.aria-describedby]="
+                                        isSelf(row.original)
+                                          ? 'user-self-reset-two-factor-' + row.original.id
+                                          : superAdminReasonId(row.original)
+                                      "
+                                      (click)="resetTwoFactor.emit(row.original)"
+                                    >
+                                      @if (resettingTwoFactorId() === row.original.id) {
+                                        <hlm-spinner class="text-base" data-icon="inline-start" />
+                                      } @else {
+                                        <ng-icon name="lucideShieldOff" />
+                                      }
+                                      {{ t('users.tooltip.resetTwoFactor') }}
+                                    </button>
+                                    @if (isSelf(row.original)) {
+                                      <p
+                                        [id]="'user-self-reset-two-factor-' + row.original.id"
+                                        data-testid="user-self-reset-two-factor-reason"
+                                        class="px-1.5 pb-1 text-xs text-muted-foreground"
+                                      >
+                                        {{ t('users.tooltip.selfNoResetTwoFactor') }}
+                                      </p>
+                                    }
+                                  }
+                                  <!--#endif-->
+                                  @if (canUpdate() && row.original.isActive) {
+                                    <!-- 本人行：停用会当场作废自己的会话，服务端同样拒绝；置灰并就地说明原因，禁用项上的提示悬停不到。 -->
+                                    <button
+                                      hlmDropdownMenuItem
+                                      variant="destructive"
+                                      [disabled]="
+                                        isSuperAdmin(row.original) || isSelf(row.original)
+                                      "
+                                      [attr.aria-describedby]="
+                                        isSelf(row.original)
+                                          ? 'user-self-disable-' + row.original.id
+                                          : superAdminReasonId(row.original)
+                                      "
+                                      (click)="toggleActive.emit(row.original)"
+                                    >
+                                      <ng-icon name="lucideBan" />
+                                      {{ t('users.tooltip.disable') }}
+                                    </button>
+                                    @if (isSelf(row.original)) {
+                                      <p
+                                        [id]="'user-self-disable-' + row.original.id"
+                                        data-testid="user-self-disable-reason"
+                                        class="px-1.5 pb-1 text-xs text-muted-foreground"
+                                      >
+                                        {{ t('users.tooltip.selfNoDisable') }}
+                                      </p>
+                                    }
+                                  }
+                                  @if (canDelete() && !isPlatformAccount(row.original)) {
                                     <button
                                       hlmDropdownMenuItem
                                       variant="destructive"

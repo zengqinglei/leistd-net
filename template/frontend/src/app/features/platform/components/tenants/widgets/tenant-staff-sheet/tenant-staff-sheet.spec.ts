@@ -16,6 +16,7 @@ import { ConfirmService } from '../../../../../../core/feedback/confirm-service'
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
 //#endif
+import { readRowMenu } from '../../../../../../shared/utils/row-menu.testing';
 import { TenantStaffOutputDto } from '../../../../dtos/tenant-staff.dto';
 import { TenantStaffSheet } from './tenant-staff-sheet';
 
@@ -169,34 +170,28 @@ describe('TenantStaffSheet', () => {
     expect(fixture.componentInstance.tenantId()).toBeNull();
   });
 
-  it('tiles both row actions from sm and folds them into a menu with removal after a separator', async () => {
+  // 移除访问是破坏性操作：只在「…」菜单分隔线之后；桌面端平铺编辑，菜单里编辑的窄屏副本与分隔线隐藏
+  it('tiles editing from sm and keeps removal behind a separator in the menu', async () => {
     await setup();
     await flushLoad();
     const row = () => content().querySelector('tbody tr')!;
     const edit = row().querySelector('[data-testid="staff-edit"]')!;
-    const remove = row().querySelector('[data-testid="staff-remove"]')!;
+    const trigger = () => row().querySelector<HTMLButtonElement>('[data-testid="staff-menu"]')!;
+    const settle = () => fixture.whenStable();
     expect(displayed(edit)).toBe(true);
-    expect(displayed(remove)).toBe(true);
-    expect(displayed(row().querySelector('[data-testid="staff-menu"]'))).toBe(false);
     expect(edit.getAttribute('aria-label')).toBe('Edit roles - Alice');
-    expect(remove.getAttribute('aria-label')).toBe('Remove access - Alice');
-    expect(remove.classList).toContain('text-destructive');
+    expect(row().querySelector('[data-testid="staff-remove"]')).toBeNull();
+    expect(displayed(trigger())).toBe(true);
+    expect(trigger().getAttribute('aria-label')).toBe('Actions - Alice');
+    expect(await readRowMenu(trigger(), settle)).toEqual(['!lucideUserMinus']);
 
     await page.viewport(390, 844);
     onTestFinished(() => page.viewport(1280, 800));
     await expect.poll(() => fixture.componentInstance.hasCollapsedColumns()).toBe(true);
     fixture.detectChanges();
     expect(displayed(row().querySelector('[data-testid="staff-edit"]'))).toBe(false);
-    expect(displayed(row().querySelector('[data-testid="staff-remove"]'))).toBe(false);
-    const menu = row().querySelector<HTMLButtonElement>('[data-testid="staff-menu"]')!;
-    expect(displayed(menu)).toBe(true);
-    menu.click();
-    await fixture.whenStable();
-    const items = [...document.querySelectorAll('hlm-dropdown-menu > *')].map((item) =>
-      item.tagName === 'HLM-DROPDOWN-MENU-SEPARATOR' ? '|' : (item.textContent?.trim() ?? ''),
-    );
-    expect(items).toEqual(['Edit roles', '|', 'Remove access']);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(displayed(trigger())).toBe(true);
+    expect(await readRowMenu(trigger(), settle)).toEqual(['lucidePencil', '|', '!lucideUserMinus']);
 
     // 被收起的列在行展开里用 8rem 标签列的 dl 补出，标签与表头同源
     row().querySelector<HTMLButtonElement>('button[aria-expanded]')!.click();

@@ -732,6 +732,8 @@
             "backend/tests/CompanyName.ProjectName.IntegrationTests/Fixtures/StubIdentityAdministratorsApi.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/Fixtures/StubIdentitySecondFactorsApi.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/ResourceStepUpTests.cs",
+            "backend/tests/CompanyName.ProjectName.IntegrationTests/ResourceServiceConnectionTests.cs",
+            "backend/src/CompanyName.ProjectName.Application/Settings/Validators/ServiceConnectionSettingValidator.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/ResourceMemberAccessTests.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/SigningKeyRotationTests.cs"
           ]

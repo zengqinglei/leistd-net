@@ -414,7 +414,7 @@ public static class DependencyInjection
         // 超时包含取机器令牌的时间，查询失败后由下次访问重新投影。
         administrators.AddStandardResilienceHandler(options => options.Retry.ShouldHandle = _ => ValueTask.FromResult(false));
         if (HasServiceAuthentication(configuration)) administrators.AddClientCredentials(configSectionPath: identitySection);
-        // 二次验证的无因子豁免（实现在 Api 的 IdentitySecondFactorStatus）：查询失败照常抛出，不当作豁免
+        // 二次验证的无因子豁免（实现在 Api 的 IdentitySecondFactorStatus）：查询失败不当作豁免，照常要求二次验证
         var secondFactors = services.AddRefitServiceClient<IIdentitySecondFactorsApi, IdentitySecondFactorsClientOptions>(
             "IdentitySecondFactors", configSectionPath: identitySection);
         secondFactors.AddStandardResilienceHandler();

@@ -64,7 +64,10 @@ import {
   type AppTableFeatures,
 } from '../../../../../../shared/utils/table-features';
 import { resolveTableUpdater } from '../../../../../../shared/utils/table-query-state';
-import { tableViewportSignal } from '../../../../../../shared/utils/table-viewport';
+import {
+  smViewportSignal,
+  tableViewportSignal,
+} from '../../../../../../shared/utils/table-viewport';
 import { resolveDisplayTimeZone } from '../../../../../../shared/utils/zoned-time';
 import { WebhookSubscriptionOutputDto } from '../../../../dtos/webhook.dto';
 import {
@@ -163,6 +166,8 @@ export class WebhookSubscriptionTable {
   readonly delete = output<WebhookSubscriptionOutputDto>();
 
   protected readonly tableViewport = tableViewportSignal();
+  /** 达到 `sm` 时操作列平铺；菜单里的窄屏副本按它渲染，键盘焦点不会落到隐藏项。 */
+  protected readonly smViewport = smViewportSignal();
   protected readonly titleContentClass = TITLE_CONTENT_CLASS;
   private readonly tableFit = viewChild(TableFit);
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());

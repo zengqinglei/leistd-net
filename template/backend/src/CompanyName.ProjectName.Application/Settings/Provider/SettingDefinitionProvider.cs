@@ -22,11 +22,11 @@ namespace CompanyName.ProjectName.Application.Settings.Provider;
 /// 本地化项目按 <c>Setting:{name}</c> 查词条翻译，查不到才回落到这里的文案——
 /// 键由名称推导，不必在定义里再抄一遍。</para>
 /// <para>设置页的面板顺序取接口里各分组首次出现的先后，接口按这里的定义顺序返回。显示（语言、时区、外观）在最前：
-/// 它同时是个人偏好的第一段，组内先放影响能否读懂的语言，再放影响数据解读的时区，最后是外观；系统设置其余各段按管理员的使用频率排：注册、登录与会话、外部登录、邮件发送，
+/// 它同时是个人偏好的第一段，组内先放影响能否读懂的语言，再放影响数据解读的时区，最后是外观；系统设置其余各段按管理员的使用频率排：注册、登录与会话、外部登录、邮件发送（资源服务是服务连接），
 /// 运维与数据保留在最后。</para>
 /// </remarks>
 /// <para>值域（布尔、整数区间、候选值）声明在定义上：设置组件在写入端据此校验，设置页据此渲染控件。
-/// 覆盖部署配置的宿主级设置（日志级别、审计、发信参数、外部登录）不写默认值——设置组件按绑定取部署基线
+/// 覆盖部署配置的宿主级设置（日志级别、审计、发信参数、外部登录、服务连接）不写默认值——设置组件按绑定取部署基线
 /// （见 Api 的 <c>HostSettingBindings</c>），清除覆盖值即回落到部署配置，而不是回落到一个写死的值。</para>
 #if (!RemoteTokenAuth)
 /// <param name="displayDefaults">界面语言与时区的部署基线：两项的代码默认值取自它，空为跟随设备。</param>
@@ -262,6 +262,17 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
         AddEmail(context, SettingConstant.Email.DefaultFromName, "Sender name");
 #endif
 #endif
+#if (RemoteTokenAuth)
+        // 服务连接是进程级的：一个进程只有一个工作负载身份。ClientId 与地址的默认值取部署基线；
+        // 密钥是机密设置，没有默认值，未设置时用部署配置里的密钥。地址的写法由 ServiceConnectionSettingValidator 把关
+        AddServiceConnection(context, SettingConstant.ServiceConnections.ClientId, "Machine client ID");
+        // 机器客户端密钥由 Identity 生成、熵足够高，设置页下发尾 4 位供管理员核对配的是哪一把
+        AddServiceConnection(context, SettingConstant.ServiceConnections.ClientSecret, "Machine client secret")
+            .WithSecretSuffix()
+            .IsEncrypted = true;
+        AddServiceConnection(context, SettingConstant.ServiceConnections.IdentityBaseAddress, "Identity address");
+
+#endif
         // 日志是**进程级**的：一个进程只有一套日志管道，按租户各存一份无从生效，
         // 因此用 Host 层——租户上下文的写入会被就地拒绝，而不是写进去不起作用。
         //
@@ -395,6 +406,20 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
             SettingScopes.Host,
             displayName,
             SettingConstant.Groups.ExternalLogin);
+        definition.IsVisibleToClients = true;
+        return definition;
+    }
+#endif
+#if (RemoteTokenAuth)
+
+    private static ISettingDefinition AddServiceConnection(ISettingDefinitionContext context, string name, string displayName)
+    {
+        var definition = context.Add(
+            name,
+            defaultValue: null,
+            SettingScopes.Host,
+            displayName,
+            SettingConstant.Groups.ServiceConnections);
         definition.IsVisibleToClients = true;
         return definition;
     }

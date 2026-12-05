@@ -193,6 +193,7 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
 <!--#endif-->
 <!--#if (RemoteTokenAuth)-->
 - Compose 只要求 `IDENTITY_ISSUER`；`IDENTITY_AUTHORITY`、`IDENTITY_BASE_ADDRESS` 留空时沿用它，仅内网地址不同时填写，API 与多租户 DbMigrator 一致。跨服务客户端、Audience 与机器身份配置见 [服务间调用](../standards/service-invocation.md#identity-与资源服务对接)。
+- 系统设置的「服务连接」分组可在运行期覆盖 API 的机器客户端 ID、密钥与 Identity 地址，保存后不必重启。首次部署仍须提供可用的 Identity 连接、`Authority` 与 scope：`Leistd:ServiceAuth` 节在 API 构建时决定是否装上机器认证。清除覆盖即回到部署值。DbMigrator 不读这些设置，仍用自己的凭据与地址。多个宿主共用设置库时，各自的凭据按宿主分设置名，做法见 `settings` 组件随包文档的宿主级设置一节。
 - 初始化新环境时，完成 Identity 与 Resource 的迁移后，Identity 内置管理员首次进入 Resource 即获得同一作用域的 Admin。自定义首位管理员及恢复命令见[后端说明](../../backend/README.md#资源管理员首次授予)。
 - `IDENTITY_API_RESOURCE` 填 Identity 的 `OAuth:Resource`。Compose 用它配置 Resource API 的机器 scope 和 Token Exchange 目标。启用多租户时，DbMigrator 的机器 scope 也使用该值。
 - readiness 是启动门禁：首次成功解析发现文档、精确比对 issuer 并取得非空 JWKS 后锁存成功。

@@ -66,7 +66,10 @@ import {
   injectAppTable,
   type AppTableFeatures,
 } from '../../../../../../shared/utils/table-features';
-import { tableViewportSignal } from '../../../../../../shared/utils/table-viewport';
+import {
+  smViewportSignal,
+  tableViewportSignal,
+} from '../../../../../../shared/utils/table-viewport';
 import { RoleBriefDto } from '../../../../dtos/role.dto';
 import { TenantStaffOutputDto } from '../../../../dtos/tenant-staff.dto';
 import { TenantOutputDto } from '../../../../dtos/tenant.dto';
@@ -161,6 +164,8 @@ export class TenantStaffSheet {
     );
   });
   readonly viewport = tableViewportSignal();
+  /** 达到 `sm` 时操作列平铺；菜单里的窄屏副本按它渲染，键盘焦点不会落到隐藏项。 */
+  protected readonly smViewport = smViewportSignal();
   private readonly fit = viewChild(TableFit);
   private readonly columns: ColumnDef<AppTableFeatures, TenantStaffOutputDto>[] = [
     {

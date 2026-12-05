@@ -69,6 +69,9 @@ export const PERMISSIONS = {
     //#if (IncludeOperationRecords || IncludeNotifications)
     retention: 'App.Settings.Retention',
     //#endif
+    //#if (RemoteTokenAuth)
+    serviceConnections: 'App.Settings.ServiceConnections',
+    //#endif
   },
   //#if (IncludeOperationRecords)
   operationRecords: {

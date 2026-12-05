@@ -164,6 +164,9 @@
     "Permission:App.Settings.Email": "Email",
     "Permission:App.Settings.Operations": "Operations",
     "Permission:App.Settings.Retention": "Data retention",
+//#if (RemoteTokenAuth)
+    "Permission:App.Settings.ServiceConnections": "Service connections",
+//#endif
     "Permissions": "Permissions",
     "Phone number": "Phone number",
     "Recipient": "Recipient",
@@ -259,6 +262,11 @@
     "AppSetting:EmailVerificationKeyMissing": "Email verification cannot be enabled in the current deployment. Please contact your administrator.",
     "Setting:Logging.MinimumLevel": "Minimum log level",
     "Setting:Logging.RequestLogging": "Log each completed request",
+//#if (RemoteTokenAuth)
+    "Setting:ServiceConnections.ClientId": "Machine client ID",
+    "Setting:ServiceConnections.ClientSecret": "Machine client secret",
+    "Setting:ServiceConnections.Identity.BaseAddress": "Identity address",
+//#endif
     "Setting:Telemetry.Export.Enabled": "Export telemetry over OTLP",
     "Setting:Telemetry.Export.Endpoint": "OTLP endpoint",
     "Setting:Telemetry.Export.Headers": "OTLP headers",
@@ -284,6 +292,9 @@
     "Setting:Security.SessionIdleTimeoutDays": "Idle days for longer sign-in sessions",
     "Setting:Security.RememberDeviceDays": "Days to remember two-factor authentication",
     "AppSetting:NotificationRetentionOrder": "Unread notifications must be kept at least as long as read ones ({Unread} < {Read} days).",
+//#if (RemoteTokenAuth)
+    "AppSetting:ServiceConnectionAddressInvalid": "The address must be an absolute http or https address without credentials, query or fragment.",
+//#endif
     "AppSetting:TestEmailAuthRejected": "The email server rejected the sign-in. Check the username and password.",
     "AppSetting:TestEmailFailed": "The test email could not be sent. Check the email settings and server logs.",
     "AppSetting:TestEmailRejected": "The email server refused the message. Check the sender address and the recipient.",
@@ -309,6 +320,9 @@
     "SettingGroup:Registration": "Registration",
     "SettingGroup:Retention": "Data retention",
     "SettingGroup:Security": "Sign-in & sessions",
+//#if (RemoteTokenAuth)
+    "SettingGroup:ServiceConnections": "Service connections",
+//#endif
     "Sort": "Sort",
     "Start date": "Start date",
     "Start time": "Start time",

@@ -58,7 +58,7 @@
 高风险端点标注 `[RequireStepUp]`（Minimal API 用 `.RequireStepUp()`），要求近期完成过多因素认证；模板以成员角色分配（`PUT /api/v1/users/{id}/roles`、`POST /api/v1/users/batch/assign-roles`）为例。判定在授权阶段、业务代码执行之前：访问令牌的 `acr` 等于 `Leistd:Security:StepUp:Acr`（默认 `mfa`，须与 Identity 一致）且 `auth_time` 在 `MaxAge`（默认 15 分钟）内即放行。
 
 - 不满足时由 `ApiAuthorizationResultHandler` 按调用方式回应：带 Authorization 头回 RFC 9470 的 401（`WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values=..., max_age=...`），否则回 403 ProblemDetails，`code` 为 `Security:StepUpRequired`。同时缺权限、成员被拒或未登录时按原规则回应，不发二次验证挑战。
-- 无因子豁免：默认 `RequireFactor = false`，本人在 Identity 没有可用的第二因子时放行（经机器客户端查询 `GET /api/v1/internal/users/{tenant}/{userId}/second-factor`，工作区主体按 `home_sub` 的宿主账号查询）；查询失败答 5xx，不当作豁免。资金类操作用 `RequireFactor = true`，不豁免。
+- 无因子豁免：默认 `RequireFactor = false`，本人在 Identity 没有可用的第二因子时放行（经机器客户端查询 `GET /api/v1/internal/users/{tenant}/{userId}/second-factor`，工作区主体按 `home_sub` 的宿主账号查询）；查询失败不豁免，照常要求二次验证（服务连接改错后仍可经小窗验证改回）。资金类操作用 `RequireFactor = true`，不豁免。
 - 模板用默认的 Options 策略，全局一个窗口。需要按租户取窗口时替换 `IStepUpPolicyProvider`；工作区形态下小窗的登录入口运行在本人会话的租户上，可能与工作区租户的窗口不同，宿主须在登录入口按工作区解析租户。
 <!--#if (ResourceBrowserSession)-->
 - 浏览器：HTTP 错误拦截器把 `Security:StepUpRequired` 交给 `StepUpService`，弹出「确认是你本人」；点「验证」在同一次点击里以小窗打开 `GET /api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete`，回调页经 `BroadcastChannel` 通知发起页后关闭，原请求各自重发一次，页面与表单状态不丢。并发请求共用一次验证；重发仍被拒时错误交回调用方，取消时原错误照常抛出。小窗被拦截时整页跳转，回到当前页，原操作由本人重做。

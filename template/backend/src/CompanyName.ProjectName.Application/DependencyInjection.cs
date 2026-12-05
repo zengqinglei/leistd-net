@@ -219,6 +219,9 @@ public static class DependencyInjection
         services.TryAddEnumerable(ServiceDescriptor.Transient<ISettingValueValidator, TimeZoneSettingValidator>());
 #endif
         services.TryAddEnumerable(ServiceDescriptor.Transient<ISettingValueValidator, TelemetryExportSettingValidator>());
+#if (RemoteTokenAuth)
+        services.TryAddEnumerable(ServiceDescriptor.Transient<ISettingValueValidator, ServiceConnectionSettingValidator>());
+#endif
 #if (IncludeNotifications)
         services.TryAddEnumerable(ServiceDescriptor.Transient<ISettingValueValidator, NotificationRetentionSettingValidator>());
 #endif

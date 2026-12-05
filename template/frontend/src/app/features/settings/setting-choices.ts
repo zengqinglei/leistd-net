@@ -56,6 +56,10 @@ export const SETTING_DESCRIPTIONS: Readonly<Partial<Record<string, string>>> = {
   [SETTINGS.telemetry.exportEnabled]: 'settings.settingHints.telemetryExportEnabled',
   [SETTINGS.telemetry.exportEndpoint]: 'settings.settingHints.telemetryExportEndpoint',
   [SETTINGS.telemetry.exportHeaders]: 'settings.settingHints.telemetryExportHeaders',
+  //#if (RemoteTokenAuth)
+  [SETTINGS.serviceConnections.clientSecret]: 'settings.settingHints.serviceClientSecret',
+  [SETTINGS.serviceConnections.identityBaseAddress]: 'settings.settingHints.identityBaseAddress',
+  //#endif
 };
 
 /**

@@ -66,7 +66,10 @@ import {
   type AppTableFeatures,
 } from '../../../../../../shared/utils/table-features';
 import { resolveTableUpdater } from '../../../../../../shared/utils/table-query-state';
-import { tableViewportSignal } from '../../../../../../shared/utils/table-viewport';
+import {
+  smViewportSignal,
+  tableViewportSignal,
+} from '../../../../../../shared/utils/table-viewport';
 import { TenantOutputDto } from '../../../../dtos/tenant.dto';
 
 /** 租户列表表格：列优先级驱动响应式收纳，隐藏列由行展开补偿，分页状态由父组件单向下发。 */
@@ -157,6 +160,8 @@ export class TenantTable {
   readonly delete = output<TenantOutputDto>();
 
   protected readonly tableViewport = tableViewportSignal();
+  /** 达到 `sm` 时操作列平铺；菜单里的窄屏副本按它渲染，键盘焦点不会落到隐藏项。 */
+  protected readonly smViewport = smViewportSignal();
   /** 主列内容外层：最窄一档下长名称截断，不撑宽表格（见 TITLE_COLUMN_META）。 */
   protected readonly titleContentClass = TITLE_CONTENT_CLASS;
   private readonly tableFit = viewChild(TableFit);
@@ -239,6 +244,21 @@ export class TenantTable {
   /** 展开详情里列出的列：被折叠的数据列，按列定义顺序。 */
   protected detailColumns() {
     return hiddenDetailColumns(this.table);
+  }
+
+  /** `sm` 起菜单分隔线之前是否有项：详情与编辑的窄屏副本不渲染，没有其他项时不渲染分隔线。 */
+  hasDesktopMenuLead(tenant: TenantOutputDto): boolean {
+    //#if (TenantWorkspace)
+    if (this.canStaffAccess()) {
+      return true;
+    }
+    //#endif
+    //#if (Impersonation)
+    if (this.canImpersonate()) {
+      return true;
+    }
+    //#endif
+    return this.canUpdate() && !tenant.isActive;
   }
 
   /** 每页条数变化：回到第一页并广播新的分页状态。 */

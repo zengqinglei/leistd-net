@@ -16,7 +16,7 @@ internal sealed class TelemetryExportSettingValidator : ISettingValueValidator
     {
         switch (context.Definition.Name)
         {
-            case SettingConstant.Telemetry.ExportEndpoint when !IsHttpBaseAddress(context.Value):
+            case SettingConstant.Telemetry.ExportEndpoint when !HttpBaseAddress.IsValid(context.Value):
                 throw new BusinessException(AppSettingErrorCodes.TelemetryEndpointInvalid,
                     "The endpoint must be an absolute http or https address without credentials, query or fragment.");
 
@@ -27,13 +27,6 @@ internal sealed class TelemetryExportSettingValidator : ISettingValueValidator
 
         return Task.CompletedTask;
     }
-
-    // 不带查询串与片段：发送层在基地址后追加 /v1/{signal}。不带 userinfo：地址会出现在日志与界面上，凭据走认证头
-    private static bool IsHttpBaseAddress(string? value)
-        => Uri.TryCreate(value, UriKind.Absolute, out var uri)
-            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
-            && string.IsNullOrEmpty(uri.UserInfo)
-            && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment);
 
     private static bool IsHeaderList(string? value)
         => !string.IsNullOrWhiteSpace(value)

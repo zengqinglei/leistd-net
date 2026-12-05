@@ -67,6 +67,9 @@ const GROUP_PERMISSIONS: Readonly<Record<string, string>> = {
   //#if (IncludeOperationRecords || IncludeNotifications)
   Retention: PERMISSIONS.settings.retention,
   //#endif
+  //#if (RemoteTokenAuth)
+  ServiceConnections: PERMISSIONS.settings.serviceConnections,
+  //#endif
 };
 
 /**
@@ -84,6 +87,9 @@ const HOST_SIDE_PERMISSIONS: ReadonlySet<string> = new Set([
   PERMISSIONS.settings.operations,
   //#if (IncludeOperationRecords || IncludeNotifications)
   PERMISSIONS.settings.retention,
+  //#endif
+  //#if (RemoteTokenAuth)
+  PERMISSIONS.settings.serviceConnections,
   //#endif
 ]);
 
@@ -213,6 +219,17 @@ function assertValidValue(definition: MockSettingDefinition, value: string | nul
     });
   }
 
+  //#if (RemoteTokenAuth)
+  // 服务连接的 Identity 地址与遥测导出地址同一值域，与后端 ServiceConnectionSettingValidator 一致
+  if (name === 'ServiceConnections.Identity.BaseAddress' && !isHttpBaseAddress(value)) {
+    throw new MockException(400, {
+      code: 'AppSetting:ServiceConnectionAddressInvalid',
+      message:
+        'The address must be an absolute http or https address without credentials, query or fragment.',
+    });
+  }
+
+  //#endif
   // 认证头按 OTEL_EXPORTER_OTLP_HEADERS 的格式：逗号分隔的 name=value，字段名是 HTTP token；机密值不回显
   if (name === 'Telemetry.Export.Headers' && !isHeaderList(value)) {
     throw new MockException(400, {

@@ -94,7 +94,10 @@ import {
   tableSortIcon,
   toggleTableSort,
 } from '../../../../../../shared/utils/table-sorting';
-import { tableViewportSignal } from '../../../../../../shared/utils/table-viewport';
+import {
+  smViewportSignal,
+  tableViewportSignal,
+} from '../../../../../../shared/utils/table-viewport';
 import { RoleBriefDto } from '../../../../dtos/role.dto';
 import { UserManagementOutputDto } from '../../../../dtos/user-management.dto';
 
@@ -225,6 +228,8 @@ export class UserTable {
   readonly manageRoles = output<UserManagementOutputDto>();
 
   protected readonly tableViewport = tableViewportSignal();
+  /** 达到 `sm` 时操作列平铺；菜单里的窄屏副本按它渲染，键盘焦点不会落到隐藏项。 */
+  protected readonly smViewport = smViewportSignal();
   /** 主列内容外层：最窄一档下长名称截断，不撑宽表格（见 TITLE_COLUMN_META）。 */
   protected readonly titleContentClass = TITLE_CONTENT_CLASS;
   private readonly tableFit = viewChild(TableFit);
@@ -387,6 +392,39 @@ export class UserTable {
   /** 他人查看内置超管行时，菜单内原因说明的元素 id，供被禁用的菜单项 aria-describedby 引用；其他行为 null。 */
   superAdminReasonId(user: UserManagementOutputDto): string | null {
     return this.isOtherSuperAdmin(user) ? `user-super-admin-${user.id}` : null;
+  }
+
+  /** 该行菜单分隔线之后是否有破坏性项（重置凭据、停用、删除）。 */
+  hasDestructiveActions(user: UserManagementOutputDto): boolean {
+    //#if (LocalIdentity)
+    if (this.canUpdate() && !this.isPlatformAccount(user)) {
+      return true;
+    }
+    //#endif
+    return (
+      (this.canUpdate() && user.isActive) || (this.canDelete() && !this.isPlatformAccount(user))
+    );
+  }
+
+  /** 当前视口下菜单分隔线之前是否有项（`sm` 起不渲染行内按钮的窄屏副本）；没有时不渲染分隔线。 */
+  hasMenuLead(user: UserManagementOutputDto): boolean {
+    //#if (LocalIdentity)
+    if (this.canUpdate() && !this.isPlatformAccount(user) && user.isLockedOut) {
+      return true;
+    }
+    //#endif
+    if (this.canUpdate() && !user.isActive) {
+      return true;
+    }
+    if (this.smViewport()) {
+      return false;
+    }
+    //#if (LocalIdentity)
+    if (this.canUpdate() && !this.isPlatformAccount(user)) {
+      return true;
+    }
+    //#endif
+    return this.canManageRoles();
   }
 
   /** 角色徽章样式：角色由管理员自由创建，统一用中性样式，只按是否默认角色弱区分。 */

@@ -205,6 +205,18 @@ describe('settings mock', () => {
     ['Telemetry.Export.Headers', '=secret', 'AppSetting:TelemetryHeadersInvalid'],
     ['Telemetry.Export.Headers', 'bad name=secret', 'AppSetting:TelemetryHeadersInvalid'],
     ['Telemetry.Export.Headers', 'x-a=1,,x-b=2', 'AppSetting:TelemetryHeadersInvalid'],
+    //#if (RemoteTokenAuth)
+    [
+      'ServiceConnections.Identity.BaseAddress',
+      'https://identity.example/internal?key=secret',
+      'AppSetting:ServiceConnectionAddressInvalid',
+    ],
+    [
+      'ServiceConnections.Identity.BaseAddress',
+      'identity:4200',
+      'AppSetting:ServiceConnectionAddressInvalid',
+    ],
+    //#endif
   ])('rejects %s = %s', (name, value, code) => {
     signIn('user_admin');
     let rejection: MockException | undefined;
@@ -227,6 +239,10 @@ describe('settings mock', () => {
     ['Telemetry.Export.Headers', 'x-api-key=A, x-tenant=one%20two'],
     ['Telemetry.Export.Endpoint', null],
     ['Telemetry.Export.Headers', null],
+    //#if (RemoteTokenAuth)
+    ['ServiceConnections.Identity.BaseAddress', 'https://identity.example/internal/'],
+    ['ServiceConnections.ClientSecret', 'rotated-secret'],
+    //#endif
   ])('accepts %s = %s', (name, value) => {
     signIn('user_admin');
 
@@ -484,6 +500,9 @@ describe('settings mock', () => {
       //#if (Email)
       'Email',
       //#endif
+      //#endif
+      //#if (RemoteTokenAuth)
+      'ServiceConnections',
       //#endif
       'Operations',
       //#if (IncludeOperationRecords || IncludeNotifications)
