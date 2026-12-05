@@ -23,8 +23,12 @@ public static class AuthErrorCodes
     public const string PasskeyVerificationFailed = "Auth:PasskeyVerificationFailed";
     public const string ReauthenticationMethodUnavailable = "Auth:ReauthenticationMethodUnavailable";
     public const string ReauthenticationRequired = "Auth:ReauthenticationRequired";
+    public const string RecentVerificationRequired = "Auth:RecentVerificationRequired";
     public const string RegistrationDisabled = "Auth:RegistrationDisabled";
     public const string SignInAgainRequired = "Auth:SignInAgainRequired";
+
+    /// <summary>模拟登录的会话不能完成敏感操作的二次验证：结束模拟、用本人会话操作。</summary>
+    public const string ImpersonationRequiresOwnSession = "Auth:ImpersonationRequiresOwnSession";
     public const string TwoFactorAlreadyEnabled = "Auth:TwoFactorAlreadyEnabled";
     public const string TwoFactorChallengeExpired = "Auth:TwoFactorChallengeExpired";
     public const string TwoFactorCodeInvalid = "Auth:TwoFactorCodeInvalid";

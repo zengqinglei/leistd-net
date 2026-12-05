@@ -40,17 +40,14 @@ import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { PaginationState, RowSelectionState, SortingState } from '@tanstack/angular-table';
 //#if (LocalIdentity)
-import { tap, of, combineLatest, defer, EMPTY, Subject } from 'rxjs';
+import { tap, of, combineLatest, defer, EMPTY, Observable, Subject } from 'rxjs';
 //#else
-import { tap, combineLatest, defer, EMPTY, Subject } from 'rxjs';
+import { tap, combineLatest, defer, EMPTY, Observable, Subject } from 'rxjs';
 //#endif
 import { catchError, debounceTime, finalize, startWith, switchMap } from 'rxjs/operators';
 
 //#if (LocalIdentity)
-import {
-  ReauthenticateDialog,
-  ReauthenticationProof,
-} from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
+import { ReauthenticateDialog } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
 //#endif
 //#if (LocalIdentity)
 import { injectReauthentication } from '../../../../core/components/reauthenticate-dialog/reauthentication';
@@ -203,12 +200,12 @@ export class Users {
   resetPasswordDialogVisible = signal(false);
   resettingUserId = signal<string | null>(null);
   /**
-   * 改邮箱或标为已验证、重置口令、重置两步验证而管理员的会话不够新时，确认的是管理员本人：
-   * 出示自己的口令或验证码，对话框按操作者本人的账号状态给出可选方式。
+   * 管理他人的敏感操作（新建带角色、改邮箱或标为已验证、启停用、换角色、批量操作、重置口令与两步验证）
+   * 要求管理员本人近期验证过：服务端要求时弹出「确认是你本人」，验证后原请求自动重发。
    */
   protected readonly reauth = injectReauthentication();
   /** 正在等确认身份的是哪个操作，决定对话框里的说明。 */
-  protected readonly reauthAction = signal<'update' | 'resetPassword' | 'resetTwoFactor'>('update');
+  protected readonly reauthAction = signal<'manage' | 'resetPassword' | 'resetTwoFactor'>('manage');
   //#endif
 
   // 搜索框即时值：随 URL 回填，输入时乐观更新，防抖后写回 URL。
@@ -477,24 +474,18 @@ export class Users {
 
   //#endif
   //#if (LocalIdentity)
-  // 改邮箱或标为已验证而管理员的会话不够新：先确认身份再重试。
+  // 新建（带角色）、改邮箱或标为已验证要求管理员近期验证过：服务端要求时确认身份后重发。
   readonly handleSave = (data: CreateUserInputDto | UpdateUserInputDto) => {
-    this.reauthAction.set('update');
+    this.reauthAction.set('manage');
     const selected = this.selectedUser();
     return this.reauth
-      .execute((proof) => {
-        return selected
-          ? this.service.updateUser(selected.id, {
-              ...(data as UpdateUserInputDto),
-              password: proof?.password,
-              twoFactorCode: proof?.twoFactorCode,
-              passkey: proof?.passkey,
-            })
-          : this.service.createUser(data as CreateUserInputDto);
-      })
+      .execute(() =>
+        selected
+          ? this.service.updateUser(selected.id, data as UpdateUserInputDto)
+          : this.service.createUser(data as CreateUserInputDto),
+      )
       .pipe(
         tap(() => {
-          this.reauth.complete();
           //#if (IncludeLocalization)
           toast.success(this.transloco.translate('common.success'), {
             description: this.transloco.translate(
@@ -521,7 +512,9 @@ export class Users {
       const confirmed = await this.confirmService.open({
         owner: this.destroyRef,
         action: () =>
-          user.isActive ? this.service.disableUser(user.id) : this.service.enableUser(user.id),
+          this.guarded(() =>
+            user.isActive ? this.service.disableUser(user.id) : this.service.enableUser(user.id),
+          ),
         //#if (IncludeLocalization)
         message: this.transloco.translate(
           user.isActive ? 'users.confirm.disableMessage' : 'users.confirm.enableMessage',
@@ -646,11 +639,6 @@ export class Users {
     }
   }
 
-  protected onReauthenticationVisibleChange(visible: boolean): void {
-    const saving = this.reauth.saving();
-    this.reauth.setVisible(visible);
-    if (!visible && !saving) this.resettingTwoFactorId.set(null);
-  }
   async handleResetTwoFactor(user: UserManagementOutputDto) {
     if (this.resettingTwoFactorId() !== null) return;
     this.resettingTwoFactorId.set(user.id);
@@ -681,38 +669,13 @@ export class Users {
     }
   }
 
-  /**
-   * 会话不够新时记下重试动作并请管理员确认身份；凭证被拒时留在对话框里就地说明。其余错误照常提示。
-   */
-  private handleReauthenticationError(
-    action: 'update' | 'resetPassword' | 'resetTwoFactor',
-    error: unknown,
-    proof: ReauthenticationProof | undefined,
-    retry: (proof: ReauthenticationProof) => void,
-  ) {
-    if (proof === undefined) {
-      this.reauthAction.set(action);
-    }
-    if (!this.reauth.handleError(error, proof, retry)) {
-      this.showRequestError(error);
-    }
-  }
-
-  private resetTwoFactor(user: UserManagementOutputDto, proof?: ReauthenticationProof) {
-    this.service
-      .resetTwoFactor(user.id, {
-        password: proof?.password,
-        twoFactorCode: proof?.twoFactorCode,
-        passkey: proof?.passkey,
-      })
-      .pipe(
-        finalize(() => {
-          if (!this.reauth.visible()) this.resettingTwoFactorId.set(null);
-        }),
-      )
+  private resetTwoFactor(user: UserManagementOutputDto) {
+    this.reauthAction.set('resetTwoFactor');
+    this.reauth
+      .execute(() => this.service.resetTwoFactor(user.id))
+      .pipe(finalize(() => this.resettingTwoFactorId.set(null)))
       .subscribe({
         next: () => {
-          this.reauth.complete();
           //#if (IncludeLocalization)
           toast.success(this.transloco.translate('common.success'), {
             description: this.transloco.translate('users.toast.twoFactorReset'),
@@ -722,10 +685,7 @@ export class Users {
           //#endif
           this.reloadList();
         },
-        error: (error) =>
-          this.handleReauthenticationError('resetTwoFactor', error, proof, (next) =>
-            this.resetTwoFactor(user, next),
-          ),
+        error: (error) => this.showRequestError(error),
       });
   }
 
@@ -743,17 +703,9 @@ export class Users {
     }
 
     return this.reauth
-      .execute((proof) =>
-        this.service.resetPassword(id, {
-          ...data,
-          currentPassword: proof?.password,
-          twoFactorCode: proof?.twoFactorCode,
-          passkey: proof?.passkey,
-        }),
-      )
+      .execute(() => this.service.resetPassword(id, data))
       .pipe(
         tap(() => {
-          this.reauth.complete();
           //#if (IncludeLocalization)
           toast.success(this.transloco.translate('common.success'), {
             description: this.transloco.translate('users.toast.passwordReset'),
@@ -830,9 +782,10 @@ export class Users {
       const confirmed = await this.confirmService.open({
         owner: this.destroyRef,
         action: () =>
-          (active
-            ? this.service.batchEnableUsers({ ids })
-            : this.service.batchDisableUsers({ ids })
+          this.guarded(() =>
+            active
+              ? this.service.batchEnableUsers({ ids })
+              : this.service.batchDisableUsers({ ids }),
           ).pipe(
             tap((value) => {
               result = value;
@@ -884,7 +837,9 @@ export class Users {
   //#endif
 
   readonly batchAssignRoles = (roleIds: string[]) =>
-    this.service.batchAssignUserRoles({ ids: this.selectedIds(), roleIds }).pipe(
+    this.guarded(() =>
+      this.service.batchAssignUserRoles({ ids: this.selectedIds(), roleIds }),
+    ).pipe(
       tap((result) => {
         this.reportBatch(result);
         this.clearSelection();
@@ -894,6 +849,19 @@ export class Users {
         this.authorizationService.reload().subscribe({ error: () => undefined });
       }),
     );
+
+  /**
+   * 管理他人的写操作：本地身份形态经确认身份（服务端要求时验证后重发，取消时完成而不发值）；
+   * 资源服务的二次验证由全局拦截器完成，这里原样发出。
+   */
+  readonly guarded = <T>(request: () => Observable<T>): Observable<T> => {
+    //#if (LocalIdentity)
+    this.reauthAction.set('manage');
+    return this.reauth.execute(request);
+    //#else
+    return request();
+    //#endif
+  };
 
   /**
    * 执行一次批量操作并汇总逐条结果：全部成功给成功提示；有失败时列出失败的用户与原因（说明来自
@@ -984,8 +952,7 @@ const ENGLISH: Record<string, string> = {
   'users.batch.partial': '{{succeeded}} succeeded, {{failed}} failed',
   'common.success': 'Success',
   //#if (LocalIdentity)
-  'users.reauth.update':
-    "Changing someone's sign-in email or its verified status needs you to confirm it is you.",
+  'users.reauth.manage': 'Managing users is a sensitive action. Confirm it is you to continue.',
   'users.reauth.resetPassword': "Resetting someone's password needs you to confirm it is you.",
   'users.reauth.resetTwoFactor':
     "Resetting someone's two-factor authentication needs you to confirm it is you.",

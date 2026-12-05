@@ -7,9 +7,12 @@ import { toast } from '@spartan-ng/brain/sonner';
 import { of, throwError } from 'rxjs';
 
 import {
+  confirmWithCode,
   confirmWithPassword,
   reauthenticateClosed,
   reauthenticateForm,
+  reauthenticationAuthStub,
+  reauthenticationRequired,
 } from '../../../../../../core/components/reauthenticate-dialog/reauthenticate-dialog.testing';
 import { ApplicationHttpError } from '../../../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../../../core/feedback/confirm-service';
@@ -61,12 +64,14 @@ describe('ServiceClientsPanel', () => {
     | 'resetServiceClientSecret'
     | 'deleteServiceClient'
   >;
+  let auth: ReturnType<typeof reauthenticationAuthStub>;
   const rows = [
     client(),
     client({ id: 'acme', clientId: 'acme', displayName: 'ACME Logistics', kind: 'partner' }),
   ];
 
   beforeEach(async () => {
+    auth = reauthenticationAuthStub();
     service = {
       getServiceClients: vi.fn().mockReturnValue(of(rows)),
       getServiceApis: vi.fn().mockReturnValue(of([])),
@@ -89,7 +94,7 @@ describe('ServiceClientsPanel', () => {
           useValue: {
             currentUser: signal({ id: 'admin', hasPassword: true }),
             loadUser: () => of(undefined),
-            signInAgain: vi.fn(),
+            ...auth,
           },
         },
         { provide: ConfirmService, useValue: { open: () => Promise.resolve(true) } },
@@ -118,9 +123,12 @@ describe('ServiceClientsPanel', () => {
     expect(component.rows().map((row) => row.id)).toEqual(['orders-sync']);
   });
 
-  it('confirms the administrator and retries the save with the password', async () => {
+  // 没有第二因子的管理员超出有效期：口令确认后原样重发，请求体不带任何证明
+  it('confirms the administrator with the password and replays the save', async () => {
     service.updateServiceClient
-      .mockReturnValueOnce(throwError(() => rejection('Auth:ReauthenticationRequired')))
+      .mockReturnValueOnce(
+        throwError(() => reauthenticationRequired('Auth:ReauthenticationRequired')),
+      )
       .mockReturnValueOnce(of(client()));
     component.openEditDialog(rows[0]);
     const data = {
@@ -133,41 +141,30 @@ describe('ServiceClientsPanel', () => {
 
     component.handleSave(data).subscribe();
     await fixture.whenStable();
-    expect(service.updateServiceClient).toHaveBeenCalledWith('orders-sync', {
-      ...data,
-      currentPassword: undefined,
-      twoFactorCode: undefined,
-      passkey: undefined,
-    });
+    expect(service.updateServiceClient).toHaveBeenCalledWith('orders-sync', data);
     await expect.poll(() => reauthenticateForm()).not.toBeNull();
 
     await confirmWithPassword(fixture, 'admin-password');
 
-    expect(service.updateServiceClient).toHaveBeenLastCalledWith('orders-sync', {
-      ...data,
-      currentPassword: 'admin-password',
-      twoFactorCode: undefined,
-      passkey: undefined,
-    });
+    expect(auth.verifyPassword).toHaveBeenCalledExactlyOnceWith('admin-password');
+    expect(service.updateServiceClient).toHaveBeenCalledTimes(2);
+    expect(service.updateServiceClient).toHaveBeenLastCalledWith('orders-sync', data);
     expect(await reauthenticateClosed(fixture)).toBe(true);
     expect(component.editDialogVisible()).toBe(false);
   });
 
-  it('shows the reset secret once after confirming the administrator', async () => {
+  it('shows the reset secret once after a step-up verification', async () => {
     service.resetServiceClientSecret
-      .mockReturnValueOnce(throwError(() => rejection('Auth:ReauthenticationRequired')))
+      .mockReturnValueOnce(throwError(() => reauthenticationRequired()))
       .mockReturnValueOnce(of({ clientSecret: 'new-secret' }));
 
     const pending = component.handleResetSecret(rows[0]);
     await expect.poll(() => reauthenticateForm()).not.toBeNull();
-    await confirmWithPassword(fixture, 'admin-password');
+    await confirmWithCode(fixture, '123456');
     await pending;
 
-    expect(service.resetServiceClientSecret).toHaveBeenLastCalledWith('orders-sync', {
-      currentPassword: 'admin-password',
-      twoFactorCode: undefined,
-      passkey: undefined,
-    });
+    expect(auth.completeStepUp).toHaveBeenCalledExactlyOnceWith({ code: '123456' });
+    expect(service.resetServiceClientSecret).toHaveBeenLastCalledWith('orders-sync');
     expect(component.secretDialogVisible()).toBe(true);
     expect(component.secretKind()).toBe('reset');
     expect(component.secretValue()).toBe('new-secret');

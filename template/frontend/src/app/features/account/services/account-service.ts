@@ -5,9 +5,15 @@ import { Observable, map } from 'rxjs';
 //#if (ExternalLogin && IncludeMultiTenancy)
 import { TenantContextService } from '../../../core/services/tenant-context-service';
 //#endif
+// prettier-ignore
 import {
   PasskeyOptionsOutputDto,
   PasskeyOutputDto,
+  //#if (Email)
+  TwoFactorEmailCodeOutputDto,
+  //#endif
+  TwoFactorLoginInputDto,
+  TwoFactorLoginOutputDto,
   TwoFactorStatusOutputDto,
   UserSessionOutputDto,
 } from '../../../shared/dtos/account-security.dto';
@@ -22,11 +28,9 @@ import {
 import {
   ChangePasswordInputDto,
   //#if (ExternalLogin)
-  CompleteExternalLinkInputDto,
   ExternalLoginProvidersOutputDto,
   ExternalLoginsOutputDto,
   SetPasswordInputDto,
-  UnlinkExternalLoginInputDto,
   //#endif
   RegisterInputDto,
   SetAvatarInputDto,
@@ -44,20 +48,9 @@ import {
   //#if (Email)
   ResetPasswordInputDto,
   //#endif
-  BeginPasskeyRegistrationInputDto,
-  RemovePasskeyInputDto,
-  BeginTwoFactorSetupInputDto,
   CompletePasskeyRegistrationInputDto,
-  DisableTwoFactorInputDto,
-  //#if (Email)
-  EmailTwoFactorChangeInputDto,
-  TwoFactorEmailCodeOutputDto,
-  //#endif
   PasskeyRegistrationOutputDto,
   PasskeySignInInputDto,
-  RegenerateRecoveryCodesInputDto,
-  TwoFactorLoginInputDto,
-  TwoFactorLoginOutputDto,
   TwoFactorRecoveryCodesOutputDto,
   TwoFactorSetupOutputDto,
   //#if (OpenIddictServer)
@@ -94,31 +87,6 @@ export class AccountService {
       params: { request_uri: requestUri, confirmation },
     });
   }
-
-  /**
-   * 二次验证：授权请求要求多因素而当前会话不满足时，本人此刻能用的第二步方式（与登录第二步相同）；
-   * 开着第二步却一种都用不了时按登录的原因拒绝。
-   */
-  getStepUp(): Observable<TwoFactorLoginOutputDto> {
-    return this.http.get<TwoFactorLoginOutputDto>('/api/v1/auth/step-up');
-  }
-
-  /** 二次验证：提交一种第二因子，通过后当前会话升为多因素。 */
-  completeStepUp(data: TwoFactorLoginInputDto): Observable<void> {
-    return this.http.post('/api/v1/auth/step-up', data).pipe(map(() => undefined));
-  }
-
-  /** 二次验证：取用通行密钥验证的断言选项。 */
-  beginStepUpPasskey(): Observable<PasskeyOptionsOutputDto> {
-    return this.http.post<PasskeyOptionsOutputDto>('/api/v1/auth/step-up/passkey-options', {});
-  }
-  //#if (Email)
-
-  /** 二次验证：把验证码发到本人的邮箱。 */
-  sendStepUpEmailCode(): Observable<TwoFactorEmailCodeOutputDto> {
-    return this.http.post<TwoFactorEmailCodeOutputDto>('/api/v1/auth/step-up/email-code', {});
-  }
-  //#endif
   //#endif
   //#if (IncludeMultiTenancy)
 
@@ -240,11 +208,12 @@ export class AccountService {
     return this.http.get<TwoFactorStatusOutputDto>('/api/v1/auth/me/two-factor');
   }
 
-  /** 开始设置：生成待确认的密钥（几分钟内有效）；已启用时是换绑。 */
-  beginTwoFactorSetup(
-    input: BeginTwoFactorSetupInputDto = {},
-  ): Observable<TwoFactorSetupOutputDto> {
-    return this.http.post<TwoFactorSetupOutputDto>('/api/v1/auth/me/two-factor/setup', input);
+  /**
+   * 开始设置：生成待确认的密钥（几分钟内有效）；已启用时是换绑。会话不满足近期验证时服务端要求确认身份
+   * （登记第一个因子只看认证时刻，换绑要求近期多因素）。
+   */
+  beginTwoFactorSetup(): Observable<TwoFactorSetupOutputDto> {
+    return this.http.post<TwoFactorSetupOutputDto>('/api/v1/auth/me/two-factor/setup', {});
   }
 
   /** 用新验证器上的验证码确认这一次设置（首次启用或换绑），返回一次性展示的恢复码。 */
@@ -255,27 +224,24 @@ export class AccountService {
     });
   }
 
-  disableTwoFactor(data: DisableTwoFactorInputDto): Observable<void> {
-    return this.http.post('/api/v1/auth/me/two-factor/disable', data).pipe(map(() => undefined));
+  /** 停用身份验证器；要求近期多因素验证。 */
+  disableTwoFactor(): Observable<void> {
+    return this.http.post('/api/v1/auth/me/two-factor/disable', {}).pipe(map(() => undefined));
   }
 
-  /** 重新生成恢复码：出示身份验证器上的验证码或通行密钥断言（恰好一种），旧的一组随即作废。 */
-  regenerateRecoveryCodes(
-    data: RegenerateRecoveryCodesInputDto,
-  ): Observable<TwoFactorRecoveryCodesOutputDto> {
+  /** 重新生成恢复码，旧的一组随即作废；要求近期多因素验证。 */
+  regenerateRecoveryCodes(): Observable<TwoFactorRecoveryCodesOutputDto> {
     return this.http.post<TwoFactorRecoveryCodesOutputDto>(
       '/api/v1/auth/me/two-factor/recovery-codes',
-      data,
+      {},
     );
   }
 
-  /** 开始添加通行密钥：确认是本人后返回交给浏览器的创建选项（会话不够新时服务端要求确认身份）。 */
-  beginPasskeyRegistration(
-    input: BeginPasskeyRegistrationInputDto = {},
-  ): Observable<PasskeyOptionsOutputDto> {
+  /** 开始添加通行密钥：返回交给浏览器的创建选项；会话不满足近期验证时服务端要求确认身份。 */
+  beginPasskeyRegistration(): Observable<PasskeyOptionsOutputDto> {
     return this.http.post<PasskeyOptionsOutputDto>(
       '/api/v1/auth/me/two-factor/passkeys/options',
-      input,
+      {},
     );
   }
 
@@ -295,10 +261,10 @@ export class AccountService {
     });
   }
 
-  /** 删除通行密钥；会话不够新时服务端要求确认身份，凭证随请求体出示。 */
-  removePasskey(id: string, input: RemovePasskeyInputDto = {}): Observable<void> {
+  /** 删除通行密钥；要求近期多因素验证。 */
+  removePasskey(id: string): Observable<void> {
     return this.http
-      .post(`/api/v1/auth/me/two-factor/passkeys/${id}/remove`, input)
+      .post(`/api/v1/auth/me/two-factor/passkeys/${id}/remove`, {})
       .pipe(map(() => undefined));
   }
 
@@ -310,13 +276,11 @@ export class AccountService {
   }
 
   //#if (Email)
-  /** 开始开启邮箱验证码：确认是本人后把确认码发到当前邮箱。 */
-  beginEmailTwoFactorSetup(
-    input: EmailTwoFactorChangeInputDto = {},
-  ): Observable<EmailVerificationChallengeOutputDto> {
+  /** 开始开启邮箱验证码：把确认码发到当前邮箱；会话不满足近期验证时服务端要求确认身份。 */
+  beginEmailTwoFactorSetup(): Observable<EmailVerificationChallengeOutputDto> {
     return this.http.post<EmailVerificationChallengeOutputDto>(
       '/api/v1/auth/me/two-factor/email/setup',
-      input,
+      {},
     );
   }
 
@@ -327,10 +291,10 @@ export class AccountService {
       .pipe(map(() => undefined));
   }
 
-  /** 关闭邮箱验证码。 */
-  disableEmailTwoFactor(input: EmailTwoFactorChangeInputDto = {}): Observable<void> {
+  /** 关闭邮箱验证码；要求近期多因素验证。 */
+  disableEmailTwoFactor(): Observable<void> {
     return this.http
-      .post('/api/v1/auth/me/two-factor/email/disable', input)
+      .post('/api/v1/auth/me/two-factor/email/disable', {})
       .pipe(map(() => undefined));
   }
 
@@ -365,20 +329,17 @@ export class AccountService {
   }
 
   /**
-   * 外部授权回来后完成绑定。会话不够新时服务端以 `Auth:ReauthenticationRequired` 拒绝且不消费票据，
-   * 带上本人的当前口令或验证码重试同一个请求即可。
+   * 外部授权回来后完成绑定。会话不满足近期验证时服务端要求确认身份且不消费票据，验证后重发同一个请求即可。
    */
-  linkExternalLogin(provider: string, data: CompleteExternalLinkInputDto = {}): Observable<void> {
+  linkExternalLogin(provider: string): Observable<void> {
     return this.http
-      .post(`/api/v1/external-auth/${provider}/link/complete`, data)
+      .post(`/api/v1/external-auth/${provider}/link/complete`, {})
       .pipe(map(() => undefined));
   }
 
-  /** 解绑；会话不够新时服务端要求确认身份，凭证随请求体出示。 */
-  unlinkExternalLogin(id: string, data: UnlinkExternalLoginInputDto = {}): Observable<void> {
-    return this.http
-      .delete(`/api/v1/external-auth/links/${id}`, { body: data })
-      .pipe(map(() => undefined));
+  /** 解绑；要求近期验证。 */
+  unlinkExternalLogin(id: string): Observable<void> {
+    return this.http.delete(`/api/v1/external-auth/links/${id}`).pipe(map(() => undefined));
   }
 
   getExternalLoginUrl(

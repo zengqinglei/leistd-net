@@ -3,7 +3,7 @@
 <!--#else-->
 <ng-container>
 <!--#endif-->
-  @switch (stage()) {
+  @switch (shownStage()) {
     @case ('failed') {
       <div class="flex items-center gap-3 text-sm">
         <span class="text-muted-foreground">{{ t('account.twoFactor.setupLoadFailed') }}</span>
@@ -152,18 +152,8 @@
   }
 
   <app-reauthenticate-dialog
-    [visible]="reauth.visible()"
-    (visibleChange)="onReauthVisibleChange($event)"
-    [saving]="reauth.saving()"
-    [(error)]="reauth.error"
+    [reauth]="reauth"
     [description]="t('account.twoFactor.reauthDescription')"
-    [hasPassword]="reauth.hasPassword()"
-    [twoFactorEnabled]="reauth.twoFactorEnabled()"
-    [hasPasskeys]="reauth.hasPasskeys()"
-    [(passkeyFailure)]="reauth.passkeyFailure"
-    [codeRejected]="reauth.codeRejected()"
-    (confirmed)="reauth.confirm($event)"
-    (passkeyRequested)="reauth.confirmWithPasskey()"
-    (signInAgain)="reauth.signInAgain()"
+    [signInAgainReturnUrl]="signInAgainReturnUrl()"
   />
 </ng-container>

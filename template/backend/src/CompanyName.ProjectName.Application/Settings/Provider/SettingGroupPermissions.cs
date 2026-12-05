@@ -14,9 +14,9 @@ public static class SettingGroupPermissions
     public static IReadOnlyDictionary<string, string> All { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         [SettingConstant.Groups.Display] = PermissionConstant.Settings.Display,
+        [SettingConstant.Groups.Security] = PermissionConstant.Settings.Security,
 #if (LocalIdentity)
         [SettingConstant.Groups.Registration] = PermissionConstant.Settings.Registration,
-        [SettingConstant.Groups.Security] = PermissionConstant.Settings.Security,
 #if (ExternalLogin)
         [SettingConstant.Groups.ExternalLogin] = PermissionConstant.Settings.ExternalLogin,
 #endif

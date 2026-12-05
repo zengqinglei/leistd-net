@@ -4,6 +4,14 @@ import { Router } from '@angular/router';
 import { toast } from '@spartan-ng/brain/sonner';
 import { throwError, of } from 'rxjs';
 
+import {
+  confirmWithCode,
+  reauthenticateCancelButton,
+  reauthenticateClosed,
+  reauthenticateForm,
+  reauthenticationAuthStub,
+  reauthenticationRequired,
+} from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog.testing';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing';
@@ -76,9 +84,9 @@ describe('TwoFactorEmailSettings', () => {
         {
           provide: AuthService,
           useValue: {
+            ...reauthenticationAuthStub(),
             currentUser: signal({ hasPassword: true, isTwoFactorEnabled: true }),
             loadUser: () => of(undefined),
-            signInAgain: vi.fn(),
           },
         },
         { provide: Router, useValue: { navigateByUrl: vi.fn() } },
@@ -138,6 +146,38 @@ describe('TwoFactorEmailSettings', () => {
     expect(byTestId('two-factor-email-confirm-form')).toBeNull();
   });
 
+  // 收信期间跨过了有效期：确认这一步要求确认身份，验证后重发同一份确认码
+  it('confirms identity when turning email codes on requires it and sends the same code again', async () => {
+    account.beginEmailTwoFactorSetup.mockReturnValue(
+      of({ challengeId: 'setup-1', expiresInSeconds: 300, retryAfterSeconds: 60 }),
+    );
+    account.enableEmailTwoFactor
+      .mockReturnValueOnce(throwError(() => reauthenticationRequired()))
+      .mockReturnValue(of(undefined));
+    await render(OFF);
+
+    byTestId('two-factor-email-turn-on')!.click();
+    fixture.detectChanges();
+    account.getTwoFactorStatus.mockReturnValue(of({ ...OFF, emailEnabled: true }));
+    const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>(
+      '#two-factor-email-code',
+    )!;
+    input.value = '123456';
+    input.dispatchEvent(new Event('input'));
+    await vi.waitFor(() => expect(reauthenticateForm()).not.toBeNull());
+    await confirmWithCode(fixture, '654321');
+    await vi.waitFor(() => expect(toast.success).toHaveBeenCalledOnce());
+    fixture.detectChanges();
+
+    expect(account.enableEmailTwoFactor).toHaveBeenCalledTimes(2);
+    expect(account.enableEmailTwoFactor).toHaveBeenLastCalledWith({
+      challengeId: 'setup-1',
+      code: '123456',
+    });
+    expect(byTestId('two-factor-email-on')).not.toBeNull();
+    expect(await reauthenticateClosed(fixture)).toBe(true);
+  });
+
   // 两种都能用时才标"默认"：默认是身份验证器时这一节给"设为默认"，点了即保存并通知面板刷新另一节
   it('marks the default only when both methods work and lets email become the default', async () => {
     let defaultChanged = 0;
@@ -174,6 +214,32 @@ describe('TwoFactorEmailSettings', () => {
     expect(confirm.open).toHaveBeenCalledTimes(1);
     expect(account.disableEmailTwoFactor).toHaveBeenCalledTimes(1);
   });
+  // 关闭要求近期多因素：会话不满足时确认身份，验证后重发；取消则不关闭，按钮恢复可用
+  it('turns email codes off after confirming identity and keeps them on when cancelled', async () => {
+    account.disableEmailTwoFactor
+      .mockReturnValueOnce(throwError(() => reauthenticationRequired()))
+      .mockReturnValueOnce(throwError(() => reauthenticationRequired()))
+      .mockReturnValueOnce(of(undefined));
+    await render({ ...OFF, emailEnabled: true });
+
+    byTestId('two-factor-email-turn-off')!.click();
+    await fixture.whenStable();
+    expect(reauthenticateForm()).not.toBeNull();
+    reauthenticateCancelButton()!.click();
+    expect(await reauthenticateClosed(fixture)).toBe(true);
+    fixture.detectChanges();
+    expect(account.disableEmailTwoFactor).toHaveBeenCalledOnce();
+    expect((byTestId('two-factor-email-turn-off') as HTMLButtonElement).disabled).toBe(false);
+
+    byTestId('two-factor-email-turn-off')!.click();
+    await fixture.whenStable();
+    await confirmWithCode(fixture, '123456');
+
+    expect(account.disableEmailTwoFactor).toHaveBeenCalledTimes(3);
+    expect(toast.success).toHaveBeenCalledOnce();
+    expect(await reauthenticateClosed(fixture)).toBe(true);
+  });
+
   it('disables the trigger during confirmation and restores it on cancellation', async () => {
     let answer!: (value: boolean) => void;
     const confirmation = vi

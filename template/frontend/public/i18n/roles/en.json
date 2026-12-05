@@ -16,6 +16,9 @@
   "fieldIsDefault": "Assign to new users by default",
   "saved": "Role saved",
   "deleted": "Role deleted",
+  //#if (LocalIdentity)
+  "reauth": "Changing roles and their permissions is a sensitive action. Confirm it is you to continue.",
+  //#endif
   "deleteTitle": "Delete role",
   "deleteDescription": "Delete \"{{name}}\"? Its permission grants will be removed as well.",
   "configurePermissions": "Configure permissions",

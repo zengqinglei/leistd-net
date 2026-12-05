@@ -14,12 +14,24 @@ import { toast } from '@spartan-ng/brain/sonner';
 import { PaginationState, SortingState } from '@tanstack/angular-table';
 import { of, Subject, throwError } from 'rxjs';
 
+//#if (LocalIdentity)
+import {
+  confirmWithCode,
+  reauthenticateClosed,
+  reauthenticateForm,
+  reauthenticationAuthStub,
+  reauthenticationRequired,
+} from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog.testing';
+//#endif
 import { acceptConfirmAction } from '../../../../core/feedback/confirm-action.testing';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing';
 //#endif
 import { AccountPreferencesService } from '../../../../core/services/account-preferences-service';
+//#if (LocalIdentity)
+import { AuthService } from '../../../../core/services/auth-service';
+//#endif
 import { AuthorizationService } from '../../../../core/services/authorization-service';
 //#if (IncludeRealTime)
 import { SignalRService } from '../../../../core/services/signalr-service';
@@ -396,6 +408,28 @@ describe('Roles page query round trip', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
+  //#if (LocalIdentity)
+  // 删除角色属于管理他人：会话不满足时确认身份，验证后原样重发同一个删除
+  it('verifies the administrator and replays the role deletion', async () => {
+    const auth = TestBed.inject(AuthService);
+    Object.assign(auth, reauthenticationAuthStub());
+    service.deleteRole
+      .mockReturnValueOnce(throwError(() => reauthenticationRequired()))
+      .mockReturnValueOnce(of(undefined));
+    vi.spyOn(TestBed.inject(ConfirmService), 'open').mockImplementation(acceptConfirmAction);
+
+    const pending = component.onDelete(loadedRow);
+    await expect.poll(() => reauthenticateForm()).not.toBeNull();
+    await confirmWithCode(fixture, '123456');
+    await pending;
+
+    expect(auth.completeStepUp).toHaveBeenCalledExactlyOnceWith({ code: '123456' });
+    expect(service.deleteRole).toHaveBeenCalledTimes(2);
+    expect(service.deleteRole).toHaveBeenLastCalledWith(loadedRow.id);
+    expect(await reauthenticateClosed(fixture)).toBe(true);
+  });
+
+  //#endif
   it('closes the confirmation on component destruction without a success toast', async () => {
     const response = new Subject<void>();
     service.deleteRole.mockReturnValue(response);

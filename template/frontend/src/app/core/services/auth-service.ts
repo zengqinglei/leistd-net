@@ -8,11 +8,19 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable, defer, filter, fromEvent, lastValueFrom, take, tap } from 'rxjs';
 //#else
 import { Injectable, Injector, inject, signal } from '@angular/core';
-import { Observable, defer, lastValueFrom, tap } from 'rxjs';
+import { Observable, defer, lastValueFrom, map, tap } from 'rxjs';
 //#endif
 
 //#if (LocalIdentity)
-import { PasskeyOptionsOutputDto } from '../../shared/dtos/account-security.dto';
+// prettier-ignore
+import {
+  PasskeyOptionsOutputDto,
+  //#if (Email)
+  TwoFactorEmailCodeOutputDto,
+  //#endif
+  TwoFactorLoginInputDto,
+  TwoFactorLoginOutputDto,
+} from '../../shared/dtos/account-security.dto';
 import { LoginInputDto, SessionLoginOutputDto, UserOutputDto } from '../../shared/dtos/auth.dto';
 //#else
 import { UserOutputDto } from '../../shared/dtos/auth.dto';
@@ -190,14 +198,37 @@ export class AuthService {
   }
 
   /**
-   * 确认身份：取用通行密钥确认的断言选项。断言不单独提交，随要求确认的那个请求一起重放（`passkey` 字段）；
-   * 本人没有通行密钥或部署没配时以 `Auth:ReauthenticationMethodUnavailable` / `Auth:PasskeyUnavailable` 拒绝。
+   * 二次验证：本人此刻能用的第二步方式（与登录第二步相同，含恢复码）。确认身份的对话框与 OIDC 二次验证页共用；
+   * 开着第二步却一种都用不了时按登录的原因拒绝。
    */
-  beginPasskeyReauthentication(): Observable<PasskeyOptionsOutputDto> {
-    return this.http.post<PasskeyOptionsOutputDto>(
-      '/api/v1/auth/me/reauthentication/passkey-options',
-      {},
-    );
+  getStepUp(): Observable<TwoFactorLoginOutputDto> {
+    return this.http.get<TwoFactorLoginOutputDto>('/api/v1/auth/step-up');
+  }
+
+  /** 二次验证：提交一种第二因子，通过后当前会话就地升为多因素，认证时刻改为此刻。 */
+  completeStepUp(data: TwoFactorLoginInputDto): Observable<void> {
+    return this.http.post('/api/v1/auth/step-up', data).pipe(map(() => undefined));
+  }
+
+  /** 二次验证：取用通行密钥验证的断言选项。 */
+  beginStepUpPasskey(): Observable<PasskeyOptionsOutputDto> {
+    return this.http.post<PasskeyOptionsOutputDto>('/api/v1/auth/step-up/passkey-options', {});
+  }
+  //#if (Email)
+
+  /** 二次验证：把验证码发到本人的邮箱。 */
+  sendStepUpEmailCode(): Observable<TwoFactorEmailCodeOutputDto> {
+    return this.http.post<TwoFactorEmailCodeOutputDto>('/api/v1/auth/step-up/email-code', {});
+  }
+  //#endif
+
+  /**
+   * 没有第二因子的账号用口令确认是本人：通过后刷新会话的认证时刻（仍是单因素）。失败计入登录锁定。
+   */
+  verifyPassword(password: string): Observable<void> {
+    return this.http
+      .post('/api/v1/auth/me/reauthentication/password', { password })
+      .pipe(map(() => undefined));
   }
 
   /**

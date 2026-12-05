@@ -1346,7 +1346,7 @@ function Test-S15 {
     $script:sharedSession = (Get-TenantToken $sharedTenant).Session
     $token = Get-CodeToken $admin "openid profile orders-api"
     $bearer = Assert-Http "step-up-bearer" 401 ($urls.orders + "/api/e2e/step-up") -Token $token
-    Assert-Value "step-up-bearer-error" $true ($bearer.Authenticate -like '*error="insufficient_user_authentication"*acr_values="mfa"*max_age=900*')
+    Assert-Value "step-up-bearer-error" $true ($bearer.Authenticate -like '*error="insufficient_user_authentication"*acr_values="mfa"*max_age=300*')
     Assert-Http "step-up-bearer-exempt" 200 ($urls.orders + "/api/e2e/step-up-exempt") -Token $token | Out-Null
 
     $cookie = New-ResourceBrowserCookie
@@ -1357,9 +1357,21 @@ function Test-S15 {
     $challenge = Assert-Http "step-up-challenge" 302 ($urls.orders + "/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete") -Headers @{ Cookie = $cookie }
     $parameters = Read-Query $challenge.Location
     Assert-Value "step-up-acr-values" "mfa" $parameters.acr_values
-    Assert-Value "step-up-max-age" "900" $parameters.max_age
+    Assert-Value "step-up-max-age" "300" $parameters.max_age
     $authorize = Assert-CachedHttp "step-up-authorize" 302 $challenge.Location -Session $sharedSession
     Assert-Value "step-up-enrollment" "/auth/two-factor-setup" ([Uri]::new([Uri]$urls.idp, $authorize.Location)).AbsolutePath
+
+    # 宿主把有效期设为 2 分钟：策略每次请求读宿主设置，实际 OIDC 登录重定向的 max_age 随之为 120。
+    # 直接写宿主设置行（经接口写这一项本身要求多因素），断言后删掉，不影响后续场景
+    $windowRow = '"e2e-orders"."SettingRecord" WHERE "ScopeKey"=''host:t'' AND "Name"=''Security.RecentVerification.WindowMinutes'''
+    Invoke-Sql "oidc_shared" ('INSERT INTO "e2e-orders"."SettingRecord" ("Id","ScopeKey","Name","Value") VALUES (gen_random_uuid(), ''host:t'', ''Security.RecentVerification.WindowMinutes'', ''2'');') | Out-Null
+    try {
+        $shortened = Assert-Http "step-up-challenge-host-window" 302 ($urls.orders + "/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete") -Headers @{ Cookie = $cookie }
+        Assert-Value "step-up-max-age-host-window" "120" (Read-Query $shortened.Location).max_age
+    }
+    finally {
+        Invoke-Sql "oidc_shared" ("DELETE FROM " + $windowRow + ";") | Out-Null
+    }
     Assert-Http "step-up-requires-session" 401 ($urls.orders + "/api/v1/auth/login?stepUp=true&returnUrl=/workspace") | Out-Null
 }
 

@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace CompanyName.ProjectName.Application.OpenApplications.Dtos;
 
-/// <summary>新建服务 API；会话不够新时带上操作者本人的确认身份凭证。</summary>
+/// <summary>新建服务 API。</summary>
 public record CreateServiceApiInputDto : ServiceApiSettingsInputDto
 {
     /// <summary>scope 名；格式由应用服务判定。</summary>

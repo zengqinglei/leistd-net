@@ -8,10 +8,7 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { lastValueFrom } from 'rxjs';
 
-import {
-  ReauthenticateDialog,
-  ReauthenticationProof,
-} from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
+import { ReauthenticateDialog } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
 import { injectReauthentication } from '../../../../core/components/reauthenticate-dialog/reauthentication';
 import {
   ApplicationHttpError,
@@ -200,26 +197,20 @@ export class ExternalAuthCallback implements OnInit {
 
   /**
    * 完成绑定并回到「账户与安全」面板；失败也回去，由那里的列表反映实际状态。
-   * 会话不够新时服务端不消费外部票据：留在这里请本人确认身份，带上交出的凭证重试；凭证被拒时留在对话框里
-   * 就地说明，取消则回去。
+   * 会话不满足近期验证时服务端先拒绝、不消费外部票据：留在这里请本人确认身份，验证通过后重发同一个绑定请求；
+   * 验证没通过时留在对话框里就地说明，取消则回去。
    */
-  private async completeLink(provider: string, proof?: ReauthenticationProof): Promise<void> {
+  private async completeLink(provider: string): Promise<void> {
     this.pendingLinkProvider = provider;
     try {
-      await lastValueFrom(
-        this.accountService.linkExternalLogin(provider, {
-          password: proof?.password,
-          twoFactorCode: proof?.twoFactorCode,
-          passkey: proof?.passkey,
-        }),
-      );
+      await lastValueFrom(this.accountService.linkExternalLogin(provider));
       //#if (IncludeLocalization)
       toast.success(this.transloco.translate('account.externalLogins.linked'));
       //#else
       toast.success('Account linked');
       //#endif
     } catch (error) {
-      if (this.reauth.handleError(error, proof, (next) => void this.completeLink(provider, next))) {
+      if (this.reauth.handleError(error, () => void this.completeLink(provider))) {
         return;
       }
       this.showLinkError(error);
@@ -230,22 +221,18 @@ export class ExternalAuthCallback implements OnInit {
   }
 
   /** 本人关掉了确认身份的对话框：放弃这次绑定，回到「账户与安全」面板。 */
-  protected onReauthVisibleChange(visible: boolean): void {
-    this.reauth.setVisible(visible);
-    if (!visible && this.pendingLinkProvider) {
+  protected onReauthDismissed(): void {
+    if (this.pendingLinkProvider) {
       this.pendingLinkProvider = null;
       void this.returnToSecurity();
     }
   }
 
   /**
-   * 本人选择重新登录：回来后落在「账户与安全」面板，从那里重新发起绑定。这张外部票据只属于这一次会话，
+   * 本人选择重新登录后回到「账户与安全」面板，从那里重新发起绑定：这张外部票据只属于这一次会话，
    * 回到回调页无法再用。
    */
-  protected onSignInAgain(): void {
-    this.pendingLinkProvider = null;
-    this.reauth.signInAgain('/workspace/settings/security');
-  }
+  protected readonly signInAgainReturnUrl = '/workspace/settings/security';
 
   private showLinkError(error: unknown): void {
     //#if (IncludeLocalization)

@@ -11,6 +11,9 @@ using Leistd.Authorization.Grants;
 using Leistd.MultiTenancy.Context;
 using Leistd.Security.Claims;
 using Leistd.Security.Errors;
+using Leistd.Settings.Definitions;
+using Leistd.Settings.Management;
+using Leistd.UnitOfWork;
 using CompanyName.ProjectName.Infrastructure.Users;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -19,10 +22,17 @@ using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
 using OpenIddict.Validation;
+#if (IncludeNotifications)
+using System.Collections.Concurrent;
+using CompanyName.ProjectName.Application.Auth.SecurityAlerts;
+using CompanyName.ProjectName.Domain.Users.Entities;
+using CompanyName.ProjectName.Infrastructure.Persistence;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+#endif
 
 namespace CompanyName.ProjectName.IntegrationTests;
 
-/// <summary>资源服务的二次验证：示例端点（成员角色分配）与系统设置写入在授权阶段判定，按调用方式回应。</summary>
+/// <summary>资源服务的二次验证：管理端点在授权阶段、系统设置写入在绑定后判定，开关与有效期取宿主级设置，按调用方式回应。</summary>
 public sealed class ResourceStepUpTests
 {
     private const string Issuer = "https://identity.test/";
@@ -138,6 +148,8 @@ public sealed class ResourceStepUpTests
         var subjectId = Guid.CreateVersion7();
         var tenantId = ProjectWebApplicationFactory.NewTenantId();
         await GrantAsync(host.Services, tenantId, subjectId, PermissionConstant.Users.ManageRoles);
+        // 有效期是宿主级设置：租户请求的挑战按宿主设的 2 分钟给出 max_age
+        await SetHostSettingAsync(host.Services, SettingConstant.Security.RecentVerificationWindowMinutes, "2");
 
         using var singleFactor = Bearer(host, Token(key, subjectId, tenantId, acr: null));
         using (var me = await singleFactor.GetAsync("/api/v1/auth/me"))
@@ -146,7 +158,7 @@ public sealed class ResourceStepUpTests
         {
             Assert.Equal(HttpStatusCode.Unauthorized, challenged.StatusCode);
             Assert.Equal(
-                "Bearer error=\"insufficient_user_authentication\", error_description=\"A different authentication level is required\", acr_values=\"mfa\", max_age=900",
+                "Bearer error=\"insufficient_user_authentication\", error_description=\"A different authentication level is required\", acr_values=\"mfa\", max_age=120",
                 Assert.Single(challenged.Headers.WwwAuthenticate).ToString());
         }
 
@@ -243,6 +255,112 @@ public sealed class ResourceStepUpTests
         using var multiFactor = Bearer(host, Token(key, subjectId, tenantId: null, acr: "mfa"));
         using var allowed = await WriteSettingAsync(multiFactor);
         Assert.Equal(HttpStatusCode.NoContent, allowed.StatusCode);
+    }
+
+    /// <summary>
+    /// 敏感操作二次验证这两项的写入（含清除）不受开关影响、也不给无因子豁免；同一次写入只判一次：
+    /// 普通设置对没有第二因子的人照常豁免，多因素会话直接保存。
+    /// </summary>
+    [Fact]
+    public async Task Writing_the_step_up_settings_always_requires_multi_factor()
+    {
+        using var rsa = RSA.Create(2048);
+        var key = new RsaSecurityKey(rsa) { KeyId = "step-up-test" };
+        using var production = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        await using var host = WithSecondFactor(production, false).WithWebHostBuilder(builder => builder
+            .UseSetting("Authentication:Audience", Audience)
+            .ConfigureTestServices(services => services.Configure<OpenIddictValidationOptions>(options =>
+            {
+                options.Configuration = new OpenIddictConfiguration { Issuer = new Uri(Issuer) };
+                options.Configuration.SigningKeys.Add(key);
+            })));
+        var subjectId = Guid.CreateVersion7();
+        await GrantSettingsAsync(host.Services, subjectId);
+        await GrantAsync(host.Services, null, subjectId, PermissionConstant.Settings.Security);
+        await SetHostSettingAsync(host.Services, SettingConstant.Security.RecentVerificationEnabled, "false");
+
+        using var singleFactor = Bearer(host, Token(key, subjectId, tenantId: null, acr: null));
+        using (var ordinary = await WriteSettingAsync(singleFactor))
+            Assert.Equal(HttpStatusCode.NoContent, ordinary.StatusCode);
+        foreach (var value in new[] { "true", null })
+        {
+            using var challenged = await singleFactor.PutAsJsonAsync("/api/v1/settings/current-tenant",
+                new { name = SettingConstant.Security.RecentVerificationEnabled, value });
+            Assert.Equal(HttpStatusCode.Unauthorized, challenged.StatusCode);
+        }
+
+        using var multiFactor = Bearer(host, Token(key, subjectId, tenantId: null, acr: "mfa"));
+        using var saved = await multiFactor.PutAsJsonAsync("/api/v1/settings/current-tenant",
+            new { name = SettingConstant.Security.RecentVerificationWindowMinutes, value = "10" });
+        Assert.Equal(HttpStatusCode.NoContent, saved.StatusCode);
+    }
+
+#if (IncludeNotifications)
+    /// <summary>改这组宿主级策略后，本服务宿主里的其他管理员收到安全提醒，操作者本人不收。</summary>
+    [Fact]
+    public async Task Changing_the_step_up_settings_alerts_the_other_host_administrators()
+    {
+        using var rsa = RSA.Create(2048);
+        var key = new RsaSecurityKey(rsa) { KeyId = "step-up-test" };
+        var alerts = new ConcurrentQueue<(Guid UserId, SecurityAlertKind Kind)>();
+        using var production = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        await using var host = WithSecondFactor(production, true).WithWebHostBuilder(builder => builder
+            .UseSetting("Authentication:Audience", Audience)
+            .ConfigureTestServices(services =>
+            {
+                services.Configure<OpenIddictValidationOptions>(options =>
+                {
+                    options.Configuration = new OpenIddictConfiguration { Issuer = new Uri(Issuer) };
+                    options.Configuration.SigningKeys.Add(key);
+                });
+                services.Replace(ServiceDescriptor.Transient<ISecurityAlertPublisher>(_ => new RecordingAlerts(alerts)));
+            }));
+        var actorId = Guid.CreateVersion7();
+        var otherId = Guid.CreateVersion7();
+        await AddHostAdministratorAsync(host.Services, actorId);
+        await AddHostAdministratorAsync(host.Services, otherId);
+        await GrantSettingsAsync(host.Services, actorId);
+        await GrantAsync(host.Services, null, actorId, PermissionConstant.Settings.Security);
+
+        using var multiFactor = Bearer(host, Token(key, actorId, tenantId: null, acr: "mfa"));
+        using var saved = await multiFactor.PutAsJsonAsync("/api/v1/settings/current-tenant",
+            new { name = SettingConstant.Security.RecentVerificationWindowMinutes, value = "10" });
+
+        Assert.Equal(HttpStatusCode.NoContent, saved.StatusCode);
+        var received = alerts.Where(alert => alert.Kind == SecurityAlertKind.RecentVerificationPolicyChanged).ToList();
+        Assert.Contains((otherId, SecurityAlertKind.RecentVerificationPolicyChanged), received);
+        Assert.DoesNotContain(received, alert => alert.UserId == actorId);
+    }
+
+    private static async Task AddHostAdministratorAsync(IServiceProvider services, Guid subjectId)
+    {
+        await using var scope = services.CreateAsyncScope();
+        using var host = scope.ServiceProvider.GetRequiredService<ICurrentTenant>().Change(null);
+        var db = scope.ServiceProvider.GetRequiredService<MyProjectDbContext>();
+        var user = new User(subjectId, $"admin-{subjectId:N}", $"{subjectId:N}@example.test");
+        user.MarkAsSuperAdmin();
+        db.Add(user);
+        await db.SaveChangesAsync();
+    }
+
+    private sealed class RecordingAlerts(ConcurrentQueue<(Guid UserId, SecurityAlertKind Kind)> log) : ISecurityAlertPublisher
+    {
+        public Task PublishAsync(Guid userId, SecurityAlert alert, CancellationToken cancellationToken = default)
+        {
+            log.Enqueue((userId, alert.Kind));
+            return Task.CompletedTask;
+        }
+    }
+
+#endif
+    /// <summary>写一项宿主级设置（资源服务的敏感操作二次验证两项是宿主级）。</summary>
+    internal static async Task SetHostSettingAsync(IServiceProvider services, string name, string value)
+    {
+        await using var scope = services.CreateAsyncScope();
+        using var host = scope.ServiceProvider.GetRequiredService<ICurrentTenant>().Change(null);
+        using var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWorkManager>().Begin(requiresNew: true);
+        await scope.ServiceProvider.GetRequiredService<ISettingManager>().SetAsync(name, value, SettingScopes.Host);
+        await unitOfWork.CompleteAsync();
     }
 
     private static Task<HttpResponseMessage> WriteSettingAsync(HttpClient client) =>

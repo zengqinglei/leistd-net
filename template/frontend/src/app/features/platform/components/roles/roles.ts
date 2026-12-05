@@ -59,6 +59,10 @@ import {
   //#endif
 } from 'rxjs/operators';
 
+//#if (LocalIdentity)
+import { ReauthenticateDialog } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
+import { injectReauthentication } from '../../../../core/components/reauthenticate-dialog/reauthentication';
+//#endif
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
 //#if (IncludeRealTime)
@@ -123,6 +127,9 @@ const SUBSCRIPTION_WAIT_MS = 2000;
     RoleTable,
     RoleEditDialog,
     PermissionGrantDialog,
+    //#if (LocalIdentity)
+    ReauthenticateDialog,
+    //#endif
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif
@@ -142,6 +149,10 @@ export class Roles {
   private readonly layoutService = inject(LayoutService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  //#if (LocalIdentity)
+  /** 角色的新建、修改、删除与授权替换要求管理员近期验证过：服务端要求时确认身份后重发。 */
+  protected readonly reauth = injectReauthentication();
+  //#endif
   //#if (IncludeRealTime)
   //#if (TenantWorkspace)
   private readonly workspaceContext = inject(WorkspaceContextService);
@@ -355,11 +366,11 @@ export class Roles {
 
   readonly onSave = (payload: CreateRoleInputDto | UpdateRoleInputDto): Observable<unknown> => {
     const editing = this.editingRole();
-    const request$ = editing
-      ? this.roleService.updateRole(editing.id, payload as UpdateRoleInputDto)
-      : this.roleService.createRole(payload as CreateRoleInputDto);
-
-    return request$.pipe(
+    return this.guarded(() =>
+      editing
+        ? this.roleService.updateRole(editing.id, payload as UpdateRoleInputDto)
+        : this.roleService.createRole(payload as CreateRoleInputDto),
+    ).pipe(
       tap(() => {
         this.editDialogOpen.set(false);
         this.reload();
@@ -379,7 +390,7 @@ export class Roles {
     try {
       const confirmed = await this.confirmService.open({
         owner: this.destroyRef,
-        action: () => this.roleService.deleteRole(role.id),
+        action: () => this.guarded(() => this.roleService.deleteRole(role.id)),
         //#if (IncludeLocalization)
         header: this.transloco.translate('roles.deleteTitle'),
         message: this.transloco.translate('roles.deleteDescription', { name: role.displayName }),
@@ -406,6 +417,18 @@ export class Roles {
       this.deletingId.set(null);
     }
   }
+
+  /**
+   * 写操作：本地身份形态经确认身份（服务端要求时验证后重发，取消时完成而不发值）；
+   * 资源服务的二次验证由全局拦截器完成，这里原样发出。
+   */
+  readonly guarded = <T>(request: () => Observable<T>): Observable<T> => {
+    //#if (LocalIdentity)
+    return this.reauth.execute(request);
+    //#else
+    return request();
+    //#endif
+  };
 
   /** 权限保存后刷新列表与当前用户权限：撤销自己的权限应当立即反映到菜单上。 */
   onPermissionsSaved(): void {
@@ -440,5 +463,9 @@ const ENGLISH: Record<string, string> = {
   'roles.searchPlaceholder': 'Search roles',
   'common.refresh': 'Refresh',
   'roles.create': 'New role',
+  //#if (LocalIdentity)
+  'roles.reauth':
+    'Changing roles and their permissions is a sensitive action. Confirm it is you to continue.',
+  //#endif
 };
 //#endif

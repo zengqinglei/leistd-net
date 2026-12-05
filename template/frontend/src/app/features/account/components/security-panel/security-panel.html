@@ -322,22 +322,20 @@
 
     <app-login-devices />
   </div>
-  <!--#if (ExternalLogin)-->
 
+  <!--#if (ExternalLogin)-->
   <app-reauthenticate-dialog
-    [visible]="reauth.visible()"
-    (visibleChange)="reauth.setVisible($event)"
-    [saving]="reauth.saving()"
-    [(error)]="reauth.error"
-    [description]="t('account.setPassword.reauthDescription')"
-    [hasPassword]="reauth.hasPassword()"
-    [twoFactorEnabled]="reauth.twoFactorEnabled()"
-    [hasPasskeys]="reauth.hasPasskeys()"
-    [(passkeyFailure)]="reauth.passkeyFailure"
-    [codeRejected]="reauth.codeRejected()"
-    (confirmed)="reauth.confirm($event)"
-    (passkeyRequested)="reauth.confirmWithPasskey()"
-    (signInAgain)="reauth.signInAgain()"
+    [reauth]="reauth"
+    [description]="
+      hasPassword()
+        ? t('account.changePassword.reauthDescription')
+        : t('account.setPassword.reauthDescription')
+    "
+  />
+  <!--#else-->
+  <app-reauthenticate-dialog
+    [reauth]="reauth"
+    [description]="t('account.changePassword.reauthDescription')"
   />
   <!--#endif-->
 </ng-container>

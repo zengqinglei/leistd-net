@@ -1,4 +1,4 @@
-#if (OpenIddictServer)
+#if (LocalIdentity)
 using System.Security.Claims;
 using CompanyName.ProjectName.Application.Shared;
 using Leistd.Security.AspNetCore.Cookies;

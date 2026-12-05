@@ -72,7 +72,8 @@ export class BatchRolesDialog {
     if (this.rolesLoading() || this.rolesError()) return;
     if (!this.selectedIds().length) return;
     await this.submitForm(this.selectionForm, this.selectionRoot().nativeElement, async () => {
-      await firstValueFrom(this.saveAction()(this.selectedIds()));
+      // 完成而不发值表示本人取消了确认身份：对话框保持打开
+      await firstValueFrom(this.saveAction()(this.selectedIds()), { defaultValue: undefined });
     });
   }
   //#if (!IncludeLocalization)

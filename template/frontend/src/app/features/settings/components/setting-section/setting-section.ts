@@ -955,7 +955,7 @@ export class SettingSection {
   ): Promise<void> {
     const message = this.confirmationOf(setting, value, scope);
     if (!message) {
-      this.write(setting, value, scope);
+      this.write(setting, value, scope, revert);
       return;
     }
 
@@ -969,7 +969,7 @@ export class SettingSection {
       confirmText: this.text(turningOff ? 'settings.confirm.off' : 'common.ok'),
     });
     if (confirmed) {
-      this.write(setting, value, scope);
+      this.write(setting, value, scope, revert);
     } else if (revert) {
       // 先把控件被点过的状态渲染出来，再拨回原值：两次之间没有渲染时绑定值看起来没变，控件不会跟着回去
       this.changeDetector.detectChanges();
@@ -1106,8 +1106,17 @@ export class SettingSection {
     void this.confirmAndWrite(setting, null, scope, setting.displayName);
   }
 
-  /** 写入一项：经 {@link enqueue} 串行执行 PUT → 重取快照 → 全局发布。 */
-  private write(setting: SettingOutputDto, value: string | null, scope: SettingScope): void {
+  /**
+   * 写入一项：经 {@link enqueue} 串行执行 PUT → 重取快照 → 全局发布。
+   *
+   * @param revert 把控件拨回原值：写入包装（如确认身份）被本人取消时调用。
+   */
+  private write(
+    setting: SettingOutputDto,
+    value: string | null,
+    scope: SettingScope,
+    revert?: () => void,
+  ): void {
     const key = draftKey(setting, scope);
     // 控件在写入期间照常可用，焦点留在原处：禁用会把焦点弹到页面上，键盘与读屏用户得从头找回来。
     // 再次操作就再排一次写入，以最后一次为准。表单里的值即最新意图：前一次写入刷新的快照不会把控件拨回旧值。
@@ -1180,6 +1189,12 @@ export class SettingSection {
           }
           if (revertOnFailure) {
             this.dropDraft(key, value, isLatest);
+          }
+          // 开关与下拉已经显示了新值：包装可能同步完成（来不及渲染），绑定值看起来没变，控件不会自己回去。
+          // 与确认取消相同，先渲染再直接把控件拨回原值，不依赖包装完成的时机
+          if (revert && isLatest()) {
+            this.changeDetector.detectChanges();
+            revert();
           }
           return;
         }
@@ -1481,6 +1496,7 @@ const ENGLISH: Record<string, string> = {
   'settings.sections.twoFactor.title': 'Two-factor authentication',
   'settings.sections.sessions.title': 'Sessions',
   //#endif
+  'settings.sections.recentVerification.title': 'Step-up verification for sensitive actions',
   //#if (Email)
   'settings.sections.smtp.title': 'SMTP sending',
   'settings.sections.sender.title': 'Sender',
@@ -1506,6 +1522,8 @@ const ENGLISH: Record<string, string> = {
   'settings.confirmations.externalLoginOff':
     "The sign-in page stops showing this provider. People who only sign in with it can't sign in until it is turned back on. Saved credentials are kept.",
   //#endif
+  'settings.confirmations.recentVerificationOff':
+    "Managing roles, permissions and other people's accounts no longer asks administrators to verify again. Changes to your own account security and to these settings still ask.",
   'settings.confirmations.requireTwoFactor':
     'This changes how everyone signs in: when on, people without two-factor authentication must set it up at their next sign-in; when off, it is no longer required.',
   'settings.secret.set': 'Set',

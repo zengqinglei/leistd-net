@@ -28,7 +28,17 @@ import { HlmComboboxImports } from '@spartan-ng/helm/combobox';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { catchError, defer, firstValueFrom, map, of, Subject, switchMap, timer } from 'rxjs';
+import {
+  catchError,
+  defer,
+  firstValueFrom,
+  map,
+  Observable,
+  of,
+  Subject,
+  switchMap,
+  timer,
+} from 'rxjs';
 
 import { DialogClose } from '../../../../../../../../core/components/dialog-close/dialog-close';
 import {
@@ -64,6 +74,9 @@ interface CandidateQuery {
   /** 打开与重试立即请求；输入搜索词时防抖。 */
   immediate: boolean;
 }
+
+/** 写入的包装：收到发出写入的函数，返回包装后的写入；完成而不发值表示本人取消。 */
+type WriteGuard = (send: () => Observable<unknown>) => Observable<unknown>;
 
 /**
  * 授予进入租户与修改平台人员角色共用的对话框：`member` 为空时授予（选一位宿主用户 + 角色），否则只改角色。
@@ -109,6 +122,8 @@ export class TenantStaffEditDialog {
   /** 已授予的宿主用户：候选列表里置灰。 */
   readonly grantedIds = input<ReadonlySet<string>>(new Set<string>());
   readonly saved = output<void>();
+  /** 写入的包装（抽屉经它确认身份）：完成而不发值表示本人取消，对话框保持打开、不提示。 */
+  readonly guard = input<WriteGuard>((send) => send());
 
   readonly candidates = signal<TenantStaffCandidateOutputDto[]>([]);
   readonly candidatesLoading = signal(false);
@@ -234,10 +249,13 @@ export class TenantStaffEditDialog {
     await this.submitForm(this.accessForm, this.formRoot().nativeElement, async () => {
       const { homeUserId, roleIds } = this.formModel();
       try {
-        await firstValueFrom(
-          this.http.post(`/api/v1/tenants/${this.tenantId()}/staff`, { homeUserId, roleIds }),
-          { defaultValue: undefined },
+        const sent = await firstValueFrom(
+          this.guard()(() =>
+            this.http.post(`/api/v1/tenants/${this.tenantId()}/staff`, { homeUserId, roleIds }),
+          ).pipe(map(() => true)),
+          { defaultValue: false },
         );
+        if (!sent) return undefined;
       } catch (error) {
         if (
           !member &&

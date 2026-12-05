@@ -3,7 +3,7 @@ import { Injectable, inject, signal } from '@angular/core';
 // prettier-ignore
 import {
   lucideInfo,
-  //#if (LocalIdentity)
+  //#if (LocalIdentity || RemoteTokenAuth)
   lucideShieldAlert,
   //#endif
 } from '@ng-icons/lucide';
@@ -22,7 +22,7 @@ type NotificationIcon = Readonly<Record<string, string>>;
  */
 // prettier-ignore
 const TYPE_ICONS: Readonly<Record<string, NotificationIcon>> = {
-  //#if (LocalIdentity)
+  //#if (LocalIdentity || RemoteTokenAuth)
   Security: { lucideShieldAlert },
   //#endif
 };

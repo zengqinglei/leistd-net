@@ -57,9 +57,9 @@ export const PERMISSIONS = {
   settings: {
     default: 'App.Settings',
     display: 'App.Settings.Display',
+    security: 'App.Settings.Security',
     //#if (LocalIdentity)
     registration: 'App.Settings.Registration',
-    security: 'App.Settings.Security',
     //#if (ExternalLogin)
     externalLogin: 'App.Settings.ExternalLogin',
     //#endif

@@ -1,4 +1,7 @@
 import { MockException } from '../core/models';
+//#if (LocalIdentity)
+import { TENANT_SETTING_VALUES } from '../data/settings';
+//#endif
 import { DELETED_USERS, MockUser, USERS } from '../data/user';
 //#if (LocalIdentity)
 import { expireMockSessionAuthentication, setMockSessionUserId } from '../utils/current-user';
@@ -91,7 +94,8 @@ describe('user mock', () => {
       // 快照是浅拷贝，换新数组而不是原地追加，用例结束后才能还原
       const demo = USERS.find((user) => user.id === 'user_demo')!;
       demo.roles = [...demo.roles, 'Admin'];
-      setMockSessionUserId('user_demo');
+      // demo 开着两步验证：多因素会话才不被要求二次验证
+      setMockSessionUserId('user_demo', true);
 
       const result = batchAssignUserRoles({ ids: ['user_admin'], roleIds: ['role_admin'] });
 
@@ -205,7 +209,7 @@ describe('user mock', () => {
     afterEach(() => setMockSessionUserId(null));
 
     it('refuses to disable the signed-in user with 400 and keeps the account active', () => {
-      setMockSessionUserId('user_demo');
+      setMockSessionUserId('user_demo', true);
 
       const error = rejectionOf(() => disable({ params: { id: 'user_demo' } }));
 
@@ -267,6 +271,57 @@ describe('user mock', () => {
 
       expect(demo().email).toBe('DEMO@EXAMPLE.COM');
       expect(demo().isEmailVerified).toBe(false);
+    });
+  });
+
+  // 管理他人的敏感操作按「敏感操作二次验证」判定：有第二因子的操作者要多因素会话，开关关闭时不再询问
+  describe('step-up verification for managing others', () => {
+    const reset = USER_API['POST /api/v1/users/:id/reset-two-factor'] as Handler;
+    const disable = USER_API['PATCH /api/v1/users/:id/disable'] as Handler;
+
+    afterEach(() => {
+      setMockSessionUserId(null);
+      TENANT_SETTING_VALUES.delete('host:Security.RecentVerification.Enabled');
+    });
+
+    function jiayi(): MockUser {
+      return USERS.find((user) => user.id === 'user_jiayi')!;
+    }
+
+    it('asks an operator with a second factor to verify, then accepts a multi-factor session', () => {
+      jiayi().twoFactorEnabled = true;
+      setMockSessionUserId('user_demo');
+
+      const error = rejectionOf(() => reset({ params: { id: 'user_jiayi' } }));
+
+      expect(error.status).toBe(403);
+      expect(error.error.code).toBe('Auth:RecentVerificationRequired');
+      expect(jiayi().twoFactorEnabled).toBe(true);
+
+      setMockSessionUserId('user_demo', true);
+      reset({ params: { id: 'user_jiayi' } });
+
+      expect(jiayi().twoFactorEnabled).toBe(false);
+    });
+
+    it('stops asking once the switch is off', () => {
+      setMockSessionUserId('user_demo');
+      TENANT_SETTING_VALUES.set('host:Security.RecentVerification.Enabled', 'false');
+
+      disable({ params: { id: 'user_jiayi' } });
+
+      expect(jiayi().isActive).toBe(false);
+    });
+
+    // 批量操作在执行前判定一次：被挑战时一条也不写
+    it('rejects a batch before writing anything', () => {
+      setMockSessionUserId('user_admin');
+      expireMockSessionAuthentication();
+
+      expect(rejectionOf(() => batchDisableUsers({ ids: ['user_jiayi'] })).error.code).toBe(
+        'Auth:ReauthenticationRequired',
+      );
+      expect(jiayi().isActive).toBe(true);
     });
   });
 
