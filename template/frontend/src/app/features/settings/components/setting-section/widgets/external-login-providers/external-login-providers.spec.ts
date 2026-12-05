@@ -176,6 +176,10 @@ describe('ExternalLoginProviders', () => {
     );
   }
 
+  function refreshSpinner(): Element | null {
+    return host().querySelector('[data-testid="external-login-status-refresh"] hlm-spinner');
+  }
+
   function hintOf(name: string): string | null {
     return (
       cardOf(name).querySelector('[data-testid="external-login-hint"]')?.textContent?.trim() ?? null
@@ -257,14 +261,14 @@ describe('ExternalLoginProviders', () => {
     expect(rowsOf('google')).toEqual([]);
   });
 
-  // 开关关着：只剩标题行（节名、徽章、开关），凭据、行与回调地址都不渲染
+  // 开关关着：只剩标题行（节名、开关），凭据、行与回调地址都不渲染；关着也没生效，与开关一致，不标状态
   it('leaves only the heading row while the provider switch is off', async () => {
     await render({ providers: [provider({ hasClientSecret: true })] });
     fixture.componentInstance.on.set(false);
     await settle();
 
     expect(leadOf('github')).not.toBeNull();
-    expect(stateOf('github')).toBe(text('off', 'Off'));
+    expect(stateOf('github')).toBeNull();
     expect(rowsOf('github')).toEqual([]);
     expect(callbackOf('github')).toBeNull();
     expect(cardOf('github').querySelector('[data-testid="row-status"]')).toBeNull();
@@ -282,15 +286,13 @@ describe('ExternalLoginProviders', () => {
     expect(leadOf('gitee')?.textContent?.trim()).toBe('ExternalLogin.Gitee.Enabled');
   });
 
-  // 首次加载：状态位放徽章形骨架，不放裸 spinner（刷新按钮里的 spinner 属于按钮）
-  it('shows the rows with a state skeleton but no state while loading', async () => {
+  // 首次加载：设置行照常可改，节内不放骨架或裸 spinner（状态多数时候不显示，不预留位置）；加载中只在刷新按钮上
+  it('shows the rows without a state while loading', async () => {
     await render(new Subject<ExternalLoginStatusOutputDto>());
 
     expect(rowsOf('github')).toHaveLength(1);
-    expect(
-      cardOf('github').querySelector('[data-testid="external-login-state-loading"]'),
-    ).not.toBeNull();
-    expect(cardOf('github').querySelector('hlm-spinner')).toBeNull();
+    expect(refreshSpinner()).not.toBeNull();
+    expect(cardOf('github').querySelector('hlm-spinner, [hlmSkeleton]')).toBeNull();
     expect(stateOf('github')).toBeNull();
     expect(cardOf('github').querySelector('[data-testid="row-status"]')).toBeNull();
     expect(host().querySelector('[data-testid="external-login-status-error"]')).toBeNull();
@@ -314,7 +316,7 @@ describe('ExternalLoginProviders', () => {
     await settle();
 
     expect(host().querySelector('[data-testid="external-login-status-error"]')).toBeNull();
-    expect(stateOf('github')).toBe(text('off', 'Off'));
+    expect(callbackOf('github')).toBe('https://id.example.test/api/v1/external-auth/github/signin');
   });
 
   // 重试在途时只有加载态：上一次的失败说明先撤下，不与状态骨架同屏
@@ -327,18 +329,17 @@ describe('ExternalLoginProviders', () => {
     await settle();
 
     expect(host().querySelector('[data-testid="external-login-status-error"]')).toBeNull();
-    expect(
-      cardOf('github').querySelector('[data-testid="external-login-state-loading"]'),
-    ).not.toBeNull();
+    expect(refreshSpinner()).not.toBeNull();
   });
 
-  it('shows each provider as off with its callback URL when none is enabled', async () => {
+  // 关着且没生效：与开关一致，节名后不写状态
+  it('shows no state but each callback URL when none is enabled', async () => {
     await render({
       providers: [provider(), provider({ provider: 'google', callbackUrl: 'https://cb/google' })],
     });
 
-    expect(stateOf('github')).toBe(text('off', 'Off'));
-    expect(stateOf('google')).toBe(text('off', 'Off'));
+    expect(stateOf('github')).toBeNull();
+    expect(stateOf('google')).toBeNull();
     expect(hintOf('github')).toBeNull();
     // 回调地址落在自己的节上
     expect(callbackOf('google')).toBe('https://cb/google');
@@ -370,7 +371,7 @@ describe('ExternalLoginProviders', () => {
   it('asks to refresh later when turned off but still active', async () => {
     await render({ providers: [provider({ active: true })] });
 
-    expect(stateOf('github')).toBe(text('active', 'Active'));
+    expect(stateOf('github')).toBe(text('stillActive', 'Still active'));
     expect(hintOf('github')).toBe(
       text(
         'stopping',
@@ -379,14 +380,15 @@ describe('ExternalLoginProviders', () => {
     );
   });
 
-  it('shows an active provider without a hint', async () => {
+  // 开着且已生效：与开关一致，不标状态也不说明
+  it('shows an active provider without a state or hint', async () => {
     await render({
       providers: [
         provider({ enabled: true, hasClientId: true, hasClientSecret: true, active: true }),
       ],
     });
 
-    expect(stateOf('github')).toBe(text('active', 'Active'));
+    expect(stateOf('github')).toBeNull();
     expect(hintOf('github')).toBeNull();
   });
 
@@ -489,12 +491,12 @@ describe('ExternalLoginProviders', () => {
     await render({ providers: [provider()] });
     expect(getStatus).toHaveBeenCalledOnce();
 
-    getStatus.mockReturnValue(of({ providers: [provider({ enabled: true, active: true })] }));
+    getStatus.mockReturnValue(of({ providers: [provider({ enabled: true })] }));
     fixture.componentInstance.revision.set(1);
     await settle();
 
     expect(getStatus).toHaveBeenCalledTimes(2);
-    expect(stateOf('github')).toBe(text('active', 'Active'));
+    expect(stateOf('github')).toBe(text('inactive', 'Not active'));
 
     host()
       .querySelector<HTMLButtonElement>('[data-testid="external-login-status-refresh"]')!
@@ -505,7 +507,7 @@ describe('ExternalLoginProviders', () => {
 
   // 已有状态时刷新失败：保留原内容并提示，不把整块换成错误态
   it('keeps the last status when a refresh fails', async () => {
-    await render({ providers: [provider({ enabled: true, active: true })] });
+    await render({ providers: [provider({ enabled: true })] });
 
     getStatus.mockReturnValue(throwError(() => new Error('offline')));
     host()
@@ -513,7 +515,7 @@ describe('ExternalLoginProviders', () => {
       .click();
     await settle();
 
-    expect(stateOf('github')).toBe(text('active', 'Active'));
+    expect(stateOf('github')).toBe(text('inactive', 'Not active'));
     expect(host().querySelector('[data-testid="external-login-status-error"]')).not.toBeNull();
   });
 });

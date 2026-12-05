@@ -122,6 +122,40 @@ describe('UserRolesDialog', () => {
     }
   });
 
+  // 整行是 label：点在行尾的空白处也勾选，再点一次取消（不会因 label 转发而勾两次）
+  it('toggles a role from anywhere on its row', async () => {
+    const dialog = fixture.debugElement.query(By.directive(UserRolesDialog))
+      .componentInstance as UserRolesDialog;
+    const row = document.querySelector<HTMLElement>('label[for="role-role-viewer"]')!;
+    expect(dialog.isSelected('role-viewer')).toBe(false);
+
+    await tapAt(row, row.getBoundingClientRect().width / 2 - 8, 0);
+    await fixture.whenStable();
+    expect(dialog.isSelected('role-viewer')).toBe(true);
+
+    await tapAt(document.getElementById('role-role-viewer')!, 0, 0);
+    await fixture.whenStable();
+    expect(dialog.isSelected('role-viewer')).toBe(false);
+  });
+
+  // 代码名用来区分相近的角色：与显示名只差大小写时不重复
+  it('shows the role code only when it differs from the display name', async () => {
+    host.availableRoles.set([
+      { id: 'role-admin', name: 'Admin', displayName: 'Administrator' },
+      { id: 'role-member', name: 'Member', displayName: 'Member' },
+      { id: 'role-ops', name: 'ops', displayName: 'OPS' },
+    ]);
+    await fixture.whenStable();
+    const textOf = (id: string) =>
+      [...document.querySelectorAll(`label[for="role-${id}"] span span`)].map((span) =>
+        span.textContent?.trim(),
+      );
+
+    expect(textOf('role-admin')).toEqual(['Administrator', 'Admin']);
+    expect(textOf('role-member')).toEqual(['Member']);
+    expect(textOf('role-ops')).toEqual(['OPS']);
+  });
+
   // 列表滚动区左侧没有内边距：触屏下行首要留出 14px，复选框命中区的左沿才不被裁掉
   it('keeps the left edge of each role checkbox tappable on coarse pointers', async () => {
     await setCoarsePointer(true);

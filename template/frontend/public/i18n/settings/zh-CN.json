@@ -59,7 +59,7 @@
   "confirm": {
     "offTitle": "关闭「{{name}}」？",
     "changeTitle": "修改「{{name}}」？",
-    "off": "关闭",
+    "off": "确认关闭",
     "offMessage": "关闭后对应能力立即停用；已保存的下级设置保留，重新开启即可恢复。",
     "changeMessage": "切换后下级设置按新的取值显示；已保存的值保留。"
   },
@@ -197,9 +197,8 @@
   //#if (ExternalLogin)
   "externalLoginProviders": {
     "description": "生效状态以响应本次请求的实例为准。",
-    "active": "已生效",
     "inactive": "未生效",
-    "off": "未启用",
+    "stillActive": "仍在生效",
     "notConfigured": "未配置",
     "fromDeployment": "部署配置已提供",
     "pending": "已启用且凭据齐全，本实例还没跟上，约 30 秒后刷新再看。",

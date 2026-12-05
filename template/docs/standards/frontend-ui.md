@@ -92,7 +92,7 @@
 | 场景 | 组件与宽度 |
 | --- | --- |
 | 查看一条记录的完整信息 | Sheet，窄屏占满、`sm:max-w-2xl` |
-| 确认、短表单、密钥 | Dialog `sm:max-w-md` |
+| 短表单、密钥、确认身份 | Dialog `sm:max-w-md` |
 | 多字段表单 | Dialog `sm:max-w-2xl`，带列表 64rem |
 
 Dialog 另加 `min-w-[min(档位,calc(100vw_-_2rem))]`；字段平铺 `gap-4`，不包框。

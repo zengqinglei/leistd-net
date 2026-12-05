@@ -21,7 +21,6 @@ import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
-import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { finalize, Subscription } from 'rxjs';
@@ -99,9 +98,12 @@ function fieldRank(setting: SettingOutputDto): number {
   return rank === -1 ? FIELD_ORDER.length : rank;
 }
 
-/** 分区的生效状态；`hint` 为说明词条键，空串表示状态本身已说清楚。 */
+/**
+ * 分区的生效状态。`mismatch` 只在实际生效与开关不一致时有值（开着未生效、关了仍在提供），一致时开关已说明，
+ * 不另标；`hint` 为说明词条键，空串表示不需要说明。
+ */
 interface ProviderState {
-  state: 'active' | 'inactive' | 'off';
+  mismatch: 'inactive' | 'stillActive' | null;
   /** 凭据是否已配置（设置或部署配置）：机密设置不回显，部署提供的密钥只能从这里看出来。 */
   hasClientId: boolean;
   hasClientSecret: boolean;
@@ -140,7 +142,7 @@ export interface SettingLeadContext {
 }
 
 /**
- * 「外部登录」分组：每个提供方一节，与其他分组的节同一套标题行（节名、生效徽章、开关）。开关关着时只剩标题行；
+ * 「外部登录」分组：每个提供方一节，与其他分组的节同一套标题行（节名、不一致时的生效徽章、开关）。开关关着时只剩标题行；
  * 开着时节内是凭据设置行与要登记到提供方的回调地址，每个凭据是否已配置写在它的名称后面。
  *
  * 状态整组取一次，本组设置保存或恢复默认后重取。机密不回显，密钥来自部署配置时设置行看不出已配置，
@@ -154,7 +156,6 @@ export interface SettingLeadContext {
     NgTemplateOutlet,
     HlmBadge,
     HlmButton,
-    HlmSkeleton,
     HlmSpinner,
     InfoHint,
     SettingSectionHeading,
@@ -284,7 +285,12 @@ export class ExternalLoginProviders {
 
 function stateOf(status: ExternalLoginProviderStatusOutputDto): ProviderState {
   return {
-    state: status.active ? 'active' : status.enabled ? 'inactive' : 'off',
+    mismatch:
+      status.enabled && !status.active
+        ? 'inactive'
+        : !status.enabled && status.active
+          ? 'stillActive'
+          : null,
     hasClientId: status.hasClientId,
     hasClientSecret: status.hasClientSecret,
     hint: hintOf(status),
@@ -317,9 +323,8 @@ function hintOf({
 const ENGLISH: Record<string, string> = {
   'settings.externalLoginProviders.description':
     'Status shows the instance that answered this request.',
-  'settings.externalLoginProviders.active': 'Active',
   'settings.externalLoginProviders.inactive': 'Not active',
-  'settings.externalLoginProviders.off': 'Off',
+  'settings.externalLoginProviders.stillActive': 'Still active',
   'settings.externalLoginProviders.notConfigured': 'Not configured',
   'settings.externalLoginProviders.fromDeployment': 'Provided by deployment configuration',
   'settings.externalLoginProviders.pending':

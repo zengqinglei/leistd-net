@@ -56,8 +56,8 @@
       @for (card of cards(); track card.key) {
         @let headingId = 'external-login-' + card.key;
         @let on = !card.lead || isOn()(card.lead);
-        <!-- 每个渠道一节，与其他分组的节同一套标题行：节名、生效徽章（开关与凭据的综合结果，开关本身表达不了）、
-             开关；标题行下一条实线，行间只留白 -->
+        <!-- 每个渠道一节，与其他分组的节同一套标题行：节名、生效徽章、开关；标题行下一条虚线，行间只留白。
+             徽章只在实际生效与开关不一致时出现（开着未生效、关了仍在提供），一致时开关已说明，不重复 -->
         <section
           class="flex min-w-0 flex-col gap-5"
           data-testid="external-login-provider"
@@ -65,54 +65,24 @@
           [attr.aria-labelledby]="headingId"
         >
           <app-setting-section-heading [heading]="card.label" [headingId]="headingId">
-            <!-- 生效徽章接在节名后面；投影到具名槽的内容要有单一根元素 -->
-            <span appSectionStatus class="inline-flex items-center">
-              @if (card.status; as status) {
-                @switch (status.state) {
-                  @case ('active') {
-                    <span
-                      hlmBadge
-                      appStatusDot
-                      variant="success"
-                      class="shrink-0"
-                      data-testid="external-login-state"
-                    >
-                      {{ t('settings.externalLoginProviders.active') }}
-                    </span>
-                  }
-                  @case ('inactive') {
-                    <span
-                      hlmBadge
-                      appStatusDot
-                      variant="warning"
-                      class="shrink-0"
-                      data-testid="external-login-state"
-                    >
-                      {{ t('settings.externalLoginProviders.inactive') }}
-                    </span>
-                  }
-                  @default {
-                    <span
-                      hlmBadge
-                      appStatusDot
-                      variant="secondary"
-                      class="shrink-0"
-                      data-testid="external-login-state"
-                    >
-                      {{ t('settings.externalLoginProviders.off') }}
-                    </span>
-                  }
-                }
-              } @else if (loading()) {
-                <!-- 首次加载：徽章形骨架占住状态的位置 -->
-                <div
-                  hlmSkeleton
-                  class="h-5 w-14 shrink-0 rounded-full"
-                  aria-hidden="true"
-                  data-testid="external-login-state-loading"
-                ></div>
-              }
-            </span>
+            @if (card.status?.mismatch; as mismatch) {
+              <!-- 投影到具名槽的内容要有单一根元素 -->
+              <span appSectionStatus class="inline-flex items-center">
+                <span
+                  hlmBadge
+                  appStatusDot
+                  variant="warning"
+                  class="shrink-0"
+                  data-testid="external-login-state"
+                >
+                  {{
+                    mismatch === 'inactive'
+                      ? t('settings.externalLoginProviders.inactive')
+                      : t('settings.externalLoginProviders.stillActive')
+                  }}
+                </span>
+              </span>
+            }
             @if (card.lead; as lead) {
               <ng-container
                 *ngTemplateOutlet="

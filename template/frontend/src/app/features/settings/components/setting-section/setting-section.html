@@ -48,7 +48,7 @@
         <!--#else-->
         @if (group.sections; as sections) {
         <!--#endif-->
-          <!-- 节间留大间距；每节一条标题行，标题行下一条实线 -->
+          <!-- 节间留大间距；每节一条标题行，标题行下一条虚线 -->
           <div class="flex flex-col gap-10">
             @for (section of sections; track section.key) {
               <ng-container *ngTemplateOutlet="sectionBlock; context: { $implicit: section }" />
@@ -118,7 +118,7 @@
     }
   </ng-template>
 
-  <!-- 一节：标题行（节名、类别、测试按钮、一级控件）下一条实线；有一级设置时节内是它此刻显示的下级，
+  <!-- 一节：标题行（节名、类别、测试按钮、一级控件）下一条虚线；有一级设置时节内是它此刻显示的下级，
      关闭时只剩标题行，下级不渲染、值不变。节的可访问名取节名。 -->
   <ng-template #sectionBlock let-section>
     @let headingId = 'setting-section-' + section.key;
