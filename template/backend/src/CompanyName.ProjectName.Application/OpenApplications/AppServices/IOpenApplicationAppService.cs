@@ -26,7 +26,7 @@ public interface IOpenApplicationAppService : IAppService
 
     Task<ResetOpenApplicationSecretOutputDto> ResetSecretAsync(string id, CancellationToken cancellationToken = default);
 
-    /// <summary>可授予开放应用的 scope（本服务能签发的全部 scope，含配置的下游 API）。</summary>
-    IReadOnlyList<OpenApplicationScopeOutputDto> GetScopes();
+    /// <summary>可授予交互应用的 scope：标准 scope 加未停用的服务 API。</summary>
+    Task<IReadOnlyList<OpenApplicationScopeOutputDto>> GetScopesAsync(CancellationToken cancellationToken = default);
 }
 #endif

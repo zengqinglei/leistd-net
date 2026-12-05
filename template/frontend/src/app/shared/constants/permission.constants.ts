@@ -49,6 +49,8 @@ export const PERMISSIONS = {
     update: 'App.OpenApplications.Update',
     delete: 'App.OpenApplications.Delete',
     resetSecret: 'App.OpenApplications.ResetSecret',
+    /** 机器客户端与服务 API 两个页签的读写。 */
+    serviceAccess: 'App.OpenApplications.ServiceAccess',
   },
   //#endif
   // 父权限是系统设置页的入口；每个系统设置分组一条子权限，与后端 SettingGroupPermissions 一一对应

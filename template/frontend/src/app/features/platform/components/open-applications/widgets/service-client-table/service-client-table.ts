@@ -1,0 +1,212 @@
+import { NgTemplateOutlet } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+  output,
+  viewChild,
+} from '@angular/core';
+//#if (IncludeLocalization)
+import { TranslocoDirective } from '@jsverse/transloco';
+//#endif
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import {
+  lucideChevronRight,
+  lucideCircleAlert,
+  lucideEllipsis,
+  lucideInbox,
+  lucidePencil,
+  lucideRefreshCw,
+  lucideSearchX,
+  lucideTrash2,
+} from '@ng-icons/lucide';
+import { HlmBadge } from '@spartan-ng/helm/badge';
+import { HlmButton } from '@spartan-ng/helm/button';
+import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
+import { HlmEmptyImports } from '@spartan-ng/helm/empty';
+import { HlmTableImports } from '@spartan-ng/helm/table';
+import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
+import { ColumnDef } from '@tanstack/angular-table';
+
+import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import {
+  type ReadonlyListItem,
+  ReadonlyListPopover,
+} from '../../../../../../shared/components/readonly-list-popover/readonly-list-popover';
+import {
+  TableLoading,
+  TableLoadingBody,
+} from '../../../../../../shared/components/table-loading/table-loading';
+import { ColumnValue } from '../../../../../../shared/directives/column-value';
+import { TableFit } from '../../../../../../shared/directives/table-fit';
+import { TruncatedTooltip } from '../../../../../../shared/directives/truncated-tooltip';
+import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
+import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
+//#if (!IncludeLocalization)
+import { englishText } from '../../../../../../shared/utils/english-text';
+//#endif
+import {
+  ACTIONS_COLUMN_META,
+  hiddenDetailColumns,
+  tableColumnVisibility,
+  TITLE_COLUMN_META,
+  TITLE_CONTENT_CLASS,
+} from '../../../../../../shared/utils/table-column-meta';
+import {
+  injectAppTable,
+  type AppTableFeatures,
+} from '../../../../../../shared/utils/table-features';
+import {
+  smViewportSignal,
+  tableViewportSignal,
+} from '../../../../../../shared/utils/table-viewport';
+import { ServiceClientOutputDto } from '../../../../dtos/open-application.dto';
+
+/**
+ * 机器客户端表格：数据由页签全量取回、在页面上过滤，不分页不排序。编辑平铺，
+ * 重置密钥与删除在「…」分隔线之后；`<sm` 全部收进菜单。
+ */
+@Component({
+  selector: 'app-service-client-table',
+  imports: [
+    ...HlmEmptyImports,
+    NgTemplateOutlet,
+    ColumnValue,
+    ReadonlyListPopover,
+    TableFit,
+    TableLoading,
+    TableLoadingBody,
+    TruncatedTooltip,
+    AppDate,
+    AppNumber,
+    NgIcon,
+    HlmBadge,
+    HlmButton,
+    ...HlmDropdownMenuImports,
+    ...HlmTableImports,
+    ...HlmTooltipImports,
+    //#if (IncludeLocalization)
+    TranslocoDirective,
+    //#endif
+  ],
+  providers: [
+    provideIcons({
+      lucideChevronRight,
+      lucideCircleAlert,
+      lucideEllipsis,
+      lucideInbox,
+      lucidePencil,
+      lucideRefreshCw,
+      lucideSearchX,
+      lucideTrash2,
+    }),
+  ],
+  templateUrl: './service-client-table.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class ServiceClientTable {
+  protected readonly displayTimeZone = inject(AccountPreferencesService).timeZone;
+  protected readonly displayLocale = inject(AccountPreferencesService).displayLocale;
+  //#if (!IncludeLocalization)
+  protected readonly t = englishText(ENGLISH);
+  //#endif
+
+  readonly clients = input<ServiceClientOutputDto[]>([]);
+  readonly loading = input(false);
+  readonly filtered = input(false);
+  /** 加载失败的原因：有值且没有行时显示错误态与重试，与"暂无数据"区分。 */
+  readonly loadError = input<string | null>(null);
+  readonly retry = output<void>();
+  readonly edit = output<ServiceClientOutputDto>();
+  readonly resetSecret = output<ServiceClientOutputDto>();
+  readonly delete = output<ServiceClientOutputDto>();
+
+  protected readonly tableViewport = tableViewportSignal();
+  protected readonly smViewport = smViewportSignal();
+  protected readonly titleContentClass = TITLE_CONTENT_CLASS;
+  private readonly tableFit = viewChild(TableFit);
+  protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
+
+  protected readonly columns: ColumnDef<AppTableFeatures, ServiceClientOutputDto>[] = [
+    { accessorKey: 'clientId', id: 'client', enableHiding: false, meta: TITLE_COLUMN_META },
+    {
+      accessorKey: 'kind',
+      id: 'kind',
+      enableHiding: false,
+      meta: { priority: 'primary', locked: true },
+    },
+    { accessorKey: 'scopes', id: 'scopes', meta: { priority: 'secondary', detail: true } },
+    {
+      accessorKey: 'tokenExchange',
+      id: 'exchange',
+      meta: { priority: 'secondary', detail: true },
+    },
+    {
+      accessorKey: 'creationTime',
+      id: 'creationTime',
+      meta: { priority: 'tertiary', detail: true },
+    },
+    { id: 'actions', enableHiding: false, meta: ACTIONS_COLUMN_META },
+  ];
+
+  protected readonly columnLabelKeys: Readonly<Record<string, string>> = {
+    client: 'openApp.serviceClient.col.client',
+    kind: 'openApp.serviceClient.col.kind',
+    scopes: 'openApp.serviceClient.col.scopes',
+    exchange: 'openApp.serviceClient.col.exchange',
+    creationTime: 'openApp.serviceClient.col.createdAt',
+  };
+
+  readonly hasCollapsedColumns = computed(() => this.foldLevel() !== 'desktop');
+
+  protected readonly table = injectAppTable(() => ({
+    data: this.clients(),
+    columns: this.columns,
+    getRowId: (row) => row.id,
+    enableSorting: false,
+    state: {
+      columnVisibility: tableColumnVisibility(this.columns, this.foldLevel()),
+    },
+  }));
+
+  protected detailColumns() {
+    return hiddenDetailColumns(this.table);
+  }
+
+  protected scopeItems(client: ServiceClientOutputDto): ReadonlyListItem[] {
+    return client.scopes.map((scope) => ({ id: scope, label: scope }));
+  }
+}
+//#if (!IncludeLocalization)
+
+/** 不含本地化时的界面文案，与 `en.json` 同步。 */
+const ENGLISH: Record<string, string> = {
+  'common.loadFailed': "Couldn't load the list",
+  'common.retry': 'Retry',
+  'common.actions': 'Actions',
+  'common.details': 'View details',
+  'common.edit': 'Edit',
+  'common.delete': 'Delete',
+  'openApp.action.resetSecret': 'Reset secret',
+  'openApp.serviceClient.col.client': 'Client',
+  'openApp.serviceClient.col.kind': 'Kind',
+  'openApp.serviceClient.col.scopes': 'Callable APIs',
+  'openApp.serviceClient.col.exchange': 'Token exchange',
+  'openApp.serviceClient.col.createdAt': 'Created at',
+  'openApp.serviceClient.kind.internal': 'Internal service',
+  'openApp.serviceClient.kind.partner': 'External partner',
+  'openApp.serviceClient.exchangeOn': 'On ({{count}})',
+  'openApp.serviceClient.exchangeOff': 'Off',
+  'openApp.serviceClient.noScopes': 'None',
+  'openApp.serviceClient.scopesTitle': 'Callable APIs',
+  'openApp.serviceClient.scopesTrigger': 'View all callable APIs of {{name}} ({{count}})',
+  'openApp.serviceClient.filterScopes': 'Filter APIs',
+  'openApp.popover.noMatches': 'No matching entries',
+  'openApp.serviceClient.emptyTitle': 'No machine clients yet',
+  'openApp.serviceClient.emptyHint': 'Create an internal service or an external partner client',
+  'openApp.serviceClient.emptyFilteredTitle': 'No matching machine clients',
+  'openApp.serviceClient.emptyFilteredHint': 'Adjust the search or filters',
+};
+//#endif

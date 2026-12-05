@@ -2,11 +2,15 @@ import { HttpHeaders, HttpRequest } from '@angular/common/http';
 
 import {
   CreateOpenApplicationInputDto,
+  CreateServiceClientInputDto,
   OpenApplicationOutputDto,
+  OpenApplicationScopeOutputDto,
+  ServiceApiOutputDto,
+  ServiceClientOutputDto,
 } from '../../src/app/features/platform/dtos/open-application.dto';
 import { MockException } from '../core/models';
-import { OPEN_APPLICATIONS, OPEN_APPLICATION_SCOPES } from '../data/open-applications';
-import { setMockSessionUserId } from '../utils/current-user';
+import { OPEN_APPLICATIONS, SERVICE_APIS, SERVICE_CLIENTS } from '../data/open-applications';
+import { expireMockSessionAuthentication, setMockSessionUserId } from '../utils/current-user';
 import { OPEN_APPLICATION_API } from './open-application';
 
 type Handler = (req: { body?: unknown; params?: Record<string, string> }) => unknown;
@@ -58,15 +62,50 @@ describe('open application mock', () => {
     return error.error.errors.map((item: { field: string }) => item.field);
   }
 
-  it('offers the API scope and the standard OIDC scopes', () => {
-    expect(OPEN_APPLICATION_SCOPES.map((scope) => scope.name)).toEqual([
+  it('offers the standard OIDC scopes and the enabled service APIs', () => {
+    const scopes = (OPEN_APPLICATION_API['GET /api/v1/open-applications/scopes'] as Handler)(
+      {},
+    ) as OpenApplicationScopeOutputDto[];
+    expect(scopes.map((scope) => scope.name)).toEqual([
       'openid',
       'profile',
       'email',
       'roles',
       'offline_access',
       'companyname-projectname-api',
+      'orders.read',
     ]);
+  });
+
+  it('keeps machine clients and machine grants out of the application endpoints', () => {
+    const machineId = SERVICE_CLIENTS[0].id;
+    const get = OPEN_APPLICATION_API['GET /api/v1/open-applications/:id'] as Handler;
+    for (const run of [
+      () => get({ params: { id: machineId } }),
+      () => update({ params: { id: machineId }, body: valid }),
+      () => remove({ params: { id: machineId } }),
+    ]) {
+      const error = rejectionOf(run);
+      expect(error.status).toBe(403);
+      expect(error.error.code).toBe('OpenApp:ServiceClientManagedSeparately');
+    }
+
+    expect(
+      rejectionOf(() => create({ body: { ...valid, applicationType: 'service' } })).error.code,
+    ).toBe('OpenApp:ApplicationTypeUnsupported');
+    for (const permission of [
+      'gt:client_credentials',
+      'gt:urn:ietf:params:oauth:grant-type:token-exchange',
+      'aud:companyname-projectname-api',
+    ]) {
+      expect(
+        rejectionOf(() => create({ body: { ...valid, permissions: [permission] } })).error.code,
+      ).toBe('OpenApp:MachinePermissionRejected');
+    }
+    expect(
+      rejectionOf(() => create({ body: { ...valid, clientId: 'orders-service' } })).error.code,
+    ).toBe('OpenApp:ClientIdReserved');
+    expect(OPEN_APPLICATIONS).toEqual(snapshot);
   });
 
   it('stores switcher properties and rejects invalid home URLs as field errors', () => {
@@ -230,5 +269,120 @@ describe('open application mock', () => {
     expect(() => remove({ params: { id: 'missing-client' } })).not.toThrow();
 
     expect(OPEN_APPLICATIONS).toEqual(snapshot);
+  });
+});
+
+/** 机器客户端与服务 API 的 Mock：规则与后端同一口径，写操作在会话不够新时要求确认身份。 */
+describe('service client and service API mock', () => {
+  const route = (key: string) => OPEN_APPLICATION_API[key as keyof typeof OPEN_APPLICATION_API];
+  const createClient = route('POST /api/v1/open-applications/service-clients') as Handler;
+  const updateClient = route('PUT /api/v1/open-applications/service-clients/:id') as Handler;
+  const deleteClient = route('DELETE /api/v1/open-applications/service-clients/:id') as Handler;
+  const resetSecret = route(
+    'POST /api/v1/open-applications/service-clients/:id/reset-secret',
+  ) as Handler;
+  const updateApi = route('PUT /api/v1/open-applications/service-apis/:name') as Handler;
+  let clients: typeof SERVICE_CLIENTS;
+  let apis: ServiceApiOutputDto[];
+
+  const internal: CreateServiceClientInputDto = {
+    clientId: 'spec-sync',
+    kind: 'internal',
+    scopes: ['orders.read'],
+    clientCredentials: true,
+    tokenExchange: true,
+    exchangeTargets: ['orders.read'],
+  };
+
+  beforeEach(() => {
+    clients = SERVICE_CLIENTS.map((client) => ({ ...client }));
+    apis = SERVICE_APIS.map((api) => ({ ...api }));
+    setMockSessionUserId('user_admin');
+  });
+
+  afterEach(() => {
+    SERVICE_CLIENTS.splice(0, SERVICE_CLIENTS.length, ...clients);
+    SERVICE_APIS.splice(0, SERVICE_APIS.length, ...apis);
+    setMockSessionUserId(null);
+  });
+
+  it('returns the secret only once and derives the owned APIs', () => {
+    const created = createClient({ body: internal }) as ServiceClientOutputDto;
+    expect(created.clientSecret).toContain('mock-secret-');
+
+    const list = (route('GET /api/v1/open-applications/service-clients') as Handler)(
+      {},
+    ) as ServiceClientOutputDto[];
+    expect(list.find((client) => client.id === created.id)?.clientSecret).toBeUndefined();
+    const owner = list.find((client) => client.id === clients[0].id);
+    expect(owner?.ownedApis).toEqual(['orders.read', 'legacy.reports']);
+  });
+
+  it('limits partners to external APIs without token exchange or the -service suffix', () => {
+    const partner = { ...internal, kind: 'partner' as const, tokenExchange: false };
+    const internalOnly = SERVICE_APIS.find((api) => api.builtIn)!.name;
+    expect(
+      rejectionOf(() => createClient({ body: { ...partner, scopes: [internalOnly] } })).error.code,
+    ).toBe('ServiceClient:PartnerScopeNotExternal');
+    expect(
+      rejectionOf(() => createClient({ body: { ...partner, tokenExchange: true } })).error.code,
+    ).toBe('ServiceClient:PartnerExchangeNotAllowed');
+    expect(
+      rejectionOf(() => createClient({ body: { ...partner, clientId: 'acme-service' } })).error
+        .code,
+    ).toBe('ServiceClient:ClientIdReserved');
+    expect(SERVICE_CLIENTS).toEqual(clients);
+  });
+
+  it('keeps an already granted disabled API but rejects granting it anew', () => {
+    const owner = SERVICE_CLIENTS[0];
+    const kept = updateClient({
+      params: { id: owner.id },
+      body: { ...owner, displayName: 'Renamed' },
+    }) as ServiceClientOutputDto;
+    expect(kept.scopes).toContain('legacy.reports');
+    expect(kept.exchangeTargets).toEqual(['legacy.reports']);
+
+    const partner = SERVICE_CLIENTS[1];
+    expect(
+      rejectionOf(() =>
+        updateClient({
+          params: { id: partner.id },
+          body: { ...partner, scopes: [...partner.scopes, 'legacy.reports'] },
+        }),
+      ).error.code,
+    ).toBe('ServiceApi:Disabled');
+  });
+
+  it('refuses to delete a client that still owns service APIs', () => {
+    const error = rejectionOf(() => deleteClient({ params: { id: SERVICE_CLIENTS[0].id } }));
+    expect(error.status).toBe(409);
+    expect(error.error.code).toBe('ServiceClient:OwnsServiceApi');
+  });
+
+  it('refuses to close an API to external partners while a partner still holds it', () => {
+    const orders = SERVICE_APIS.find((api) => api.name === 'orders.read')!;
+    expect(
+      rejectionOf(() =>
+        updateApi({ params: { name: orders.name }, body: { ...orders, external: false } }),
+      ).error.code,
+    ).toBe('ServiceApi:GrantedToPartner');
+    const builtIn = SERVICE_APIS.find((api) => api.builtIn)!;
+    expect(
+      rejectionOf(() => updateApi({ params: { name: builtIn.name }, body: builtIn })).error.code,
+    ).toBe('ServiceApi:BuiltInReadOnly');
+  });
+
+  it('asks a stale session to confirm before writing', () => {
+    expireMockSessionAuthentication();
+    const id = SERVICE_CLIENTS[1].id;
+
+    expect(rejectionOf(() => resetSecret({ params: { id }, body: {} })).error.code).toBe(
+      'Auth:ReauthenticationRequired',
+    );
+    expect(rejectionOf(() => deleteClient({ params: { id }, body: {} })).error.code).toBe(
+      'Auth:ReauthenticationRequired',
+    );
+    expect(SERVICE_CLIENTS).toEqual(clients);
   });
 });

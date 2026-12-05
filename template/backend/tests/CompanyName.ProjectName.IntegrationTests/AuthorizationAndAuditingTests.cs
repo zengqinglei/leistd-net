@@ -905,9 +905,9 @@ public sealed class AuthorizationAndAuditingTests(ProjectWebApplicationFactory f
         {
             ClientId = clientId,
             DisplayName = "Audited client",
-            ApplicationType = "service",
+            ApplicationType = "web",
             ClientType = "confidential",
-            Permissions = new[] { "ept:token", "gt:client_credentials" },
+            Permissions = new[] { "ept:token", "gt:authorization_code" },
             SessionBound = false
         };
 

@@ -45,12 +45,8 @@ class HostComponent {
   readonly scopesLoading = signal(false);
   readonly scopesError = signal<string | null>(null);
   readonly scopes = signal<OpenApplicationScopeOutputDto[]>([
-    {
-      name: 'identity-api',
-      displayName: 'Identity API',
-      audience: 'identity-api',
-      machineOnly: false,
-    },
+    { name: 'openid', displayName: 'OpenID' },
+    { name: 'identity-api', displayName: 'Identity API' },
   ]);
   readonly application = signal<OpenApplicationOutputDto | null>(null);
   readonly saved: (CreateOpenApplicationInputDto | UpdateOpenApplicationInputDto)[] = [];
@@ -237,17 +233,13 @@ describe('OpenApplicationEditDialog', () => {
     ]);
   });
 
-  it('does not bind desktop or machine clients from their templates', async () => {
+  it('does not bind desktop clients from their template', async () => {
     dialog().applyTemplate('desktop');
     await fixture.whenStable();
-    dialog().save();
-    dialog().applyTemplate('service');
-    await typeClientId('machine');
     dialog().save();
 
     expect(fixture.componentInstance.saved).toEqual([
       expect.objectContaining({ applicationType: 'native', sessionBound: false }),
-      expect.objectContaining({ applicationType: 'service', sessionBound: false }),
     ]);
   });
 
@@ -266,52 +258,56 @@ describe('OpenApplicationEditDialog', () => {
     return option!;
   }
 
-  it('grants the Identity service scope when creating a client from the service template', async () => {
+  // 机器客户端在单独的页签维护：交互应用的模板、类型与授权里都没有机器选项
+  it('offers no machine template, type or grant', async () => {
     const template = document.getElementById('application-template')!;
     await userEvent.click(template);
     await expect.poll(() => template.getAttribute('aria-expanded')).toBe('true');
     const templates = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'));
-    const service = templates.find((option) => /service/i.test(option.textContent ?? ''));
-    expect(service).toBeDefined();
-    await userEvent.click(service!);
-    await typeClientId('orders-machine');
+    expect(templates).toHaveLength(2);
+    await userEvent.click(templates[0]);
+    await expect.poll(() => template.getAttribute('aria-expanded')).toBe('false');
+    await fixture.whenStable();
+    expect(
+      dialog()
+        .applicationTypeOptions()
+        .map((option) => option.value),
+    ).toEqual(['web', 'native']);
 
     await openPermissionOptions();
-    expect(permissionOption('gt:client_credentials').getAttribute('aria-disabled')).toBe('true');
-    await userEvent.click(permissionOption('scp:identity-api'));
-    await dialog().save();
-
-    expect(fixture.componentInstance.saved).toEqual([
-      expect.objectContaining({
-        clientId: 'orders-machine',
-        applicationType: 'service',
-        clientType: 'confidential',
-        permissions: ['ept:token', 'gt:client_credentials', 'scp:identity-api'],
-      }),
-    ]);
+    const values = Array.from(
+      document.querySelectorAll('[role="option"] .text-muted-foreground'),
+    ).map((item) => item.textContent?.trim() ?? '');
+    expect(values).toContain('scp:identity-api');
+    expect(
+      values.filter(
+        (value) =>
+          value === 'gt:client_credentials' ||
+          value.includes('token-exchange') ||
+          value.startsWith('aud:'),
+      ),
+    ).toEqual([]);
   });
 
-  it('lets an administrator remove a retired scope from a registered service client', async () => {
-    await edit({
-      ...registered(false),
-      applicationType: 'service',
-      permissions: [
-        'ept:token',
-        'gt:client_credentials',
-        'scp:tenant-routing.read',
-        'scp:identity-api',
-      ],
-    });
+  // 已停用或已移除的服务 API 不在可选目录里，但已授予的仍显示为选中，保存时原样带回
+  it('keeps a granted scope that is no longer offered and lets an administrator remove it', async () => {
+    const granted = [...registered(true).permissions, 'scp:legacy.reports', 'scp:identity-api'];
+    await edit({ ...registered(true), permissions: granted });
+    await dialog().save();
+    expect(fixture.componentInstance.saved.at(-1)).toEqual(
+      expect.objectContaining({ permissions: granted }),
+    );
 
     await openPermissionOptions();
-    await userEvent.click(permissionOption('scp:tenant-routing.read'));
+    expect(permissionOption('scp:legacy.reports').getAttribute('aria-selected')).toBe('true');
+    await userEvent.click(permissionOption('scp:legacy.reports'));
     await dialog().save();
 
-    expect(fixture.componentInstance.saved).toEqual([
+    expect(fixture.componentInstance.saved.at(-1)).toEqual(
       expect.objectContaining({
-        permissions: ['ept:token', 'gt:client_credentials', 'scp:identity-api'],
+        permissions: granted.filter((permission) => permission !== 'scp:legacy.reports'),
       }),
-    ]);
+    );
   });
 
   for (const triggerId of ['application-type', 'application-client-type']) {

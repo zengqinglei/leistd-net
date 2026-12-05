@@ -21,7 +21,8 @@ public sealed class OAuthResourceOptionsValidator : IValidateOptions<OAuthResour
         if (options.ApiResources.GroupBy(api => api.Name, StringComparer.Ordinal).Any(group => group.Count() > 1) ||
             options.ApiResources.Any(api => api.Name == options.Resource))
             failures.Add("OAuth:ApiResources names must be distinct from each other and OAuth:Resource.");
-        if (OAuthScopes.All(options).GroupBy(scope => scope.Name, StringComparer.Ordinal).FirstOrDefault(group => group.Count() > 1) is { } conflict)
+        if (OAuthScopes.Fixed(options).Select(scope => scope.Name).Concat(options.ApiResources.Select(api => api.ScopeName))
+                .GroupBy(name => name, StringComparer.Ordinal).FirstOrDefault(group => group.Count() > 1) is { } conflict)
             failures.Add($"OAuth:ApiResources scope '{conflict.Key}' conflicts with another scope.");
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }

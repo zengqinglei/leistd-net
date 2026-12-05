@@ -99,6 +99,7 @@ public class PermissionDefinitionProvider : IPermissionDefinitionProvider
         openApplicationsPermission.AddChild(PermissionConstant.OpenApplications.Update, displayName: EditText);
         openApplicationsPermission.AddChild(PermissionConstant.OpenApplications.Delete, displayName: DeleteText);
         openApplicationsPermission.AddChild(PermissionConstant.OpenApplications.ResetSecret, displayName: "Reset client secret");
+        openApplicationsPermission.AddChild(PermissionConstant.OpenApplications.ServiceAccess, displayName: "Machine clients and service APIs");
 
 #endif
 #if (IncludeDistributedEvents)

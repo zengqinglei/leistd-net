@@ -128,13 +128,13 @@ describe('mockInterceptor', () => {
     const input: CreateOpenApplicationInputDto = {
       clientId,
       displayName: 'Spec confidential client',
-      applicationType: 'service',
+      applicationType: 'web',
       clientType: 'confidential',
-      redirectUris: [],
+      redirectUris: ['https://app.example.test/callback'],
       postLogoutRedirectUris: [],
-      permissions: ['ept:token', 'gt:client_credentials'],
+      permissions: ['ept:token', 'gt:authorization_code'],
       requirements: [],
-      sessionBound: false,
+      sessionBound: true,
     };
     const http = TestBed.inject(HttpClient);
 
@@ -148,7 +148,7 @@ describe('mockInterceptor', () => {
       http.get<OpenApplicationOutputDto>(`/api/v1/open-applications/${clientId}`),
     );
     expect(stored.clientSecret).toBeUndefined();
-    expect(stored.sessionBound).toBe(false);
+    expect(stored.sessionBound).toBe(true);
   });
 
   it('rejects open applications without an explicit session binding choice', async () => {

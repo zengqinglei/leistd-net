@@ -1,0 +1,170 @@
+import { NgTemplateOutlet } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  input,
+  output,
+  viewChild,
+} from '@angular/core';
+//#if (IncludeLocalization)
+import { TranslocoDirective } from '@jsverse/transloco';
+//#endif
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import {
+  lucideChevronRight,
+  lucideCircleAlert,
+  lucideEllipsis,
+  lucideInbox,
+  lucidePencil,
+} from '@ng-icons/lucide';
+import { HlmBadge } from '@spartan-ng/helm/badge';
+import { HlmButton } from '@spartan-ng/helm/button';
+import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
+import { HlmEmptyImports } from '@spartan-ng/helm/empty';
+import { HlmTableImports } from '@spartan-ng/helm/table';
+import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
+import { ColumnDef } from '@tanstack/angular-table';
+
+import {
+  TableLoading,
+  TableLoadingBody,
+} from '../../../../../../shared/components/table-loading/table-loading';
+import { ColumnValue } from '../../../../../../shared/directives/column-value';
+import { TableFit } from '../../../../../../shared/directives/table-fit';
+//#if (!IncludeLocalization)
+import { englishText } from '../../../../../../shared/utils/english-text';
+//#endif
+import {
+  ACTIONS_COLUMN_META,
+  hiddenDetailColumns,
+  tableColumnVisibility,
+  TITLE_COLUMN_META,
+  TITLE_CONTENT_CLASS,
+} from '../../../../../../shared/utils/table-column-meta';
+import {
+  injectAppTable,
+  type AppTableFeatures,
+} from '../../../../../../shared/utils/table-features';
+import {
+  smViewportSignal,
+  tableViewportSignal,
+} from '../../../../../../shared/utils/table-viewport';
+import { ServiceApiOutputDto } from '../../../../dtos/open-application.dto';
+
+/** 服务 API 表格：全量展示；只有编辑，没有删除（停用在编辑里），内置 API 只读、不给操作。 */
+@Component({
+  selector: 'app-service-api-table',
+  imports: [
+    ...HlmEmptyImports,
+    NgTemplateOutlet,
+    ColumnValue,
+    TableFit,
+    TableLoading,
+    TableLoadingBody,
+    NgIcon,
+    HlmBadge,
+    HlmButton,
+    ...HlmDropdownMenuImports,
+    ...HlmTableImports,
+    ...HlmTooltipImports,
+    //#if (IncludeLocalization)
+    TranslocoDirective,
+    //#endif
+  ],
+  providers: [
+    provideIcons({
+      lucideChevronRight,
+      lucideCircleAlert,
+      lucideEllipsis,
+      lucideInbox,
+      lucidePencil,
+    }),
+  ],
+  templateUrl: './service-api-table.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class ServiceApiTable {
+  //#if (!IncludeLocalization)
+  protected readonly t = englishText(ENGLISH);
+  //#endif
+  readonly apis = input<ServiceApiOutputDto[]>([]);
+  readonly loading = input(false);
+  readonly loadError = input<string | null>(null);
+  readonly retry = output<void>();
+  readonly edit = output<ServiceApiOutputDto>();
+
+  protected readonly tableViewport = tableViewportSignal();
+  protected readonly smViewport = smViewportSignal();
+  protected readonly titleContentClass = TITLE_CONTENT_CLASS;
+  private readonly tableFit = viewChild(TableFit);
+  protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
+
+  protected readonly columns: ColumnDef<AppTableFeatures, ServiceApiOutputDto>[] = [
+    { accessorKey: 'name', id: 'name', enableHiding: false, meta: TITLE_COLUMN_META },
+    { accessorKey: 'audience', id: 'audience', meta: { priority: 'secondary', detail: true } },
+    { accessorKey: 'ownerClientId', id: 'owner', meta: { priority: 'secondary', detail: true } },
+    { accessorKey: 'external', id: 'external', meta: { priority: 'tertiary', detail: true } },
+    {
+      accessorKey: 'exchangeTarget',
+      id: 'exchangeTarget',
+      meta: { priority: 'tertiary', detail: true },
+    },
+    {
+      accessorKey: 'disabled',
+      id: 'status',
+      enableHiding: false,
+      meta: { priority: 'primary', locked: true },
+    },
+    { id: 'actions', enableHiding: false, meta: ACTIONS_COLUMN_META },
+  ];
+
+  protected readonly columnLabelKeys: Readonly<Record<string, string>> = {
+    name: 'openApp.serviceApi.col.name',
+    audience: 'openApp.serviceApi.col.audience',
+    owner: 'openApp.serviceApi.col.owner',
+    external: 'openApp.serviceApi.col.external',
+    exchangeTarget: 'openApp.serviceApi.col.exchangeTarget',
+    status: 'openApp.serviceApi.col.status',
+  };
+
+  readonly hasCollapsedColumns = computed(() => this.foldLevel() !== 'desktop');
+
+  protected readonly table = injectAppTable(() => ({
+    data: this.apis(),
+    columns: this.columns,
+    getRowId: (row) => row.name,
+    enableSorting: false,
+    state: {
+      columnVisibility: tableColumnVisibility(this.columns, this.foldLevel()),
+    },
+  }));
+
+  protected detailColumns() {
+    return hiddenDetailColumns(this.table);
+  }
+}
+//#if (!IncludeLocalization)
+
+/** 不含本地化时的界面文案，与 `en.json` 同步。 */
+const ENGLISH: Record<string, string> = {
+  'common.loadFailed': "Couldn't load the list",
+  'common.retry': 'Retry',
+  'common.actions': 'Actions',
+  'common.details': 'View details',
+  'common.edit': 'Edit',
+  'openApp.serviceApi.builtIn': 'Built-in',
+  'openApp.serviceApi.col.name': 'API',
+  'openApp.serviceApi.col.audience': 'Audience',
+  'openApp.serviceApi.col.owner': 'Owner client',
+  'openApp.serviceApi.col.external': 'External',
+  'openApp.serviceApi.col.exchangeTarget': 'Exchange target',
+  'openApp.serviceApi.col.status': 'Status',
+  'openApp.serviceApi.yes': 'Yes',
+  'openApp.serviceApi.no': 'No',
+  'openApp.serviceApi.status.enabled': 'Enabled',
+  'openApp.serviceApi.status.disabled': 'Disabled',
+  'openApp.serviceApi.emptyTitle': 'No service APIs yet',
+  'openApp.serviceApi.emptyHint': 'Register the APIs that machine clients may call',
+};
+//#endif

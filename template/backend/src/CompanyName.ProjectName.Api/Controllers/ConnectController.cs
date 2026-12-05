@@ -11,7 +11,6 @@ using CompanyName.ProjectName.Api.Auth.Sessions;
 using CompanyName.ProjectName.Api.Options;
 using CompanyName.ProjectName.Application.Auth.OAuth;
 using CompanyName.ProjectName.Application.OpenApplications;
-using CompanyName.ProjectName.Application.Auth.Options;
 using Leistd.Security.AspNetCore.StepUp;
 using Leistd.Security.Claims;
 using Microsoft.AspNetCore;
@@ -42,7 +41,7 @@ public sealed class ConnectController(
     IUserSessionAppService sessionAppService,
     IUserSessionValidator sessionValidator,
     ICurrentSessionState sessionState,
-    IOptions<OAuthResourceOptions> oauthOptions,
+    ServiceApiCatalog serviceApis,
     IOptions<OAuthServerOptions> serverOptions,
     IOptions<ClaimTypeOptions> claimTypes,
     IOptions<StepUpOptions> stepUpOptions,
@@ -66,6 +65,10 @@ public sealed class ConnectController(
             ?? throw new InvalidOperationException(
                 "The OpenID Connect authorization request is unavailable. "
                 + "This means the OpenIddict server middleware is not wired for this endpoint.");
+
+        // 停用的服务 API 不再新授：在入口查一次，不让用户登录完才被拒
+        if (await serviceApis.AnyDisabledAsync(request.GetScopes(), cancellationToken))
+            return ProtocolError(Errors.InvalidScope);
 
         var result = await HttpContext.AuthenticateAsync(AuthenticationSchemeNames.SessionCookie);
         // 端点匿名可达（未登录的人要能开始认证），受限会话的拦截因此不能交给中间件，在这里按这个 Cookie 主体判定
@@ -265,6 +268,9 @@ public sealed class ConnectController(
             var scopes = request.GetScopes().Any()
                 ? request.GetScopes()
                 : result.Principal.GetScopes();
+            // 停用的服务 API 不再签发：换码查票据里的 scope；刷新带了 scope（票据的子集）时只查请求的，缩减到仍启用的 API 即可继续
+            if (await serviceApis.AnyDisabledAsync(scopes, cancellationToken))
+                return ProtocolError(Errors.InvalidGrant);
             // 用户与租户都取自授权码/刷新令牌的主体：本请求没有用户身份，解析链只能得出宿主
             var principal = await principalFactory.CreateFromTokenAsync(result.Principal, scopes, cancellationToken,
                 recordSessionActivity: request.IsRefreshTokenGrantType());
@@ -291,7 +297,8 @@ public sealed class ConnectController(
                 if (subject.HasClaim(claim => claim.Type is "act" or "home_sub") ||
                     claimTypes.Value.ReadTenant(subject).TenantId is not null ||
                     !request.GetAudiences().ToHashSet(StringComparer.Ordinal).SetEquals(subject.GetAudiences()) ||
-                    !request.GetScopes().ToHashSet(StringComparer.Ordinal).IsSubsetOf(subject.GetScopes()))
+                    !request.GetScopes().ToHashSet(StringComparer.Ordinal).IsSubsetOf(subject.GetScopes()) ||
+                    await serviceApis.AnyAudienceDisabledAsync(subject.GetAudiences(), cancellationToken))
                     return ProtocolError(Errors.InvalidTarget);
                 var tenant = await HttpContext.RequestServices.GetRequiredService<Leistd.MultiTenancy.Stores.ITenantStore>()
                     .FindByNameAsync(HttpContext.RequestServices.GetRequiredService<Leistd.MultiTenancy.Stores.ITenantNormalizer>()
@@ -314,11 +321,12 @@ public sealed class ConnectController(
                 return ProtocolError(Errors.UnauthorizedClient);
             if (subject is null || subject.HasClaim(claim => claim.Type == "act") || subject.GetExpirationDate() is not { } expiry)
                 return ProtocolError(Errors.InvalidGrant);
+            // 目标按服务 API 目录判定：可作交换目标、未停用，且受众与请求一致。
+            // 未登记或未授予的受众已由客户端 aud: 权限检查拒绝（invalid_request）
             if (request.GetAudiences().Length != 1 ||
                 request.GetScopes().Length != 1 ||
-                !OAuthScopes.ResourcesOf(oauthOptions.Value, request.GetScopes()).SequenceEqual(request.GetAudiences()) ||
-                !OAuthScopes.All(oauthOptions.Value).Any(scope => !scope.MachineOnly &&
-                    scope.Name == request.GetScopes()[0] && scope.Resources.Count == 1))
+                await serviceApis.FindAsync(request.GetScopes()[0], cancellationToken) is not { ExchangeTarget: true, Disabled: false } target ||
+                target.Audience != request.GetAudiences()[0])
                 return ProtocolError(Errors.InvalidTarget);
             var principal = await principalFactory.CreateFromTokenAsync(subject, request.GetScopes(), cancellationToken);
             if (principal is null) return ProtocolError(Errors.InvalidGrant);
@@ -349,9 +357,12 @@ public sealed class ConnectController(
             SubjectClaims.Set(identity, claimTypes.Value, ClientSubject.Format(request.ClientId!));
             identity.AddClaim(new Claim(Claims.Name, request.ClientId!));
 
+            if (await serviceApis.AnyDisabledAsync(request.GetScopes(), cancellationToken))
+                return ProtocolError(Errors.InvalidScope);
+
             var principal = new ClaimsPrincipal(identity);
             principal.SetScopes(request.GetScopes());
-            principal.SetResources(OAuthScopes.ResourcesOf(oauthOptions.Value, principal.GetScopes()));
+            principal.SetResources(await serviceApis.ResourcesOfAsync(principal.GetScopes(), cancellationToken));
             principal.SetAccessTokenLifetime(serverOptions.Value.ClientCredentialsAccessTokenLifetime);
 
             return SignIn(principal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);

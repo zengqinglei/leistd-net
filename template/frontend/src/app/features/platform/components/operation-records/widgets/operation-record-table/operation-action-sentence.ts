@@ -44,6 +44,12 @@ const ACTION_SENTENCES: Record<string, (target: string) => string> = {
   'open-application.updated': (t) => `Updated open application ${t}`,
   'open-application.deleted': (t) => `Deleted open application ${t}`,
   'open-application.secret-reset': (t) => `Reset the secret of open application ${t}`,
+  'service-client.created': (t) => `Created machine client ${t}`,
+  'service-client.updated': (t) => `Updated machine client ${t}`,
+  'service-client.deleted': (t) => `Deleted machine client ${t}`,
+  'service-client.secret-reset': (t) => `Reset the secret of machine client ${t}`,
+  'service-api.created': (t) => `Created service API ${t}`,
+  'service-api.updated': (t) => `Updated service API ${t}`,
   //#endif
   //#if (RemoteTokenAuth)
   'resource.admin-granted': (t) => `Added ${t} to the administrator role`,
@@ -133,6 +139,8 @@ const ACTION_SENTENCES_NO_TARGET: Record<string, string> = {
   'role.created': 'Created a role',
   //#if (OpenIddictServer)
   'open-application.created': 'Created an open application',
+  'service-client.created': 'Created a machine client',
+  'service-api.created': 'Created a service API',
   //#endif
   //#if (LocalIdentity && Email)
   'setting.test-email-sent': 'Sent a test email',

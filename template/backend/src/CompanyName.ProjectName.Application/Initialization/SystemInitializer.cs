@@ -242,50 +242,86 @@ public class SystemInitializer(
     }
 
 #if (OpenIddictServer)
-    // scope 表按目录对齐：目录是唯一来源（见 OAuthScopes），配置里增删下游 API 或改了资源标识，重启后即生效。
-    // 不在目录里的 scope 一并删除：留着的话，曾被授予它的客户端仍能申请到一个没有对应受众的 scope
+    // 服务 API 登记在 scope 表里，以库为准（开放应用页维护）。启动时只做三件事：
+    // 固定定义（标准 scope 与内置 API）对齐到代码值；旧版本按配置镜像出的行补齐目录属性；
+    // 配置里库中还没有的项做初始登记。不删任何行：删掉配置项不影响已登记的 API。
     private async Task InitializeOpenIddictAsync(CancellationToken cancellationToken)
     {
-        var catalog = OAuthScopes.All(oauthOptions.Value);
-        foreach (var scope in catalog)
+        var options = oauthOptions.Value;
+        foreach (var scope in OAuthScopes.Fixed(options))
         {
-            await EnsureScopeAsync(scope, cancellationToken);
+            await EnsureFixedScopeAsync(scope, scope.Name == options.Resource, cancellationToken);
         }
 
-        var names = catalog.Select(scope => scope.Name).ToHashSet(StringComparer.Ordinal);
-        var stale = new List<object>();
-        await foreach (var scope in scopeManager.ListAsync(count: null, offset: null, cancellationToken))
+        for (var index = 0; index < options.ApiResources.Length; index++)
         {
-            if (!names.Contains(await scopeManager.GetNameAsync(scope, cancellationToken) ?? string.Empty))
-            {
-                stale.Add(scope);
-            }
-        }
-
-        foreach (var scope in stale)
-        {
-            await scopeManager.DeleteAsync(scope, cancellationToken);
+            await RegisterApiResourceAsync(options.ApiResources[index], index, cancellationToken);
         }
     }
 
-    private async Task EnsureScopeAsync(OAuthScope scope, CancellationToken cancellationToken)
+    private async Task EnsureFixedScopeAsync(OAuthScope scope, bool builtInApi, CancellationToken cancellationToken)
     {
-        var descriptor = new OpenIddictScopeDescriptor { Name = scope.Name, DisplayName = scope.DisplayName };
-        descriptor.Resources.UnionWith(scope.Resources);
-
         var existing = await scopeManager.FindByNameAsync(scope.Name, cancellationToken);
-        if (existing == null)
+        var descriptor = new OpenIddictScopeDescriptor();
+        if (existing != null)
         {
-            await scopeManager.CreateAsync(descriptor, cancellationToken);
+            await scopeManager.PopulateAsync(descriptor, existing, cancellationToken);
+        }
+
+        var expected = builtInApi
+            ? new ServiceApi(scope.Name, scope.Name, scope.DisplayName, scope.Name, ExchangeTarget: true, External: false, Disabled: false, BuiltIn: true)
+            : null;
+        if (existing != null && descriptor.DisplayName == scope.DisplayName && descriptor.Resources.SetEquals(scope.Resources) &&
+            ServiceApiCatalog.Read(descriptor, scope.Name) == expected)
+        {
             return;
         }
 
-        var current = new OpenIddictScopeDescriptor();
-        await scopeManager.PopulateAsync(current, existing, cancellationToken);
-        if (current.DisplayName != descriptor.DisplayName || !current.Resources.SetEquals(descriptor.Resources))
+        descriptor.Name = scope.Name;
+        descriptor.DisplayName = scope.DisplayName;
+        descriptor.Resources.Clear();
+        descriptor.Resources.UnionWith(scope.Resources);
+        if (builtInApi)
         {
-            await scopeManager.UpdateAsync(existing, descriptor, cancellationToken);
+            ServiceApiCatalog.Write(descriptor, scope.Name, exchangeTarget: true, external: false, disabled: false);
         }
+
+        if (existing == null)
+            await scopeManager.CreateAsync(descriptor, cancellationToken);
+        else
+            await scopeManager.UpdateAsync(existing, descriptor, cancellationToken);
+    }
+
+    private async Task RegisterApiResourceAsync(OAuthApiResource api, int index, CancellationToken cancellationToken)
+    {
+        var existing = await scopeManager.FindByNameAsync(api.ScopeName, cancellationToken);
+        if (existing != null)
+        {
+            var current = new OpenIddictScopeDescriptor();
+            await scopeManager.PopulateAsync(current, existing, cancellationToken);
+            // 已有目录属性的行不动：界面上的修改以库为准
+            if (current.Properties.ContainsKey(ServiceApiCatalog.OwnerClientIdProperty))
+                return;
+
+            ServiceApiCatalog.Write(current, api.Owner, exchangeTarget: true, external: false, disabled: false);
+            await scopeManager.UpdateAsync(existing, current, cancellationToken);
+            logger.LogInformation("Upgraded legacy service API scope {Scope}", api.ScopeName);
+            return;
+        }
+
+        // 部署配置与库里的数据冲突属于配置错误：报出配置键，启动失败
+        await foreach (var other in scopeManager.FindByResourceAsync(api.Name, cancellationToken))
+        {
+            throw new InvalidOperationException(
+                $"OAuth:ApiResources:{index}:Name '{api.Name}' is already the audience of service API " +
+                $"'{await scopeManager.GetNameAsync(other, cancellationToken)}'.");
+        }
+
+        var descriptor = new OpenIddictScopeDescriptor { Name = api.ScopeName, DisplayName = api.ScopeName };
+        descriptor.Resources.Add(api.Name);
+        ServiceApiCatalog.Write(descriptor, api.Owner, exchangeTarget: true, external: false, disabled: false);
+        await scopeManager.CreateAsync(descriptor, cancellationToken);
+        logger.LogInformation("Registered service API {Scope} from OAuth:ApiResources", api.ScopeName);
     }
 #endif
 }

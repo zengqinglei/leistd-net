@@ -15,7 +15,7 @@ builder.Services.AddBillingClient().AddTokenExchange();
 机器调用只代表客户端，范围绑定在 Leistd:ServiceClients:{Name}:Scope。用户调用从 Resource 请求读取已验证的 Bearer；带浏览器会话时也可读取服务端保存的访问令牌并交换，不能通过设置 ICurrentUser、ICurrentTenant 或请求头制造用户凭据。Identity/Standalone 的 Cookie 和后台用户上下文不提供交换证明；用户委托需要已验证的用户访问令牌。
 
 用户委托默认用服务级 scope，表示允许代表用户访问该服务；被调服务仍校验用户本地权限（见[被其他服务调用](#被其他服务调用)），需要更窄的应用委托能力时，显式设计对应的签发与校验契约。
-内部服务间的机器调用同样默认用服务级 scope，不为内部通讯逐项细分能力。确有需要（开放给第三方应用、权限边界明显不同）时才按能力细分（如 invoices.read），也不按单个端点机械拆分；细分的 scope 以 MachineOnly 项登记在签发方的 OAuthScopes.cs，不经配置追加。机器令牌没有用户权限兜底，scope 是主要的能力授权边界，接收端按“机器主体 + scope”判定，资源与租户校验仍须保留。
+内部服务间的机器调用同样默认用服务级 scope，不为内部通讯逐项细分能力。确有需要（开放给第三方应用、权限边界明显不同）时才按能力细分（如 invoices.read），也不按单个端点机械拆分；细分的 scope 在签发方「开放应用 → 服务 API」登记为独立的服务 API。机器令牌没有用户权限兜底，scope 是主要的能力授权边界，接收端按“机器主体 + scope”判定，资源与租户校验仍须保留。
 
 远端失败以 RemoteServiceException 携带业务码、traceId 和错误字段；取令牌的签发方答复也用它保留真实状态与 OAuth 错误，传输失败归 Unavailable/Timeout。ServiceClientException 按失败来源映射：配置或未分类故障 500，远端拒绝、响应无效或提前中断 502，连接失败 503、超时 504；不从远端状态推断本地状态，URL 与响应片段只留服务端诊断，已知契约可由宿主覆盖。可预期业务失败由本服务明确翻译。
 
@@ -52,9 +52,9 @@ public sealed class InternalOrderController : ControllerBase
 
 ## Identity 与资源服务对接
 
-Identity 的 OAuth:ApiResources 登记由它签发令牌的下游资源对象，例如 { "Name": "orders-api", "OwnerClientId": "orders-worker" }；每项在签发方登记一个服务级 scope，Scope 与 OwnerClientId 可单独配置，不配时取资源名。“默认同名”只是签发方登记的行为，调用方的 TokenExchange:Scope 不会据此推断，仍须显式填写（见下方配置说明）。同一资源仅一个归属，客户端可拥有多个资源。Resource 的 Authentication:Audience 使用资源 Name，Authentication:Issuer 与 Identity 的 OAuth:Issuer 精确一致，含路径与尾斜杠。
+下游资源在 Identity「开放应用 → 服务 API」页签登记为服务 API：名称（scope）、受众、所属客户端，以及可作交换目标、对外开放、停用；改动立即生效，只能停用不能删除。部署配置 OAuth:ApiResources（例如 { "Name": "orders-api", "OwnerClientId": "orders-worker" }，Scope 与 OwnerClientId 不配时取资源名）只做初始登记，库里已有的以界面为准。调用方的 TokenExchange:Scope 不会据此推断，仍须显式填写（见下方配置说明）。同一受众仅一个服务 API，客户端可拥有多个。Resource 的 Authentication:Audience 使用资源 Name，Authentication:Issuer 与 Identity 的 OAuth:Issuer 精确一致，含路径与尾斜杠。
 <!--#if (OpenIddictServer)-->
-Identity 自身 API 的标识是 OAuth:Resource，同名登记为 scope，本服务只接受受众是它的令牌。访问令牌的受众由授予的 scope 推出，能签发哪些 scope 只由 `backend/src/CompanyName.ProjectName.Application/Auth/OAuth/OAuthScopes.cs` 定义（服务端登记、scope 表、开放应用的权限校验都读它）。
+Identity 自身 API 的标识是 OAuth:Resource，同名登记为只读的内置服务 API，本服务只接受受众是它的令牌。访问令牌的受众由授予的 scope 推出：标准 scope 与内置 API 固定在 `backend/src/CompanyName.ProjectName.Application/Auth/OAuth/OAuthScopes.cs`，其余服务 API 存在 OpenIddict scope 表，签发、交换归属与开放应用校验都经 `ServiceApiCatalog` 读库。
 <!--#endif-->
 
 开放应用仅使用 implicit consent，不提供同意类型输入和同意页。按调用场景登记权限：
@@ -63,11 +63,11 @@ Identity 自身 API 的标识是 OAuth:Resource，同名登记为 scope，本服
 - 为带浏览器会话的资源服务登记依赖方：web/confidential、开启会话绑定、authorization code、refresh token、退出端点（ept:end_session）、PKCE；只授予 openid/profile/email/roles/offline_access 与自己的 API scope，登记本服务对外源下完整的 /api/v1/auth/signin、/api/v1/auth/signout 回调，不申请下游 scope。第三方 public client 仍可单独登记。会话绑定客户端只在用户请求中刷新，后台离线刷新使用未绑定的客户端。
 - 要出现在系统切换中，浏览器应用还须登记绝对 HTTPS 首页地址并勾选「显示在系统切换中」（开发环境允许 HTTP 回环地址）。两项分别存入 OpenIddict `Properties` 的 `home_uri`、`show_in_switcher`，名称沿用 `DisplayNames` 的当前语言值。首页地址仅补空的建议回调，登记后的回调仍显式保存。Identity 的 `GET /api/v1/systems` 对本人会话开放，资源服务回源读同一份目录用机器入口 `GET /api/v1/internal/systems`（Identity 服务级 scope）；Identity 自身按 `OAuth:Issuer` 排第一。
 <!--#endif-->
-- 调用方为 service/confidential，client ID 是来源资源的 OwnerClientId（默认资源名，例如 orders-api），启用 Token Exchange grant、ept:token、aud:billing-api、scp:billing-api。subject 令牌必须面向 orders-api，但无需带 billing-api scope；目标权限取调用方应用的登记值。只接受单跳访问令牌，不支持 actor_token 和请求覆盖身份。
-- 在「开放应用」中用「服务端机密客户端」模板登记工作负载。选择 Identity 服务级 scope（`OAuth:Resource` 的值）即可调用 Identity 的全部机器接口。需要机器回源的交换客户端可同时启用 client credentials。
-- Resource 代表本人写账户偏好时还需启用 Token Exchange、`ept:token`，`aud` 与 `scp` 取 Identity 的 `OAuth:Resource`。
+- 调用方是「机器客户端」页签里的内部服务，且是来源服务 API（例如 orders-api）的所属客户端；开启令牌交换并勾选交换目标 billing-api，落盘为 Token Exchange grant、ept:token、aud:billing-api、scp:billing-api。subject 令牌必须面向 orders-api，但无需带 billing-api scope；目标权限取调用方应用的登记值。只接受单跳访问令牌，不支持 actor_token 和请求覆盖身份。
+- 工作负载在「机器客户端」页签登记为内部服务：勾选 Identity 的内置服务 API（`OAuth:Resource` 的值）并允许直接调用（client credentials），即可调用 Identity 的全部机器接口；交换客户端需要机器回源时同样打开。外部合作方只能勾选对外开放的 API，不能交换，也不能作所属客户端。
+- Resource 代表本人写账户偏好时还需开启令牌交换并以 Identity 的内置服务 API 为交换目标。
 <!--#if (TenantWorkspace)-->
-- 工作区形态的 Resource 客户端还需登记自身资源的 `aud` 与 `scp`（例如 `aud:orders-api`、`scp:orders-api`）。进入工作区的交换携带 `workspace`，保持原受众并限制为原 scope 的子集，输出关联账号与 `home_sub`；该令牌可继续发起一次下游委托。
+- 工作区形态的 Resource 客户端还需把自身服务 API 设为交换目标（落盘为 `aud:orders-api`、`scp:orders-api`）。进入工作区的交换携带 `workspace`，保持原受众并限制为原 scope 的子集，输出关联账号与 `home_sub`；该令牌可继续发起一次下游委托。
 <!--#endif-->
 
 配置示例（Secret 由 Leistd__ServiceAuth__ClientSecret 注入）：

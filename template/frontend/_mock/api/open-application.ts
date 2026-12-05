@@ -1,7 +1,15 @@
 import {
   CreateOpenApplicationInputDto,
+  CreateServiceApiInputDto,
+  CreateServiceClientInputDto,
   OpenApplicationOutputDto,
+  OpenApplicationScopeOutputDto,
+  ReauthenticationProofInputDto,
+  ServiceApiOutputDto,
+  ServiceClientOutputDto,
   UpdateOpenApplicationInputDto,
+  UpdateServiceApiInputDto,
+  UpdateServiceClientInputDto,
 } from '../../src/app/features/platform/dtos/open-application.dto';
 import { PERMISSIONS } from '../../src/app/shared/constants/permission.constants';
 import { PagedResultDto } from '../../src/app/shared/dtos/paged-result.dto';
@@ -9,12 +17,17 @@ import { MockException, MockRequest } from '../core/models';
 import { MockSortFields, sortMockRows } from '../core/sorting';
 import {
   MockOpenApplication,
-  OPEN_APPLICATION_SCOPES,
+  MockServiceClient,
   OPEN_APPLICATIONS,
+  SERVICE_APIS,
+  SERVICE_CLIENTS,
+  STANDARD_SCOPES,
 } from '../data/open-applications';
+import { ensureMockReauthentication, getCurrentUser } from '../utils/current-user';
 import { requirePermission } from './authorization';
 
 const applications = OPEN_APPLICATIONS;
+const TOKEN_EXCHANGE_GRANT = 'gt:urn:ietf:params:oauth:grant-type:token-exchange';
 
 function toOutput(item: MockOpenApplication): OpenApplicationOutputDto {
   const { clientSecret: _clientSecret, ...output } = item;
@@ -85,9 +98,20 @@ function getOpenApplications(req: MockRequest) {
   } as PagedResultDto<OpenApplicationOutputDto>;
 }
 
+/** 机器客户端只能在机器客户端页签维护：应用接口读、改、删、重置都按 403 拒绝。 */
+function rejectServiceClient(id: string) {
+  if (SERVICE_CLIENTS.some((client) => client.id === id)) {
+    throw new MockException(403, {
+      code: 'OpenApp:ServiceClientManagedSeparately',
+      message: 'Machine clients are managed on the machine clients tab.',
+    });
+  }
+}
+
 function getOpenApplication(req: MockRequest) {
   requirePermission(PERMISSIONS.openApplications.default);
   const id = req.params['id'];
+  rejectServiceClient(id);
   const application = applications.find((item: MockOpenApplication) => item.id === id);
   if (!application) {
     throw new MockException(404, {
@@ -190,35 +214,31 @@ function validateBusinessRules(
     });
   }
 
-  const exchange = 'gt:urn:ietf:params:oauth:grant-type:token-exchange';
-  const userGrants = [
-    'gt:authorization_code',
-    'gt:refresh_token',
-    'gt:implicit',
-    'gt:password',
-    'gt:device_code',
-  ];
-  if (
-    input.permissions.includes(exchange) &&
-    (input.clientType !== 'confidential' ||
-      !input.permissions.includes('ept:token') ||
-      input.permissions.some((permission) => userGrants.includes(permission)))
-  ) {
+  // 交互应用不接受机器类型与机器授权，也不能新建以 -service 结尾的 ID（留给内部服务）
+  if ((input.applicationType as string) === 'service') {
     throw new MockException(400, {
-      code: 'OpenApp:ExchangeClientInvalid',
-      message:
-        'Token Exchange requires a confidential service client with token permission and no user-facing grants.',
+      code: 'OpenApp:ApplicationTypeUnsupported',
+      message: 'Machine clients are managed on the machine clients tab.',
     });
   }
-  for (const permission of input.permissions.filter((permission) =>
-    permission.startsWith('aud:'),
-  )) {
-    if (!OPEN_APPLICATION_SCOPES.some((scope) => `aud:${scope.audience}` === permission)) {
-      throw new MockException(400, {
-        code: 'OpenApp:AudienceUnsupported',
-        message: 'Unsupported audience.',
-      });
-    }
+  if (
+    input.permissions.some(
+      (permission) =>
+        permission === 'gt:client_credentials' ||
+        permission === TOKEN_EXCHANGE_GRANT ||
+        permission.startsWith('aud:'),
+    )
+  ) {
+    throw new MockException(400, {
+      code: 'OpenApp:MachinePermissionRejected',
+      message: 'Machine grants are configured on machine clients.',
+    });
+  }
+  if (clientId?.endsWith('-service')) {
+    throw new MockException(400, {
+      code: 'OpenApp:ClientIdReserved',
+      message: 'The -service suffix is reserved for internal services.',
+    });
   }
 
   if (input.clientType === 'public' && 'clientSecret' in input && input.clientSecret) {
@@ -273,6 +293,7 @@ function updateOpenApplication(req: MockRequest) {
   const id = req.params['id'];
   const body = req.body as UpdateOpenApplicationInputDto;
   validateInput(body);
+  rejectServiceClient(id);
   const index = applications.findIndex((item: MockOpenApplication) => item.id === id);
   if (index === -1) {
     throw new MockException(404, {
@@ -323,6 +344,7 @@ function updateOpenApplication(req: MockRequest) {
 function deleteOpenApplication(req: MockRequest) {
   requirePermission(PERMISSIONS.openApplications.delete);
   const id = req.params['id'];
+  rejectServiceClient(id);
   const index = applications.findIndex((item: MockOpenApplication) => item.id === id);
   if (index !== -1) {
     applications.splice(index, 1);
@@ -333,6 +355,7 @@ function deleteOpenApplication(req: MockRequest) {
 function resetOpenApplicationSecret(req: MockRequest) {
   requirePermission(PERMISSIONS.openApplications.resetSecret);
   const id = req.params['id'];
+  rejectServiceClient(id);
   const application = applications.find((item: MockOpenApplication) => item.id === id);
   if (!application) {
     throw new MockException(404, {
@@ -353,9 +376,285 @@ function resetOpenApplicationSecret(req: MockRequest) {
   return { clientSecret };
 }
 
+/** 交互应用可选的 scope：标准 scope 加未停用的服务 API。 */
+function getScopes(): OpenApplicationScopeOutputDto[] {
+  requirePermission(PERMISSIONS.openApplications.default);
+  return [
+    ...STANDARD_SCOPES,
+    ...SERVICE_APIS.filter((api) => !api.disabled).map((api) => ({
+      name: api.name,
+      displayName: api.displayName || api.name,
+    })),
+  ];
+}
+
+// ---- 机器客户端与服务 API：与后端同一套规则的简化版，写操作要求近期认证 ----
+
+const CLIENT_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{1,99}$/;
+
+function ensureOperatorReauthenticated(proof: ReauthenticationProofInputDto): void {
+  const operator = getCurrentUser();
+  if (operator) {
+    ensureMockReauthentication(operator, {
+      password: proof.currentPassword ?? undefined,
+      twoFactorCode: proof.twoFactorCode ?? undefined,
+      passkey: proof.passkey ?? undefined,
+    });
+  }
+}
+
+function toServiceClientOutput(client: MockServiceClient): ServiceClientOutputDto {
+  const { clientSecret: _clientSecret, ...output } = client;
+  return {
+    ...output,
+    ownedApis: SERVICE_APIS.filter((api) => api.ownerClientId === client.clientId).map(
+      (api) => api.name,
+    ),
+  };
+}
+
+function findServiceClient(id: string): MockServiceClient {
+  const client = SERVICE_CLIENTS.find((item) => item.id === id);
+  if (!client) {
+    throw new MockException(404, {
+      code: 'ServiceClient:NotFound',
+      message: 'Machine client not found',
+    });
+  }
+  return client;
+}
+
+function bad(code: string, message: string): MockException {
+  return new MockException(400, { code, message });
+}
+
+/**
+ * 授权规则：API 必须存在；新增的停用项拒绝（原本就有的保留）；合作方只能勾对外开放的 API、不能交换；
+ * 交换目标必须可作交换目标且也在可调用 API 里。
+ */
+function validateServiceClientGrants(
+  input: UpdateServiceClientInputDto,
+  partner: boolean,
+  existing?: MockServiceClient,
+) {
+  for (const name of input.scopes) {
+    const api = SERVICE_APIS.find((item) => item.name === name);
+    if (!api) throw bad('ServiceClient:ScopeUnsupported', `Unknown service API: ${name}`);
+    if (api.disabled && !existing?.scopes.includes(name)) {
+      throw bad('ServiceApi:Disabled', `Service API ${name} is disabled.`);
+    }
+    if (partner && !api.external) {
+      throw bad(
+        'ServiceClient:PartnerScopeNotExternal',
+        `External partners can only be granted external APIs: ${name}`,
+      );
+    }
+  }
+  if (partner && input.tokenExchange) {
+    throw bad(
+      'ServiceClient:PartnerExchangeNotAllowed',
+      'External partners cannot use token exchange.',
+    );
+  }
+  for (const name of input.tokenExchange ? input.exchangeTargets : []) {
+    const api = SERVICE_APIS.find((item) => item.name === name);
+    if (!api || !api.exchangeTarget || !input.scopes.includes(name)) {
+      throw bad('ServiceClient:ExchangeTargetInvalid', `Invalid exchange target: ${name}`);
+    }
+    if (api.disabled && !existing?.exchangeTargets.includes(name)) {
+      throw bad('ServiceApi:Disabled', `Service API ${name} is disabled.`);
+    }
+  }
+}
+
+function applyServiceClient(target: MockServiceClient, input: UpdateServiceClientInputDto) {
+  const partner = target.kind === 'partner';
+  target.displayName = input.displayName?.trim() || null;
+  target.scopes = [...input.scopes];
+  target.clientCredentials = input.clientCredentials;
+  target.tokenExchange = input.tokenExchange;
+  target.exchangeTargets = input.tokenExchange ? [...input.exchangeTargets] : [];
+  target.partnerName = partner ? (input.partnerName ?? null) : null;
+  target.partnerContact = partner ? (input.partnerContact ?? null) : null;
+  target.partnerNote = partner ? (input.partnerNote ?? null) : null;
+}
+
+function createServiceClient(req: MockRequest): ServiceClientOutputDto {
+  requirePermission(PERMISSIONS.openApplications.serviceAccess);
+  const body = req.body as CreateServiceClientInputDto;
+  const clientId = body.clientId?.trim() ?? '';
+  const partner = body.kind === 'partner';
+  if (!CLIENT_ID_PATTERN.test(clientId)) {
+    throw bad('ServiceClient:ClientIdInvalid', 'Invalid client ID.');
+  }
+  if (partner && clientId.endsWith('-service')) {
+    throw bad(
+      'ServiceClient:ClientIdReserved',
+      'The -service suffix is reserved for internal services.',
+    );
+  }
+  if (
+    applications.some((item) => item.clientId === clientId) ||
+    SERVICE_CLIENTS.some((item) => item.clientId === clientId)
+  ) {
+    throw new MockException(409, {
+      code: 'ServiceClient:ClientIdTaken',
+      message: `Client ID already exists: ${clientId}`,
+    });
+  }
+  validateServiceClientGrants(body, partner);
+  ensureOperatorReauthenticated(body);
+
+  const client: MockServiceClient = {
+    id: clientId,
+    clientId,
+    displayName: null,
+    kind: partner ? 'partner' : 'internal',
+    scopes: [],
+    clientCredentials: false,
+    tokenExchange: false,
+    exchangeTargets: [],
+    partnerName: null,
+    partnerContact: null,
+    partnerNote: null,
+    creationTime: new Date().toISOString(),
+    clientSecret: `mock-secret-${crypto.randomUUID()}`,
+  };
+  applyServiceClient(client, body);
+  SERVICE_CLIENTS.unshift(client);
+  return { ...toServiceClientOutput(client), clientSecret: client.clientSecret };
+}
+
+function updateServiceClient(req: MockRequest): ServiceClientOutputDto {
+  requirePermission(PERMISSIONS.openApplications.serviceAccess);
+  const client = findServiceClient(req.params['id']);
+  const body = req.body as UpdateServiceClientInputDto;
+  validateServiceClientGrants(body, client.kind === 'partner', client);
+  ensureOperatorReauthenticated(body);
+  applyServiceClient(client, body);
+  return toServiceClientOutput(client);
+}
+
+function resetServiceClientSecret(req: MockRequest) {
+  requirePermission(PERMISSIONS.openApplications.serviceAccess);
+  const client = findServiceClient(req.params['id']);
+  ensureOperatorReauthenticated((req.body ?? {}) as ReauthenticationProofInputDto);
+  client.clientSecret = `mock_secret_${Math.random().toString(36).slice(2, 14)}`;
+  return { clientSecret: client.clientSecret };
+}
+
+function deleteServiceClient(req: MockRequest) {
+  requirePermission(PERMISSIONS.openApplications.serviceAccess);
+  const client = findServiceClient(req.params['id']);
+  const owned = toServiceClientOutput(client).ownedApis;
+  if (owned.length > 0) {
+    throw new MockException(409, {
+      code: 'ServiceClient:OwnsServiceApi',
+      message: `The client still owns service APIs: ${owned.join(', ')}`,
+    });
+  }
+  ensureOperatorReauthenticated((req.body ?? {}) as ReauthenticationProofInputDto);
+  SERVICE_CLIENTS.splice(SERVICE_CLIENTS.indexOf(client), 1);
+  return null;
+}
+
+function validateServiceApiOwner(ownerClientId: string) {
+  const owner = SERVICE_CLIENTS.find((client) => client.clientId === ownerClientId);
+  if (!owner) throw bad('ServiceApi:OwnerClientInvalid', 'Owner client not found.');
+  if (owner.kind === 'partner') {
+    throw bad('ServiceApi:OwnerIsPartner', 'External partners cannot own service APIs.');
+  }
+}
+
+function createServiceApi(req: MockRequest): ServiceApiOutputDto {
+  requirePermission(PERMISSIONS.openApplications.serviceAccess);
+  const body = req.body as CreateServiceApiInputDto;
+  const name = body.name?.trim() ?? '';
+  const audience = body.audience?.trim() ?? '';
+  if (!name) throw bad('ServiceApi:NameInvalid', 'Invalid service API name.');
+  if (!audience) throw bad('ServiceApi:AudienceInvalid', 'Invalid audience.');
+  if (
+    SERVICE_APIS.some((api) => api.name === name) ||
+    STANDARD_SCOPES.some((s) => s.name === name)
+  ) {
+    throw new MockException(409, { code: 'ServiceApi:NameTaken', message: `Name taken: ${name}` });
+  }
+  if (SERVICE_APIS.some((api) => api.audience === audience)) {
+    throw new MockException(409, {
+      code: 'ServiceApi:AudienceTaken',
+      message: `Audience taken: ${audience}`,
+    });
+  }
+  validateServiceApiOwner(body.ownerClientId);
+  ensureOperatorReauthenticated(body);
+  const api: ServiceApiOutputDto = {
+    name,
+    audience,
+    displayName: body.displayName?.trim() || null,
+    ownerClientId: body.ownerClientId,
+    exchangeTarget: body.exchangeTarget,
+    external: body.external,
+    disabled: false,
+    builtIn: false,
+  };
+  SERVICE_APIS.push(api);
+  return api;
+}
+
+function updateServiceApi(req: MockRequest): ServiceApiOutputDto {
+  requirePermission(PERMISSIONS.openApplications.serviceAccess);
+  const api = SERVICE_APIS.find((item) => item.name === decodeURIComponent(req.params['name']));
+  if (!api) {
+    throw new MockException(404, { code: 'ServiceApi:NotFound', message: 'Service API not found' });
+  }
+  if (api.builtIn) throw bad('ServiceApi:BuiltInReadOnly', 'The built-in API is read-only.');
+  const body = req.body as UpdateServiceApiInputDto;
+  if (body.ownerClientId !== api.ownerClientId) validateServiceApiOwner(body.ownerClientId);
+  if (
+    api.external &&
+    !body.external &&
+    SERVICE_CLIENTS.some((client) => client.kind === 'partner' && client.scopes.includes(api.name))
+  ) {
+    throw bad(
+      'ServiceApi:GrantedToPartner',
+      'Revoke the partner grants before closing this API to external partners.',
+    );
+  }
+  ensureOperatorReauthenticated(body);
+  Object.assign(api, {
+    displayName: body.displayName?.trim() || null,
+    ownerClientId: body.ownerClientId,
+    exchangeTarget: body.exchangeTarget,
+    external: body.external,
+    disabled: body.disabled,
+  });
+  return api;
+}
+
 export const OPEN_APPLICATION_API = {
   'GET /api/v1/open-applications': (req: MockRequest) => getOpenApplications(req),
-  'GET /api/v1/open-applications/scopes': () => OPEN_APPLICATION_SCOPES,
+  'GET /api/v1/open-applications/scopes': () => getScopes(),
+  'GET /api/v1/open-applications/service-clients': () => {
+    requirePermission(PERMISSIONS.openApplications.serviceAccess);
+    return SERVICE_CLIENTS.map(toServiceClientOutput);
+  },
+  'GET /api/v1/open-applications/service-clients/:id': (req: MockRequest) => {
+    requirePermission(PERMISSIONS.openApplications.serviceAccess);
+    return toServiceClientOutput(findServiceClient(req.params['id']));
+  },
+  'POST /api/v1/open-applications/service-clients': (req: MockRequest) => createServiceClient(req),
+  'PUT /api/v1/open-applications/service-clients/:id': (req: MockRequest) =>
+    updateServiceClient(req),
+  'POST /api/v1/open-applications/service-clients/:id/reset-secret': (req: MockRequest) =>
+    resetServiceClientSecret(req),
+  'DELETE /api/v1/open-applications/service-clients/:id': (req: MockRequest) =>
+    deleteServiceClient(req),
+  'GET /api/v1/open-applications/service-apis': () => {
+    requirePermission(PERMISSIONS.openApplications.serviceAccess);
+    return SERVICE_APIS;
+  },
+  'POST /api/v1/open-applications/service-apis': (req: MockRequest) => createServiceApi(req),
+  'PUT /api/v1/open-applications/service-apis/:name': (req: MockRequest) => updateServiceApi(req),
   'GET /api/v1/open-applications/:id': (req: MockRequest) => getOpenApplication(req),
   'POST /api/v1/open-applications': (req: MockRequest) => createOpenApplication(req),
   'PUT /api/v1/open-applications/:id': (req: MockRequest) => updateOpenApplication(req),

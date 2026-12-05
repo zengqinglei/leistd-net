@@ -1,0 +1,523 @@
+#if (OpenIddictServer)
+using System.Buffers.Text;
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using CompanyName.ProjectName.Application.Auth.OAuth;
+using CompanyName.ProjectName.Application.Auth.Options;
+using CompanyName.ProjectName.Application.OpenApplications.Dtos;
+using CompanyName.ProjectName.Application.OperationRecords.Provider;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Time.Testing;
+using OpenIddict.Abstractions;
+
+namespace CompanyName.ProjectName.IntegrationTests;
+
+/// <summary>开放应用的机器客户端与服务 API：接口隔离、授予规则、动态登记、交换归属、停用、确认身份与旧数据升级。</summary>
+/// <remarks>整个类共用一个库，服务 API 与客户端名都带随机后缀，互不影响。</remarks>
+public sealed class ServiceAccessTests(ProjectWebApplicationFactory factory)
+    : AuthorizationTestBase(factory), IClassFixture<ProjectWebApplicationFactory>
+{
+    private const string ClientsPath = "/api/v1/open-applications/service-clients";
+    private const string ApisPath = "/api/v1/open-applications/service-apis";
+    private const string AccessTokenType = "urn:ietf:params:oauth:token-type:access_token";
+    private static readonly TimeSpan StaleSessionAge = TimeSpan.FromMinutes(16);
+
+    [Fact]
+    public async Task The_application_endpoints_neither_list_nor_manage_machine_clients()
+    {
+        using var admin = await Factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var machine = await CreateServiceClientAsync(admin.Client, $"hidden-{Unique()}", []);
+
+        var page = await admin.Client.GetFromJsonAsync<JsonElement>($"/api/v1/open-applications?offset=0&limit=10&keyword={machine.ClientId}");
+        Assert.Equal(0, page.GetProperty("totalCount").GetInt32());
+        foreach (var response in new[]
+                 {
+                     await admin.Client.GetAsync($"/api/v1/open-applications/{machine.Id}"),
+                     await admin.Client.PutAsJsonAsync($"/api/v1/open-applications/{machine.Id}", WebApplication(machine.ClientId)),
+                     await admin.Client.DeleteAsync($"/api/v1/open-applications/{machine.Id}"),
+                     await admin.Client.PostAsync($"/api/v1/open-applications/{machine.Id}/reset-secret", null)
+                 })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal("OpenApp:ServiceClientManagedSeparately", await CodeAsync(response));
+        }
+
+        var web = $"web-{Unique()}";
+        foreach (var (body, code) in new (object Body, string Code)[]
+                 {
+                     (WebApplication(web, applicationType: "service"), "OpenApp:ApplicationTypeUnsupported"),
+                     (WebApplication(web, "gt:client_credentials"), "OpenApp:MachinePermissionRejected"),
+                     (WebApplication(web, "gt:urn:ietf:params:oauth:grant-type:token-exchange"), "OpenApp:MachinePermissionRejected"),
+                     (WebApplication(web, "aud:billing-api"), "OpenApp:MachinePermissionRejected"),
+                     (WebApplication($"{web}-service"), "OpenApp:ClientIdReserved")
+                 })
+        {
+            using var rejected = await admin.Client.PostAsJsonAsync("/api/v1/open-applications", body);
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+            Assert.Equal(code, await CodeAsync(rejected));
+        }
+
+        using var created = await admin.Client.PostAsJsonAsync("/api/v1/open-applications", WebApplication(web));
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var id = (await created.Content.ReadFromJsonAsync<OpenApplicationOutputDto>())!.Id;
+        using var retyped = await admin.Client.PutAsJsonAsync($"/api/v1/open-applications/{id}", WebApplication(web, applicationType: "service"));
+        Assert.Equal("OpenApp:ApplicationTypeUnsupported", await CodeAsync(retyped));
+    }
+
+    [Fact]
+    public async Task An_internal_client_gets_tokens_for_two_new_apis_and_the_writes_are_recorded()
+    {
+        using var admin = await Factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var n = Unique();
+        var owner = await CreateServiceClientAsync(admin.Client, $"owner-{n}", []);
+        var orders = await CreateServiceApiAsync(admin.Client, $"orders-{n}.read", $"https://orders-{n}.internal", owner.ClientId);
+        var billing = await CreateServiceApiAsync(admin.Client, $"billing-{n}.read", $"billing-{n}-api", owner.ClientId);
+        var client = await CreateServiceClientAsync(admin.Client, $"worker-{n}", [orders.Name, billing.Name]);
+
+        foreach (var api in new[] { orders, billing })
+        {
+            var (status, body) = await TokenAsync(Factory, client, api.Name);
+            Assert.True(status == HttpStatusCode.OK, body);
+            Assert.Equal([api.Audience], Audiences(body));
+        }
+
+        var listed = await admin.Client.GetFromJsonAsync<ServiceClientOutputDto[]>(ClientsPath);
+        var item = Assert.Single(listed!, candidate => candidate.ClientId == client.ClientId);
+        Assert.Null(item.ClientSecret);
+        Assert.Equal("internal", item.Kind);
+        Assert.Equal([billing.Name, orders.Name], item.Scopes.Order(StringComparer.Ordinal));
+        Assert.Equal([billing.Name, orders.Name], Assert.Single(listed!, candidate => candidate.ClientId == owner.ClientId).OwnedApis.Order(StringComparer.Ordinal));
+        Assert.Equal(1, await OperationRecordQueries.CountSucceededAsync(
+            Factory, admin.Client, OperationRecordActions.ServiceClientCreated, client.Id, targetName: client.ClientId));
+        Assert.Equal(1, await OperationRecordQueries.CountSucceededAsync(
+            Factory, admin.Client, OperationRecordActions.ServiceApiCreated, orders.Name));
+
+        using (var reset = await admin.Client.PostAsJsonAsync($"{ClientsPath}/{client.Id}/reset-secret", new { }))
+        {
+            Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+            var secret = (await reset.Content.ReadFromJsonAsync<ResetOpenApplicationSecretOutputDto>())!.ClientSecret;
+            Assert.Equal(HttpStatusCode.OK, (await TokenAsync(Factory, client with { ClientSecret = secret }, orders.Name)).Status);
+        }
+
+        Assert.Equal(1, await OperationRecordQueries.CountSucceededAsync(
+            Factory, admin.Client, OperationRecordActions.ServiceClientSecretReset, client.Id));
+        using (var deleted = await admin.Client.SendAsync(new HttpRequestMessage(HttpMethod.Delete, $"{ClientsPath}/{client.Id}")
+               { Content = JsonContent.Create(new { }) }))
+            Assert.True(deleted.IsSuccessStatusCode, await deleted.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.Client.GetAsync($"{ClientsPath}/{client.Id}")).StatusCode);
+        Assert.Equal(1, await OperationRecordQueries.CountSucceededAsync(
+            Factory, admin.Client, OperationRecordActions.ServiceClientDeleted, client.Id));
+    }
+
+    [Fact]
+    public async Task Partners_only_get_external_apis_without_exchange_or_ownership()
+    {
+        using var admin = await Factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var n = Unique();
+        var owner = await CreateServiceClientAsync(admin.Client, $"owner-{n}", []);
+        var open = await CreateServiceApiAsync(admin.Client, $"open-{n}.read", $"open-{n}-api", owner.ClientId, external: true);
+        var internalApi = await CreateServiceApiAsync(admin.Client, $"inside-{n}.read", $"inside-{n}-api", owner.ClientId);
+
+        foreach (var (clientId, scopes, exchange, code) in new (string, string[], bool, string)[]
+                 {
+                     ($"partner-{n}", [internalApi.Name], false, "ServiceClient:PartnerScopeNotExternal"),
+                     ($"partner-{n}", [open.Name], true, "ServiceClient:PartnerExchangeNotAllowed"),
+                     ($"partner-{n}-service", [open.Name], false, "ServiceClient:ClientIdReserved")
+                 })
+        {
+            using var rejected = await admin.Client.PostAsJsonAsync(ClientsPath, new
+            {
+                clientId, kind = "partner", scopes, clientCredentials = true, tokenExchange = exchange,
+                exchangeTargets = exchange ? scopes : []
+            });
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+            Assert.Equal(code, await CodeAsync(rejected));
+        }
+
+        var partner = await CreateServiceClientAsync(admin.Client, $"partner-{n}", [open.Name], kind: "partner");
+        Assert.Equal(HttpStatusCode.OK, (await TokenAsync(Factory, partner, open.Name)).Status);
+        using (var ownedByPartner = await admin.Client.PutAsJsonAsync($"{ApisPath}/{open.Name}", Settings(open) with { OwnerClientId = partner.ClientId }))
+            Assert.Equal("ServiceApi:OwnerIsPartner", await CodeAsync(ownedByPartner));
+
+        // 仍有合作方持有时不能收回对外开放；先撤销合作方的授权
+        using (var closed = await admin.Client.PutAsJsonAsync($"{ApisPath}/{open.Name}", Settings(open) with { External = false }))
+            Assert.Equal("ServiceApi:GrantedToPartner", await CodeAsync(closed));
+        using (var revoked = await admin.Client.PutAsJsonAsync($"{ClientsPath}/{partner.Id}", new { displayName = "Partner", scopes = Array.Empty<string>() }))
+            Assert.Equal(HttpStatusCode.OK, revoked.StatusCode);
+        using (var closed = await admin.Client.PutAsJsonAsync($"{ApisPath}/{open.Name}", Settings(open) with { External = false }))
+            Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
+    }
+
+    /// <summary>界面新建的服务 API 立即可用：受众与 scope 名不同，client_credentials 与令牌交换都签发它的受众。</summary>
+    [Fact]
+    public async Task A_new_api_is_issued_and_exchanged_to_without_restart()
+    {
+        using var admin = await Factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var n = Unique();
+        var caller = await CreateServiceClientAsync(admin.Client, $"caller-{n}", []);
+        var source = await CreateServiceApiAsync(admin.Client, $"source-{n}.read", $"https://source-{n}.internal", caller.ClientId);
+        var target = await CreateServiceApiAsync(admin.Client, $"orders-{n}.read", $"https://orders-{n}.internal", caller.ClientId);
+        var exchanger = await UpdateGrantsAsync(admin.Client, caller, [target.Name], clientCredentials: true, exchangeTargets: [target.Name]);
+        var presenter = await CreateClientAsync(admin.Client, source.Name);
+        var subject = (await AuthorizeAndExchangeAsync(Factory, admin, presenter.ClientId, presenter.ClientSecret, source.Name)).AccessToken;
+
+        var (direct, directBody) = await TokenAsync(Factory, exchanger, target.Name);
+        Assert.True(direct == HttpStatusCode.OK, directBody);
+        Assert.Equal([target.Audience], Audiences(directBody));
+        var (exchanged, exchangedBody) = await ExchangeAsync(Factory, exchanger, subject, target);
+        Assert.True(exchanged == HttpStatusCode.OK, exchangedBody);
+        Assert.Equal([target.Audience], Audiences(exchangedBody));
+    }
+
+    /// <summary>交换归属读所属客户端：两个客户端持有相同的目标授权，只有源 API 的所属客户端能换；改了所属客户端结果对调。</summary>
+    [Fact]
+    public async Task Exchange_ownership_follows_the_owner_client_without_restart()
+    {
+        using var admin = await Factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var n = Unique();
+        var x = await CreateServiceClientAsync(admin.Client, $"x-{n}", []);
+        var source = await CreateServiceApiAsync(admin.Client, $"owned-{n}.read", $"owned-{n}-api", x.ClientId);
+        var target = await CreateServiceApiAsync(admin.Client, $"target-{n}.read", $"target-{n}-api", x.ClientId);
+        x = await UpdateGrantsAsync(admin.Client, x, [target.Name], clientCredentials: false, exchangeTargets: [target.Name]);
+        var y = await CreateServiceClientAsync(admin.Client, $"y-{n}", [target.Name], clientCredentials: false, exchangeTargets: [target.Name]);
+        var presenter = await CreateClientAsync(admin.Client, source.Name);
+        var subject = (await AuthorizeAndExchangeAsync(Factory, admin, presenter.ClientId, presenter.ClientSecret, source.Name)).AccessToken;
+
+        Assert.Equal(HttpStatusCode.OK, (await ExchangeAsync(Factory, x, subject, target)).Status);
+        Assert.Equal("unauthorized_client", ErrorOf((await ExchangeAsync(Factory, y, subject, target)).Body));
+
+        using (var moved = await admin.Client.PutAsJsonAsync($"{ApisPath}/{source.Name}", Settings(source) with { OwnerClientId = y.ClientId }))
+            Assert.Equal(HttpStatusCode.OK, moved.StatusCode);
+
+        Assert.Equal("unauthorized_client", ErrorOf((await ExchangeAsync(Factory, x, subject, target)).Body));
+        Assert.Equal(HttpStatusCode.OK, (await ExchangeAsync(Factory, y, subject, target)).Status);
+    }
+
+    /// <summary>停用后不再签发以它为受众的新令牌，已有授权保留但不能新授；刷新时缩减到仍启用的 API 可以继续。</summary>
+    [Fact]
+    public async Task A_disabled_api_keeps_existing_grants_but_issues_no_new_tokens()
+    {
+        using var admin = await Factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var n = Unique();
+        var holder = await CreateServiceClientAsync(admin.Client, $"holder-{n}", []);
+        var source = await CreateServiceApiAsync(admin.Client, $"src-{n}.read", $"src-{n}-api", holder.ClientId);
+        var disabled = await CreateServiceApiAsync(admin.Client, $"retiring-{n}.read", $"retiring-{n}-api", holder.ClientId);
+        var kept = await CreateServiceApiAsync(admin.Client, $"kept-{n}.read", $"kept-{n}-api", holder.ClientId);
+        holder = await UpdateGrantsAsync(admin.Client, holder, [disabled.Name], clientCredentials: true, exchangeTargets: [disabled.Name]);
+        var presenter = await CreateClientAsync(admin.Client, source.Name, disabled.Name, kept.Name);
+        var subject = (await AuthorizeAndExchangeAsync(Factory, admin, presenter.ClientId, presenter.ClientSecret, source.Name)).AccessToken;
+        var refresh = (await AuthorizeAndExchangeAsync(Factory, admin, presenter.ClientId, presenter.ClientSecret, $"{disabled.Name} {kept.Name}")).RefreshToken!;
+        var (code, verifier) = await AuthorizeAsync(Factory, admin, presenter.ClientId, disabled.Name);
+
+        using (var off = await admin.Client.PutAsJsonAsync($"{ApisPath}/{disabled.Name}", Settings(disabled) with { Disabled = true }))
+            Assert.Equal(HttpStatusCode.OK, off.StatusCode);
+
+        // 原有授权在保存其他字段时原样保留，另一个客户端不能新勾
+        holder = await UpdateGrantsAsync(admin.Client, holder, [disabled.Name], clientCredentials: true, exchangeTargets: [disabled.Name]);
+        Assert.Equal([disabled.Name], holder.Scopes);
+        Assert.Equal([disabled.Name], holder.ExchangeTargets);
+        using (var granted = await admin.Client.PostAsJsonAsync(ClientsPath, new { clientId = $"late-{n}", kind = "internal", scopes = new[] { disabled.Name } }))
+            Assert.Equal("ServiceApi:Disabled", await CodeAsync(granted));
+        var scopes = await admin.Client.GetFromJsonAsync<OpenApplicationScopeOutputDto[]>("/api/v1/open-applications/scopes");
+        Assert.DoesNotContain(scopes!, scope => scope.Name == disabled.Name);
+
+        Assert.Equal("invalid_scope", ErrorOf((await TokenAsync(Factory, holder, disabled.Name)).Body));
+        Assert.Equal("invalid_target", ErrorOf((await ExchangeAsync(Factory, holder, subject, disabled)).Body));
+        Assert.Equal("invalid_grant", ErrorOf((await RedeemAsync(Factory, presenter, code, verifier)).Body));
+        Assert.Equal("invalid_grant", ErrorOf((await RefreshAsync(Factory, presenter, refresh, scope: null)).Body));
+        var (narrowed, narrowedBody) = await RefreshAsync(Factory, presenter, refresh, $"openid offline_access {kept.Name}");
+        Assert.True(narrowed == HttpStatusCode.OK, narrowedBody);
+        Assert.Equal([kept.Audience], Audiences(narrowedBody));
+
+        using var browser = CreateHttpsClient(Factory);
+        browser.DefaultRequestHeaders.Add("Cookie", admin.Cookie);
+        using var authorize = await browser.GetCachedAsync(AuthorizeUrl(presenter.ClientId, disabled.Name, Challenge(Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"))));
+        Assert.Contains("error=invalid_scope", authorize.Headers.Location!.Query);
+    }
+
+    [Fact]
+    public async Task Owners_cannot_be_deleted_and_the_built_in_api_is_read_only()
+    {
+        using var admin = await Factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var n = Unique();
+        var owner = await CreateServiceClientAsync(admin.Client, $"owner-{n}", []);
+        var api = await CreateServiceApiAsync(admin.Client, $"held-{n}.read", $"held-{n}-api", owner.ClientId);
+
+        using (var deleted = await admin.Client.SendAsync(new HttpRequestMessage(HttpMethod.Delete, $"{ClientsPath}/{owner.Id}")
+               { Content = JsonContent.Create(new { }) }))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, deleted.StatusCode);
+            Assert.Equal("ServiceClient:OwnsServiceApi", await CodeAsync(deleted));
+            Assert.Contains(api.Name, await deleted.Content.ReadAsStringAsync());
+        }
+
+        var builtIn = Assert.Single(await admin.Client.GetFromJsonAsync<ServiceApiOutputDto[]>(ApisPath) ?? [], candidate => candidate.BuiltIn);
+        Assert.Equal(new OAuthResourceOptions().Resource, builtIn.Name);
+        using var edited = await admin.Client.PutAsJsonAsync($"{ApisPath}/{builtIn.Name}", Settings(builtIn) with { DisplayName = "Renamed" });
+        Assert.Equal(HttpStatusCode.BadRequest, edited.StatusCode);
+        Assert.Equal("ServiceApi:BuiltInReadOnly", await CodeAsync(edited));
+    }
+
+    /// <summary>写操作要求本人近期认证：会话刚认证过直接成功；开久了缺证明要求确认身份，带上正确口令即可，错的按再认证失败处理。</summary>
+    [Fact]
+    public async Task Writes_from_an_older_session_require_the_current_password()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(clock);
+        }));
+        using var admin = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var n = Unique();
+        var owner = await CreateServiceClientAsync(admin.Client, $"owner-{n}", []);
+        clock.Advance(StaleSessionAge);
+
+        var body = new { name = $"late-{n}.read", audience = $"late-{n}-api", ownerClientId = owner.ClientId };
+        using (var bare = await admin.Client.PostAsJsonAsync(ApisPath, body))
+            Assert.Equal("Auth:ReauthenticationRequired", await CodeAsync(bare));
+        using (var wrong = await admin.Client.PostAsJsonAsync(ApisPath, new { body.name, body.audience, body.ownerClientId, currentPassword = "wrong" }))
+            Assert.Equal("Security:CurrentPasswordIncorrect", await CodeAsync(wrong));
+        using (var confirmed = await admin.Client.PostAsJsonAsync(ApisPath,
+                   new { body.name, body.audience, body.ownerClientId, currentPassword = ProjectWebApplicationFactory.TestAdminPassword }))
+            Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
+
+        var client = await admin.Client.GetFromJsonAsync<ServiceClientOutputDto>($"{ClientsPath}/{owner.Id}");
+        Assert.NotNull(client);
+        using (var bareDelete = await admin.Client.SendAsync(new HttpRequestMessage(HttpMethod.Delete, $"{ClientsPath}/{client.Id}")
+               { Content = JsonContent.Create(new { }) }))
+            Assert.Equal("ServiceClient:OwnsServiceApi", await CodeAsync(bareDelete));
+        using (var bareReset = await admin.Client.PostAsJsonAsync($"{ClientsPath}/{client.Id}/reset-secret", new { }))
+            Assert.Equal("Auth:ReauthenticationRequired", await CodeAsync(bareReset));
+        using (var reset = await admin.Client.PostAsJsonAsync($"{ClientsPath}/{client.Id}/reset-secret",
+                   new { currentPassword = ProjectWebApplicationFactory.TestAdminPassword }))
+            Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+    }
+
+    /// <summary>
+    /// 升级：旧版本按配置镜像出的 scope 行（没有目录属性）首次启动时补齐，所属客户端取配置；之后界面上的修改以库为准，
+    /// 重启或删掉配置项都不改回、不删除。旧的只开交换的客户端出现在机器客户端里，保存显示名不会多出 client_credentials。
+    /// </summary>
+    [Fact]
+    public async Task Legacy_mirrored_scopes_are_upgraded_once_and_then_owned_by_the_database()
+    {
+        var n = Unique();
+        var name = $"legacy-{n}.read";
+        var audience = $"legacy-{n}-api";
+        var legacyOwner = $"legacy-{n}";
+        await using (var scope = Factory.Services.CreateAsyncScope())
+        {
+            var scopes = scope.ServiceProvider.GetRequiredService<IOpenIddictScopeManager>();
+            var descriptor = new OpenIddictScopeDescriptor { Name = name, DisplayName = name };
+            descriptor.Resources.Add(audience);
+            await scopes.CreateAsync(descriptor);
+            var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+            await applications.CreateAsync(new OpenIddictApplicationDescriptor
+            {
+                ClientId = legacyOwner, ClientSecret = "legacy-secret", ApplicationType = "service", ClientType = "confidential",
+                Permissions = { "ept:token", "gt:urn:ietf:params:oauth:grant-type:token-exchange", $"scp:{name}", $"aud:{audience}" }
+            });
+        }
+
+        WebApplicationFactory<Program> Configured() => Factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("OAuth:ApiResources:0:Name", audience);
+            builder.UseSetting("OAuth:ApiResources:0:Scope", name);
+            builder.UseSetting("OAuth:ApiResources:0:OwnerClientId", legacyOwner);
+        });
+
+        string newOwner;
+        using (var upgraded = Configured())
+        {
+            using var admin = await ProjectWebApplicationFactory.LoginAsync(upgraded, "admin", ProjectWebApplicationFactory.TestAdminPassword);
+            var api = Assert.Single(await admin.Client.GetFromJsonAsync<ServiceApiOutputDto[]>(ApisPath) ?? [], candidate => candidate.Name == name);
+            Assert.Equal((audience, legacyOwner, true, false, false), (api.Audience, api.OwnerClientId, api.ExchangeTarget, api.External, api.Disabled));
+
+            var legacy = Assert.Single(await admin.Client.GetFromJsonAsync<ServiceClientOutputDto[]>(ClientsPath) ?? [],
+                candidate => candidate.ClientId == legacyOwner);
+            Assert.Equal(("internal", false, true), (legacy.Kind, legacy.ClientCredentials, legacy.TokenExchange));
+            Assert.Equal([name], legacy.ExchangeTargets);
+            using (var saved = await admin.Client.PutAsJsonAsync($"{ClientsPath}/{legacy.Id}", new
+                   {
+                       displayName = "Renamed", legacy.Scopes, legacy.ClientCredentials, legacy.TokenExchange, legacy.ExchangeTargets
+                   }))
+                Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+            var reread = await admin.Client.GetFromJsonAsync<ServiceClientOutputDto>($"{ClientsPath}/{legacy.Id}");
+            Assert.False(reread!.ClientCredentials);
+            Assert.Equal([name], reread.ExchangeTargets);
+
+            newOwner = (await CreateServiceClientAsync(admin.Client, $"new-owner-{n}", [])).ClientId;
+            using var moved = await admin.Client.PutAsJsonAsync($"{ApisPath}/{name}", Settings(api) with { OwnerClientId = newOwner });
+            Assert.Equal(HttpStatusCode.OK, moved.StatusCode);
+        }
+
+        using (var restarted = Configured())
+        {
+            using var admin = await ProjectWebApplicationFactory.LoginAsync(restarted, "admin", ProjectWebApplicationFactory.TestAdminPassword);
+            Assert.Equal(newOwner, Assert.Single(await admin.Client.GetFromJsonAsync<ServiceApiOutputDto[]>(ApisPath) ?? [],
+                candidate => candidate.Name == name).OwnerClientId);
+        }
+
+        using var unconfigured = Factory.WithWebHostBuilder(_ => { });
+        using var unconfiguredAdmin = await ProjectWebApplicationFactory.LoginAsync(unconfigured, "admin", ProjectWebApplicationFactory.TestAdminPassword);
+        Assert.Contains(await unconfiguredAdmin.Client.GetFromJsonAsync<ServiceApiOutputDto[]>(ApisPath) ?? [], candidate => candidate.Name == name);
+    }
+
+    /// <summary>冷启动：空库启动后内置 API 已登记，配置项被初始登记；配置的受众已属于另一个同名不同的 API 时启动失败并报出配置键。</summary>
+    [Fact]
+    public async Task A_cold_start_registers_the_built_in_and_configured_apis_and_rejects_a_taken_audience()
+    {
+        using var isolated = new ProjectWebApplicationFactory();
+        using var configured = isolated.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("OAuth:ApiResources:0:Name", "https://inventory.internal");
+            builder.UseSetting("OAuth:ApiResources:0:Scope", "inventory.read");
+        });
+        using (var admin = await ProjectWebApplicationFactory.LoginAsync(configured, "admin", ProjectWebApplicationFactory.TestAdminPassword))
+        {
+            var apis = await admin.Client.GetFromJsonAsync<ServiceApiOutputDto[]>(ApisPath) ?? [];
+            var resource = new OAuthResourceOptions().Resource;
+            Assert.Contains(apis, api => api is { BuiltIn: true, ExchangeTarget: true, External: false, Disabled: false } &&
+                                         api.Name == resource && api.Audience == resource && api.OwnerClientId == resource);
+            Assert.Contains(apis, api => api.Name == "inventory.read" && api.Audience == "https://inventory.internal" &&
+                                         api.OwnerClientId == "https://inventory.internal" && api.ExchangeTarget);
+            Assert.DoesNotContain(apis, api => OAuthScopes.StandardNames.Contains(api.Name));
+        }
+
+        using var conflicting = isolated.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("OAuth:ApiResources:0:Name", "https://inventory.internal");
+            builder.UseSetting("OAuth:ApiResources:0:Scope", "inventory.write");
+        });
+        Assert.Contains("OAuth:ApiResources:0:Name", Assert.ThrowsAny<Exception>(() => conflicting.Services).ToString());
+    }
+
+    private static string Unique() => Guid.NewGuid().ToString("N")[..8];
+
+    private static object WebApplication(string clientId, string? extraPermission = null, string applicationType = "web") => new
+    {
+        sessionBound = false,
+        clientId,
+        displayName = clientId,
+        applicationType,
+        clientType = "confidential",
+        permissions = (string[])["ept:token", "gt:authorization_code", .. extraPermission is null ? Array.Empty<string>() : [extraPermission]],
+        requirements = Array.Empty<string>(),
+        redirectUris = new[] { RedirectUri },
+        postLogoutRedirectUris = Array.Empty<string>()
+    };
+
+    private sealed record ApiSettings(string? DisplayName, string OwnerClientId, bool ExchangeTarget, bool External, bool Disabled);
+
+    private static ApiSettings Settings(ServiceApiOutputDto api) =>
+        new(api.DisplayName, api.OwnerClientId, api.ExchangeTarget, api.External, api.Disabled);
+
+    private static async Task<ServiceClientOutputDto> UpdateGrantsAsync(
+        HttpClient admin, ServiceClientOutputDto client, string[] scopes, bool clientCredentials, string[] exchangeTargets)
+    {
+        using var updated = await admin.PutAsJsonAsync($"{ClientsPath}/{client.Id}", new
+        {
+            displayName = client.DisplayName, scopes, clientCredentials, tokenExchange = exchangeTargets.Length > 0, exchangeTargets
+        });
+        Assert.True(updated.IsSuccessStatusCode, await updated.Content.ReadAsStringAsync());
+        return (await updated.Content.ReadFromJsonAsync<ServiceClientOutputDto>())! with { ClientSecret = client.ClientSecret };
+    }
+
+    private static Task<(HttpStatusCode Status, string Body)> TokenAsync(
+        WebApplicationFactory<Program> host, ServiceClientOutputDto client, string scope) =>
+        PostTokenAsync(host, new Dictionary<string, string>
+        {
+            ["grant_type"] = "client_credentials", ["client_id"] = client.ClientId, ["client_secret"] = client.ClientSecret!, ["scope"] = scope
+        });
+
+    private static Task<(HttpStatusCode Status, string Body)> ExchangeAsync(
+        WebApplicationFactory<Program> host, ServiceClientOutputDto caller, string subject, ServiceApiOutputDto target) =>
+        PostTokenAsync(host, new Dictionary<string, string>
+        {
+            ["grant_type"] = "urn:ietf:params:oauth:grant-type:token-exchange",
+            ["client_id"] = caller.ClientId, ["client_secret"] = caller.ClientSecret!,
+            ["subject_token"] = subject, ["subject_token_type"] = AccessTokenType, ["requested_token_type"] = AccessTokenType,
+            ["audience"] = target.Audience, ["scope"] = target.Name
+        });
+
+    private static Task<(HttpStatusCode Status, string Body)> RedeemAsync(
+        WebApplicationFactory<Program> host, (string ClientId, string ClientSecret) client, string code, string verifier) =>
+        PostTokenAsync(host, new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code", ["code"] = code, ["redirect_uri"] = RedirectUri,
+            ["client_id"] = client.ClientId, ["client_secret"] = client.ClientSecret, ["code_verifier"] = verifier
+        });
+
+    private static Task<(HttpStatusCode Status, string Body)> RefreshAsync(
+        WebApplicationFactory<Program> host, (string ClientId, string ClientSecret) client, string refreshToken, string? scope)
+    {
+        var form = new Dictionary<string, string>
+        {
+            ["grant_type"] = "refresh_token", ["refresh_token"] = refreshToken,
+            ["client_id"] = client.ClientId, ["client_secret"] = client.ClientSecret
+        };
+        if (scope is not null)
+            form["scope"] = scope;
+        return PostTokenAsync(host, form);
+    }
+
+    private static async Task<(HttpStatusCode Status, string Body)> PostTokenAsync(
+        WebApplicationFactory<Program> host, Dictionary<string, string> form)
+    {
+        using var client = CreateHttpsClient(host);
+        using var response = await client.PostAsync("/connect/token", new FormUrlEncodedContent(form));
+        return (response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    // 只取授权码、不兑换：停用之后再兑换
+    private static async Task<(string Code, string Verifier)> AuthorizeAsync(
+        WebApplicationFactory<Program> host, AuthenticatedSession session, string clientId, string scope)
+    {
+        var verifier = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
+        var challenge = Challenge(verifier);
+        using var browser = CreateHttpsClient(host);
+        browser.DefaultRequestHeaders.Add("Cookie", session.Cookie);
+        using var authorize = await browser.GetCachedAsync(AuthorizeUrl(clientId, scope, challenge));
+        Assert.Equal(HttpStatusCode.Found, authorize.StatusCode);
+        var code = authorize.Headers.Location!.Query.TrimStart('?').Split('&')
+            .Select(pair => pair.Split('=', 2))
+            .Single(pair => pair[0] == "code")[1];
+        return (Uri.UnescapeDataString(code), verifier);
+    }
+
+    private static string Challenge(string verifier) => Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+
+    private static string AuthorizeUrl(string clientId, string scope, string challenge) =>
+        "/connect/authorize" +
+        $"?client_id={Uri.EscapeDataString(clientId)}&redirect_uri={Uri.EscapeDataString(RedirectUri)}" +
+        $"&response_type=code&scope=openid%20offline_access%20{Uri.EscapeDataString(scope)}" +
+        $"&code_challenge={challenge}&code_challenge_method=S256";
+
+    private static string[] Audiences(string tokenResponse)
+    {
+        using var response = JsonDocument.Parse(tokenResponse);
+        var token = response.RootElement.GetProperty("access_token").GetString()!;
+        using var payload = JsonDocument.Parse(Base64Url.DecodeFromChars(token.Split('.')[1]));
+        var aud = payload.RootElement.GetProperty("aud");
+        return aud.ValueKind == JsonValueKind.Array ? [.. aud.EnumerateArray().Select(value => value.GetString()!)] : [aud.GetString()!];
+    }
+
+    private static string? ErrorOf(string body)
+    {
+        using var json = JsonDocument.Parse(body);
+        return json.RootElement.TryGetProperty("error", out var error) ? error.GetString() : null;
+    }
+
+    private static async Task<string?> CodeAsync(HttpResponseMessage response)
+    {
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return body.RootElement.TryGetProperty("code", out var code) ? code.GetString() : null;
+    }
+}
+#endif

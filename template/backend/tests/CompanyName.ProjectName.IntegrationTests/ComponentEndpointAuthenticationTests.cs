@@ -157,7 +157,7 @@ public sealed class ComponentEndpointAuthenticationTests(ProjectWebApplicationFa
         using var admin = await Factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
         using var anonymous = Factory.CreateProjectClient();
         using var machine = await CreateMachineClientAsync(Factory, admin.Client, new OAuthResourceOptions().Resource);
-        using var unscopedMachine = await CreateMachineClientAsync(Factory, admin.Client, "profile");
+        using var unscopedMachine = await CreateMachineClientAsync(Factory, admin.Client, OtherApiScope);
         using var person = await CreateNaturalPersonBearerClientAsync(admin.Client);
 
         foreach (var path in (string[])[runtimePath, migrationPath])

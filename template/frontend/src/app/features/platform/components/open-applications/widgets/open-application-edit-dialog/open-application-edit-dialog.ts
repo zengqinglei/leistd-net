@@ -19,8 +19,6 @@ import { form, required, disabled, validate, FormField } from '@angular/forms/si
 //#if (IncludeLocalization)
 import { TranslocoDirective, TranslocoService, translateSignal } from '@jsverse/transloco';
 //#endif
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleCheck } from '@ng-icons/lucide';
 import { BrnDialogState } from '@spartan-ng/brain/dialog';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
@@ -53,7 +51,7 @@ import {
 } from '../../../../dtos/open-application.dto';
 import { UriListEditor } from '../uri-list-editor/uri-list-editor';
 
-type OpenApplicationTemplate = 'web' | 'desktop' | 'service';
+type OpenApplicationTemplate = 'web' | 'desktop';
 
 interface OpenApplicationEditFormModel {
   clientId: string;
@@ -69,8 +67,6 @@ interface OpenApplicationEditFormModel {
   /** `null`：登记早于该设置，保存前须明确选择。 */
   sessionBound: boolean | null;
 }
-
-const serviceTemplatePermissions = ['ept:token', 'gt:client_credentials'];
 
 const authorizationCodePermissions = [
   'ept:authorization',
@@ -93,7 +89,6 @@ const authorizationCodePermissions = [
     ImeGuard,
     DialogClose,
     FormField,
-    NgIcon,
     HlmBadge,
     HlmButton,
     HlmInput,
@@ -110,7 +105,6 @@ const authorizationCodePermissions = [
     DialogLoading,
     UriListEditor,
   ],
-  providers: [provideIcons({ lucideCircleCheck })],
   templateUrl: './open-application-edit-dialog.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -143,7 +137,7 @@ export class OpenApplicationEditDialog {
       (dto: CreateOpenApplicationInputDto | UpdateOpenApplicationInputDto) => Observable<unknown>
     >();
 
-  // 标准 scope 用本地译名，其余（本服务与下游 API、机器 scope）用服务端给的展示名
+  // 标准 scope 用本地译名，其余（服务 API）用服务端给的展示名
   private readonly scopeOptions = computed(() =>
     this.scopes().map((scope) => ({
       label: this.permissionLabels()[`scp:${scope.name}`] ?? scope.displayName,
@@ -158,10 +152,6 @@ export class OpenApplicationEditDialog {
   isEditMode = computed(() => this.editing() || !!this.application());
   isTemplateLocked = computed(() => !!this.selectedTemplate() && !this.isEditMode());
   isConfidentialClient = computed(() => this.formModel().clientType === 'confidential');
-  isServiceType = computed(() => this.formModel().applicationType === 'service');
-  readonly isServiceTemplate = computed(
-    () => this.isTemplateLocked() && this.selectedTemplate() === 'service',
-  );
 
   readonly applicationForm = form(this.formModel, (path) => {
     required(path.clientId, { when: () => !this.isEditMode() });
@@ -182,12 +172,8 @@ export class OpenApplicationEditDialog {
         ? { kind: 'pkceRequired' }
         : null;
     });
-    // 会话绑定没有安全的默认值：存量登记未设置时必须由管理员明确选择（机器客户端不涉及会话，保存时固定为否）。
-    validate(path.sessionBound, (ctx) =>
-      ctx.value() === null && ctx.valueOf(path.applicationType) !== 'service'
-        ? { kind: 'required' }
-        : null,
-    );
+    // 会话绑定没有安全的默认值：存量登记未设置时必须由管理员明确选择。
+    validate(path.sessionBound, (ctx) => (ctx.value() === null ? { kind: 'required' } : null));
   });
 
   //#if (IncludeLocalization)
@@ -195,10 +181,8 @@ export class OpenApplicationEditDialog {
   private readonly texts = {
     templateWeb: translateSignal('openApp.template.web', {}, { scope: 'openApp' }),
     templateDesktop: translateSignal('openApp.template.desktop', {}, { scope: 'openApp' }),
-    templateService: translateSignal('openApp.template.service', {}, { scope: 'openApp' }),
     appTypeWeb: translateSignal('openApp.appType.web', {}, { scope: 'openApp' }),
     appTypeNative: translateSignal('openApp.appType.native', {}, { scope: 'openApp' }),
-    appTypeService: translateSignal('openApp.appType.service', {}, { scope: 'openApp' }),
     clientTypePublic: translateSignal('openApp.clientType.publicLabel', {}, { scope: 'openApp' }),
     clientTypeConfidential: translateSignal(
       'openApp.clientType.confidentialLabel',
@@ -227,12 +211,6 @@ export class OpenApplicationEditDialog {
       { scope: 'openApp' },
     ),
     refreshToken: translateSignal('openApp.permission.refreshToken', {}, { scope: 'openApp' }),
-    tokenExchange: translateSignal('openApp.permission.tokenExchange', {}, { scope: 'openApp' }),
-    clientCredentials: translateSignal(
-      'openApp.permission.clientCredentials',
-      {},
-      { scope: 'openApp' },
-    ),
     codeResponse: translateSignal('openApp.permission.codeResponse', {}, { scope: 'openApp' }),
     scopeOpenid: translateSignal('openApp.permission.scopeOpenid', {}, { scope: 'openApp' }),
     scopeProfile: translateSignal('openApp.permission.scopeProfile', {}, { scope: 'openApp' }),
@@ -249,13 +227,11 @@ export class OpenApplicationEditDialog {
   readonly templateOptions = computed(() => [
     { label: this.texts.templateWeb(), value: 'web' as const },
     { label: this.texts.templateDesktop(), value: 'desktop' as const },
-    { label: this.texts.templateService(), value: 'service' as const },
   ]);
 
   readonly applicationTypeOptions = computed(() => [
     { label: this.texts.appTypeWeb(), value: 'web' as const },
     { label: this.texts.appTypeNative(), value: 'native' as const },
-    { label: this.texts.appTypeService(), value: 'service' as const },
   ]);
 
   readonly clientTypeOptions = computed(() => [
@@ -269,21 +245,8 @@ export class OpenApplicationEditDialog {
     { label: this.texts.endSessionEndpoint(), value: 'ept:end_session', group: 'Endpoints' },
     { label: this.texts.authorizationCode(), value: 'gt:authorization_code', group: 'Grant Types' },
     { label: this.texts.refreshToken(), value: 'gt:refresh_token', group: 'Grant Types' },
-    { label: this.texts.clientCredentials(), value: 'gt:client_credentials', group: 'Grant Types' },
-    {
-      label: this.texts.tokenExchange(),
-      value: 'gt:urn:ietf:params:oauth:grant-type:token-exchange',
-      group: 'Grant Types',
-    },
     { label: this.texts.codeResponse(), value: 'rst:code', group: 'Response Types' },
     ...this.scopeOptions(),
-    ...this.scopes()
-      .filter((scope) => !!scope.audience)
-      .map((scope) => ({
-        label: scope.displayName,
-        value: `aud:${scope.audience}`,
-        group: 'Audiences',
-      })),
   ]);
 
   readonly requirementOptions = computed(() => [
@@ -296,8 +259,6 @@ export class OpenApplicationEditDialog {
     'ept:end_session': this.texts.endSessionEndpoint(),
     'gt:authorization_code': this.texts.authorizationCodeFlow(),
     'gt:refresh_token': this.texts.refreshToken(),
-    'gt:client_credentials': this.texts.clientCredentials(),
-    'gt:urn:ietf:params:oauth:grant-type:token-exchange': this.texts.tokenExchange(),
     'rst:code': this.texts.codeResponse(),
     'scp:openid': this.texts.scopeOpenid(),
     'scp:profile': this.texts.scopeProfile(),
@@ -309,7 +270,6 @@ export class OpenApplicationEditDialog {
   readonly applicationTypeLabels = computed<Record<string, string>>(() => ({
     web: this.texts.appTypeWeb(),
     native: this.texts.appTypeNative(),
-    service: this.texts.appTypeService(),
   }));
 
   readonly clientTypeLabels = computed<Record<string, string>>(() => ({
@@ -320,13 +280,11 @@ export class OpenApplicationEditDialog {
   readonly templateOptions = computed(() => [
     { label: 'Web PKCE client', value: 'web' as const },
     { label: 'Desktop PKCE client', value: 'desktop' as const },
-    { label: 'Service confidential client', value: 'service' as const },
   ]);
 
   readonly applicationTypeOptions = computed(() => [
     { label: 'Web', value: 'web' as const },
     { label: 'Desktop/Native', value: 'native' as const },
-    { label: 'Service', value: 'service' as const },
   ]);
 
   readonly clientTypeOptions = computed(() => [
@@ -340,21 +298,8 @@ export class OpenApplicationEditDialog {
     { label: 'End session endpoint', value: 'ept:end_session', group: 'Endpoints' },
     { label: 'Authorization code', value: 'gt:authorization_code', group: 'Grant Types' },
     { label: 'Refresh token', value: 'gt:refresh_token', group: 'Grant Types' },
-    { label: 'Client credentials', value: 'gt:client_credentials', group: 'Grant Types' },
-    {
-      label: 'Token Exchange',
-      value: 'gt:urn:ietf:params:oauth:grant-type:token-exchange',
-      group: 'Grant Types',
-    },
     { label: 'Code response', value: 'rst:code', group: 'Response Types' },
     ...this.scopeOptions(),
-    ...this.scopes()
-      .filter((scope) => !!scope.audience)
-      .map((scope) => ({
-        label: scope.displayName,
-        value: `aud:${scope.audience}`,
-        group: 'Audiences',
-      })),
   ]);
 
   readonly requirementOptions = computed(() => [{ label: 'Force PKCE', value: 'ft:pkce' }]);
@@ -365,8 +310,6 @@ export class OpenApplicationEditDialog {
     'ept:end_session': 'End session endpoint',
     'gt:authorization_code': 'Authorization code flow',
     'gt:refresh_token': 'Refresh token',
-    'gt:client_credentials': 'Client credentials',
-    'gt:urn:ietf:params:oauth:grant-type:token-exchange': 'Token Exchange',
     'rst:code': 'Code response',
     'scp:openid': 'Identity',
     'scp:profile': 'Profile',
@@ -378,7 +321,6 @@ export class OpenApplicationEditDialog {
   readonly applicationTypeLabels = computed<Record<string, string>>(() => ({
     web: 'Web',
     native: 'Desktop/Native',
-    service: 'Service',
   }));
 
   readonly clientTypeLabels = computed<Record<string, string>>(() => ({
@@ -389,14 +331,8 @@ export class OpenApplicationEditDialog {
 
   readonly availablePermissions = computed(() => {
     const options = this.permissionOptions();
-    if (this.isServiceTemplate()) {
-      return options.filter(
-        (option) =>
-          option.value.startsWith('scp:') || serviceTemplatePermissions.includes(option.value),
-      );
-    }
-
-    // 目录已移除的 scope 仍可能出现在存量应用中。只有仍被选中的旧 scope 才能出现在编辑列表里。
+    // 已停用或已移除的服务 API 不在可选目录里，但仍可能授予过存量应用：仍被选中的才出现在编辑列表里，
+    // 保存时原样带回（服务端保留原有的停用项）。
     const retiredScopes = this.formModel().permissions.filter(
       (permission) =>
         permission.startsWith('scp:') && !options.some((option) => option.value === permission),
@@ -496,21 +432,6 @@ export class OpenApplicationEditDialog {
         permissions: [...authorizationCodePermissions],
         requirements: ['ft:pkce'],
         // 桌面端持有自己的刷新令牌离线续期，不跟随浏览器登录会话
-        sessionBound: false,
-      }));
-      return;
-    }
-
-    if (template === 'service') {
-      this.formModel.update((model) => ({
-        ...model,
-        applicationType: 'service',
-        showInSwitcher: false,
-        clientType: 'confidential',
-        redirectUris: [],
-        postLogoutRedirectUris: [],
-        permissions: [...serviceTemplatePermissions],
-        requirements: [],
         sessionBound: false,
       }));
       return;
@@ -663,9 +584,8 @@ export class OpenApplicationEditDialog {
       this.applicationFormRoot().nativeElement,
       async () => {
         const model = this.formModel();
-        // 校验已保证非服务类型时有值；机器客户端没有用户会话，固定为否
-        const sessionBound =
-          model.applicationType === 'service' ? false : model.sessionBound === true;
+        // 校验已保证有值
+        const sessionBound = model.sessionBound === true;
         if (this.isEditMode()) {
           await firstValueFrom(
             this.saveAction()({
@@ -746,9 +666,6 @@ const ENGLISH: Record<string, string> = {
   'openApp.postLogoutUri.hint': 'Redirect URI after logout',
   'openApp.postLogoutUri.empty': 'No Post Logout Redirect URI configured yet',
   'openApp.section.authorization': 'Authorization capabilities',
-  'openApp.service.autoConfigured': 'Configured automatically from the template',
-  'openApp.service.description':
-    'Server-side client credentials flow; no callback URIs or PKCE required.',
   'openApp.field.permissions': 'Permissions',
   'openApp.permissions.placeholder': 'Select authorization capabilities',
   'openApp.field.requirements': 'Requirements',

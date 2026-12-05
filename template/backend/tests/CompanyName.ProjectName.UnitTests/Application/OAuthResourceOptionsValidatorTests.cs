@@ -11,7 +11,7 @@ public sealed class OAuthResourceOptionsValidatorTests
     {
         var options = new OAuthResourceOptions();
         Assert.True(new OAuthResourceOptionsValidator().Validate(null, options).Succeeded);
-        Assert.Equal([options.Resource], OAuthScopes.ResourcesOf(options, [options.Resource]));
+        Assert.Equal([options.Resource], OAuthScopes.Fixed(options).Single(scope => scope.Name == options.Resource).Resources);
     }
 
     [Theory]

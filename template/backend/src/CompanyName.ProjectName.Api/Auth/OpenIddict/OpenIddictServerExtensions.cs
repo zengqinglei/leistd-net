@@ -58,7 +58,9 @@ public static class OpenIddictServerExtensions
         var resources = builder.Configuration.GetSection(OAuthResourceOptions.SectionName).Get<OAuthResourceOptions>() ?? new OAuthResourceOptions();
         if (new OAuthResourceOptionsValidator().Validate(null, resources) is { Failed: true } resourceValidation)
             throw new OptionsValidationException(OAuthResourceOptions.SectionName, typeof(OAuthResourceOptions), resourceValidation.Failures);
-        var oauthScopes = OAuthScopes.All(resources);
+        // 静态登记只含固定定义（标准 scope 与内置 API）：服务 API 登记在 scope 表里，OpenIddict 校验 scope 时回查该表，
+        // discovery 的 scopes_supported 因此也只公布固定定义
+        var fixedScopes = OAuthScopes.Fixed(resources);
 
         builder.Services.AddOpenIddict()
             .AddCore(options =>
@@ -111,15 +113,18 @@ public static class OpenIddictServerExtensions
                     server.RequestedTokenTypes.Add(OpenIddictConstants.TokenTypeIdentifiers.AccessToken);
                 });
                 options.RemoveEventHandler(OpenIddictServerHandlers.Exchange.ValidateAuthorizedParty.Descriptor);
+                // 官方处理器只拿请求的 audience 与静态登记的受众比对，会把库里登记的服务 API 提前拒掉。
+                // 未登记或未授予的受众仍由客户端 aud: 权限检查拒绝；目标是否可作交换目标、是否停用由令牌端点按目录判定
+                options.RemoveEventHandler(OpenIddictServerHandlers.Exchange.ValidateAudiences.Descriptor);
                 options.AddEventHandler<OpenIddictServerEvents.ValidateTokenRequestContext>(handler =>
                     handler.UseScopedHandler<ResourceOwnerAuthorizedPartyHandler>()
                         .SetOrder(OpenIddictServerHandlers.Exchange.ValidateAuthorizedParty.Descriptor.Order));
-                options.RegisterAudiences(oauthScopes.SelectMany(scope => scope.Resources).Distinct().ToArray());
+                options.RegisterAudiences(fixedScopes.SelectMany(scope => scope.Resources).Distinct().ToArray());
 
                 // 跨服务用签名 JWT：资源服务经 discovery/JWKS 验签，无需分发解密密钥；claim 对持有者可读（见 auth.md 用户认证小节）。
                 options.DisableAccessTokenEncryption();
 
-                options.RegisterScopes(oauthScopes.Select(scope => scope.Name).ToArray());
+                options.RegisterScopes(fixedScopes.Select(scope => scope.Name).ToArray());
 
                 if (oauthOpts.UseDevelopmentCertificates)
                 {

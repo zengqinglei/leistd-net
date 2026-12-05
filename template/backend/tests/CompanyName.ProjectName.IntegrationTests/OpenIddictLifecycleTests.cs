@@ -143,25 +143,27 @@ public sealed class OpenIddictLifecycleTests(ProjectWebApplicationFactory factor
         var clientId = await CreatePublicClientAsync(admin.Client);
         var list = await admin.Client.GetFromJsonAsync<JsonElement>($"/api/v1/open-applications?keyword={clientId}");
         var id = list.GetProperty("items")[0].GetProperty("id").GetString();
+        // 机器授权只能经机器客户端接口登记：这里直接用管理器核对密钥，不走 client_credentials
         var input = new UpdateOpenApplicationInputDto
         {
             ApplicationType = "web", ClientType = "confidential", SessionBound = false,
-            Permissions = ["ept:token", "gt:client_credentials"]
+            Permissions = ["ept:token", "gt:authorization_code"], RedirectUris = [Callback]
         };
         var converted = await admin.Client.PutAsJsonAsync($"/api/v1/open-applications/{id}", input);
         Assert.True(converted.IsSuccessStatusCode, await converted.Content.ReadAsStringAsync());
         var output = (await converted.Content.ReadFromJsonAsync<OpenApplicationOutputDto>())!;
         Assert.False(string.IsNullOrWhiteSpace(output.ClientSecret));
-        using var client = Browser();
-        async Task<HttpResponseMessage> TokenAsync() => await client.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        async Task<bool> SecretWorksAsync()
         {
-            ["grant_type"] = "client_credentials", ["client_id"] = clientId, ["client_secret"] = output.ClientSecret!
-        }));
-        Assert.True((await TokenAsync()).IsSuccessStatusCode);
+            await using var scope = factory.Services.CreateAsyncScope();
+            var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+            return await applications.ValidateClientSecretAsync((await applications.FindByClientIdAsync(clientId))!, output.ClientSecret!);
+        }
+        Assert.True(await SecretWorksAsync());
         var unchanged = await admin.Client.PutAsJsonAsync($"/api/v1/open-applications/{id}", input);
         Assert.True(unchanged.IsSuccessStatusCode, await unchanged.Content.ReadAsStringAsync());
         Assert.Null((await unchanged.Content.ReadFromJsonAsync<OpenApplicationOutputDto>())!.ClientSecret);
-        Assert.True((await TokenAsync()).IsSuccessStatusCode);
+        Assert.True(await SecretWorksAsync());
         var detail = await admin.Client.GetFromJsonAsync<OpenApplicationOutputDto>($"/api/v1/open-applications/{id}");
         Assert.Null(detail!.ClientSecret);
         var madePublic = await admin.Client.PutAsJsonAsync($"/api/v1/open-applications/{id}", input with
@@ -171,7 +173,7 @@ public sealed class OpenIddictLifecycleTests(ProjectWebApplicationFactory factor
         });
         Assert.True(madePublic.IsSuccessStatusCode, await madePublic.Content.ReadAsStringAsync());
         Assert.False((await madePublic.Content.ReadFromJsonAsync<OpenApplicationOutputDto>())!.HasClientSecret);
-        Assert.Equal(HttpStatusCode.BadRequest, (await TokenAsync()).StatusCode);
+        Assert.False(await SecretWorksAsync());
     }
 
     [Fact]
