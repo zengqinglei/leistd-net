@@ -202,6 +202,12 @@ internal sealed class ReauthenticationGuard(
             return;
         }
 
+        // 模拟会话的二次验证永远不算数：直接说明，不弹一个过不去的确认身份框
+        if (currentUser.FindClaim(CustomClaimTypes.ImpersonatorUserId) is not null)
+        {
+            throw new BusinessException(AuthErrorCodes.ImpersonationRequiresOwnSession, "This action needs your own session.");
+        }
+
         var recent = IsWithin(policy.Window);
         if (recent && currentUser.FindClaims(MultiFactorClaims.AuthenticationMethodsClaimType)
                 .Any(claim => claim.Value == MultiFactorClaims.MultiFactorMethod))
