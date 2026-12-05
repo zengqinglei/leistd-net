@@ -829,6 +829,10 @@ def check_release_version_explicit():
         assert run(repo, root, 'stable') == ('minor', '1.1.0'), run(repo, root, 'stable')
         commit(repo, 'refactor(lock)!: 再改签名\n\nBREAKING CHANGE: 改用新签名')
         assert run(repo, root, 'stable') == ('minor', '1.1.0'), run(repo, root, 'stable')
+        # 已发 v1.1.0 后范围内只有一条破坏性提交（没有 feat）：它自己就让次版本递增，不升主版本
+        git(repo, 'tag', '-a', 'v1.1.0', '-m', 'Release v1.1.0')
+        commit(repo, 'refactor(lock)!: 第三次改签名\n\nBREAKING CHANGE: 改用新签名')
+        assert run(repo, root, 'stable') == ('minor', '1.2.0'), run(repo, root, 'stable')
 
         # 未合回时 VERSION 低于最高正式版：从最高正式版递增
         repo, root = version_fixture(directory, 'stale', [])

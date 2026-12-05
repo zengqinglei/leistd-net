@@ -57,7 +57,7 @@ public sealed class ResourceSystemDirectoryTests(ProjectWebApplicationFactory fa
             Calls++;
             return Task.FromResult(new HttpResponseMessage(status)
             {
-                RequestMessage = new HttpRequestMessage(HttpMethod.Get, "https://identity.test/api/v1/systems"),
+                RequestMessage = new HttpRequestMessage(HttpMethod.Get, "https://identity.test/api/v1/internal/systems"),
                 Content = status == HttpStatusCode.OK
                     ? JsonContent.Create(new[]
                     {

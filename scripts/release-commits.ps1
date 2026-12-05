@@ -23,12 +23,12 @@ function Read-ReleaseCommits([string]$Range, [string[]]$Paths = @()) {
 # 破坏性变更的两个判据，全流程共用这一处——升版与脚注闸门用同一把尺。
 #
 # 脚注必须是 Conventional Commits 的真脚注（行首 BREAKING CHANGE: / BREAKING-CHANGE:），
-# 不是正文里任意位置出现这串字样：一条只在正文里提到「这次不算 BREAKING CHANGE」的 docs 提交不能被判成 major。
+# 不是正文里任意位置出现这串字样：一条只在正文里提到「这次不算 BREAKING CHANGE」的 docs 提交不能被判成破坏性变更。
 # 脚注要求：行首、大写、冒号后同一行就有内容。三处识别（闸门、升版、发布说明）必须一致，
 # 只在一处接受连字符会出现"过了闸门却不进发布说明"。
 #
 # (?-i) 是必须的：PowerShell 的 -match 默认不区分大小写，不关掉的话正文里一行
-# `breaking change: none` 就会把这一版判成 major。规范规定脚注是大写。
+# `breaking change: none` 就会把这一版判成破坏性变更。规范规定脚注是大写。
 # [ \t]* 而不是 \s*：\s 本身就包含换行，\s* 会跨行——`BREAKING CHANGE:` 独占一行、
 # 空行之后随便一段正文也会被算成"脚注非空"，那等于没有非空检查。
 # 标题里的 type 仍不区分大小写：`FEAT!:` 也要求脚注，宽进严出，漏判才是问题。

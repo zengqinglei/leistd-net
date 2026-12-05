@@ -80,11 +80,14 @@ public sealed class SystemDirectoryTests(ProjectWebApplicationFactory factory)
         using var admin = await Factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
         using var scoped = await CreateMachineClientAsync(Factory, admin.Client, new OAuthResourceOptions().Resource);
         using var unscoped = await CreateMachineClientAsync(Factory, admin.Client, "profile");
-        using var allowed = await scoped.GetAsync("/api/v1/systems");
-        using var denied = await unscoped.GetAsync("/api/v1/systems");
+        using var allowed = await scoped.GetAsync("/api/v1/internal/systems");
+        using var denied = await unscoped.GetAsync("/api/v1/internal/systems");
+        // 本人入口只给自然人：机器令牌即使带 Identity 服务 scope 也被拒
+        using var userRoute = await scoped.GetAsync("/api/v1/systems");
 
         Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, userRoute.StatusCode);
     }
 
     [Fact]

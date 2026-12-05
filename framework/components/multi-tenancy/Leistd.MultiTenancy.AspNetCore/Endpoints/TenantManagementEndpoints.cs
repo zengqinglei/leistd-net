@@ -138,9 +138,7 @@ public static class TenantManagementEndpoints
         => endpoints.MapTenantManagement<CreateTenantInputDto>(configure);
 
     /// <summary>
-    /// 映射租户连接：<c>GET /{tenantId}</c>、<c>PUT /{tenantId}/{name}</c>、<c>DELETE /{tenantId}/{name}?expectedVersion=</c>，
-    /// 以及配置了策略时的机器端点 <c>GET /runtime/{tenantId}?name=</c>、<c>GET /databases?name=&amp;activeOnly=</c>
-    /// （前两者同属 <c>RuntimeReadPolicy</c>）与 <c>GET /migration?name=</c>（<c>MigrationReadPolicy</c>）。
+    /// 映射租户连接的管理端点：<c>GET /{tenantId}</c>、<c>PUT /{tenantId}/{name}</c>、<c>DELETE /{tenantId}/{name}?expectedVersion=</c>。
     /// </summary>
     /// <remarks>
     /// <para>管理面只回名字与版本；下发连接串的机器读端点由 <see cref="MapTenantConnectionMachineReads"/> 另行映射，

@@ -13,14 +13,10 @@ using Leistd.Security.AspNetCore.StepUp;
 #endif
 #if (OpenIddictServer)
 using CompanyName.ProjectName.Application.Auth.Options;
-using CompanyName.ProjectName.Application.Systems.Constants;
 #endif
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
-#if (OpenIddictServer || RemoteTokenAuth)
-using OpenIddict.Abstractions;
-#endif
 using System.Security.Claims;
 #if (OpenIddictServer || RemoteTokenAuth)
 using OpenIddict.Validation.AspNetCore;
@@ -122,17 +118,6 @@ public static class DependencyInjection
 
         services.AddMachineScopePolicy(ApiPolicies.IdentityMachine,
             provider => provider.GetRequiredService<IOptions<OAuthResourceOptions>>().Value.Resource);
-        services.AddOptions<AuthorizationOptions>()
-            .Configure<IOptions<ClaimTypeOptions>, IOptions<OAuthResourceOptions>>((options, claims, oauth) =>
-            {
-                var human = options.DefaultPolicy;
-                var resource = oauth.Value.Resource;
-                options.AddPolicy(SystemDirectoryPolicies.Read, policy => policy
-                    .AddAuthenticationSchemes(human.AuthenticationSchemes.ToArray())
-                    .RequireAuthenticatedUser()
-                    .RequireAssertion(context => IsNaturalPerson(context.User, claims.Value) ||
-                        (ClientSubject.IsMachine(claims.Value.FindUserId(context.User)) && HasScope(context.User, resource))));
-            });
 #endif
 
         return services;
@@ -167,14 +152,10 @@ public static class DependencyInjection
         services.AddOptions<AuthorizationOptions>()
             .Configure<IOptions<ClaimTypeOptions>, IServiceProvider>((options, claimTypeOptions, provider) =>
             {
-                var claimTypes = claimTypeOptions.Value;
-                var requiredScope = resolveScope(provider);
                 options.AddPolicy(policyName, policy => policy
                     .AddAuthenticationSchemes(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)
                     .RequireAuthenticatedUser()
-                    .RequireAssertion(context =>
-                        ClientSubject.IsMachine(claimTypes.FindUserId(context.User)) &&
-                        HasScope(context.User, requiredScope)));
+                    .AddRequirements(new MachineScopeRequirement(resolveScope(provider), claimTypeOptions.Value)));
             });
 
         return services;
@@ -188,13 +169,4 @@ public static class DependencyInjection
         && HostPrincipalMiddleware.IsHost(user, claimTypes)
 #endif
         ;
-
-#if (OpenIddictServer || RemoteTokenAuth)
-    // scope claim 是空格分隔的多值
-    private static bool HasScope(ClaimsPrincipal principal, string requiredScope) =>
-        principal.Claims.Any(claim =>
-            claim.Type == OpenIddictConstants.Claims.Scope &&
-            claim.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-                .Contains(requiredScope, StringComparer.Ordinal));
-#endif
 }

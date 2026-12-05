@@ -67,7 +67,9 @@
 
 指标不经 HTTP 暴露，遥测走 OTLP 推送（见[配置参考](configuration.md)）。新增接口时机器接口放在 `/api/v1/internal/` 下，路由约定测试会检查。
 
-ingress-nginx：给这两组路径单独建一个 Ingress，用拒绝全部来源的注解拦截，不依赖默认关闭的 snippet：
+应用的路由不区分大小写（`/API/V1/Internal/...` 同样命中），边缘规则也要不区分大小写，否则换个大小写就能绕过。
+
+ingress-nginx：给这两组路径单独建一个 Ingress，用正则路径（ingress-nginx 的正则匹配不区分大小写），以拒绝全部来源的注解拦截，不依赖默认关闭的 snippet：
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -75,6 +77,7 @@ kind: Ingress
 metadata:
   name: api-internal-deny
   annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
     nginx.ingress.kubernetes.io/denylist-source-range: "0.0.0.0/0,::/0"
 spec:
   ingressClassName: nginx
@@ -82,17 +85,17 @@ spec:
     - host: app.example.com
       http:
         paths:
-          - { path: /api/v1/internal/, pathType: Prefix, backend: { service: { name: api, port: { number: 8080 } } } }
-          - { path: /api/health/, pathType: Prefix, backend: { service: { name: api, port: { number: 8080 } } } }
+          - { path: /api/v1/internal/.*, pathType: ImplementationSpecific, backend: { service: { name: api, port: { number: 8080 } } } }
+          - { path: /api/health/.*, pathType: ImplementationSpecific, backend: { service: { name: api, port: { number: 8080 } } } }
 ```
 
-Gateway API：在 HTTPRoute 里为这两组前缀写一条不带 `backendRefs` 的规则，按规范最长前缀优先，请求不被转发并返回错误：
+Gateway API：`PathPrefix` 区分大小写，改用实现支持的 `RegularExpression`（加 `(?i)`），规则不带 `backendRefs`，请求不被转发并返回错误；所用网关不支持正则匹配时，在网关前的反向代理上做不区分大小写的拦截：
 
 ```yaml
 rules:
   - matches:
-      - path: { type: PathPrefix, value: /api/v1/internal/ }
-      - path: { type: PathPrefix, value: /api/health/ }
+      - path: { type: RegularExpression, value: "(?i)/api/v1/internal/.*" }
+      - path: { type: RegularExpression, value: "(?i)/api/health/.*" }
   - matches:
       - path: { type: PathPrefix, value: / }
     backendRefs:

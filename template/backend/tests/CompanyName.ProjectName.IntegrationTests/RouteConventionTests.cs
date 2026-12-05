@@ -1,5 +1,6 @@
-#if (OpenIddictServer)
+#if (OpenIddictServer || RemoteTokenAuth)
 using CompanyName.ProjectName.Api.Auth.Authorization;
+using Leistd.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 #endif
 using Microsoft.AspNetCore.Http;
@@ -57,57 +58,73 @@ public sealed class RouteConventionTests(ProjectWebApplicationFactory factory)
         Assert.Contains("/api/orders", violation);
     }
 
+#if (OpenIddictServer || RemoteTokenAuth)
+    /// <summary>机器端点与内部前缀一一对应：机器端点都在 <c>/api/v1/internal/</c> 下，内部前缀下也只有机器端点。</summary>
+    [Fact]
+    public async Task Machine_endpoints_and_the_internal_prefix_match_one_to_one()
+    {
+        var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints;
+        var policies = factory.Services.GetRequiredService<IAuthorizationPolicyProvider>();
 #if (OpenIddictServer)
-    /// <summary>要求机器主体的端点全部在内部前缀下：边缘按 <c>/api/v1/internal/</c> 一条规则就能拦住它们。</summary>
-    [Fact]
-    public void Machine_endpoints_are_under_the_internal_prefix()
-    {
-        var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints;
 
-        // 防空转：模板至少映射了二次验证状态这个机器端点
-        Assert.NotEmpty(MachineRoutes(endpoints));
-        Assert.DoesNotContain(MachineRoutes(endpoints), path => !path.StartsWith("/api/v1/internal/", StringComparison.Ordinal));
+        // 防空转：Identity 至少映射了二次验证状态这个机器端点
+        Assert.NotEmpty(await ClassifyAsync(endpoints, policies.GetPolicyAsync).Where(entry => entry.Machine).ToListAsync());
+#endif
+        Assert.Empty(await FindMachineViolationsAsync(endpoints, policies.GetPolicyAsync));
     }
 
-    /// <summary>内部前缀下只放机器端点：员工或用户端点混进来，会被边缘规则一起拦掉。</summary>
+    /// <summary>逐端点判定：同一路径上一个方法是机器端点、另一个不是时，不是的那个被报出；任何登记了机器 scope 要求的策略都算机器策略。</summary>
     [Fact]
-    public void Internal_prefix_holds_only_machine_endpoints()
+    public async Task Machine_and_internal_mismatches_are_reported_per_endpoint()
     {
-        var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints;
-        var internalRoutes = endpoints.OfType<RouteEndpoint>()
-            .Select(endpoint => "/" + endpoint.RoutePattern.RawText?.TrimStart('/'))
-            .Where(path => path.StartsWith("/api/v1/internal/", StringComparison.Ordinal))
-            .Distinct()
-            .ToList();
-
-        Assert.NotEmpty(internalRoutes);
-        Assert.Empty(internalRoutes.Except(MachineRoutes(endpoints)));
-    }
-
-    /// <summary>判据只看端点自己的机器策略：挂在内部前缀外的机器端点被报出，前缀内的与非机器端点不报。</summary>
-    [Fact]
-    public void Machine_endpoints_outside_the_internal_prefix_are_reported()
-    {
+        var machine = new AuthorizationPolicyBuilder().AddRequirements(new MachineScopeRequirement("orders-api", new ClaimTypeOptions())).Build();
+        var human = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
         Endpoint[] endpoints =
         [
-            Route("/api/v1/internal/orders", ApiPolicies.IdentityMachine),
-            Route("/api/v1/orders/runtime", ApiPolicies.IdentityMachine),
-            Route("/api/v1/orders", ApiPolicies.CurrentUser),
+            Route("/api/v1/internal/orders", "GET", "Orders.Machine"),
+            Route("/api/v1/internal/orders", "POST", "Orders.Human"),
+            Route("/api/v1/orders/runtime", "GET", "Orders.Machine"),
+            Route("/api/v1/orders", "GET", "Orders.Human"),
         ];
 
-        Assert.Equal(["/api/v1/orders/runtime"], MachineRoutes(endpoints).Where(path => !path.StartsWith("/api/v1/internal/", StringComparison.Ordinal)));
+        var violations = await FindMachineViolationsAsync(endpoints,
+            name => Task.FromResult<AuthorizationPolicy?>(name == "Orders.Machine" ? machine : human));
+
+        Assert.Equal(["POST /api/v1/internal/orders", "GET /api/v1/orders/runtime"], violations.Select(v => v.Split(':')[0]));
     }
 
-    private static List<string> MachineRoutes(IEnumerable<Endpoint> endpoints) =>
-        endpoints.OfType<RouteEndpoint>()
-            .Where(endpoint => endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Any(data => data.Policy == ApiPolicies.IdentityMachine))
-            .Select(endpoint => "/" + endpoint.RoutePattern.RawText?.TrimStart('/'))
-            .Distinct()
-            .ToList();
+    private static async Task<List<string>> FindMachineViolationsAsync(
+        IEnumerable<Endpoint> endpoints, Func<string, Task<AuthorizationPolicy?>> getPolicy) =>
+        await ClassifyAsync(endpoints, getPolicy)
+            .Where(entry => entry.Machine != entry.Path.StartsWith("/api/v1/internal/", StringComparison.OrdinalIgnoreCase))
+            .Select(entry => entry.Machine
+                ? $"{entry.Method} {entry.Path}: machine endpoint outside /api/v1/internal/"
+                : $"{entry.Method} {entry.Path}: non-machine endpoint under /api/v1/internal/")
+            .ToListAsync();
 
-    private static RouteEndpoint Route(string pattern, string policy) =>
+    private static async IAsyncEnumerable<(string Method, string Path, bool Machine)> ClassifyAsync(
+        IEnumerable<Endpoint> endpoints, Func<string, Task<AuthorizationPolicy?>> getPolicy)
+    {
+        foreach (var endpoint in endpoints.OfType<RouteEndpoint>())
+        {
+            var machine = false;
+            foreach (var data in endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Where(data => data.Policy is not null))
+            {
+                machine |= (await getPolicy(data.Policy!))?.Requirements.OfType<MachineScopeRequirement>().Any() == true;
+            }
+
+            var path = "/" + endpoint.RoutePattern.RawText?.TrimStart('/');
+            var methods = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["*"];
+            foreach (var method in methods)
+            {
+                yield return (method, path, machine);
+            }
+        }
+    }
+
+    private static RouteEndpoint Route(string pattern, string method, string policy) =>
         new(_ => Task.CompletedTask, RoutePatternFactory.Parse(pattern), order: 0,
-            new EndpointMetadataCollection(new AuthorizeAttribute(policy)), pattern);
+            new EndpointMetadataCollection(new AuthorizeAttribute(policy), new HttpMethodMetadata([method])), pattern);
 
 #endif
     private static List<string> FindViolations(IEnumerable<Endpoint> endpoints, IReadOnlyList<RouteExemption> exemptions) =>

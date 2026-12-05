@@ -45,7 +45,14 @@
 - `RemoteTenantConnectionClientOptions.DefaultRoutePrefix` 改为 `/api/v1/internal/tenant-connections`。
 - 属于破坏性变更。宿主要把机器读端点挂到内部前缀下，远程客户端的默认前缀已同步修改；Identity 与 Resource 需要同时升级。
 
-### 2.3 版本规则
+### 2.3 Codex 代码审查后的补充
+
+- 系统目录拆成两个端点：`GET /api/v1/systems` 只给本人会话；资源服务回源改走 `GET /api/v1/internal/systems`（`ApiPolicies.IdentityMachine`），删掉同时放行两类主体的 `SystemDirectoryPolicies.Read`。
+- 机器策略改用 `MachineScopeRequirement`（要求与判定合一，同 ASP.NET Core `AssertionRequirement`）。路由约定测试逐端点、逐方法判定「有机器要求 ⇔ 在 `/api/v1/internal/` 下」，任何经 `AddMachineScopePolicy` 登记的策略都能识别；Identity 与 Resource 两种形态都运行。
+- 部署示例改为不区分大小写的拦截（ingress-nginx 正则路径；Gateway API `RegularExpression` 加 `(?i)`），因为应用路由不区分大小写。
+- 框架 XML 注释与组件文档同步到 `MapTenantConnectionMachineReads`。
+
+### 2.4 版本规则
 
 - `scripts/release-commits.ps1` 的 `Get-ReleaseBump`：破坏性与 `feat` 都返回 minor，主版本不由提交推算。
 - `docs/framework/versioning.md`、`docs/template/versioning.md` 同步说明这是对 SemVer 的有意偏离与代价；`scripts/test-workflow-change-scope.py` 的 1.x 用例改为破坏性提交只升 minor。
@@ -68,6 +75,7 @@
 
 ## 4. 验证
 
+- **审查修订后**：identity-workspace 单测 370/370、集成测试 911/911；resource 定向测试（路由约定、系统目录、服务调用、机器策略）通过；两种形态 Release 构建 0 错误。
 - **框架**：多租户测试 458/458 通过；`python scripts/test-workflow-change-scope.py` 全部通过（含 1.x 破坏性提交只升 minor）。
 - **`identity-workspace` 生成工作区**：
   - Release 构建开启警告即错误，0 错误。
