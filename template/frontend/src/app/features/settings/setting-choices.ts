@@ -105,9 +105,9 @@ export const SETTING_SECTIONS: readonly SettingSectionDeclaration[] = [
     key: 'sessions',
     members: [SETTINGS.security.allowKeepSignedIn, SETTINGS.security.sessionIdleTimeoutDays],
   },
-  //#endif
-  // 敏感操作二次验证：本地身份形态排在安全分组末尾，资源服务的安全分组只有这一节（进程级）
+  // 敏感操作二次验证：排在安全分组末尾
   { key: 'recentVerification', lead: SETTINGS.security.recentVerificationEnabled },
+  //#endif
   //#if (Email)
   {
     key: 'smtp',
@@ -148,11 +148,11 @@ export const SETTING_SECTIONS: readonly SettingSectionDeclaration[] = [
  * 数值设置的单位与零值含义（词条键），显示在输入框尾部的附加块里，读屏经控件的描述读到。附加块等宽，
  * 长文案在块内折行。
  */
-// 条件块裁掉后行数随形态变化：固定多行写法，各生成形态都成立
+// 条件块全部裁掉时对象为空，prettier 会要求并成 `{}`：固定写法，各生成形态都成立
 // prettier-ignore
 export const SETTING_UNITS: Readonly<Partial<Record<string, string>>> = {
-  [SETTINGS.security.recentVerificationWindowMinutes]: 'settings.units.minutes',
   //#if (LocalIdentity)
+  [SETTINGS.security.recentVerificationWindowMinutes]: 'settings.units.minutes',
   [SETTINGS.registration.captchaExpiryMinutes]: 'settings.units.minutes',
   //#if (Email)
   [SETTINGS.registration.emailCodeExpiryMinutes]: 'settings.units.minutes',
@@ -182,14 +182,14 @@ export interface SettingConfirmation {
  * 写入前要确认的关键项。关闭一级开关、切换模式类一级下拉总会确认（通用说明）；登记在这里的项按登记的条件确认，
  * 一级设置登记后以这里的条件与说明为准。确认与普通写入共用排队，取消时控件回到原值。
  */
-// 条件块裁掉后行数随形态变化：固定多行写法，各生成形态都成立
+// 条件块全部裁掉时对象为空，prettier 会要求并成 `{}`：固定写法，各生成形态都成立
 // prettier-ignore
 export const SETTING_CONFIRMATIONS: Readonly<Partial<Record<string, SettingConfirmation>>> = {
+  //#if (LocalIdentity)
   [SETTINGS.security.recentVerificationEnabled]: {
     when: (value) => value !== 'true',
     message: 'settings.confirmations.recentVerificationOff',
   },
-  //#if (LocalIdentity)
   [SETTINGS.security.requireTwoFactor]: { message: 'settings.confirmations.requireTwoFactor' },
   //#endif
   //#if (ExternalLogin)

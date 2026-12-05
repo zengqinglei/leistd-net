@@ -522,7 +522,10 @@ describe('httpErrorInterceptor', () => {
     const stepUpRequired = (): HttpErrorResponse =>
       httpError(403, { code: 'Security:StepUpRequired', detail: 'Confirm it is you.' });
 
-    function run(responses: (() => Observable<HttpEvent<unknown>>)[]): {
+    function run(
+      responses: (() => Observable<HttpEvent<unknown>>)[],
+      request = new HttpRequest('POST', '/api/test', null),
+    ): {
       caught: unknown;
       value: unknown;
       calls: () => number;
@@ -534,9 +537,7 @@ describe('httpErrorInterceptor', () => {
         value: undefined,
         calls: () => calls,
       };
-      runInInjectionContext(injector, () =>
-        httpErrorInterceptor(new HttpRequest('POST', '/api/test', null), next),
-      ).subscribe({
+      runInInjectionContext(injector, () => httpErrorInterceptor(request, next)).subscribe({
         next: (value) => (outcome.value = value),
         error: (error: unknown) => (outcome.caught = error),
       });
@@ -551,10 +552,32 @@ describe('httpErrorInterceptor', () => {
 
       const outcome = run([() => throwError(() => stepUpRequired()), () => of(ok)]);
 
-      expect(verify).toHaveBeenCalledOnce();
+      expect(verify).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.any(Function), null);
       expect(outcome.calls()).toBe(2);
       expect(outcome.value).toBe(ok);
     });
+    //#if (TenantWorkspace)
+
+    it('verifies with the workspace the rejected request was sent to', () => {
+      const verify = vi
+        .spyOn(TestBed.inject(StepUpService), 'retryAfterVerification')
+        .mockImplementation((_error, retry) => retry());
+      const scoped = new HttpRequest('POST', '/api/test', null, {
+        headers: new HttpHeaders({ 'X-Workspace': 'acme' }),
+      });
+
+      run(
+        [() => throwError(() => stepUpRequired()), () => of(new HttpResponse({ status: 200 }))],
+        scoped,
+      );
+
+      expect(verify).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        expect.any(Function),
+        'acme',
+      );
+    });
+    //#endif
 
     it('returns a rejected resend to the caller without verifying again', () => {
       const verify = vi

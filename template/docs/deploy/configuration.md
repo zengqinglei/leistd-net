@@ -38,7 +38,7 @@ Kubernetes：非机密放 ConfigMap，机密放 Secret，以 `Section__Key` 环�
 <!--#endif-->
 <!--#if (RemoteTokenAuth)-->
 | `Leistd:ServiceClients:Identity:AccountPreferences:FreshFor`、`RetainFor` | 收件人偏好缓存默认新鲜 30 秒、保留 24 小时；保留期须长于新鲜期，当前用户 `/me` 每次条件重验证 |
-| `Leistd:Security:StepUp:Enabled`、`MaxAge` | 「敏感操作二次验证」两项系统设置的默认值（未配置有效期时 5 分钟），运行期以设置为准；见 [资源服务的二次验证](../standards/auth.md#资源服务的二次验证) |
+| `Leistd:ServiceClients:Identity:FreshFor`、`MaxStaleness` | 二次验证策略（读 Identity 的共享设置）默认新鲜 1 分钟、Identity 不可达时旧值最多用 1 小时；见 [资源服务的二次验证](../standards/auth.md#资源服务的二次验证) |
 <!--#if (ResourceBrowserSession)-->
 | `Authentication:Scope` | 浏览器会话申请的 API scope，未配置时取 `Authentication:Audience` |
 | `SessionCookie:RefreshGracePeriod` | Identity 不可达时沿用本地会话主体的宽限期，默认 1 小时；行为见 [浏览器认证](../standards/auth.md#浏览器认证) |

@@ -185,11 +185,7 @@
     "Permission:App.Settings": "System settings",
     "Permission:App.Settings.Display": "Display",
     "Permission:App.Settings.Registration": "Registration",
-//#if (LocalIdentity)
     "Permission:App.Settings.Security": "Sign-in & sessions",
-//#else
-    "Permission:App.Settings.Security": "Security",
-//#endif
     "Permission:App.Settings.ExternalLogin": "External sign-in",
     "Permission:App.Settings.Email": "Email",
     "Permission:App.Settings.Operations": "Operations",
@@ -353,11 +349,7 @@
     "SettingGroup:Other": "Other",
     "SettingGroup:Registration": "Registration",
     "SettingGroup:Retention": "Data retention",
-//#if (LocalIdentity)
     "SettingGroup:Security": "Sign-in & sessions",
-//#else
-    "SettingGroup:Security": "Security",
-//#endif
 //#if (RemoteTokenAuth)
     "SettingGroup:ServiceConnections": "Service connections",
 //#endif

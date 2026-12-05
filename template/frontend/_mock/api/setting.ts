@@ -57,9 +57,9 @@ function requireSubjectId(): string {
 /** 系统设置分组 → 管理它所需的子权限，与后端 SettingGroupPermissions 一致。 */
 const GROUP_PERMISSIONS: Readonly<Record<string, string>> = {
   Display: PERMISSIONS.settings.display,
-  Security: PERMISSIONS.settings.security,
   //#if (LocalIdentity)
   Registration: PERMISSIONS.settings.registration,
+  Security: PERMISSIONS.settings.security,
   //#if (ExternalLogin)
   ExternalLogin: PERMISSIONS.settings.externalLogin,
   //#endif
@@ -93,8 +93,6 @@ const HOST_SIDE_PERMISSIONS: ReadonlySet<string> = new Set([
   PERMISSIONS.settings.retention,
   //#endif
   //#if (RemoteTokenAuth)
-  // 资源服务的安全分组只有进程级的敏感操作二次验证
-  PERMISSIONS.settings.security,
   PERMISSIONS.settings.serviceConnections,
   //#endif
 ]);

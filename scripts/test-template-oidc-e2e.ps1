@@ -720,6 +720,8 @@ function Initialize-Environment {
             $environment.Leistd__ServiceClients__Identity__TokenExchange__Scope = "e2e-idp-api"
             $environment.Leistd__ServiceAuth__Authority = $urls.idp
             $environment.Leistd__MultiTenancy__Routing__CacheLifetime = "00:00:01"
+            # 二次验证策略读 Identity 的共享设置：新鲜期缩到 1 秒，S15 改了 Identity 的设置后不必等默认的 1 分钟
+            $environment.Leistd__ServiceClients__Identity__FreshFor = "00:00:01"
             if ($IncludeExpiryWait) { $environment.SessionCookie__RefreshGracePeriod = "00:01:00" }
         }
         $services[$name] = @{
@@ -936,6 +938,7 @@ function Test-S2 {
         "tenant-migration" = "/api/v1/internal/tenant-connections/migration?name=Default"
         "account-preferences" = "/api/v1/internal/account-preferences/host/$($claims.sub)"
         "administrator" = "/api/v1/internal/administrators/host/$($claims.sub)"
+        "shared-settings" = "/api/v1/internal/shared-settings/host"
     }
     foreach ($entry in $identityPaths.GetEnumerator()) {
         Assert-Http "identity-machine-$($entry.Key)" 200 ($urls.idp + $entry.Value) -Token $machineToken | Out-Null
@@ -1361,13 +1364,16 @@ function Test-S15 {
     $authorize = Assert-CachedHttp "step-up-authorize" 302 $challenge.Location -Session $sharedSession
     Assert-Value "step-up-enrollment" "/auth/two-factor-setup" ([Uri]::new([Uri]$urls.idp, $authorize.Location)).AbsolutePath
 
-    # 宿主把有效期设为 2 分钟：策略每次请求读宿主设置，实际 OIDC 登录重定向的 max_age 随之为 120。
-    # 直接写宿主设置行（经接口写这一项本身要求多因素），断言后删掉，不影响后续场景
-    $windowRow = '"e2e-orders"."SettingRecord" WHERE "ScopeKey"=''host:t'' AND "Name"=''Security.RecentVerification.WindowMinutes'''
-    Invoke-Sql "oidc_shared" ('INSERT INTO "e2e-orders"."SettingRecord" ("Id","ScopeKey","Name","Value") VALUES (gen_random_uuid(), ''host:t'', ''Security.RecentVerification.WindowMinutes'', ''2'');') | Out-Null
+    # Identity 把宿主的有效期设为 2 分钟：资源服务经共享设置读到（新鲜期 1 秒，见服务环境），宿主请求的挑战随之 max_age=120；
+    # 租户会话按自己租户的策略，仍是默认 5 分钟。直接写 Identity 的宿主设置行（经接口写这一项本身要求多因素），断言后删掉
+    $windowRow = '"e2e-idp"."SettingRecord" WHERE "ScopeKey"=''host:t'' AND "Name"=''Security.RecentVerification.WindowMinutes'''
+    Invoke-Sql "oidc_shared" ('INSERT INTO "e2e-idp"."SettingRecord" ("Id","ScopeKey","Name","Value") VALUES (gen_random_uuid(), ''host:t'', ''Security.RecentVerification.WindowMinutes'', ''2'');') | Out-Null
     try {
-        $shortened = Assert-Http "step-up-challenge-host-window" 302 ($urls.orders + "/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete") -Headers @{ Cookie = $cookie }
-        Assert-Value "step-up-max-age-host-window" "120" (Read-Query $shortened.Location).max_age
+        Start-Sleep -Milliseconds 1500
+        $shortened = Assert-Http "step-up-bearer-host-window" 401 ($urls.orders + "/api/e2e/step-up") -Token $token
+        Assert-Value "step-up-max-age-host-window" $true ($shortened.Authenticate -like '*max_age=120*')
+        $tenantChallenge = Assert-Http "step-up-challenge-tenant-window" 302 ($urls.orders + "/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete") -Headers @{ Cookie = $cookie }
+        Assert-Value "step-up-max-age-tenant-window" "300" (Read-Query $tenantChallenge.Location).max_age
     }
     finally {
         Invoke-Sql "oidc_shared" ("DELETE FROM " + $windowRow + ";") | Out-Null

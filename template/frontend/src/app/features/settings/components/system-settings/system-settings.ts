@@ -298,7 +298,6 @@ const GROUP_DESCRIPTIONS: Readonly<Record<string, string>> = {
   Retention: 'How long expired data is kept before it is cleaned up',
   //#endif
   //#if (RemoteTokenAuth)
-  Security: 'Step-up verification for sensitive actions such as managing roles and users',
   ServiceConnections:
     'Machine credentials and address this service uses to call Identity. Leave blank to use the deployment values',
   //#endif

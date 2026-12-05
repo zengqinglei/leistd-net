@@ -35,12 +35,12 @@ public static class SettingConstant
         public const string ServiceConnections = "ServiceConnections";
 #endif
 
-        /// <summary>安全：本地身份形态是租户各自的登录失败锁定、两步验证、会话与敏感操作二次验证策略；资源服务只有进程级的敏感操作二次验证。</summary>
-        public const string Security = "Security";
-
 #if (LocalIdentity)
         /// <summary>注册与验证：租户各自的注册策略。</summary>
         public const string Registration = "Registration";
+
+        /// <summary>登录与会话：租户各自的登录失败锁定、两步验证、会话与敏感操作二次验证策略。</summary>
+        public const string Security = "Security";
 
 #if (Email)
         /// <summary>邮件发送：进程级的 SMTP 参数。</summary>
@@ -215,12 +215,11 @@ public static class SettingConstant
 #endif
 
     }
-#endif
 
-    /// <summary>安全策略。</summary>
+    /// <summary>登录安全策略（租户级）。</summary>
     /// <remarks>
-    /// 本地身份形态是租户级，代码默认值即推荐值，不另设配置节：它们不是部署环境相关的参数。
-    /// 资源服务只有敏感操作二次验证两项，进程级，默认值取部署配置 <c>Leistd:Security:StepUp</c>。
+    /// 代码默认值即推荐值，不另设配置节：它们不是部署环境相关的参数。
+    /// 敏感操作二次验证两项共享给其他服务只读（<c>IsShared</c>），资源服务按同名读取，改名要两边一起改。
     /// </remarks>
     public static class Security
     {
@@ -238,7 +237,6 @@ public static class SettingConstant
 
         /// <summary>有效期的上限（分钟）。</summary>
         public const int MaxRecentVerificationWindowMinutes = 60;
-#if (LocalIdentity)
 
         /// <summary>连续登录失败多少次后锁定账号；0 表示不锁定。</summary>
         public const string LockoutMaxFailedAttempts = "Security.LockoutMaxFailedAttempts";
@@ -264,9 +262,8 @@ public static class SettingConstant
 
         /// <summary>锁定时长的默认值（分钟）。</summary>
         public const int DefaultLockoutDurationMinutes = 15;
-#endif
+
     }
-#if (LocalIdentity)
 
 #if (Email)
     /// <summary>发信参数（SMTP）。</summary>

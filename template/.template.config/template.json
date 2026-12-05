@@ -473,26 +473,7 @@
             "backend/src/CompanyName.ProjectName.Infrastructure/Persistence/DesignTime/IdentityControlDbContextFactory.cs",
             "backend/src/CompanyName.ProjectName.Api/Controllers/AuthController.cs",
             "backend/src/CompanyName.ProjectName.Api/Controllers/ExternalAuthController.cs",
-            "backend/src/CompanyName.ProjectName.Application/Auth/AppServices/**",
-            "backend/src/CompanyName.ProjectName.Application/Auth/BackgroundJobs/**",
-            "backend/src/CompanyName.ProjectName.Application/Auth/Captcha/**",
-            "backend/src/CompanyName.ProjectName.Application/Auth/Constants/**",
-            "backend/src/CompanyName.ProjectName.Application/Auth/Dtos/**",
-            "backend/src/CompanyName.ProjectName.Application/Auth/EmailVerification/**",
-            "backend/src/CompanyName.ProjectName.Application/Auth/Events/**",
-            "backend/src/CompanyName.ProjectName.Application/Auth/Mappings/**",
-            "backend/src/CompanyName.ProjectName.Application/Auth/OAuth/**",
-            "backend/src/CompanyName.ProjectName.Application/Auth/Options/**",
-            "backend/src/CompanyName.ProjectName.Application/Auth/Passkeys/**",
-            "backend/src/CompanyName.ProjectName.Application/Auth/Policies/**",
-            "backend/src/CompanyName.ProjectName.Application/Auth/Sessions/**",
-            "backend/src/CompanyName.ProjectName.Application/Auth/SignIn/**",
-            "backend/src/CompanyName.ProjectName.Application/Auth/TwoFactor/**",
-            "backend/src/CompanyName.ProjectName.Application/Auth/EventHandlers/EmailChangedEventHandler.cs",
-            "backend/src/CompanyName.ProjectName.Application/Auth/EventHandlers/SecurityAlertRequestedEventHandler.cs",
-            "backend/src/CompanyName.ProjectName.Application/Auth/EventHandlers/TwoFactorSetupCompletedEventHandler.cs",
-            "backend/src/CompanyName.ProjectName.Application/Auth/EventHandlers/UserSessionRevokedEventHandler.cs",
-            "backend/src/CompanyName.ProjectName.Application/Auth/SecurityAlerts/NullSecurityAlertPublisher.cs",
+            "backend/src/CompanyName.ProjectName.Application/Auth/**",
             "backend/src/CompanyName.ProjectName.Domain/Auth/**",
             "backend/src/CompanyName.ProjectName.Application/Users/Options/UserRegistrationOptions.cs",
             "backend/src/CompanyName.ProjectName.Infrastructure/Auth/**",
@@ -728,8 +709,8 @@
             "backend/src/CompanyName.ProjectName.Api/Auth/Authentication/RemoteTokenAuthenticationExtensions.cs",
             "backend/src/CompanyName.ProjectName.Api/Auth/Authorization/LocalMemberAccess*.cs",
             "backend/src/CompanyName.ProjectName.Api/Controllers/ResourceAuthController.cs",
-            "backend/src/CompanyName.ProjectName.Api/Auth/Authorization/SettingStepUpPolicyProvider.cs",
-            "backend/src/CompanyName.ProjectName.Api/Auth/Authorization/SettingWriteStepUpFilter.cs",
+            "backend/src/CompanyName.ProjectName.Api/Auth/Authorization/SharedStepUpPolicyProvider.cs",
+            "backend/src/CompanyName.ProjectName.Infrastructure/Settings/**",
             "backend/src/CompanyName.ProjectName.Application/Users/AppServices/ResourceAdminBootstrapAppService.cs",
             "backend/src/CompanyName.ProjectName.Infrastructure/Users/IIdentityAdministratorsApi.cs",
             "backend/src/CompanyName.ProjectName.Infrastructure/Users/IdentityAdministrator*.cs",
@@ -753,10 +734,10 @@
             "backend/tests/CompanyName.ProjectName.IntegrationTests/ResourceAutomaticAdminTests.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/Fixtures/StubIdentityAdministratorsApi.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/Fixtures/StubIdentitySecondFactorsApi.cs",
+            "backend/tests/CompanyName.ProjectName.IntegrationTests/Fixtures/IdentitySharedSettingsStub.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/ResourceStepUpTests.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/ResourceServiceConnectionTests.cs",
             "backend/src/CompanyName.ProjectName.Application/Settings/Validators/ServiceConnectionSettingValidator.cs",
-            "backend/src/CompanyName.ProjectName.Application/Settings/Options/RecentVerificationDefaultsOptions.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/ResourceMemberAccessTests.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/SigningKeyRotationTests.cs"
           ]
@@ -960,23 +941,10 @@
           ]
         },
         {
-          "condition": "!(LocalIdentity || (RemoteTokenAuth && IncludeNotifications))",
-          "exclude": [
-            "backend/src/CompanyName.ProjectName.Application/Auth/SecurityAlerts/ISecurityAlertPublisher.cs",
-            "backend/src/CompanyName.ProjectName.Application/Auth/SecurityAlerts/SecurityAlert.cs",
-            "backend/src/CompanyName.ProjectName.Application/Auth/SecurityAlerts/SecurityAlertKind.cs"
-          ]
-        },
-        {
-          "condition": "!(IncludeNotifications && (LocalIdentity || RemoteTokenAuth))",
-          "exclude": [
-            "backend/src/CompanyName.ProjectName.Api/Notifications/NotificationSecurityAlertPublisher.cs",
-            "backend/src/CompanyName.ProjectName.Application/Auth/EventHandlers/RecentVerificationPolicyChangedEventHandler.cs"
-          ]
-        },
-        {
           "condition": "!(IncludeNotifications && LocalIdentity)",
           "exclude": [
+            "backend/src/CompanyName.ProjectName.Api/Notifications/NotificationSecurityAlertPublisher.cs",
+            "backend/src/CompanyName.ProjectName.Application/Auth/EventHandlers/RecentVerificationPolicyChangedEventHandler.cs",
             "backend/tests/CompanyName.ProjectName.UnitTests/Api/NotificationSecurityAlertPublisherTests.cs"
           ]
         },

@@ -26,10 +26,10 @@
     "sessions": {
       "title": "Sessions"
     },
-    //#endif
     "recentVerification": {
       "title": "Step-up verification for sensitive actions"
     },
+    //#endif
     //#if (Email)
     "smtp": {
       "title": "SMTP sending"
@@ -178,9 +178,6 @@
     //#endif
     //#if (IncludeOperationRecords || IncludeNotifications)
     "Retention": "How long expired data is kept before it is cleaned up",
-    //#endif
-    //#if (RemoteTokenAuth)
-    "Security": "Step-up verification for sensitive actions such as managing roles and users",
     //#endif
     //#if (RemoteTokenAuth)
     "ServiceConnections": "Machine credentials and address this service uses to call Identity. Leave blank to use the deployment values",

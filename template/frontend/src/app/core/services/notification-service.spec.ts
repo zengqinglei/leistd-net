@@ -232,7 +232,7 @@ describe('NotificationService', () => {
 
   // 键与后端 AppNotificationTypes 的值逐字对应；大小写不同、未登记或与对象原型同名的类型都落到兜底图标
   it('maps notification types to icons case-sensitively and falls back for anything else', () => {
-    //#if (LocalIdentity || RemoteTokenAuth)
+    //#if (LocalIdentity)
     expect(service.getIcon('Security')).toBe('lucideShieldAlert');
     //#endif
     expect(service.getIcon('security')).toBe('lucideInfo');

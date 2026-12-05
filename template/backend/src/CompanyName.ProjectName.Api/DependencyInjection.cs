@@ -8,8 +8,6 @@ using CompanyName.ProjectName.Application.Shared;
 #endif
 using Leistd.Security.Claims;
 #if (RemoteTokenAuth)
-using CompanyName.ProjectName.Application.Settings.Options;
-using CompanyName.ProjectName.Application.Settings.Provider;
 using Leistd.Security.AspNetCore;
 using Leistd.Security.AspNetCore.StepUp;
 #endif
@@ -53,20 +51,10 @@ public static class DependencyInjection
         // 重复调用不得重复登记：授权会枚举全部处理器，登记两次就判两次、Hub 调用里查两次库
         services.TryAddScoped<LocalMemberAccessSnapshot>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IAuthorizationHandler, LocalMemberAccessHandler>());
-        // 二次验证（[RequireStepUp]）：acr 读 Leistd:Security:StepUp；开关与有效期读本服务的系统设置（宿主级），
-        // 部署配置只作它们的默认值，没显式配置有效期时为 5 分钟（先于绑定登记，显式配置照常覆盖）；无因子豁免按 Identity 的实时状态
-        services.Configure<StepUpOptions>(options =>
-            options.MaxAge = TimeSpan.FromMinutes(SettingConstant.Security.DefaultRecentVerificationWindowMinutes));
+        // 二次验证（[RequireStepUp]）：acr 读 Leistd:Security:StepUp；开关与有效期复用 Identity 的「敏感操作二次验证」设置
+        // （共享设置，按当前租户读，见 SharedStepUpPolicyProvider）；无因子豁免按 Identity 的实时状态
         services.AddStepUp();
-        services.Replace(ServiceDescriptor.Scoped<IStepUpPolicyProvider, SettingStepUpPolicyProvider>());
-        services.AddOptions<RecentVerificationDefaultsOptions>().Configure<IOptions<StepUpOptions>>((defaults, stepUp) =>
-        {
-            defaults.Enabled = stepUp.Value.Enabled;
-            defaults.WindowMinutes = Math.Clamp(
-                (int)Math.Ceiling(stepUp.Value.MaxAge.TotalMinutes),
-                SettingConstant.Security.MinRecentVerificationWindowMinutes,
-                SettingConstant.Security.MaxRecentVerificationWindowMinutes);
-        });
+        services.Replace(ServiceDescriptor.Scoped<IStepUpPolicyProvider, SharedStepUpPolicyProvider>());
         services.Replace(ServiceDescriptor.Scoped<ISecondFactorStatus, IdentitySecondFactorStatus>());
 #endif
         // 默认策略要按宿主配置的主体标识 claim 判定自然人，因此经 Options 管道取 ClaimTypeOptions

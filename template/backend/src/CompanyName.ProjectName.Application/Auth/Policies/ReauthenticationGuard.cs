@@ -122,6 +122,8 @@ internal sealed class ReauthenticationGuard(
     /// <inheritdoc />
     public async Task EnsureRecentSignInAsync(CancellationToken cancellationToken = default)
     {
+        // 模拟会话登记首个因子同样要结束模拟：「重新登录」会走退出流程，绕过能恢复原会话的结束模拟入口
+        ThrowIfImpersonated();
         if (!IsWithin((await recentVerificationPolicy.GetAsync(cancellationToken)).Window))
         {
             throw SignInAgain();
@@ -202,12 +204,7 @@ internal sealed class ReauthenticationGuard(
             return;
         }
 
-        // 模拟会话的二次验证永远不算数：直接说明，不弹一个过不去的确认身份框
-        if (currentUser.FindClaim(CustomClaimTypes.ImpersonatorUserId) is not null)
-        {
-            throw new BusinessException(AuthErrorCodes.ImpersonationRequiresOwnSession, "This action needs your own session.");
-        }
-
+        ThrowIfImpersonated();
         var recent = IsWithin(policy.Window);
         if (recent && currentUser.FindClaims(MultiFactorClaims.AuthenticationMethodsClaimType)
                 .Any(claim => claim.Value == MultiFactorClaims.MultiFactorMethod))
@@ -275,6 +272,15 @@ internal sealed class ReauthenticationGuard(
 
         var now = new DateTimeOffset(DateTime.SpecifyKind(clock.Now, DateTimeKind.Utc));
         return now - authenticatedAt <= window;
+    }
+
+    // 模拟会话的二次验证永远不算数：直接说明要用本人会话，不弹一个过不去的确认身份框
+    private void ThrowIfImpersonated()
+    {
+        if (currentUser.FindClaim(CustomClaimTypes.ImpersonatorUserId) is not null)
+        {
+            throw new BusinessException(AuthErrorCodes.ImpersonationRequiresOwnSession, "This action needs your own session.");
+        }
     }
 
     private static BusinessException SignInAgain() =>

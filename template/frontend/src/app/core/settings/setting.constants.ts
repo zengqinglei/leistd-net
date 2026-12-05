@@ -29,10 +29,18 @@ export const SETTINGS = {
     unreadDays: 'Notifications.UnreadRetentionDays',
   },
   //#endif
+  //#if (LocalIdentity)
+  registration: {
+    enabled: 'Registration.Enabled',
+    captchaExpiryMinutes: 'Registration.CaptchaExpiryMinutes',
+    //#if (Email)
+    emailCodeExpiryMinutes: 'Registration.EmailCodeExpiryMinutes',
+    emailCodeSendIntervalSeconds: 'Registration.EmailCodeSendIntervalSeconds',
+    //#endif
+  },
   security: {
     recentVerificationEnabled: 'Security.RecentVerification.Enabled',
     recentVerificationWindowMinutes: 'Security.RecentVerification.WindowMinutes',
-    //#if (LocalIdentity)
     lockoutMaxFailedAttempts: 'Security.LockoutMaxFailedAttempts',
     lockoutDurationMinutes: 'Security.LockoutDurationMinutes',
     requireTwoFactor: 'Security.RequireTwoFactor',
@@ -42,16 +50,6 @@ export const SETTINGS = {
     rememberDeviceDays: 'Security.RememberDeviceDays',
     allowKeepSignedIn: 'Security.AllowKeepSignedIn',
     sessionIdleTimeoutDays: 'Security.SessionIdleTimeoutDays',
-    //#endif
-  },
-  //#if (LocalIdentity)
-  registration: {
-    enabled: 'Registration.Enabled',
-    captchaExpiryMinutes: 'Registration.CaptchaExpiryMinutes',
-    //#if (Email)
-    emailCodeExpiryMinutes: 'Registration.EmailCodeExpiryMinutes',
-    emailCodeSendIntervalSeconds: 'Registration.EmailCodeSendIntervalSeconds',
-    //#endif
   },
   //#endif
   //#if (Email)

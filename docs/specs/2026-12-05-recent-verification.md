@@ -239,6 +239,43 @@
 - **模拟登录会话**：模拟会话的二次验证永远不算数。需要二次验证的操作直接返回 `Auth:ImpersonationRequiresOwnSession`（结束模拟、用本人会话操作），不再弹出一个过不去的确认身份框。开关关闭时，「管理他人」的操作照常放行。这与旧守卫及下游「模拟会话一律拒绝」一致。
 - **e2e**：「确认身份」用例改为「记住设备」构造的单因素会话：改邮箱时弹出身份验证器验证，重发成功后，有效期内第二次修改不再询问。
 
+## 2.11 用户决定：资源服务复用 Identity 的策略（覆盖 §1.2.6、§2.3、§2.6 资源服务部分、§2.8 资源服务部分）
+
+用户 2026-12-05：资源服务不应有自己的这组设置，应复用 Identity 的设置，与下游一致（下游各业务服务经 Identity 读取）。
+
+- **Identity**：
+  - 两项设置定义标为 `IsShared`。
+  - 用框架的 `MapSharedSettings` 挂出通用共享设置端点 `/api/v1/internal/shared-settings`，策略为 `ApiPolicies.IdentityMachine`，与其他 internal 机器端点相同。
+  - 不新增专用接口，与下游一致。
+- **资源服务**：
+  - 删除 §2.6/§2.8 加入的 `Security` 设置组、`App.Settings.Security` 权限、两项设置定义、`SettingWriteStepUpFilter`、`RecentVerificationDefaultsOptions`，以及资源服务形态的策略变更提醒（提醒只在 Identity 发）。
+  - 设置写入端点恢复原有的 `[RequireStepUp]`。
+  - 端点继续用框架的 `[RequireStepUp]`，判定与挑战沿用 `StepUpAuthorizationHandler`。
+  - 只替换策略来源：`SharedStepUpPolicyProvider` 实现框架的 `IStepUpPolicyProvider`，经框架的 `ISharedSettingReader`（`AddSharedSettingsClient`，`Leistd.Settings.ServiceClient` 自带缓存）按当前租户读取 Identity 的这两项。机器身份和地址沿用现有的 Identity 服务客户端配置。
+  - 读取失败时沿用共享组件的约定，与下游一致：
+    - Identity 暂时不可达时，继续使用缓存的旧值（最长 `MaxStaleness`，默认 1 小时）；
+    - 完全没有缓存时，用默认值（开启、5 分钟）。
+    - Identity 不可达且没有缓存属于低概率情形，此时可能比租户配置略松，接受。
+  - 资源服务补充 `Leistd.Settings.ServiceClient` 的集中包版本与项目引用（按形态条件）。
+  - 配置 `Leistd:Security:StepUp` 只保留 `Acr` 的口径。
+- **租户**：
+  - 判定按操作所在的租户读取：工作区操作取工作区租户，宿主操作取 `host`。
+  - 资源服务的验证登录入口（`ResourceAuthController.LoginAsync` 的 `stepUp`）新增可选参数 `workspace`，前端在工作区页面发起验证时带上；入口解析出租户后读同一份策略，写入 `max_age`。
+- **浏览器验证沿用被拒请求的租户**：
+  - HTTP 拦截器把被拒请求最终使用的 `X-Workspace` 交给 `StepUpService`，新标签页与整页回退都带上 `workspace` 参数。
+  - 登录入口有 `workspace` 时，先解析并进入该租户作用域，再经 `ISharedSettingReader` 读策略、写 `max_age`，并保留回调对原本人会话的绑定。
+  - 没有该参数时，沿用已验证 Cookie 的租户声明。
+- **验收（替换 §1.3.7）**：
+  - Given Identity 把宿主的有效期设为 2 分钟，When 资源服务的宿主操作超过 2 分钟，Then 挑战，OIDC 请求带 `max_age=120`。
+  - Given Identity 把某租户的有效期设为 3 分钟，When 该租户工作区里的操作，Then 按 3 分钟判定，`max_age=180`。
+  - When Identity 关闭开关，Then 资源服务里「管理他人」的操作不再挑战。
+  - Identity 刷新时不可达、但缓存里开关为关闭：仍沿用旧值（放行），直到 `MaxStaleness` 过期。
+  - 没有可用缓存且 Identity 不可达：按默认值（开启、5 分钟）挑战（用例用未完成多因素或已超过 5 分钟的会话）。
+  - 工作区里被拒的请求经验证后重发成功，OIDC 请求的 `max_age` 等于该工作区租户的有效期。
+  - Identity 关闭开关时，资源服务的普通系统设置写入（`[RequireStepUp]`，`RequireFactor=false`）同样不再要求二次验证。
+  - 跨服务 e2e S15：先在 Identity 设好策略，再让资源服务首次读取（或用可控时钟跨过 `FreshFor`）；同步删除资源服务本地设置的夹具、Mock 和旧配置说明。
+  - 资源服务的系统设置里没有「敏感操作二次验证」，也没有安全分组。
+
 ## 3. 实施计划
 
 1. **后端设置与策略**：两项设置及其常量、`RecentVerificationPolicy`、写入保护校验器、错误码与中英文词条。
@@ -278,3 +315,15 @@
   - 租户人员访问的测试；
   - 带邮件功能的形态与 `-Tier full -GenerateOnly`（交 CI）；
   - 本机有头闭环（待做）。
+
+### 4.1 §2.11 与模拟会话登记首个因子（PR #361 第 3 轮）
+
+- **实施**：Identity 两项标 `IsShared`，`MapSharedSettings` 挂在 `/api/v1/internal/shared-settings`（`ApiPolicies.IdentityMachine`，仅签发形态）。资源服务删去本地设置组、权限、两项定义、写入过滤器、默认值选项与策略变更提醒；设置写入恢复 `[RequireStepUp]`；`SharedStepUpPolicyProvider` 经 `ISharedSettingReader` 读取，客户端在 Infrastructure 的 Identity 客户端组里注册（设置名放 `IdentitySharedSettings`，与 Identity 定义同名）。登录入口按 `workspace` 参数解析租户后读策略；拦截器把被拒请求的 `X-Workspace` 交给 `StepUpService`。模拟会话登记首个因子返回 `Auth:ImpersonationRequiresOwnSession`。
+- **测试替身**：资源服务集成测试默认把共享设置客户端的传输换成 `IdentitySharedSettingsStub`，并摘掉取机器令牌与弹性重试；读取器、缓存、旧值与兜底照常走组件。
+- **验证**（Release、警告即错误，0 警告 0 错误）：
+  - identity-all-features：定向单测 28/28（含模拟会话首个因子用例）；定向集成测试 105/105（含机器读共享设置端点）。前端受影响 spec 55 个文件 924 条通过，lint 通过。
+  - resource-workspace：定向单测 42/42；定向集成测试 98/98（宿主 2 分钟 → `max_age=120`；工作区租户 3 分钟 → `max_age=180`、回调签入原会话后带工作区重发成功；Identity 关开关后换角色与普通设置写入不挑战；不可达时缓存的「关闭」照常放行；无缓存且不可达按开启、5 分钟挑战，多因素但超 5 分钟的会话同样挑战）。前端受影响 spec 两轮（设置、拦截器、step-up、通知 14 个文件 247 条；Mock 与 step-up、拦截器 19 个文件 216 条）通过，lint 通过。
+  - resource-notifications：构建通过；单测 207/207，定向集成测试 77/77。
+  - OIDC 跨服务 e2e（`-SkipPack`）全部场景通过，S2 含机器读 `shared-settings/host`，S15 断言 Identity 宿主 2 分钟后宿主挑战 `max_age=120`、租户会话仍为 300。
+  - `scripts/check-all.ps1` 通过。
+- **未验证**：standalone、identity 等其他形态未在本轮生成（交 CI）；资源服务全量集成测试未跑；本机有头闭环未做。

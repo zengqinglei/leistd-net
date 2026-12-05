@@ -26,10 +26,10 @@
     "sessions": {
       "title": "会话"
     },
-    //#endif
     "recentVerification": {
       "title": "敏感操作二次验证"
     },
+    //#endif
     //#if (Email)
     "smtp": {
       "title": "SMTP 发信"
@@ -178,9 +178,6 @@
     //#endif
     //#if (IncludeOperationRecords || IncludeNotifications)
     "Retention": "过期数据保留多久、何时清理",
-    //#endif
-    //#if (RemoteTokenAuth)
-    "Security": "管理角色、用户等敏感操作的二次验证",
     //#endif
     //#if (RemoteTokenAuth)
     "ServiceConnections": "本服务调用 Identity 的机器凭据与地址；留空沿用部署配置",

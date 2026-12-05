@@ -61,12 +61,12 @@ public class ReauthenticationGuardTests
     }
 
     [Fact]
-    public async Task An_impersonated_session_is_never_recent()
+    public async Task An_impersonated_session_enrolling_a_first_factor_is_asked_to_stop_impersonating()
     {
         var error = await Assert.ThrowsAsync<BusinessException>(() =>
             Guard(authenticatedAt: Now, multiFactor: false, impersonated: true).EnsureRecentSignInAsync());
 
-        Assert.Equal(AuthErrorCodes.SignInAgainRequired, error.Code);
+        Assert.Equal(AuthErrorCodes.ImpersonationRequiresOwnSession, error.Code);
     }
 
     [Theory]

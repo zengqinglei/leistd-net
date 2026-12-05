@@ -1,10 +1,9 @@
-#if (LocalIdentity || (RemoteTokenAuth && IncludeNotifications))
+#if (LocalIdentity)
 namespace CompanyName.ProjectName.Application.Auth.SecurityAlerts;
 
 /// <summary>安全提醒的种类。</summary>
 public enum SecurityAlertKind
 {
-#if (LocalIdentity)
     /// <summary>账号在一台没见过的设备上登录。</summary>
     NewDeviceSignIn,
 
@@ -38,10 +37,9 @@ public enum SecurityAlertKind
     /// <summary>删除了一把通行密钥。</summary>
     PasskeyRemoved,
 
-#endif
     /// <summary>另一位管理员修改了本组织的敏感操作二次验证策略（发给操作者以外的管理员）。</summary>
     RecentVerificationPolicyChanged,
-#if (LocalIdentity && Email)
+#if (Email)
 
     /// <summary>本人凭邮箱验证码找回了口令（忘记口令）。</summary>
     PasswordRecovered,

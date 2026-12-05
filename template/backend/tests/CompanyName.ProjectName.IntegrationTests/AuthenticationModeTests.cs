@@ -90,7 +90,7 @@ public sealed class AuthenticationModeTests(ProjectWebApplicationFactory factory
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         services.AddSingleton<IIdentitySecondFactorsApi>(new StubIdentitySecondFactorsApi(
             (_, _, _) => Task.FromResult(StubIdentitySecondFactorsApi.Status(true))));
-        // 二次验证策略读系统设置（要设置存储），这里不建：给固定策略
+        // 二次验证策略经共享设置读 Identity（客户端由 Infrastructure 注册），这里不建：给固定策略
         services.AddSingleton<IStepUpPolicyProvider>(new FixedStepUpPolicy());
         await using var provider = services.BuildServiceProvider();
         var options = provider.GetRequiredService<IOptions<AuthorizationOptions>>().Value;

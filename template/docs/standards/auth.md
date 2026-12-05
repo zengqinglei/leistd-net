@@ -59,11 +59,14 @@
 
 - 不满足时由 `ApiAuthorizationResultHandler` 按调用方式回应：带 Authorization 头回 RFC 9470 的 401（`WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values=..., max_age=...`），否则回 403 ProblemDetails，`code` 为 `Security:StepUpRequired`。同时缺权限、成员被拒或未登录时按原规则回应，不发二次验证挑战。
 - 无因子豁免：默认 `RequireFactor = false`，本人在 Identity 没有可用的第二因子时放行（经机器客户端查询 `GET /api/v1/internal/users/{tenant}/{userId}/second-factor`，工作区主体按 `home_sub` 的宿主账号查询）；查询失败不豁免，照常要求二次验证（服务连接改错后仍可经新标签页验证改回）。资金类操作用 `RequireFactor = true`，不豁免。
-- 开关与有效期是本服务的宿主级设置「敏感操作二次验证」（与 Identity 的同名设置各管各的），`SettingStepUpPolicyProvider` 切到宿主上下文读取，租户请求与登录入口的 `max_age` 同一份值；`Leistd:Security:StepUp` 的 `Enabled`、`MaxAge` 只作默认值，未配置有效期时为 5 分钟。开关关闭只放行 `RequireFactor = false` 的端点。
-- 写系统设置由 `SettingWriteStepUpFilter` 在参数绑定后判定一次：普通设置 `RequireFactor = false`，这两项（含清除）`RequireFactor = true`，回应同上。与本地身份形态的差异：这里没有第二因子的本人直接放行，本地形态要求有效期内登录过。
+- 开关与有效期复用 Identity 的「敏感操作二次验证」设置，本服务不另设：`SharedStepUpPolicyProvider` 经共享设置（`ISharedSettingReader`，读 Identity 的 `/api/v1/internal/shared-settings/{tenant}`，机器身份与地址沿用 `Leistd:ServiceClients:Identity`）按当前租户读取，工作区请求取工作区租户、宿主请求取 `host`。Identity 改了，新鲜期（`FreshFor`，默认 1 分钟）过后生效；Identity 暂不可达时用缓存的旧值（最长 `MaxStaleness`，默认 1 小时），没有可用旧值时按开启、5 分钟。`Leistd:Security:StepUp` 只取 `Acr`。开关关闭只放行 `RequireFactor = false` 的端点。
+- 写系统设置（`PUT /api/v1/settings/current-tenant`）同样标注 `[RequireStepUp]`。与本地身份形态的差异：这里没有第二因子的本人直接放行，本地形态要求有效期内登录过。
 <!--#if (ResourceBrowserSession)-->
 - 浏览器：HTTP 错误拦截器把 `Security:StepUpRequired` 交给 `StepUpService`，弹出「确认是你本人」；点「验证」在同一次点击里以命名新标签页打开 `GET /api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete`，回调页经 `BroadcastChannel` 通知发起页后自行关闭（关不掉时提示本人关闭），原请求各自重发一次，页面与表单状态不丢。并发请求共用一次验证；重发仍被拒时错误交回调用方，取消时原错误照常抛出。新标签页被拦截时整页跳转，回到当前页，原操作由本人重做。
 - 登录入口要求已有资源会话，把原会话的用户与租户写进受保护的 OIDC state，挑战带 `max_age` 与多因素 `acr_values`；回调的用户或租户与原会话不同时不签入（落到 `/auth/sign-in-failed`），原会话不变，发起页不重发。
+<!--#if (TenantWorkspace)-->
+- `max_age` 按被拒请求的租户取：拦截器把被拒请求的 `X-Workspace` 交给 `StepUpService`，新标签页与整页回退都带上 `workspace` 参数；登录入口据此解析工作区租户、在该租户下读策略。没有该参数时取会话 Cookie 的租户。参数只影响 `max_age`，回调仍绑定原本人会话，重发时照常按工作区判定。
+<!--#endif-->
 <!--#endif-->
 <!--#endif-->
 

@@ -5,7 +5,12 @@ using CompanyName.ProjectName.Application.Users.Dtos;
 using CompanyName.ProjectName.Api.Auth.Sessions;
 using CompanyName.ProjectName.Application.Shared;
 #endif
+#if (ResourceBrowserSession && TenantWorkspace)
+using CompanyName.ProjectName.Domain.Tenants.Abstractions;
+using Leistd.MultiTenancy.Stores;
+#endif
 #if (ResourceBrowserSession)
+using Leistd.MultiTenancy.Context;
 using Leistd.Security.AspNetCore.StepUp;
 using Leistd.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
@@ -27,13 +32,25 @@ public sealed class ResourceAuthController(IUserAppService userAppService) : Bas
     /// <remarks>
     /// 二次验证要求已有资源会话：原会话的用户与租户写进受保护的 state，回调时比对（见 <see cref="ResourceStepUpChallenge"/>）；
     /// 本次挑战带上 <c>max_age</c> 与多因素 <c>acr_values</c>（后者在重定向事件里写入），认证中心据此只要求第二因子。
-    /// 工作区不随挑战传递：验证只换发本人会话，工作区令牌在重发时按新的本人令牌交换。
+    /// <c>max_age</c> 按被拒请求所在租户的策略取：
+#if (TenantWorkspace)
+    /// 带 <paramref name="workspace"/> 时取该工作区租户的，否则取会话的租户。
+    /// 工作区只用于读策略、不随挑战传递：验证只换发本人会话，工作区令牌在重发时按新的本人令牌交换。
+#else
+    /// 取会话的租户。
+#endif
     /// </remarks>
     [AllowAnonymous]
     [HttpGet("login")]
     public async Task<IActionResult> LoginAsync(
         [FromServices] IStepUpPolicyProvider stepUpPolicies,
         [FromServices] IOptions<ClaimTypeOptions> claimTypes,
+        [FromServices] ICurrentTenant currentTenant,
+#if (TenantWorkspace)
+        [FromServices] IIdentityWorkspaceDirectory workspaces,
+        [FromServices] ITenantNormalizer tenantNormalizer,
+        string? workspace = null,
+#endif
         string returnUrl = "/workspace",
         bool stepUp = false,
         CancellationToken cancellationToken = default)
@@ -47,7 +64,20 @@ public sealed class ResourceAuthController(IUserAppService userAppService) : Bas
             var session = await HttpContext.AuthenticateAsync(AuthenticationSchemeNames.SessionCookie);
             if (!session.Succeeded) return Unauthorized();
             ResourceStepUpChallenge.Begin(properties, session.Principal, claimTypes.Value);
-            properties.MaxAge = (await stepUpPolicies.GetAsync(cancellationToken)).MaxAge;
+            Guid? tenantId = claimTypes.Value.ReadTenant(session.Principal).TenantId;
+            string? tenantName = null;
+#if (TenantWorkspace)
+            // 被拒请求的工作区：查不到或已停用时退回会话的租户（只影响 max_age，重发照常按工作区判定）
+            if (!string.IsNullOrWhiteSpace(workspace) &&
+                await workspaces.FindByNameAsync(tenantNormalizer.NormalizeName(workspace)!, cancellationToken) is { IsActive: true } target)
+            {
+                (tenantId, tenantName) = (target.Id, target.Name);
+            }
+#endif
+            using (currentTenant.Change(tenantId, tenantName))
+            {
+                properties.MaxAge = (await stepUpPolicies.GetAsync(cancellationToken)).MaxAge;
+            }
         }
 
         return Challenge(properties, AuthenticationSchemeNames.OpenIdConnect);

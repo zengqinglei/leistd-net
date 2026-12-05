@@ -1,4 +1,4 @@
-#if (LocalIdentity || (RemoteTokenAuth && IncludeNotifications))
+#if (LocalIdentity)
 namespace CompanyName.ProjectName.Application.Auth.SecurityAlerts;
 
 /// <summary>把账号安全相关的事件告知本人。</summary>

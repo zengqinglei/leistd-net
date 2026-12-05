@@ -35,6 +35,7 @@ using CompanyName.ProjectName.Application.Auth.Captcha;
 using CompanyName.ProjectName.Application.Auth.EmailVerification;
 #endif
 using CompanyName.ProjectName.Application.Auth.SecurityAlerts;
+using CompanyName.ProjectName.Application.Auth.EventHandlers;
 using CompanyName.ProjectName.Application.Auth.Events;
 using CompanyName.ProjectName.Application.Auth.Sessions;
 using CompanyName.ProjectName.Application.Auth.SignIn;
@@ -49,9 +50,6 @@ using CompanyName.ProjectName.Application.OpenApplications.AppServices;
 using CompanyName.ProjectName.Application.OpenApplications.Validators;
 using CompanyName.ProjectName.Application.Auth.Options;
 #endif
-#endif
-#if (LocalIdentity || (RemoteTokenAuth && IncludeNotifications))
-using CompanyName.ProjectName.Application.Auth.EventHandlers;
 #endif
 using CompanyName.ProjectName.Application.Initialization;
 using CompanyName.ProjectName.Application.Statistics.AppServices;
@@ -270,10 +268,6 @@ public static class DependencyInjection
 #if (IncludeNotifications)
         services.TryAddEnumerable(ServiceDescriptor.Transient<IEventHandler<SettingChangedEvent>, RecentVerificationPolicyChangedEventHandler>());
 #endif
-#endif
-#if (RemoteTokenAuth && IncludeNotifications)
-        // 资源服务的敏感操作二次验证策略（宿主级）被改后，提醒本服务的其他管理员
-        services.TryAddEnumerable(ServiceDescriptor.Transient<IEventHandler<SettingChangedEvent>, RecentVerificationPolicyChangedEventHandler>());
 #endif
 
 #if (LocalIdentity && IncludeMultiTenancy)

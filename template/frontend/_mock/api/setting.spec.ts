@@ -550,7 +550,6 @@ describe('settings mock', () => {
       //#endif
       //#if (RemoteTokenAuth)
       'ServiceConnections',
-      'Security',
       //#endif
       'Operations',
       //#if (IncludeOperationRecords || IncludeNotifications)

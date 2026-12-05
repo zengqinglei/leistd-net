@@ -185,11 +185,7 @@
     "Permission:App.Settings": "系统设置",
     "Permission:App.Settings.Display": "显示",
     "Permission:App.Settings.Registration": "注册",
-//#if (LocalIdentity)
     "Permission:App.Settings.Security": "登录与会话",
-//#else
-    "Permission:App.Settings.Security": "安全",
-//#endif
     "Permission:App.Settings.ExternalLogin": "外部登录",
     "Permission:App.Settings.Email": "邮件发送",
     "Permission:App.Settings.Operations": "运维",
@@ -353,11 +349,7 @@
     "SettingGroup:Other": "其他",
     "SettingGroup:Registration": "注册",
     "SettingGroup:Retention": "数据保留",
-//#if (LocalIdentity)
     "SettingGroup:Security": "登录与会话",
-//#else
-    "SettingGroup:Security": "安全",
-//#endif
 //#if (RemoteTokenAuth)
     "SettingGroup:ServiceConnections": "服务连接",
 //#endif

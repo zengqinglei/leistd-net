@@ -10,8 +10,8 @@ using CompanyName.ProjectName.Infrastructure.Persistence;
 using Leistd.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 #endif
-using CompanyName.ProjectName.Application.Settings.Provider;
 using CompanyName.ProjectName.Application.Shared;
+using CompanyName.ProjectName.Infrastructure.Settings;
 using CompanyName.ProjectName.Api.Auth.Sessions;
 using Leistd.ServiceClient.Abstractions;
 using Microsoft.AspNetCore.Authentication;
@@ -883,21 +883,19 @@ public sealed class ResourceBrowserSessionTests
         using (var anonymous = await Client(host).GetAsync("/api/v1/auth/login?stepUp=true"))
             Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
         var cookie = await LoginAsync(host, issuer);
+        // 有效期取 Identity 的共享设置：宿主会话读 host，Identity 把宿主的有效期设为 2 分钟
+        host.Services.GetRequiredService<IdentitySharedSettingsStub>()
+            .Set(null, IdentitySharedSettings.RecentVerificationWindowMinutes, "2");
 
         using var challenge = await Client(host, cookie).GetAsync("/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete");
         using var plain = await Client(host, cookie).GetAsync("/api/v1/auth/login");
 
         var query = AuthorizationRequest(challenge);
         Assert.Equal("mfa", query["acr_values"]);
-        Assert.Equal("300", query["max_age"]);
+        Assert.Equal("120", query["max_age"]);
         var plainQuery = AuthorizationRequest(plain);
         Assert.False(plainQuery.ContainsKey("acr_values"));
         Assert.False(plainQuery.ContainsKey("max_age"));
-
-        // 有效期取宿主设置，改了下一次登录挑战即生效
-        await ResourceStepUpTests.SetHostSettingAsync(host.Services, SettingConstant.Security.RecentVerificationWindowMinutes, "2");
-        using var shortened = await Client(host, cookie).GetAsync("/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete");
-        Assert.Equal("120", AuthorizationRequest(shortened)["max_age"]);
     }
 
     /// <summary>验证标签页里认证中心的当前用户换了人：回调不签入，原会话照旧是原来的人，也不落到通知发起页的完成页。</summary>
@@ -973,6 +971,48 @@ public sealed class ResourceBrowserSessionTests
 
         Assert.NotEqual(first, await WorkspaceTokenAsync());
         Assert.Equal(2, issuer.WorkspaceExchanges);
+    }
+
+    /// <summary>
+    /// 工作区里被拒的请求带着工作区去验证：<c>max_age</c> 取该工作区租户的有效期（不是会话所在的宿主），
+    /// 回调仍签入原本人会话，之后带同一工作区的请求照常通过。
+    /// </summary>
+    [Fact]
+    public async Task Step_up_from_a_workspace_uses_that_workspace_window_and_keeps_the_home_session()
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = WorkspaceHost(factory, issuer, TimeProvider.System);
+        var identity = host.Services.GetRequiredService<IdentitySharedSettingsStub>();
+        identity.Set(issuer.WorkspaceTenantId, IdentitySharedSettings.RecentVerificationWindowMinutes, "3");
+        using var browser = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true
+        });
+        using (var login = await browser.GetAsync("/api/v1/auth/login?returnUrl=/workspace"))
+        {
+            var query = AuthorizationRequest(login);
+            issuer.Nonce = query["nonce"];
+            using var callback = await browser.GetAsync(SignInCallback(query["state"]));
+            Assert.Equal(HttpStatusCode.Found, callback.StatusCode);
+        }
+
+        using (var homeChallenge = await browser.GetAsync("/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete"))
+            Assert.Equal("300", AuthorizationRequest(homeChallenge)["max_age"]);
+        using var challenge = await browser.GetAsync("/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete&workspace=acme");
+        var stepUp = AuthorizationRequest(challenge);
+        Assert.Equal("180", stepUp["max_age"]);
+        Assert.Contains(issuer.WorkspaceTenantId.ToString(), identity.Requests);
+
+        issuer.Nonce = stepUp["nonce"];
+        using (var callback = await browser.GetAsync(SignInCallback(stepUp["state"])))
+            Assert.Equal("/auth/step-up-complete", callback.Headers.Location?.OriginalString);
+        using var replay = new HttpRequestMessage(HttpMethod.Get, AccessTokenProbe.Path);
+        replay.Headers.Add("X-Workspace", "acme");
+        using var replayed = await browser.SendAsync(replay);
+        Assert.Equal(HttpStatusCode.OK, replayed.StatusCode);
+        using var me = JsonDocument.Parse(await browser.GetStringAsync("/api/v1/auth/me"));
+        Assert.Equal(issuer.Subject, me.RootElement.GetProperty("id").GetString());
     }
 #endif
 

@@ -100,39 +100,6 @@ function serviceConnectionSetting(
 }
 
 //#endif
-/** 敏感操作二次验证两项：本地身份形态是租户级，资源服务是进程级（宿主一份）。 */
-function recentVerificationSettings(): MockSettingDefinition[] {
-  // prettier-ignore
-  const scope = {
-    //#if (LocalIdentity)
-    allowsTenantScope: true,
-    //#else
-    allowsTenantScope: false,
-    allowsHostScope: true,
-    //#endif
-    allowsUserScope: false,
-  };
-  return [
-    {
-      name: 'Security.RecentVerification.Enabled',
-      displayName: 'Step-up verification for sensitive actions',
-      group: 'Security',
-      defaultValue: 'true',
-      ...scope,
-      isBoolean: true,
-    },
-    {
-      name: 'Security.RecentVerification.WindowMinutes',
-      displayName: 'Verification valid for (minutes)',
-      group: 'Security',
-      defaultValue: '5',
-      ...scope,
-      minimum: 1,
-      maximum: 60,
-    },
-  ];
-}
-
 export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
   //#if (IncludeLocalization)
   {
@@ -279,7 +246,25 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
   //#endif
   //#if (LocalIdentity)
   // 敏感操作二次验证：租户各自一份
-  ...recentVerificationSettings(),
+  {
+    name: 'Security.RecentVerification.Enabled',
+    displayName: 'Step-up verification for sensitive actions',
+    group: 'Security',
+    defaultValue: 'true',
+    allowsTenantScope: true,
+    allowsUserScope: false,
+    isBoolean: true,
+  },
+  {
+    name: 'Security.RecentVerification.WindowMinutes',
+    displayName: 'Verification valid for (minutes)',
+    group: 'Security',
+    defaultValue: '5',
+    allowsTenantScope: true,
+    allowsUserScope: false,
+    minimum: 1,
+    maximum: 60,
+  },
   //#endif
   //#if (ExternalLogin)
   externalLoginSetting('ExternalLogin.Github.Enabled', 'Enable GitHub sign-in', 'boolean'),
@@ -382,8 +367,6 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
     'Identity address',
     'http://localhost:4200/',
   ),
-  // 敏感操作二次验证：进程级，默认值对应部署配置 Leistd:Security:StepUp；排在服务连接之后，与后端定义顺序一致
-  ...recentVerificationSettings(),
   //#endif
   {
     name: 'Logging.MinimumLevel',
@@ -547,7 +530,9 @@ export const SETTING_GROUP_NAMES: Readonly<Record<string, string>> = {
   //#if (LocalIdentity)
   Registration: 'Registration',
   //#endif
+  //#if (LocalIdentity)
   Security: 'Sign-in & sessions',
+  //#endif
   //#if (Email)
   Email: 'Email',
   //#endif
@@ -615,9 +600,9 @@ export const SETTING_TEXTS_ZH_CN: Readonly<Record<string, string>> = {
   'Setting:Security.SessionIdleTimeoutDays': '保持登录档的空闲天数',
   'Setting:Security.AllowKeepSignedIn': '允许保持登录',
   'Setting:Security.RememberDeviceDays': '记住两步验证的天数',
-  //#endif
   'Setting:Security.RecentVerification.Enabled': '敏感操作二次验证',
   'Setting:Security.RecentVerification.WindowMinutes': '验证有效期（分钟）',
+  //#endif
   //#if (Email)
   'Setting:Email.SmtpHost': 'SMTP 主机',
   //#endif
@@ -667,7 +652,9 @@ export const SETTING_TEXTS_ZH_CN: Readonly<Record<string, string>> = {
   //#if (LocalIdentity)
   'SettingGroup:Registration': '注册',
   //#endif
+  //#if (LocalIdentity)
   'SettingGroup:Security': '登录与会话',
+  //#endif
   //#if (Email)
   'SettingGroup:Email': '邮件发送',
   //#endif

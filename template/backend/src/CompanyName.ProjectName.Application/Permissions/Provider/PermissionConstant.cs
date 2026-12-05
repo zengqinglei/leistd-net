@@ -165,12 +165,12 @@ public static class PermissionConstant
         /// <summary>显示：组织默认的界面语言与时区。</summary>
         public const string Display = Default + ".Display";
 
-        /// <summary>安全：登录锁定、两步验证、会话与敏感操作二次验证策略（资源服务只有进程级的敏感操作二次验证）。</summary>
-        public const string Security = Default + ".Security";
-
 #if (LocalIdentity)
         /// <summary>注册：是否开放自助注册、验证方式与验证码时效。</summary>
         public const string Registration = Default + ".Registration";
+
+        /// <summary>登录与会话：登录锁定、两步验证、会话与敏感操作二次验证策略。</summary>
+        public const string Security = Default + ".Security";
 
 #if (ExternalLogin)
         /// <summary>外部登录：第三方登录开关与客户端凭据（进程级）。</summary>
