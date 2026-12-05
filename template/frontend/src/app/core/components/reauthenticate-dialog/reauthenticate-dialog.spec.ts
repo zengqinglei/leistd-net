@@ -118,9 +118,9 @@ describe('ReauthenticateDialog', () => {
     button('reauthenticate-other-methods')!.click();
     await settle();
 
-    // 列表占住正文（当前方式的输入收起，弹窗高度不跳），含当前方式以便原路返回
+    // 列表占住正文（当前方式的输入收起，弹窗高度不跳），含当前方式以便原路返回；主按钮保留占位但先选方式
     expect(button('reauthenticate-other-methods')).toBeNull();
-    expect(button('reauthenticate-submit')).not.toBeNull();
+    expect(button('reauthenticate-submit')!.disabled).toBe(true);
     expect(reauthenticateAlternatives()).toEqual(['passkey', 'authenticator', 'recoveryCode']);
     const items = Array.from(
       button('two-factor-methods')!.querySelectorAll<HTMLButtonElement>('button'),
@@ -140,12 +140,14 @@ describe('ReauthenticateDialog', () => {
     expect(button('reauthenticate-submit')!.textContent!.trim()).toMatch(
       /^(Confirm|common\.reauthenticate\.confirm)$/,
     );
+    expect(button('reauthenticate-submit')!.disabled).toBe(false);
 
     // 再展开：验证码输入让位给列表，点当前方式原路返回
     button('reauthenticate-other-methods')!.click();
     await settle();
 
     expect(document.getElementById('reauthenticate-code')).toBeNull();
+    expect(button('reauthenticate-submit')!.disabled).toBe(true);
     expect(reauthenticateAlternatives()).toEqual(['passkey', 'authenticator', 'recoveryCode']);
     await switchReauthenticationMethod(fixture, 'authenticator');
     expect(document.getElementById('reauthenticate-code')).not.toBeNull();

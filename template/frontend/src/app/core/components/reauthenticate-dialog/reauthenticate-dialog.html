@@ -9,13 +9,16 @@
     [state]="visible() ? 'open' : 'closed'"
     (stateChanged)="onDialogStateChange($event)"
   >
-    <!-- 最小高度一致：切换验证方式、出现错误时对话框尺寸基本不变，标题与按钮不跳动 -->
+    <!--
+      桌面定高，容纳列满四种方式的展开态：切换方式、展开列表、出现错误时标题与按钮不动，正文超出时滚动；
+      窄屏页脚按钮竖排，只给最小高度，展开列表时随之增高
+    -->
     <hlm-dialog-content
       appImeGuard
       *hlmDialogPortal
       [showCloseButton]="false"
       (keydown.escape)="closeGuard.requestClose($event)"
-      class="min-h-96 min-w-[min(28rem,calc(100vw_-_2rem))] sm:max-w-md"
+      class="min-h-96 min-w-[min(28rem,calc(100vw_-_2rem))] sm:h-125 sm:max-w-md"
     >
       <hlm-dialog-header>
         <h2 hlmDialogTitle>{{ t('common.reauthenticate.header') }}</h2>
@@ -31,7 +34,7 @@
         (submit)="$event.preventDefault(); confirm()"
         novalidate
       >
-        <div data-dialog-body class="flex flex-col gap-4 py-1">
+        <div data-dialog-body class="relative flex flex-col gap-4 py-1">
           @if (loading()) {
             <!-- 读取本人可用的方式：占住说明与输入框的位置，读到后原地换成默认方式 -->
             <div class="flex flex-col gap-3" aria-busy="true" data-testid="reauthenticate-loading">
@@ -314,7 +317,7 @@
               data-testid="reauthenticate-submit"
               [id]="inputIds.passkey"
               [attr.aria-describedby]="error() || passkeyFailure() ? errorId : null"
-              [disabled]="saving()"
+              [disabled]="saving() || showAlternatives()"
             >
               @if (saving()) {
                 <hlm-spinner class="text-base" data-icon="inline-start" />
@@ -324,7 +327,13 @@
               {{ t('common.reauthenticate.usePasskey') }}
             </button>
           } @else {
-            <button hlmBtn type="submit" data-testid="reauthenticate-submit" [disabled]="saving()">
+            <!-- 展开方式列表时先选方式：主按钮保留占位但暂不可用 -->
+            <button
+              hlmBtn
+              type="submit"
+              data-testid="reauthenticate-submit"
+              [disabled]="saving() || showAlternatives()"
+            >
               @if (saving()) {
                 <hlm-spinner class="text-base" data-icon="inline-start" />
               }
