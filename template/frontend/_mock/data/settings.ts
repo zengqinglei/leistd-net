@@ -244,6 +244,28 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
     maximum: 7,
   },
   //#endif
+  //#if (LocalIdentity)
+  // 敏感操作二次验证：租户各自一份
+  {
+    name: 'Security.RecentVerification.Enabled',
+    displayName: 'Step-up verification for sensitive actions',
+    group: 'Security',
+    defaultValue: 'true',
+    allowsTenantScope: true,
+    allowsUserScope: false,
+    isBoolean: true,
+  },
+  {
+    name: 'Security.RecentVerification.WindowMinutes',
+    displayName: 'Verification valid for (minutes)',
+    group: 'Security',
+    defaultValue: '5',
+    allowsTenantScope: true,
+    allowsUserScope: false,
+    minimum: 1,
+    maximum: 60,
+  },
+  //#endif
   //#if (ExternalLogin)
   externalLoginSetting('ExternalLogin.Github.Enabled', 'Enable GitHub sign-in', 'boolean'),
   externalLoginSetting('ExternalLogin.Github.ClientId', 'GitHub client ID', 'text'),
@@ -578,6 +600,8 @@ export const SETTING_TEXTS_ZH_CN: Readonly<Record<string, string>> = {
   'Setting:Security.SessionIdleTimeoutDays': '保持登录档的空闲天数',
   'Setting:Security.AllowKeepSignedIn': '允许保持登录',
   'Setting:Security.RememberDeviceDays': '记住两步验证的天数',
+  'Setting:Security.RecentVerification.Enabled': '敏感操作二次验证',
+  'Setting:Security.RecentVerification.WindowMinutes': '验证有效期（分钟）',
   //#endif
   //#if (Email)
   'Setting:Email.SmtpHost': 'SMTP 主机',

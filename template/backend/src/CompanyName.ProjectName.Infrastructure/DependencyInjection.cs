@@ -36,12 +36,15 @@ using Leistd.MultiTenancy.ServiceClient;
 #if (RemoteTokenAuth)
 using CompanyName.ProjectName.Domain.Users.Abstractions;
 using CompanyName.ProjectName.Infrastructure.AccountPreferences;
+using CompanyName.ProjectName.Infrastructure.Settings;
 using CompanyName.ProjectName.Infrastructure.Systems;
 using CompanyName.ProjectName.Infrastructure.Users;
 using CompanyName.ProjectName.Domain.Systems.Abstractions;
 using Leistd.ServiceClient.OAuth;
 using Leistd.ServiceClient.OAuth.Options;
 using Leistd.ServiceClient.Refit;
+using Leistd.Settings.ServiceClient;
+using System.Globalization;
 using Microsoft.Extensions.Http.Resilience;
 #endif
 #if (RemoteTokenAuth && !LocalIdentity)
@@ -419,6 +422,18 @@ public static class DependencyInjection
             "IdentitySecondFactors", configSectionPath: identitySection);
         secondFactors.AddStandardResilienceHandler();
         if (HasServiceAuthentication(configuration)) secondFactors.AddClientCredentials(configSectionPath: identitySection);
+        // 敏感操作二次验证策略归 Identity：经共享设置按租户读取（Api 的 SharedStepUpPolicyProvider），组件自带缓存与旧值。
+        // 读不到且没有可用旧值时按兜底值：开启、5 分钟
+        var sharedSettings = services.AddSharedSettingsClient<IdentitySharedSettingsOptions>(
+            IdentitySharedSettings.Provider,
+            shared => shared
+                .Add(IdentitySharedSettings.RecentVerificationEnabled, fallback: "true")
+                .Add(IdentitySharedSettings.RecentVerificationWindowMinutes,
+                    fallback: IdentitySharedSettings.DefaultRecentVerificationWindowMinutes.ToString(CultureInfo.InvariantCulture)),
+            configSectionPath: identitySection);
+        // 先挂、在外层：时限包住取机器令牌
+        sharedSettings.AddStandardResilienceHandler();
+        if (HasServiceAuthentication(configuration)) sharedSettings.AddClientCredentials(configSectionPath: identitySection);
 #if (TenantWorkspace)
         services.TryAddTransient<IIdentityWorkspaceDirectory,
             IdentityWorkspaceDirectory>();

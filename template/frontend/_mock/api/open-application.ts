@@ -4,7 +4,6 @@ import {
   CreateServiceClientInputDto,
   OpenApplicationOutputDto,
   OpenApplicationScopeOutputDto,
-  ReauthenticationProofInputDto,
   ServiceApiOutputDto,
   ServiceClientOutputDto,
   UpdateOpenApplicationInputDto,
@@ -23,7 +22,7 @@ import {
   SERVICE_CLIENTS,
   STANDARD_SCOPES,
 } from '../data/open-applications';
-import { ensureMockReauthentication, getCurrentUser } from '../utils/current-user';
+import { ensureMockRecentVerification, getCurrentUser } from '../utils/current-user';
 import { requirePermission } from './authorization';
 
 const applications = OPEN_APPLICATIONS;
@@ -392,14 +391,11 @@ function getScopes(): OpenApplicationScopeOutputDto[] {
 
 const CLIENT_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{1,99}$/;
 
-function ensureOperatorReauthenticated(proof: ReauthenticationProofInputDto): void {
+/** 机器客户端与服务 API 的写操作始终要求操作者本人近期验证过，不受设置开关影响。 */
+function ensureOperatorReauthenticated(): void {
   const operator = getCurrentUser();
   if (operator) {
-    ensureMockReauthentication(operator, {
-      password: proof.currentPassword ?? undefined,
-      twoFactorCode: proof.twoFactorCode ?? undefined,
-      passkey: proof.passkey ?? undefined,
-    });
+    ensureMockRecentVerification(operator, true);
   }
 }
 
@@ -503,7 +499,7 @@ function createServiceClient(req: MockRequest): ServiceClientOutputDto {
     });
   }
   validateServiceClientGrants(body, partner);
-  ensureOperatorReauthenticated(body);
+  ensureOperatorReauthenticated();
 
   const client: MockServiceClient = {
     id: clientId,
@@ -530,7 +526,7 @@ function updateServiceClient(req: MockRequest): ServiceClientOutputDto {
   const client = findServiceClient(req.params['id']);
   const body = req.body as UpdateServiceClientInputDto;
   validateServiceClientGrants(body, client.kind === 'partner', client);
-  ensureOperatorReauthenticated(body);
+  ensureOperatorReauthenticated();
   applyServiceClient(client, body);
   return toServiceClientOutput(client);
 }
@@ -538,7 +534,7 @@ function updateServiceClient(req: MockRequest): ServiceClientOutputDto {
 function resetServiceClientSecret(req: MockRequest) {
   requirePermission(PERMISSIONS.openApplications.serviceAccess);
   const client = findServiceClient(req.params['id']);
-  ensureOperatorReauthenticated((req.body ?? {}) as ReauthenticationProofInputDto);
+  ensureOperatorReauthenticated();
   client.clientSecret = `mock_secret_${Math.random().toString(36).slice(2, 14)}`;
   return { clientSecret: client.clientSecret };
 }
@@ -553,7 +549,7 @@ function deleteServiceClient(req: MockRequest) {
       message: `The client still owns service APIs: ${owned.join(', ')}`,
     });
   }
-  ensureOperatorReauthenticated((req.body ?? {}) as ReauthenticationProofInputDto);
+  ensureOperatorReauthenticated();
   SERVICE_CLIENTS.splice(SERVICE_CLIENTS.indexOf(client), 1);
   return null;
 }
@@ -586,7 +582,7 @@ function createServiceApi(req: MockRequest): ServiceApiOutputDto {
     });
   }
   validateServiceApiOwner(body.ownerClientId);
-  ensureOperatorReauthenticated(body);
+  ensureOperatorReauthenticated();
   const api: ServiceApiOutputDto = {
     name,
     audience,
@@ -620,7 +616,7 @@ function updateServiceApi(req: MockRequest): ServiceApiOutputDto {
       'Revoke the partner grants before closing this API to external partners.',
     );
   }
-  ensureOperatorReauthenticated(body);
+  ensureOperatorReauthenticated();
   Object.assign(api, {
     displayName: body.displayName?.trim() || null,
     ownerClientId: body.ownerClientId,

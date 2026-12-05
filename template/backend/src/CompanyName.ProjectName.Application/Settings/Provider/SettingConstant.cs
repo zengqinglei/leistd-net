@@ -39,7 +39,7 @@ public static class SettingConstant
         /// <summary>注册与验证：租户各自的注册策略。</summary>
         public const string Registration = "Registration";
 
-        /// <summary>登录与会话：租户各自的登录失败锁定、两步验证与会话策略。</summary>
+        /// <summary>登录与会话：租户各自的登录失败锁定、两步验证、会话与敏感操作二次验证策略。</summary>
         public const string Security = "Security";
 
 #if (Email)
@@ -217,9 +217,27 @@ public static class SettingConstant
     }
 
     /// <summary>登录安全策略（租户级）。</summary>
-    /// <remarks>代码默认值即推荐值，不另设配置节：它们不是部署环境相关的参数。</remarks>
+    /// <remarks>
+    /// 代码默认值即推荐值，不另设配置节：它们不是部署环境相关的参数。
+    /// 敏感操作二次验证两项共享给其他服务只读（<c>IsShared</c>），资源服务按同名读取，改名要两边一起改。
+    /// </remarks>
     public static class Security
     {
+        /// <summary>敏感操作二次验证：管理他人的敏感操作是否要求近期验证（本人账户安全与这组设置本身始终要求）。</summary>
+        public const string RecentVerificationEnabled = "Security.RecentVerification.Enabled";
+
+        /// <summary>敏感操作二次验证的有效期（分钟）：认证时刻在此时长内算作近期验证过。</summary>
+        public const string RecentVerificationWindowMinutes = "Security.RecentVerification.WindowMinutes";
+
+        /// <summary>有效期的默认值（分钟）。</summary>
+        public const int DefaultRecentVerificationWindowMinutes = 5;
+
+        /// <summary>有效期的下限（分钟）。</summary>
+        public const int MinRecentVerificationWindowMinutes = 1;
+
+        /// <summary>有效期的上限（分钟）。</summary>
+        public const int MaxRecentVerificationWindowMinutes = 60;
+
         /// <summary>连续登录失败多少次后锁定账号；0 表示不锁定。</summary>
         public const string LockoutMaxFailedAttempts = "Security.LockoutMaxFailedAttempts";
 

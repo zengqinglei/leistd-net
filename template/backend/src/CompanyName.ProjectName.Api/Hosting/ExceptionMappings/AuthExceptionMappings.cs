@@ -18,6 +18,7 @@ internal static class AuthExceptionMappings
             AuthErrorCodes.UserLockedOut,
             AuthErrorCodes.UserTemporarilyLockedOut);
         ApiExceptionMappings.Map(options, StatusCodes.Status403Forbidden,
+            AuthErrorCodes.RecentVerificationRequired,
             AuthErrorCodes.RegistrationDisabled,
             AuthErrorCodes.TwoFactorSetupRequired,
             AuthErrorCodes.TwoFactorRequiredByPolicy);

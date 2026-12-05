@@ -25,6 +25,9 @@ import { USERS } from '../data/user';
 //#endif
 import { STAFF_ACCESS } from '../data/workspace';
 import { getCurrentUser, getWorkspaceMember, getMockSessionTenantKey } from '../utils/current-user';
+//#if (LocalIdentity)
+import { ensureOperatorRecentlyVerified } from './authorization';
+//#endif
 
 function home() {
   const user = getCurrentUser();
@@ -99,6 +102,8 @@ export const WORKSPACE_API = {
     const id = req.params.tenantId;
     const body = req.body;
     if (!body.homeUserId || !body.roleIds?.length) throw new MockException(400);
+    // 授予与修改他人的访问要求操作者本人近期验证过（受设置开关控制）
+    ensureOperatorRecentlyVerified();
     const existing = STAFF_ACCESS.find(
       (a) => a.tenantId === id && a.homeUserId === body.homeUserId,
     );
@@ -123,6 +128,7 @@ export const WORKSPACE_API = {
   },
   'DELETE /api/v1/tenants/:tenantId/staff/:homeUserId': (req: MockRequest) => {
     home();
+    ensureOperatorRecentlyVerified();
     const index = STAFF_ACCESS.findIndex(
       (a) => a.tenantId === req.params.tenantId && a.homeUserId === req.params.homeUserId,
     );

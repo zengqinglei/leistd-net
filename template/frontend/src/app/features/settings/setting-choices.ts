@@ -105,6 +105,8 @@ export const SETTING_SECTIONS: readonly SettingSectionDeclaration[] = [
     key: 'sessions',
     members: [SETTINGS.security.allowKeepSignedIn, SETTINGS.security.sessionIdleTimeoutDays],
   },
+  // 敏感操作二次验证：排在安全分组末尾
+  { key: 'recentVerification', lead: SETTINGS.security.recentVerificationEnabled },
   //#endif
   //#if (Email)
   {
@@ -150,6 +152,7 @@ export const SETTING_SECTIONS: readonly SettingSectionDeclaration[] = [
 // prettier-ignore
 export const SETTING_UNITS: Readonly<Partial<Record<string, string>>> = {
   //#if (LocalIdentity)
+  [SETTINGS.security.recentVerificationWindowMinutes]: 'settings.units.minutes',
   [SETTINGS.registration.captchaExpiryMinutes]: 'settings.units.minutes',
   //#if (Email)
   [SETTINGS.registration.emailCodeExpiryMinutes]: 'settings.units.minutes',
@@ -183,6 +186,10 @@ export interface SettingConfirmation {
 // prettier-ignore
 export const SETTING_CONFIRMATIONS: Readonly<Partial<Record<string, SettingConfirmation>>> = {
   //#if (LocalIdentity)
+  [SETTINGS.security.recentVerificationEnabled]: {
+    when: (value) => value !== 'true',
+    message: 'settings.confirmations.recentVerificationOff',
+  },
   [SETTINGS.security.requireTwoFactor]: { message: 'settings.confirmations.requireTwoFactor' },
   //#endif
   //#if (ExternalLogin)

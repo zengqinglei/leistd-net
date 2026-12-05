@@ -720,6 +720,8 @@ function Initialize-Environment {
             $environment.Leistd__ServiceClients__Identity__TokenExchange__Scope = "e2e-idp-api"
             $environment.Leistd__ServiceAuth__Authority = $urls.idp
             $environment.Leistd__MultiTenancy__Routing__CacheLifetime = "00:00:01"
+            # 二次验证策略读 Identity 的共享设置：新鲜期缩到 1 秒，S15 改了 Identity 的设置后不必等默认的 1 分钟
+            $environment.Leistd__ServiceClients__Identity__FreshFor = "00:00:01"
             if ($IncludeExpiryWait) { $environment.SessionCookie__RefreshGracePeriod = "00:01:00" }
         }
         $services[$name] = @{
@@ -936,6 +938,7 @@ function Test-S2 {
         "tenant-migration" = "/api/v1/internal/tenant-connections/migration?name=Default"
         "account-preferences" = "/api/v1/internal/account-preferences/host/$($claims.sub)"
         "administrator" = "/api/v1/internal/administrators/host/$($claims.sub)"
+        "shared-settings" = "/api/v1/internal/shared-settings/host"
     }
     foreach ($entry in $identityPaths.GetEnumerator()) {
         Assert-Http "identity-machine-$($entry.Key)" 200 ($urls.idp + $entry.Value) -Token $machineToken | Out-Null
@@ -1346,7 +1349,7 @@ function Test-S15 {
     $script:sharedSession = (Get-TenantToken $sharedTenant).Session
     $token = Get-CodeToken $admin "openid profile orders-api"
     $bearer = Assert-Http "step-up-bearer" 401 ($urls.orders + "/api/e2e/step-up") -Token $token
-    Assert-Value "step-up-bearer-error" $true ($bearer.Authenticate -like '*error="insufficient_user_authentication"*acr_values="mfa"*max_age=900*')
+    Assert-Value "step-up-bearer-error" $true ($bearer.Authenticate -like '*error="insufficient_user_authentication"*acr_values="mfa"*max_age=300*')
     Assert-Http "step-up-bearer-exempt" 200 ($urls.orders + "/api/e2e/step-up-exempt") -Token $token | Out-Null
 
     $cookie = New-ResourceBrowserCookie
@@ -1357,9 +1360,24 @@ function Test-S15 {
     $challenge = Assert-Http "step-up-challenge" 302 ($urls.orders + "/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete") -Headers @{ Cookie = $cookie }
     $parameters = Read-Query $challenge.Location
     Assert-Value "step-up-acr-values" "mfa" $parameters.acr_values
-    Assert-Value "step-up-max-age" "900" $parameters.max_age
+    Assert-Value "step-up-max-age" "300" $parameters.max_age
     $authorize = Assert-CachedHttp "step-up-authorize" 302 $challenge.Location -Session $sharedSession
     Assert-Value "step-up-enrollment" "/auth/two-factor-setup" ([Uri]::new([Uri]$urls.idp, $authorize.Location)).AbsolutePath
+
+    # Identity 把宿主的有效期设为 2 分钟：资源服务经共享设置读到（新鲜期 1 秒，见服务环境），宿主请求的挑战随之 max_age=120；
+    # 租户会话按自己租户的策略，仍是默认 5 分钟。直接写 Identity 的宿主设置行（经接口写这一项本身要求多因素），断言后删掉
+    $windowRow = '"e2e-idp"."SettingRecord" WHERE "ScopeKey"=''host:t'' AND "Name"=''Security.RecentVerification.WindowMinutes'''
+    Invoke-Sql "oidc_shared" ('INSERT INTO "e2e-idp"."SettingRecord" ("Id","ScopeKey","Name","Value") VALUES (gen_random_uuid(), ''host:t'', ''Security.RecentVerification.WindowMinutes'', ''2'');') | Out-Null
+    try {
+        Start-Sleep -Milliseconds 1500
+        $shortened = Assert-Http "step-up-bearer-host-window" 401 ($urls.orders + "/api/e2e/step-up") -Token $token
+        Assert-Value "step-up-max-age-host-window" $true ($shortened.Authenticate -like '*max_age=120*')
+        $tenantChallenge = Assert-Http "step-up-challenge-tenant-window" 302 ($urls.orders + "/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete") -Headers @{ Cookie = $cookie }
+        Assert-Value "step-up-max-age-tenant-window" "300" (Read-Query $tenantChallenge.Location).max_age
+    }
+    finally {
+        Invoke-Sql "oidc_shared" ("DELETE FROM " + $windowRow + ";") | Out-Null
+    }
     Assert-Http "step-up-requires-session" 401 ($urls.orders + "/api/v1/auth/login?stepUp=true&returnUrl=/workspace") | Out-Null
 }
 

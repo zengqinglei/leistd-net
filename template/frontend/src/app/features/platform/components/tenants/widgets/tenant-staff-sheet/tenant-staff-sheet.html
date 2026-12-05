@@ -348,6 +348,8 @@
     [roles]="roles()"
     [member]="editing()"
     [grantedIds]="grantedIds()"
+    [guard]="guarded"
     (saved)="onSaved()"
   />
+  <app-reauthenticate-dialog [reauth]="reauth" [description]="t('tenants.staff.reauth')" />
 </ng-container>

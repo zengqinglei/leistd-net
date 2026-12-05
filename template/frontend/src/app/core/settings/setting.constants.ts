@@ -39,6 +39,8 @@ export const SETTINGS = {
     //#endif
   },
   security: {
+    recentVerificationEnabled: 'Security.RecentVerification.Enabled',
+    recentVerificationWindowMinutes: 'Security.RecentVerification.WindowMinutes',
     lockoutMaxFailedAttempts: 'Security.LockoutMaxFailedAttempts',
     lockoutDurationMinutes: 'Security.LockoutDurationMinutes',
     requireTwoFactor: 'Security.RequireTwoFactor',

@@ -169,7 +169,7 @@ public static class PermissionConstant
         /// <summary>注册：是否开放自助注册、验证方式与验证码时效。</summary>
         public const string Registration = Default + ".Registration";
 
-        /// <summary>登录与会话：登录锁定、两步验证与会话策略。</summary>
+        /// <summary>登录与会话：登录锁定、两步验证、会话与敏感操作二次验证策略。</summary>
         public const string Security = Default + ".Security";
 
 #if (ExternalLogin)

@@ -7,6 +7,7 @@ using Leistd.Settings.Management;
 using Leistd.UnitOfWork;
 #endif
 #if (RemoteTokenAuth)
+using Microsoft.Extensions.Http;
 using CompanyName.ProjectName.Api.HealthChecks;
 using CompanyName.ProjectName.Api.HostedServices.Initializer;
 using CompanyName.ProjectName.Infrastructure.Users;
@@ -224,6 +225,10 @@ public sealed class ProjectWebApplicationFactory : WebApplicationFactory<Program
             // 二次验证的无因子豁免：默认视为没有第二因子（豁免），已有的业务用例不必先做多因素；二次验证用例按需替换
             services.AddSingleton<IIdentitySecondFactorsApi>(new StubIdentitySecondFactorsApi(
                 (_, _, _) => Task.FromResult(StubIdentitySecondFactorsApi.Status(false))));
+            // 二次验证策略读 Identity 的共享设置：传输换成替身，默认开启、5 分钟；用例经 Services 取替身改值
+            var sharedSettings = new IdentitySharedSettingsStub();
+            services.AddSingleton(sharedSettings);
+            services.AddSingleton<IHttpMessageHandlerBuilderFilter>(new IdentitySharedSettingsStub.Route(sharedSettings));
 
             // 账户偏好归 Identity：测试宿主里没有 Identity，端口换成内存替身（读取器、写入用例与接口照常）。
             // 回源、缓存与转交的协议行为由单元测试（IdentityAccountPreferenceCacheTests、IdentityAccountPreferencesTests）对假接口钉住

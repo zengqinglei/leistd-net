@@ -291,6 +291,12 @@ internal sealed class UserAppService(
         var roles = input.RoleIds.Count > 0
             ? await GetRolesWithManageRolesCheckAsync(input.RoleIds, cancellationToken)
             : await roleRepository.GetDefaultRolesAsync(cancellationToken);
+        // 显式带角色是管理他人的敏感操作；默认角色照常分配，不要求近期验证
+        if (input.RoleIds.Count > 0)
+        {
+            await reauthenticationGuard.EnsureRecentForOthersAsync(cancellationToken);
+        }
+
         var user = await userDomainService.CreateUserAsync(
             username, email, input.Password, displayName, cancellationToken: cancellationToken);
         user.SetAvatar(input.Avatar?.Trim());
@@ -328,29 +334,21 @@ internal sealed class UserAppService(
     /// <remarks>
     /// <para>资源服务形态下没有这个入口：用户名、邮箱、显示名归签发方所有，本地改了没有回写通道，
     /// 只会与签发方漂移。那一侧的资料由 <c>ResourceUserProvisioningMiddleware</c> 每次访问按令牌刷新。</para>
-    /// <para>改邮箱或把邮箱标为已验证时要确认是管理员本人（会话刚认证过，或出示自己的当前口令或验证码）：
+    /// <para>改邮箱或把邮箱标为已验证时要求近期验证（见 <see cref="EnsureRecentVerificationAsync"/>）：
     /// 已验证的邮箱是按邮箱关联外部登录的依据，被盗的管理员会话据此就能把别人的账号接到自己的外部账号上。
-    /// 改的是自己时同样要求；只改显示名、头像不要求。</para>
-    /// <para>确认身份在操作者自己的凭据锁内独立提交并释放，之后才取目标用户的凭据锁读、改并提交：两位管理员互相操作时不交叉持锁，
-    /// 改的是自己时同一把锁先后取两次。是否敏感按锁内最新的目标行复核：锁前判定不敏感而此刻已敏感时，
-    /// 只认会话刚认证过，否则要求客户端带上凭证重试。与本人同时进行的改邮箱、确认邮箱互不覆盖。</para>
+    /// 只改显示名、头像不要求。之后才取目标用户的凭据锁读、改并提交，与本人同时进行的改邮箱、确认邮箱互不覆盖。</para>
     /// <para>换了邮箱时提交之后提醒本人（<see cref="EmailChangedEvent"/>）：旧地址取自锁内读到的行。</para>
     /// </remarks>
     public async Task<UserManagementOutputDto> UpdateAsync(Guid id, UpdateUserInputDto input, CancellationToken cancellationToken = default)
     {
         logger.LogInformation("Updating user {Id}", id);
 
-        // 拒绝先于确认身份：不为一个注定被拒的请求消耗验证码
+        // 拒绝先于近期验证：注定被拒的请求不必先去验证
         var target = await GetUserOrThrowAsync(id, cancellationToken);
         EnsureUpdatable(target);
-        var confirmed = false;
         if (IsSensitiveManagementChange(target, input))
         {
-            await reauthenticationGuard.EnsureRecentInOwnLockAsync(
-                ReauthenticationProof.Of(input.Password, input.TwoFactorCode, input.Passkey),
-                OperationRecordActions.UserUpdated,
-                cancellationToken);
-            confirmed = true;
+            await EnsureRecentVerificationAsync(id, cancellationToken);
         }
 
         await using var held = await distributedLock.LockAsync(UserCredentialLock.Key(id), cancellationToken);
@@ -360,12 +358,6 @@ internal sealed class UserAppService(
 
         var user = await GetUserWithRolesOrThrowAsync(id, cancellationToken);
         EnsureUpdatable(user);
-        if (!confirmed && IsSensitiveManagementChange(user, input))
-        {
-            // 不出示凭证的判定不消耗任何东西，不需要操作者的锁；改的是自己时也就不会嵌套取同一把锁
-            await reauthenticationGuard.EnsureRecentAsync(
-                ReauthenticationProof.None, OperationRecordActions.UserUpdated, cancellationToken);
-        }
 
         // 换掉之前的地址与验证状态取自锁内读到的这一行：提醒发给被换掉的地址，不取请求里的任何值
         var previousEmail = user.Email;
@@ -427,12 +419,22 @@ internal sealed class UserAppService(
         !string.Equals(user.Email, input.Email.Trim(), StringComparison.OrdinalIgnoreCase) ||
         (input.IsEmailVerified && !user.EmailConfirmed);
 
+    /// <summary>管理入口上的近期验证：操作他人受开关控制；操作的是自己时属于本人账户安全，始终要求。</summary>
+    private Task EnsureRecentVerificationAsync(Guid targetId, CancellationToken cancellationToken) =>
+        targetId == currentUser.Id
+            ? reauthenticationGuard.EnsureRecentAsync(cancellationToken)
+            : reauthenticationGuard.EnsureRecentForOthersAsync(cancellationToken);
+
 #endif
     /// <summary>启用用户。</summary>
     /// <remarks>两种形态都保留：即使身份由签发方发放，本服务仍要能就地停掉一个人的访问。</remarks>
     public async Task EnableAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        await EnableCoreAsync(await GetUserOrThrowAsync(id, cancellationToken), cancellationToken);
+        var user = await GetUserOrThrowAsync(id, cancellationToken);
+#if (LocalIdentity)
+        await EnsureRecentVerificationAsync(id, cancellationToken);
+#endif
+        await EnableCoreAsync(user, cancellationToken);
     }
 
     // 规则与留痕只写在这里，单个入口与批量入口共用
@@ -466,7 +468,11 @@ internal sealed class UserAppService(
 #endif
     public async Task DisableAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        await DisableCoreAsync(await GetUserOrThrowAsync(id, cancellationToken), cancellationToken);
+        var user = await GetUserOrThrowAsync(id, cancellationToken);
+#if (LocalIdentity)
+        await EnsureRecentVerificationAsync(id, cancellationToken);
+#endif
+        await DisableCoreAsync(user, cancellationToken);
     }
 
     // 规则与留痕只写在这里，单个入口与批量入口共用；工作单元由入口给出
@@ -509,17 +515,14 @@ internal sealed class UserAppService(
 #if (LocalIdentity)
     /// <summary>重置用户密码，并撤销该用户的全部会话。</summary>
     /// <remarks>
-    /// <para>要确认是管理员本人（会话刚认证过，或出示自己的当前口令或验证码）：被盗的管理员会话不能直接把别人的口令换成自己知道的。
-    /// 重置的是自己时同样要求，这条路径保留（本人经用户管理重置口令并保留当前会话）。</para>
-    /// <para>确认身份在操作者自己的凭据锁内独立提交并释放，之后才取目标用户的凭据锁读、改并提交：同时进行的口令登录要么先登记完会话、
+    /// <para>要求近期验证（见 <see cref="EnsureRecentVerificationAsync"/>）：被盗的管理员会话不能直接把别人的口令换成自己知道的。
+    /// 重置的是自己时始终要求，这条路径保留（本人经用户管理重置口令并保留当前会话）。</para>
+    /// <para>之后才取目标用户的凭据锁读、改并提交：同时进行的口令登录要么先登记完会话、
     /// 被这里一并撤掉，要么等这里提交后再按新口令判定。口令与撤销同生共死；提醒在提交之后发出。</para>
     /// </remarks>
     public async Task ResetPasswordAsync(Guid id, ResetUserPasswordInputDto input, CancellationToken cancellationToken = default)
     {
-        await reauthenticationGuard.EnsureRecentInOwnLockAsync(
-            ReauthenticationProof.Of(input.CurrentPassword, input.TwoFactorCode, input.Passkey),
-            OperationRecordActions.UserPasswordReset,
-            cancellationToken);
+        await EnsureRecentVerificationAsync(id, cancellationToken);
 
         await using var held = await distributedLock.LockAsync(UserCredentialLock.Key(id), cancellationToken);
         using var lockScope = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, held.LockLost);
@@ -585,19 +588,16 @@ internal sealed class UserAppService(
     /// <para>给丢了手机又没了恢复码的人用。会话一并作废：能走到这一步，说明账号的第二道门已经不在本人手里。
     /// 所在租户要求两步验证时，本人下次登录会被带去重新设置。</para>
     /// <para>不能重置自己（<see cref="User.CanTwoFactorBeResetBy"/>）：本人走个人安全设置的换绑或停用。
-    /// 要确认是管理员本人（会话刚认证过，或出示自己的当前口令或验证码）——被盗的管理员会话不能直接拆掉别人的第二道门，
+    /// 要求近期验证（管理他人，受开关控制）——被盗的管理员会话不能直接拆掉别人的第二道门，
     /// 单独重置口令对启用了两步验证的账号仍然登不进去，两步一起做才能接管。</para>
-    /// <para>拒绝（内置超管、重置自己）先于确认身份：不为一个注定被拒的请求消耗验证码。确认身份在操作者自己的凭据锁内独立提交并释放，
-    /// 之后才取目标用户的凭据锁读、改并提交，与本人同时进行的换绑、重发、登录第二步互不覆盖；提醒在提交之后发出。</para>
+    /// <para>拒绝（内置超管、重置自己）先于近期验证。之后才取目标用户的凭据锁读、改并提交，
+    /// 与本人同时进行的换绑、重发、登录第二步互不覆盖；提醒在提交之后发出。</para>
     /// </remarks>
-    public async Task ResetTwoFactorAsync(Guid id, ResetUserTwoFactorInputDto input, CancellationToken cancellationToken = default)
+    public async Task ResetTwoFactorAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var actorId = currentUser.Id!.Value;
         EnsureTwoFactorResettable(await GetUserOrThrowAsync(id, cancellationToken), actorId);
-        await reauthenticationGuard.EnsureRecentInOwnLockAsync(
-            ReauthenticationProof.Of(input.Password, input.TwoFactorCode, input.Passkey),
-            OperationRecordActions.UserTwoFactorReset,
-            cancellationToken);
+        await reauthenticationGuard.EnsureRecentForOthersAsync(cancellationToken);
 
         await using var held = await distributedLock.LockAsync(UserCredentialLock.Key(id), cancellationToken);
         using var lockScope = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, held.LockLost);
@@ -736,6 +736,9 @@ internal sealed class UserAppService(
     {
         var user = await GetUserWithRolesOrThrowAsync(id, cancellationToken);
         EnsureRolesCanBeManaged(user);
+#if (LocalIdentity)
+        await EnsureRecentVerificationAsync(id, cancellationToken);
+#endif
 
         var roles = await GetRolesByIdsAsync(input.RoleIds, cancellationToken);
         user.ReplaceRoles(roles.Select(role => role.Id));
@@ -755,28 +758,39 @@ internal sealed class UserAppService(
     }
 
     /// <inheritdoc />
-    public Task<BatchOperationOutputDto> BatchEnableAsync(
+    public async Task<BatchOperationOutputDto> BatchEnableAsync(
         BatchUsersInputDto input,
         CancellationToken cancellationToken = default)
-        => ExecuteBatchAsync(
+    {
+#if (LocalIdentity)
+        // 整批只判定一次，在任何一条写入之前
+        await reauthenticationGuard.EnsureRecentForOthersAsync(cancellationToken);
+#endif
+        return await ExecuteBatchAsync(
             input.Ids,
             OperationRecordActions.UserEnabled,
             PermissionConstant.Users.Update,
             GetUserOrThrowAsync,
             EnableCoreAsync,
             cancellationToken);
+    }
 
     /// <inheritdoc />
-    public Task<BatchOperationOutputDto> BatchDisableAsync(
+    public async Task<BatchOperationOutputDto> BatchDisableAsync(
         BatchUsersInputDto input,
         CancellationToken cancellationToken = default)
-        => ExecuteBatchAsync(
+    {
+#if (LocalIdentity)
+        await reauthenticationGuard.EnsureRecentForOthersAsync(cancellationToken);
+#endif
+        return await ExecuteBatchAsync(
             input.Ids,
             OperationRecordActions.UserDisabled,
             PermissionConstant.Users.Update,
             GetUserOrThrowAsync,
             DisableCoreAsync,
             cancellationToken);
+    }
 #if (LocalIdentity)
 
     /// <inheritdoc />
@@ -802,6 +816,9 @@ internal sealed class UserAppService(
         CancellationToken cancellationToken = default)
     {
         var roleIds = (await GetRolesByIdsAsync(input.RoleIds, cancellationToken)).Select(role => role.Id).ToList();
+#if (LocalIdentity)
+        await reauthenticationGuard.EnsureRecentForOthersAsync(cancellationToken);
+#endif
         return await ExecuteBatchAsync(
             input.Ids,
             OperationRecordActions.UserRolesReplaced,

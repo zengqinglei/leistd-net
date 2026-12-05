@@ -1,8 +1,7 @@
 import { inject, Signal, signal } from '@angular/core';
 import { toast } from '@spartan-ng/brain/sonner';
-import { lastValueFrom } from 'rxjs';
+import { firstValueFrom } from 'rxjs';
 
-import { ReauthenticationProof } from '../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
 import {
   injectReauthentication,
   Reauthentication,
@@ -40,13 +39,11 @@ export interface PasskeyRegistration {
   continue(): void;
   /** 放弃等待中的这一次。 */
   cancel(): void;
-  /** 确认身份对话框开关变化；本人关掉时放弃这一次。 */
-  setReauthVisible(visible: boolean): void;
 }
 
 /**
- * 登记通行密钥的共同流程（个人设置的通行密钥一节、强制启用两步验证页共用）：先不带凭证取创建选项，
- * 服务端要求确认身份时打开对话框；确认之后停下来等本人再点一次，因为浏览器要求创建发生在用户手势里，
+ * 登记通行密钥的共同流程（个人设置的通行密钥一节、强制启用两步验证页共用）：先取创建选项，
+ * 服务端要求确认身份时打开对话框、验证后重发；确认之后停下来等本人再点一次，因为浏览器要求创建发生在用户手势里，
  * 关掉对话框的那次点击已经用掉了。会话刚认证过时这次点击直接调起浏览器。默认名称取自设备与浏览器。
  */
 export function injectPasskeyRegistration(
@@ -62,10 +59,15 @@ export function injectPasskeyRegistration(
     try {
       const credential = await createPasskey(creationOptions);
       const name = currentPasskeyDeviceName() ?? options.text('account.passkeys.currentDevice');
-      const result = await lastValueFrom(
-        accountService.completePasskeyRegistration({ credential, name }),
+      // 完成时服务端按当前会话再判一次：浏览器里停留期间跨过了有效期，同样确认身份（或重新登录）后重发同一份凭据
+      const result = await firstValueFrom(
+        reauth.execute(() => accountService.completePasskeyRegistration({ credential, name })),
+        { defaultValue: null },
       );
-      options.registered(result);
+      // 本人关掉了确认身份的对话框：放弃这一次
+      if (result !== null) {
+        options.registered(result);
+      }
     } catch (error) {
       if (!notifyWebAuthnFailure(error, options.text)) {
         options.failed(error);
@@ -75,29 +77,32 @@ export function injectPasskeyRegistration(
     }
   };
 
-  const begin = (proof?: ReauthenticationProof): void => {
-    accountService
-      .beginPasskeyRegistration({
-        password: proof?.password,
-        twoFactorCode: proof?.twoFactorCode,
-        passkey: proof?.passkey,
+  const begin = (): void => {
+    // 重发过即经过了确认身份：那次点击已经用掉，停下来等本人再点一次
+    let attempts = 0;
+    let received = false;
+    reauth
+      .execute(() => {
+        attempts++;
+        return accountService.beginPasskeyRegistration();
       })
       .subscribe({
         next: ({ options: creationOptions }) => {
-          if (proof === undefined) {
+          received = true;
+          if (attempts === 1) {
             void create(creationOptions);
             return;
           }
-          reauth.complete();
           adding.set(false);
           pendingOptions.set(creationOptions);
           awaitingGesture.set(true);
           options.awaitingGesture?.();
         },
+        // 本人关掉了确认身份的对话框：放弃这一次
+        complete: () => {
+          if (!received) adding.set(false);
+        },
         error: (error) => {
-          if (reauth.handleError(error, proof, (next) => begin(next))) {
-            return;
-          }
           adding.set(false);
           options.failed(error);
         },
@@ -134,14 +139,6 @@ export function injectPasskeyRegistration(
     },
 
     cancel,
-
-    setReauthVisible(visible) {
-      const saving = reauth.saving();
-      reauth.setVisible(visible);
-      if (!visible && !saving) {
-        adding.set(false);
-      }
-    },
   };
 }
 

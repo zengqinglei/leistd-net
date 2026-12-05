@@ -7,7 +7,10 @@ using System.Security.Cryptography;
 #endif
 using CompanyName.ProjectName.Application.Permissions.Provider;
 #if (OpenIddictServer && IncludeMultiTenancy)
+using System.Net.Http.Json;
+using System.Text.Json;
 using CompanyName.ProjectName.Application.Auth.Options;
+using CompanyName.ProjectName.Application.Settings.Provider;
 #endif
 using Leistd.Authorization.Constants;
 #if (RemoteTokenAuth)
@@ -154,13 +157,15 @@ public sealed class ComponentEndpointAuthenticationTests(ProjectWebApplicationFa
     {
         const string runtimePath = "/api/v1/internal/tenant-connections/databases?name=Default&activeOnly=true";
         const string migrationPath = "/api/v1/internal/tenant-connections/migration?name=Default";
+        // 共享设置：资源服务按租户读 Identity 的敏感操作二次验证策略
+        const string sharedSettingsPath = "/api/v1/internal/shared-settings/host";
         using var admin = await Factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
         using var anonymous = Factory.CreateProjectClient();
         using var machine = await CreateMachineClientAsync(Factory, admin.Client, new OAuthResourceOptions().Resource);
         using var unscopedMachine = await CreateMachineClientAsync(Factory, admin.Client, OtherApiScope);
         using var person = await CreateNaturalPersonBearerClientAsync(admin.Client);
 
-        foreach (var path in (string[])[runtimePath, migrationPath])
+        foreach (var path in (string[])[runtimePath, migrationPath, sharedSettingsPath])
         {
             using var rejected = await AssertStatusAsync(anonymous, path, HttpStatusCode.Unauthorized);
             Assert.Contains(rejected.Headers.WwwAuthenticate, header => header.Scheme == "Bearer");
@@ -169,6 +174,11 @@ public sealed class ComponentEndpointAuthenticationTests(ProjectWebApplicationFa
             (await AssertStatusAsync(unscopedMachine, path, HttpStatusCode.Unauthorized)).Dispose();
             (await AssertStatusAsync(machine, path, HttpStatusCode.OK)).Dispose();
         }
+
+        using var shared = await AssertStatusAsync(machine, sharedSettingsPath, HttpStatusCode.OK);
+        var values = (await shared.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("values");
+        Assert.Equal("true", values.GetProperty(SettingConstant.Security.RecentVerificationEnabled).GetString());
+        Assert.Equal("5", values.GetProperty(SettingConstant.Security.RecentVerificationWindowMinutes).GetString());
     }
 
     // 普通成员经授权码流程拿到的有效访问令牌

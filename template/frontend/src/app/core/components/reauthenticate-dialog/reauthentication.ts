@@ -1,7 +1,11 @@
-import { computed, inject, Signal, signal, WritableSignal } from '@angular/core';
+import { inject, Signal, signal, WritableSignal } from '@angular/core';
 import { Router } from '@angular/router';
 import { lastValueFrom, Observable, Subscription } from 'rxjs';
 
+import { TwoFactorLoginOutputDto } from '../../../shared/dtos/account-security.dto';
+//#if (Email)
+import { resendCountdown } from '../../../shared/utils/resend-countdown';
+//#endif
 import { API_ERROR_CODES } from '../../errors/api-error-codes';
 import { ApplicationHttpError, applicationErrorMessage } from '../../errors/application-http-error';
 import { AuthService } from '../../services/auth-service';
@@ -11,73 +15,62 @@ import {
   isWebAuthnError,
   WebAuthnFailure,
 } from '../../webauthn/webauthn-error';
-import { ReauthenticationProof } from './reauthenticate-dialog';
+import { ReauthenticationMethod, ReauthenticationProof } from './reauthenticate-dialog';
 
-/**
- * 带着凭证重试仍被拒、要留在对话框里就地说明的错误：口令或验证码不对、通行密钥没通过或这次仪式已失效、
- * 方式本账号不具备（含部署没配通行密钥）、再认证失败过多被临时锁定。其余失败与凭证无关（如邮箱已被占用），
- * 关掉对话框交还调用方。
- */
-const PROOF_REJECTIONS: ReadonlySet<string> = new Set([
-  API_ERROR_CODES.currentPasswordIncorrect,
-  API_ERROR_CODES.twoFactorCodeInvalid,
-  API_ERROR_CODES.passkeyVerificationFailed,
-  API_ERROR_CODES.passkeyCeremonyExpired,
-  API_ERROR_CODES.passkeyUnavailable,
-  API_ERROR_CODES.reauthenticationMethodUnavailable,
-  API_ERROR_CODES.userTemporarilyLockedOut,
-]);
-
-/** 本账号此刻不能用通行密钥确认：刷新当前用户，对话框按新状态重新给出可选方式。 */
-const PASSKEY_UNUSABLE: ReadonlySet<string> = new Set([
-  API_ERROR_CODES.reauthenticationMethodUnavailable,
+/** 验证方式变了（本人在别处停用了因子、组织关了邮箱验证码）：重新取一次可用方式。 */
+const METHODS_CHANGED: ReadonlySet<string> = new Set([
+  API_ERROR_CODES.twoFactorMethodUnavailable,
   API_ERROR_CODES.passkeyUnavailable,
 ]);
 
 /**
- * 一个调用方的确认身份状态：对话框的开关、在途与就地错误，以及等凭证重试的那一次操作。
- * 由 {@link injectReauthentication} 在调用方组件里创建，随组件销毁。
+ * 一个调用方的确认身份状态：对话框的开关、可用方式、在途与就地错误，以及验证通过后要重发的那一次操作。
+ * 由 {@link injectReauthentication} 在调用方组件里创建，随组件销毁；对话框经 `[reauth]` 读写它。
  */
 export interface Reauthentication {
-  /** 保持原请求的异步边界，确认身份后重试，取消时完成而不发出成功值。 */
-  execute<T>(request: (proof?: ReauthenticationProof) => Observable<T>): Observable<T>;
+  /**
+   * 发出原请求；服务端要求确认身份时打开对话框，验证通过后原样重发。收到成功值（先于交给订阅方）时关闭对话框，
+   * 本人取消时完成而不发出值。
+   */
+  execute<T>(request: () => Observable<T>): Observable<T>;
   readonly visible: Signal<boolean>;
+  /** 验证或重发在途：不再交出新的凭证。 */
   readonly saving: Signal<boolean>;
+  /** 正在读取本人此刻可用的第二步方式。 */
+  readonly loading: Signal<boolean>;
+  /**
+   * 本人此刻能用的方式，默认方式在前：要求多因素时是第二步方式（与 OIDC 二次验证页同一组，含恢复码），
+   * 没有第二因子的账号只有口令；为空表示只能重新登录。
+   */
+  readonly methods: Signal<readonly ReauthenticationMethod[]>;
+  /** 邮箱验证码能用时，收码地址的打码形式。 */
+  readonly maskedEmail: Signal<string | null>;
   /** 对话框里就地显示的原因；对话框在本人改动输入时清掉它。 */
   readonly error: WritableSignal<string | null>;
-  /** 就地显示的原因是验证码不对：可能是刚用过的码（同一个码只能用一次），对话框据此提示等待新码。 */
+  /** 就地显示的原因是身份验证器的码不对：可能是刚用过的码，对话框据此提示等待新码。 */
   readonly codeRejected: Signal<boolean>;
-  /** 出示凭证的是当前用户（管理员操作他人时是操作者本人），不是操作对象。 */
-  readonly hasPassword: Signal<boolean>;
-  readonly twoFactorEnabled: Signal<boolean>;
-  readonly hasPasskeys: Signal<boolean>;
-  /**
-   * 通行密钥在浏览器这一侧没成（本人取消、认证器失败）：对话框按归类给出本地化说明，不显示浏览器原文；
-   * 本人改动选择或再试时清掉。
-   */
+  /** 通行密钥在浏览器这一侧没成（本人取消、认证器失败）：对话框按归类给出本地化说明。 */
   readonly passkeyFailure: WritableSignal<WebAuthnFailure | null>;
+  //#if (Email)
+  /** 这一次确认是否已经发过邮箱验证码。 */
+  readonly emailSent: Signal<boolean>;
+  readonly sendingEmail: Signal<boolean>;
+  /** 距可以重发还剩的秒数。 */
+  readonly resendRemaining: Signal<number>;
+  /** 把验证码发到本人的邮箱；默认方式是邮箱验证码时打开即发。 */
+  sendEmailCode(): void;
+  //#endif
 
   /**
-   * 处理一次失败。服务端要求确认身份时打开对话框并记下 `retry`；带着凭证仍被拒时把原因就地放进对话框
-   * （方式不具备时刷新当前用户，对话框按新状态重新给出可选方式）。返回 `false` 表示与确认身份无关，
-   * 由调用方照常处理；此时对话框已关闭。
-   *
-   * @param proof 这次请求带的凭证；第一次不带凭证的提交传 `undefined`。
-   * @param retry 带上本人交出的凭证重试原操作。
+   * 处理一次失败。服务端要求确认身份时打开对话框、按要求给出方式并记下 `retry`；返回 `false` 表示与确认身份无关，
+   * 由调用方照常处理，此时对话框已关闭。
    */
-  handleError(
-    error: unknown,
-    proof: ReauthenticationProof | undefined,
-    retry: (proof: ReauthenticationProof) => void,
-  ): boolean;
-  /** 对话框交出凭证：带上它重试挂起的操作。 */
+  handleError(error: unknown, retry: () => void): boolean;
+  /** 对话框交出凭证：验证通过后重发挂起的操作；没通过时原因留在对话框里。 */
   confirm(proof: ReauthenticationProof): void;
-  /**
-   * 本人选择用通行密钥确认（须在点击里调用，浏览器要求用户手势）：取断言选项、调起浏览器，
-   * 断言作为 `passkey` 凭证重试挂起的操作。
-   */
+  /** 本人选择用通行密钥验证（须在点击里调用，浏览器要求用户手势）。 */
   confirmWithPasskey(): void;
-  /** 操作成功：关闭对话框，清掉挂起的重试。 */
+  /** 操作成功：关闭对话框，清掉挂起的重发。 */
   complete(): void;
   /** 对话框开关变化；本人关掉时放弃挂起的操作。 */
   setVisible(visible: boolean): void;
@@ -86,9 +79,13 @@ export interface Reauthentication {
 }
 
 /**
- * 确认身份的调用约定：先不带凭证提交原操作，服务端返回 `Auth:ReauthenticationRequired` 或
- * `Auth:SignInAgainRequired` 时才打开对话框，带上本人交出的凭证重试。账号状态只决定对话框给出哪种输入，
- * 是否需要确认、凭证对不对都由服务端判定。
+ * 确认身份的调用约定：先照常提交原操作，服务端以下面三种码要求确认身份时才打开对话框，验证通过后原样重发：
+ * - `Auth:RecentVerificationRequired`：要求近期多因素，对话框取本人可用的第二步方式
+ *   （`GET /api/v1/auth/step-up`），验证经 `POST /api/v1/auth/step-up` 把当前会话就地升为多因素；
+ * - `Auth:ReauthenticationRequired`：没有第二因子的账号超出有效期，对话框只给口令；
+ * - `Auth:SignInAgainRequired`：没有可在页面内出示的凭证，只能重新登录。
+ *
+ * 请求体不带任何证明：验证改变的是会话本身，有效期内的后续敏感操作不再询问。
  */
 export function injectReauthentication(): Reauthentication {
   const authService = inject(AuthService);
@@ -96,19 +93,21 @@ export function injectReauthentication(): Reauthentication {
 
   const visible = signal(false);
   const saving = signal(false);
+  const loading = signal(false);
+  const methods = signal<readonly ReauthenticationMethod[]>([]);
+  const maskedEmail = signal<string | null>(null);
   const error = signal<string | null>(null);
   const codeRejected = signal(false);
-  const hasPassword = computed(() => authService.currentUser()?.hasPassword ?? true);
-  const twoFactorEnabled = computed(() => authService.currentUser()?.isTwoFactorEnabled ?? false);
-  const hasPasskeys = computed(() => authService.currentUser()?.hasPasskeys ?? false);
   const passkeyFailure = signal<WebAuthnFailure | null>(null);
+  //#if (Email)
+  const emailSent = signal(false);
+  const sendingEmail = signal(false);
+  const resend = resendCountdown();
+  //#endif
   let cancelRequest: (() => void) | null = null;
-  let pending: ((proof: ReauthenticationProof) => void) | null = null;
-
-  // 账号状态与服务端不一致（别处设了口令、停用了两步验证）：重新取当前用户，对话框随之换成可用的方式
-  const refreshCurrentUser = (): void => {
-    authService.loadUser().subscribe({ error: () => undefined });
-  };
+  let pending: (() => void) | null = null;
+  // 每打开（或关闭）一次加一：上一次晚到的方式、验证与发码结果作废
+  let session = 0;
 
   const clearError = (): void => {
     error.set(null);
@@ -116,35 +115,165 @@ export function injectReauthentication(): Reauthentication {
     passkeyFailure.set(null);
   };
 
-  const complete = (): void => {
+  const showFailure = (failure: unknown): void => {
+    error.set(applicationErrorMessage(failure));
+  };
+
+  const reset = (): void => {
+    session++;
     pending = null;
     saving.set(false);
+    loading.set(false);
     clearError();
+    //#if (Email)
+    emailSent.set(false);
+    sendingEmail.set(false);
+    resend.stop();
+    //#endif
+  };
+
+  const complete = (): void => {
+    reset();
     visible.set(false);
+  };
+
+  //#if (Email)
+  const sendEmailCode = (): void => {
+    if (sendingEmail() || resend.remaining() > 0) {
+      return;
+    }
+    const current = session;
+    sendingEmail.set(true);
+    error.set(null);
+    authService.sendStepUpEmailCode().subscribe({
+      next: (result) => {
+        if (current !== session) return;
+        sendingEmail.set(false);
+        emailSent.set(true);
+        resend.start(result.retryAfterSeconds);
+      },
+      error: (failure: unknown) => {
+        if (current !== session) return;
+        sendingEmail.set(false);
+        showFailure(failure);
+      },
+    });
+  };
+  //#endif
+
+  // 默认方式在前，其余按系统顺序（恢复码在最后）
+  const applyStepUp = (context: TwoFactorLoginOutputDto): void => {
+    const available = context.twoFactorMethods;
+    const preferred = available.includes(context.defaultTwoFactorMethod)
+      ? context.defaultTwoFactorMethod
+      : available[0];
+    methods.set(preferred ? [preferred, ...available.filter((item) => item !== preferred)] : []);
+    maskedEmail.set(context.maskedEmail ?? null);
+    //#if (Email)
+    if (preferred === 'email' && !emailSent()) {
+      sendEmailCode();
+    }
+    //#endif
+  };
+
+  const loadStepUp = (): void => {
+    const current = session;
+    loading.set(true);
+    authService.getStepUp().subscribe({
+      next: (context) => {
+        if (current !== session) return;
+        loading.set(false);
+        applyStepUp(context);
+      },
+      error: (failure: unknown) => {
+        if (current !== session) return;
+        // 开着第二步却此刻都用不了（锁定等）：就地说明原因，只留重新登录
+        loading.set(false);
+        methods.set([]);
+        showFailure(failure);
+      },
+    });
+  };
+
+  // 验证通过：会话已刷新，重发原操作；结果由原操作的订阅方处理
+  const verified = (current: number): void => {
+    if (current !== session || !pending) {
+      return;
+    }
+    pending();
+  };
+
+  const rejected = (current: number, failure: unknown, codeProof: boolean): void => {
+    if (current !== session) {
+      return;
+    }
+    saving.set(false);
+    showFailure(failure);
+    const code = failure instanceof ApplicationHttpError ? failure.code : undefined;
+    codeRejected.set(codeProof && code === API_ERROR_CODES.twoFactorCodeInvalid);
+    if (code !== undefined && METHODS_CHANGED.has(code)) {
+      loadStepUp();
+    }
+  };
+
+  const handleError = (failure: unknown, retry: () => void): boolean => {
+    saving.set(false);
+    const code = failure instanceof ApplicationHttpError ? failure.code : undefined;
+    if (
+      code !== API_ERROR_CODES.recentVerificationRequired &&
+      code !== API_ERROR_CODES.reauthenticationRequired &&
+      code !== API_ERROR_CODES.signInAgainRequired
+    ) {
+      complete();
+      return false;
+    }
+
+    reset();
+    pending = retry;
+    methods.set(code === API_ERROR_CODES.reauthenticationRequired ? ['password'] : []);
+    maskedEmail.set(null);
+    visible.set(true);
+    if (code === API_ERROR_CODES.recentVerificationRequired) {
+      loadStepUp();
+    }
+    return true;
   };
 
   return {
     visible: visible.asReadonly(),
     saving: saving.asReadonly(),
+    loading: loading.asReadonly(),
+    methods: methods.asReadonly(),
+    maskedEmail: maskedEmail.asReadonly(),
     error,
     codeRejected: codeRejected.asReadonly(),
-    hasPassword,
-    twoFactorEnabled,
-    hasPasskeys,
     passkeyFailure,
+    //#if (Email)
+    emailSent: emailSent.asReadonly(),
+    sendingEmail: sendingEmail.asReadonly(),
+    resendRemaining: resend.remaining,
+    sendEmailCode,
+    //#endif
 
-    execute<T>(request: (proof?: ReauthenticationProof) => Observable<T>): Observable<T> {
+    execute<T>(request: () => Observable<T>): Observable<T> {
       return new Observable<T>((subscriber) => {
         const subscriptions = new Subscription();
         const cancel = () => subscriber.complete();
         cancelRequest = cancel;
-        const attempt = (proof?: ReauthenticationProof) => {
+        const attempt = () => {
           subscriptions.add(
-            request(proof).subscribe({
-              next: (value) => subscriber.next(value),
-              complete: () => subscriber.complete(),
+            request().subscribe({
+              // 先收起对话框再交出值：`firstValueFrom` 等调用方收到第一个值就同步退订，等不到 complete
+              next: (value) => {
+                complete();
+                subscriber.next(value);
+              },
+              complete: () => {
+                complete();
+                subscriber.complete();
+              },
               error: (failure) => {
-                if (!this.handleError(failure, proof, attempt)) subscriber.error(failure);
+                if (!handleError(failure, attempt)) subscriber.error(failure);
               },
             }),
           );
@@ -157,98 +286,60 @@ export function injectReauthentication(): Reauthentication {
       });
     },
 
-    handleError(failure, proof, retry) {
-      saving.set(false);
-      const code = failure instanceof ApplicationHttpError ? failure.code : undefined;
-
-      if (
-        code === API_ERROR_CODES.reauthenticationRequired ||
-        code === API_ERROR_CODES.signInAgainRequired
-      ) {
-        // 只有口令、身份验证器与通行密钥都没有才会要求重新登录；本地状态与之不符，或还没取过当前用户
-        // （回调页整页加载时不取）时以服务端为准
-        const signInAgain = code === API_ERROR_CODES.signInAgainRequired;
-        if (
-          authService.currentUser() === null ||
-          signInAgain !== (!hasPassword() && !twoFactorEnabled() && !hasPasskeys())
-        ) {
-          refreshCurrentUser();
-        }
-        pending = retry;
-        clearError();
-        visible.set(true);
-        return true;
-      }
-
-      if (proof !== undefined && visible() && code !== undefined && PROOF_REJECTIONS.has(code)) {
-        if (PASSKEY_UNUSABLE.has(code)) {
-          refreshCurrentUser();
-        }
-        error.set(applicationErrorMessage(failure));
-        codeRejected.set(code === API_ERROR_CODES.twoFactorCodeInvalid);
-        return true;
-      }
-
-      complete();
-      return false;
-    },
+    handleError,
 
     confirm(proof) {
       if (!pending || saving()) {
         return;
       }
+      const current = session;
       saving.set(true);
       clearError();
-      pending(proof);
+      const verification =
+        'password' in proof
+          ? authService.verifyPassword(proof.password)
+          : authService.completeStepUp(proof);
+      verification.subscribe({
+        next: () => verified(current),
+        error: (failure: unknown) => rejected(current, failure, 'code' in proof),
+      });
     },
 
     confirmWithPasskey() {
       if (!pending || saving()) {
         return;
       }
-      const retry = pending;
+      const current = session;
       saving.set(true);
       clearError();
       void (async () => {
-        let passkey;
         try {
-          const { options } = await lastValueFrom(authService.beginPasskeyReauthentication());
-          passkey = await getPasskey(options);
+          const { options } = await lastValueFrom(authService.beginStepUpPasskey());
+          const passkey = await getPasskey(options);
+          await lastValueFrom(authService.completeStepUp({ passkey }));
         } catch (failure) {
-          saving.set(false);
-          // 对话框已关闭或换了一次操作：这次的结果作废
-          if (pending !== retry) {
-            return;
-          }
           if (isWebAuthnError(failure)) {
-            passkeyFailure.set(classifyWebAuthnError(failure));
+            if (current === session) {
+              saving.set(false);
+              passkeyFailure.set(classifyWebAuthnError(failure));
+            }
             return;
           }
-          const failureCode = failure instanceof ApplicationHttpError ? failure.code : undefined;
-          if (failureCode !== undefined && PASSKEY_UNUSABLE.has(failureCode)) {
-            refreshCurrentUser();
-          }
-          error.set(applicationErrorMessage(failure));
+          rejected(current, failure, false);
           return;
         }
-        if (pending !== retry) {
-          saving.set(false);
-          return;
-        }
-        retry({ passkey });
+        verified(current);
       })();
     },
 
     complete,
 
     setVisible(value) {
-      if (!value) cancelRequest?.();
-      visible.set(value);
       if (!value) {
-        pending = null;
-        saving.set(false);
-        clearError();
+        cancelRequest?.();
+        reset();
       }
+      visible.set(value);
     },
 
     signInAgain(returnUrl = router.url) {

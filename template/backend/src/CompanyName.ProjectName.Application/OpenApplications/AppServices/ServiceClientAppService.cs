@@ -20,7 +20,7 @@ namespace CompanyName.ProjectName.Application.OpenApplications.AppServices;
 
 /// <inheritdoc cref="IServiceClientAppService" />
 /// <remarks>
-/// 规则在入口校验一次（<see cref="ServiceClientDirectory"/>）；被拒先于确认身份，不为注定被拒的请求消耗验证码。
+/// 规则在入口校验一次（<see cref="ServiceClientDirectory"/>）；被拒先于近期验证。
 /// 操作记录的目标是 OpenIddict 记录 ID，显示名取 Client ID。
 /// </remarks>
 internal sealed class ServiceClientAppService(
@@ -60,7 +60,7 @@ internal sealed class ServiceClientAppService(
         var grants = GrantsOf(input);
         ServiceClientDirectory.Validate(input.Kind, grants, previous: null, apis);
 
-        await EnsureRecentAsync(input.CurrentPassword, input.TwoFactorCode, input.Passkey, OperationRecordActions.ServiceClientCreated, cancellationToken);
+        await reauthenticationGuard.EnsureRecentAsync(cancellationToken);
 
         var secret = GenerateClientSecret();
         var descriptor = new OpenIddictApplicationDescriptor
@@ -97,7 +97,7 @@ internal sealed class ServiceClientAppService(
         var grants = GrantsOf(input);
         ServiceClientDirectory.Validate(kind, grants, ServiceClientDirectory.Read(descriptor.Permissions, apis), apis);
 
-        await EnsureRecentAsync(input.CurrentPassword, input.TwoFactorCode, input.Passkey, OperationRecordActions.ServiceClientUpdated, cancellationToken);
+        await reauthenticationGuard.EnsureRecentAsync(cancellationToken);
 
         Apply(descriptor, input, kind, grants, apis);
         await applicationManager.UpdateAsync(application, descriptor, cancellationToken);
@@ -111,10 +111,10 @@ internal sealed class ServiceClientAppService(
     }
 
     public async Task<ResetOpenApplicationSecretOutputDto> ResetSecretAsync(
-        string id, ResetServiceClientSecretInputDto input, CancellationToken cancellationToken = default)
+        string id, CancellationToken cancellationToken = default)
     {
         var application = await FindRequiredAsync(id, cancellationToken);
-        await EnsureRecentAsync(input.CurrentPassword, input.TwoFactorCode, input.Passkey, OperationRecordActions.ServiceClientSecretReset, cancellationToken);
+        await reauthenticationGuard.EnsureRecentAsync(cancellationToken);
 
         var secret = GenerateClientSecret();
         await applicationManager.UpdateAsync(application, secret, cancellationToken);
@@ -127,7 +127,7 @@ internal sealed class ServiceClientAppService(
         return new ResetOpenApplicationSecretOutputDto { ClientSecret = secret };
     }
 
-    public async Task DeleteAsync(string id, DeleteServiceClientInputDto? input, CancellationToken cancellationToken = default)
+    public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         var application = await applicationManager.FindByIdAsync(id, cancellationToken);
         if (application == null)
@@ -141,7 +141,7 @@ internal sealed class ServiceClientAppService(
             throw new BusinessException(ServiceClientErrorCodes.OwnsServiceApi, $"The client still owns service APIs: {string.Join(", ", owned)}")
                 .WithData("Apis", string.Join(", ", owned));
 
-        await EnsureRecentAsync(input?.CurrentPassword, input?.TwoFactorCode, input?.Passkey, OperationRecordActions.ServiceClientDeleted, cancellationToken);
+        await reauthenticationGuard.EnsureRecentAsync(cancellationToken);
 
         await applicationManager.DeleteAsync(application, cancellationToken);
         logger.LogInformation("Service client deleted (ID: {Id})", id);
@@ -151,9 +151,6 @@ internal sealed class ServiceClientAppService(
             PermissionConstant.OpenApplications.ServiceAccess,
             cancellationToken);
     }
-
-    private Task EnsureRecentAsync(string? password, string? code, JsonElement? passkey, string action, CancellationToken cancellationToken) =>
-        reauthenticationGuard.EnsureRecentInOwnLockAsync(ReauthenticationProof.Of(password, code, passkey), action, cancellationToken);
 
     private static ServiceClientGrants GrantsOf(UpdateServiceClientInputDto input) => ServiceClientDirectory.Normalize(
         new ServiceClientGrants(input.Scopes, input.ClientCredentials, input.TokenExchange, input.ExchangeTargets));

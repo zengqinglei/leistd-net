@@ -80,6 +80,10 @@
     [(open)]="permissionDialogOpen"
     [roleId]="permissionRole()?.id ?? null"
     [roleName]="permissionRole()?.displayName ?? ''"
+    [guard]="guarded"
     (saved)="onPermissionsSaved()"
   />
+  <!--#if (LocalIdentity)-->
+  <app-reauthenticate-dialog [reauth]="reauth" [description]="t('roles.reauth')" />
+  <!--#endif-->
 </ng-container>

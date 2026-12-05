@@ -17,8 +17,8 @@ public interface IServiceClientAppService : IAppService
     Task<ServiceClientOutputDto> UpdateAsync(string id, UpdateServiceClientInputDto input, CancellationToken cancellationToken = default);
 
     Task<ResetOpenApplicationSecretOutputDto> ResetSecretAsync(
-        string id, ResetServiceClientSecretInputDto input, CancellationToken cancellationToken = default);
+        string id, CancellationToken cancellationToken = default);
 
     /// <summary>删除（幂等：不存在时同样成功）；仍是某个服务 API 的所属客户端时拒绝。</summary>
-    Task DeleteAsync(string id, DeleteServiceClientInputDto? input, CancellationToken cancellationToken = default);
+    Task DeleteAsync(string id, CancellationToken cancellationToken = default);
 }

@@ -131,8 +131,8 @@ public sealed class AuthController(
         await pendingSignIn.EndAsync(HttpContext, cancellationToken);
     }
 
-#if (OpenIddictServer)
-    /// <summary>二次验证（step-up）：本人此刻能用的第二步方式。授权端点要求多因素而会话不满足时，页面据此开始。</summary>
+    /// <summary>二次验证（step-up）：本人此刻能用的第二步方式。敏感操作要求近期验证（<c>Auth:RecentVerificationRequired</c>）、
+    /// 或授权端点要求多因素而会话不满足时，页面据此开始。</summary>
     /// <remarks>方式与登录第二步一致；开着第二步却一种都用不了时按登录的原因拒绝。step-up 端点只认会话 Cookie：升级的是这枚 Cookie 的会话。</remarks>
     [Authorize(AuthenticationSchemes = AuthenticationSchemeNames.SessionCookie)]
     [HttpGet("step-up")]
@@ -153,7 +153,7 @@ public sealed class AuthController(
         => authService.SendStepUpEmailCodeAsync(cancellationToken);
 #endif
 
-    /// <summary>二次验证：提交一种第二因子，通过后当前会话就地升为多因素（认证时刻为此刻）。</summary>
+    /// <summary>二次验证：提交一种第二因子，通过后当前会话就地升为多因素（认证时刻为此刻），重发原请求即可通过。</summary>
     /// <remarks>只接受第二因子，失败计入登录锁定，与登录第二步一致。</remarks>
     [Authorize(AuthenticationSchemes = AuthenticationSchemeNames.SessionCookie)]
     [HttpPost("step-up")]
@@ -162,6 +162,17 @@ public sealed class AuthController(
         await authService.CompleteStepUpAsync(input, cancellationToken);
         await sessionCookieIssuer.UpgradeToMultiFactorAsync(HttpContext, authenticatedNow: true);
     }
+
+    /// <summary>没有第二因子的本人用口令重新验证（<c>Auth:ReauthenticationRequired</c> 之后）：通过后认证时刻改为此刻，会话保持单因素。</summary>
+    /// <remarks>只认会话 Cookie 的本人；口令错误计入登录锁定。有第二因子或没有本地口令时以 <c>Auth:ReauthenticationMethodUnavailable</c> 拒绝。</remarks>
+    [Authorize(AuthenticationSchemes = AuthenticationSchemeNames.SessionCookie)]
+    [HttpPost("me/reauthentication/password")]
+    public async Task ReauthenticateWithPasswordAsync([FromBody] ReauthenticatePasswordInputDto input, CancellationToken cancellationToken)
+    {
+        await authService.ReauthenticateWithPasswordAsync(input, cancellationToken);
+        await sessionCookieIssuer.RefreshAuthenticationTimeAsync(HttpContext);
+    }
+#if (OpenIddictServer)
 
     /// <summary>读取授权请求失效后可返回的已登记应用首页。</summary>
     [AllowAnonymous]
@@ -365,10 +376,8 @@ public sealed class AuthController(
     [Authorize]
     [AllowDuringTwoFactorSetup]
     [HttpPost("me/two-factor/setup")]
-    public Task<TwoFactorSetupOutputDto> BeginTwoFactorSetupAsync(
-        [FromBody] BeginTwoFactorSetupInputDto input,
-        CancellationToken cancellationToken)
-        => twoFactorAppService.BeginSetupAsync(input, cancellationToken);
+    public Task<TwoFactorSetupOutputDto> BeginTwoFactorSetupAsync(CancellationToken cancellationToken)
+        => twoFactorAppService.BeginSetupAsync(cancellationToken);
 
     /// <summary>用新验证器上的验证码确认设置（首次启用或换绑），返回新的恢复码。</summary>
     /// <remarks>
@@ -387,28 +396,24 @@ public sealed class AuthController(
         return codes;
     }
 
-    /// <summary>停用两步验证（有口令的账号要密码与验证码，没有口令的只要验证码）。</summary>
+    /// <summary>停用两步验证（要求近期多因素）。</summary>
     [Authorize]
     [HttpPost("me/two-factor/disable")]
-    public Task DisableTwoFactorAsync([FromBody] DisableTwoFactorInputDto input, CancellationToken cancellationToken)
-        => twoFactorAppService.DisableAsync(input, cancellationToken);
+    public Task DisableTwoFactorAsync(CancellationToken cancellationToken)
+        => twoFactorAppService.DisableAsync(cancellationToken);
 
-    /// <summary>重新生成恢复码（要身份验证器验证码或通行密钥）。</summary>
+    /// <summary>重新生成恢复码（要求近期多因素）。</summary>
     [Authorize]
     [HttpPost("me/two-factor/recovery-codes")]
-    public Task<TwoFactorRecoveryCodesOutputDto> RegenerateRecoveryCodesAsync(
-        [FromBody] RegenerateRecoveryCodesInputDto input,
-        CancellationToken cancellationToken)
-        => twoFactorAppService.RegenerateRecoveryCodesAsync(input, cancellationToken);
+    public Task<TwoFactorRecoveryCodesOutputDto> RegenerateRecoveryCodesAsync(CancellationToken cancellationToken)
+        => twoFactorAppService.RegenerateRecoveryCodesAsync(cancellationToken);
 #if (Email)
 
-    /// <summary>开始开启邮箱验证码：确认是本人后把确认码发到当前邮箱。</summary>
+    /// <summary>开始开启邮箱验证码：近期验证通过后把确认码发到当前邮箱。</summary>
     [Authorize]
     [HttpPost("me/two-factor/email/setup")]
-    public Task<EmailVerificationChallengeOutputDto> BeginEmailTwoFactorSetupAsync(
-        [FromBody] EmailTwoFactorChangeInputDto input,
-        CancellationToken cancellationToken)
-        => twoFactorAppService.BeginEmailSetupAsync(input, cancellationToken);
+    public Task<EmailVerificationChallengeOutputDto> BeginEmailTwoFactorSetupAsync(CancellationToken cancellationToken)
+        => twoFactorAppService.BeginEmailSetupAsync(cancellationToken);
 
     /// <summary>用发到邮箱的确认码开启邮箱验证码。</summary>
     [Authorize]
@@ -419,19 +424,17 @@ public sealed class AuthController(
     /// <summary>关闭邮箱验证码。</summary>
     [Authorize]
     [HttpPost("me/two-factor/email/disable")]
-    public Task DisableEmailTwoFactorAsync([FromBody] EmailTwoFactorChangeInputDto input, CancellationToken cancellationToken)
-        => twoFactorAppService.DisableEmailAsync(input, cancellationToken);
+    public Task DisableEmailTwoFactorAsync(CancellationToken cancellationToken)
+        => twoFactorAppService.DisableEmailAsync(cancellationToken);
 #endif
 
-    /// <summary>开始添加通行密钥：确认是本人后返回交给浏览器的创建选项。</summary>
+    /// <summary>开始添加通行密钥：近期验证通过后返回交给浏览器的创建选项。</summary>
     /// <remarks>受限会话（组织要求两步验证而此前没有独立因子）也能添加，添加完即解除限制。</remarks>
     [Authorize]
     [AllowDuringTwoFactorSetup]
     [HttpPost("me/two-factor/passkeys/options")]
-    public Task<PasskeyOptionsOutputDto> BeginPasskeyRegistrationAsync(
-        [FromBody] BeginPasskeyRegistrationInputDto input,
-        CancellationToken cancellationToken)
-        => passkeyAppService.BeginRegistrationAsync(input, cancellationToken);
+    public Task<PasskeyOptionsOutputDto> BeginPasskeyRegistrationAsync(CancellationToken cancellationToken)
+        => passkeyAppService.BeginRegistrationAsync(cancellationToken);
 
     /// <summary>完成添加通行密钥；它是第一个独立因子时一并返回新发的恢复码。当前会话就地升为多因素（同启用身份验证器）。</summary>
     [Authorize]
@@ -446,24 +449,17 @@ public sealed class AuthController(
         return result;
     }
 
-    /// <summary>确认身份：取用通行密钥确认的断言选项；断言随要求确认的请求一起提交（<c>passkey</c> 字段）。</summary>
-    [Authorize]
-    [AllowDuringTwoFactorSetup]
-    [HttpPost("me/reauthentication/passkey-options")]
-    public Task<PasskeyOptionsOutputDto> BeginPasskeyReauthenticationAsync(CancellationToken cancellationToken)
-        => passkeyAppService.BeginReauthenticationAsync(cancellationToken);
-
     /// <summary>给通行密钥改名。</summary>
     [Authorize]
     [HttpPut("me/two-factor/passkeys/{id:guid}/name")]
     public Task<PasskeyOutputDto> RenamePasskeyAsync(Guid id, [FromBody] RenamePasskeyInputDto input, CancellationToken cancellationToken)
         => passkeyAppService.RenameAsync(id, input, cancellationToken);
 
-    /// <summary>删除通行密钥（会话不够新时带上本人的一种凭证）。</summary>
+    /// <summary>删除通行密钥（要求近期多因素）。</summary>
     [Authorize]
     [HttpPost("me/two-factor/passkeys/{id:guid}/remove")]
-    public Task RemovePasskeyAsync(Guid id, [FromBody] RemovePasskeyInputDto input, CancellationToken cancellationToken)
-        => passkeyAppService.RemoveAsync(id, input, cancellationToken);
+    public Task RemovePasskeyAsync(Guid id, CancellationToken cancellationToken)
+        => passkeyAppService.RemoveAsync(id, cancellationToken);
 
     /// <summary>指定登录第二步的首选方式。</summary>
     [Authorize]

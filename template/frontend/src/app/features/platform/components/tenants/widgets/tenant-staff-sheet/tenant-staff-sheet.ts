@@ -38,8 +38,10 @@ import { HlmSheetImports } from '@spartan-ng/helm/sheet';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef } from '@tanstack/angular-table';
-import { firstValueFrom, tap } from 'rxjs';
+import { firstValueFrom, Observable, tap } from 'rxjs';
 
+import { ReauthenticateDialog } from '../../../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
+import { injectReauthentication } from '../../../../../../core/components/reauthenticate-dialog/reauthentication';
 import { applicationErrorMessage } from '../../../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../../../core/feedback/confirm-service';
 import { WorkspaceContextService } from '../../../../../../core/services/workspace-context-service';
@@ -92,6 +94,7 @@ import { TenantStaffEditDialog } from './widgets/tenant-staff-edit-dialog/tenant
     TableFit,
     AppDate,
     TenantStaffEditDialog,
+    ReauthenticateDialog,
     ...HlmSheetImports,
     ...HlmTableImports,
     ...HlmDropdownMenuImports,
@@ -123,6 +126,10 @@ export class TenantStaffSheet {
   private readonly confirm = inject(ConfirmService);
   private readonly workspace = inject(WorkspaceContextService);
   private readonly owner = inject(DestroyRef);
+  /** 授予、修改与移除平台人员的访问要求管理员近期验证过：服务端要求时确认身份后重发。 */
+  protected readonly reauth = injectReauthentication();
+  readonly guarded = <T>(request: () => Observable<T>): Observable<T> =>
+    this.reauth.execute(request);
   private readonly query = toSignal(this.route.queryParamMap, {
     initialValue: this.route.snapshot.queryParamMap,
   });
@@ -298,9 +305,9 @@ export class TenantStaffSheet {
       }),
       confirmText: this.text('tenants.staff.remove'),
       action: () =>
-        this.http
-          .delete(`/api/v1/tenants/${this.tenantId()}/staff/${row.homeUserId}`)
-          .pipe(tap(() => void this.load())),
+        this.guarded(() =>
+          this.http.delete(`/api/v1/tenants/${this.tenantId()}/staff/${row.homeUserId}`),
+        ).pipe(tap(() => void this.load())),
     });
     if (removed) {
       this.workspace.refreshAfterAccessChange(row.homeUserId);
@@ -312,6 +319,8 @@ export class TenantStaffSheet {
 
 const ENGLISH: Record<string, string> = {
   'tenants.staff.title': 'Platform staff for {{name}}',
+  'tenants.staff.reauth':
+    'Changing platform staff access is a sensitive action. Confirm it is you to continue.',
   'tenants.staff.summary': '{{name}} · {{count}} granted',
   'tenants.staff.grant': 'Grant access',
   'tenants.staff.search': 'Search staff',

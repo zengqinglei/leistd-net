@@ -9,6 +9,7 @@ using CompanyName.ProjectName.Application.Auth.OAuth;
 using CompanyName.ProjectName.Application.Auth.Options;
 using CompanyName.ProjectName.Application.OpenApplications.Dtos;
 using CompanyName.ProjectName.Application.OperationRecords.Provider;
+using CompanyName.ProjectName.Application.Settings.Provider;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,7 +27,8 @@ public sealed class ServiceAccessTests(ProjectWebApplicationFactory factory)
     private const string ClientsPath = "/api/v1/open-applications/service-clients";
     private const string ApisPath = "/api/v1/open-applications/service-apis";
     private const string AccessTokenType = "urn:ietf:params:oauth:token-type:access_token";
-    private static readonly TimeSpan StaleSessionAge = TimeSpan.FromMinutes(16);
+    private static readonly TimeSpan StaleSessionAge = TimeSpan.FromMinutes(6);
+    private const string PasswordReverifyPath = "/api/v1/auth/me/reauthentication/password";
 
     [Fact]
     public async Task The_application_endpoints_neither_list_nor_manage_machine_clients()
@@ -266,9 +268,9 @@ public sealed class ServiceAccessTests(ProjectWebApplicationFactory factory)
         Assert.Equal("ServiceApi:BuiltInReadOnly", await CodeAsync(edited));
     }
 
-    /// <summary>写操作要求本人近期认证：会话刚认证过直接成功；开久了缺证明要求确认身份，带上正确口令即可，错的按再认证失败处理。</summary>
+    /// <summary>写操作始终要求近期验证（不受开关影响）：会话刚认证过直接成功；开久了要求确认身份，用口令重新验证后重发即可。</summary>
     [Fact]
-    public async Task Writes_from_an_older_session_require_the_current_password()
+    public async Task Writes_from_an_older_session_require_recent_verification_even_with_the_switch_off()
     {
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
@@ -279,16 +281,17 @@ public sealed class ServiceAccessTests(ProjectWebApplicationFactory factory)
         using var admin = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
         var n = Unique();
         var owner = await CreateServiceClientAsync(admin.Client, $"owner-{n}", []);
+        await ProjectWebApplicationFactory.SetTenantSettingAsync(host, SettingConstant.Security.RecentVerificationEnabled, "false");
         clock.Advance(StaleSessionAge);
 
         var body = new { name = $"late-{n}.read", audience = $"late-{n}-api", ownerClientId = owner.ClientId };
         using (var bare = await admin.Client.PostAsJsonAsync(ApisPath, body))
             Assert.Equal("Auth:ReauthenticationRequired", await CodeAsync(bare));
-        using (var wrong = await admin.Client.PostAsJsonAsync(ApisPath, new { body.name, body.audience, body.ownerClientId, currentPassword = "wrong" }))
-            Assert.Equal("Security:CurrentPasswordIncorrect", await CodeAsync(wrong));
-        using (var confirmed = await admin.Client.PostAsJsonAsync(ApisPath,
-                   new { body.name, body.audience, body.ownerClientId, currentPassword = ProjectWebApplicationFactory.TestAdminPassword }))
+        using (var verified = await admin.Client.PostAsJsonAsync(PasswordReverifyPath, new { password = ProjectWebApplicationFactory.TestAdminPassword }))
+            Assert.True(verified.IsSuccessStatusCode);
+        using (var confirmed = await admin.Client.PostAsJsonAsync(ApisPath, body))
             Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
+        clock.Advance(StaleSessionAge);
 
         var client = await admin.Client.GetFromJsonAsync<ServiceClientOutputDto>($"{ClientsPath}/{owner.Id}");
         Assert.NotNull(client);
@@ -297,9 +300,10 @@ public sealed class ServiceAccessTests(ProjectWebApplicationFactory factory)
             Assert.Equal("ServiceClient:OwnsServiceApi", await CodeAsync(bareDelete));
         using (var bareReset = await admin.Client.PostAsJsonAsync($"{ClientsPath}/{client.Id}/reset-secret", new { }))
             Assert.Equal("Auth:ReauthenticationRequired", await CodeAsync(bareReset));
-        using (var reset = await admin.Client.PostAsJsonAsync($"{ClientsPath}/{client.Id}/reset-secret",
-                   new { currentPassword = ProjectWebApplicationFactory.TestAdminPassword }))
+        using (await admin.Client.PostAsJsonAsync(PasswordReverifyPath, new { password = ProjectWebApplicationFactory.TestAdminPassword }))
+        using (var reset = await admin.Client.PostAsJsonAsync($"{ClientsPath}/{client.Id}/reset-secret", new { }))
             Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+        await ProjectWebApplicationFactory.SetTenantSettingAsync(host, SettingConstant.Security.RecentVerificationEnabled, null);
     }
 
     /// <summary>

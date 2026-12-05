@@ -142,4 +142,22 @@ describe('StepUpService', () => {
     // 整页跳转之前对话框保持原样，按钮仍是「验证」
     await button(VERIFY);
   });
+  //#if (TenantWorkspace)
+
+  it('carries the rejected request workspace to the new tab and the full-page fallback', async () => {
+    service.verify('acme corp').subscribe();
+
+    (await button(VERIFY)).click();
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      `${VERIFICATION_URL}&workspace=acme%20corp`,
+      STEP_UP_CHANNEL,
+    );
+
+    open.mockReturnValue(null);
+    (await button(REOPEN)).click();
+    expect(assign).toHaveBeenCalledExactlyOnceWith(
+      `/api/v1/auth/login?stepUp=true&returnUrl=${encodeURIComponent('/platform/users?page=2')}&workspace=acme%20corp`,
+    );
+  });
+  //#endif
 });

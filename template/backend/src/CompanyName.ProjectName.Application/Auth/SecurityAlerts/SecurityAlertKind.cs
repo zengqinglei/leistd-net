@@ -36,6 +36,9 @@ public enum SecurityAlertKind
 
     /// <summary>删除了一把通行密钥。</summary>
     PasskeyRemoved,
+
+    /// <summary>另一位管理员修改了本组织的敏感操作二次验证策略（发给操作者以外的管理员）。</summary>
+    RecentVerificationPolicyChanged,
 #if (Email)
 
     /// <summary>本人凭邮箱验证码找回了口令（忘记口令）。</summary>

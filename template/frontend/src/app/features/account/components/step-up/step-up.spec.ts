@@ -17,7 +17,7 @@ import { AuthService } from '../../../../core/services/auth-service';
 //#if (IncludeLocalization)
 import { LanguageService } from '../../../../core/services/language-service';
 //#endif
-import { TwoFactorLoginOutputDto } from '../../dtos/account.dto';
+import { TwoFactorLoginOutputDto } from '../../../../shared/dtos/account-security.dto';
 import { AccountService } from '../../services/account-service';
 import { StepUp } from './step-up';
 
@@ -47,13 +47,13 @@ describe('StepUp', () => {
   let fixture: ComponentFixture<StepUp>;
   let signInAgain: ReturnType<typeof vi.fn>;
   let leave: ReturnType<typeof vi.fn>;
-  let account: Pick<
-    MockedObject<AccountService>,
-    'getStepUp' | 'completeStepUp' | 'completeTwoFactorLogin'
-  >;
+  let account: Pick<MockedObject<AuthService>, 'getStepUp' | 'completeStepUp'> &
+    Pick<MockedObject<AccountService>, 'completeTwoFactorLogin'>;
 
-  async function setUp(context = of(CONTEXT) as ReturnType<AccountService['getStepUp']>) {
+  async function setUp(context = of(CONTEXT) as ReturnType<AuthService['getStepUp']>) {
     signInAgain = vi.fn();
+    const getStepUp = vi.fn(() => context);
+    const completeStepUp = vi.fn(() => of(undefined));
     await TestBed.configureTestingModule({
       imports: [StepUp],
       providers: [
@@ -64,7 +64,7 @@ describe('StepUp', () => {
         ...provideTranslocoTesting(['en']),
         provideTranslocoScope('account'),
         //#endif
-        { provide: AuthService, useValue: { signInAgain } },
+        { provide: AuthService, useValue: { signInAgain, getStepUp, completeStepUp } },
         {
           provide: ActivatedRoute,
           useValue: { snapshot: { queryParamMap: convertToParamMap({ returnUrl: AUTHORIZE }) } },
@@ -72,11 +72,10 @@ describe('StepUp', () => {
       ],
     }).compileComponents();
 
-    const accountService = TestBed.inject(AccountService);
     account = {
-      getStepUp: vi.spyOn(accountService, 'getStepUp').mockReturnValue(context),
-      completeStepUp: vi.spyOn(accountService, 'completeStepUp').mockReturnValue(of(undefined)),
-      completeTwoFactorLogin: vi.spyOn(accountService, 'completeTwoFactorLogin'),
+      getStepUp,
+      completeStepUp,
+      completeTwoFactorLogin: vi.spyOn(TestBed.inject(AccountService), 'completeTwoFactorLogin'),
     } as never;
     leave = vi
       .spyOn(TestBed.inject(FullPageNavigationService), 'replace')

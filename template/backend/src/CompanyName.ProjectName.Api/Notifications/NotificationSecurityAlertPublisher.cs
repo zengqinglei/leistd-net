@@ -44,7 +44,10 @@ public sealed class NotificationSecurityAlertPublisher(
                     Content = content,
                     Type = AppNotificationTypes.Security,
                     Icon = "shield-alert",
-                    Link = "/workspace/settings/security",
+                    // 策略变更提醒管理员去看系统设置的安全分组；其余提醒指向本人的账户安全
+                    Link = alert.Kind == SecurityAlertKind.RecentVerificationPolicyChanged
+                        ? "/platform/settings/security"
+                        : "/workspace/settings/security",
                     Metadata = new Dictionary<string, object> { ["kind"] = alert.Kind.ToString() }
                 },
                 cancellationToken);
@@ -82,6 +85,7 @@ public sealed class NotificationSecurityAlertPublisher(
             SecurityAlertKind.EmailChanged => ("Your account email address was changed", "If you didn't do this, contact your administrator right away."),
             SecurityAlertKind.PasskeyAdded => ("Passkey added", "A passkey was added to your account. If you didn't do this, remove it and change your password right away."),
             SecurityAlertKind.PasskeyRemoved => ("Passkey removed", "A passkey was removed from your account. If you didn't do this, contact your administrator."),
+            SecurityAlertKind.RecentVerificationPolicyChanged => ("Step-up verification settings changed", "Another administrator changed when sensitive actions require step-up verification. If this wasn't expected, review the security settings."),
 #if (Email)
             SecurityAlertKind.PasswordRecovered => ("Your password was reset with an email code", "All devices were signed out. If you didn't do this, contact your administrator right away."),
             SecurityAlertKind.TwoFactorEmailEnabled => ("Email verification codes turned on", "Signing in can now use a code sent to your email. If you didn't do this, change your password right away."),

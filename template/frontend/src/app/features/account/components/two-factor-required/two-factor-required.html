@@ -52,7 +52,11 @@
         </button>
       </div>
     } @else {
-      <app-two-factor-setup [cancellable]="false" (enabled)="codes.set($event)" />
+      <app-two-factor-setup
+        [cancellable]="false"
+        [signInAgainReturnUrl]="signInAgainReturnUrl"
+        (enabled)="codes.set($event)"
+      />
     }
 
     <!-- 与登录第二步同一排法：左边退出（淡色），右边换一种方式（主色）；保存恢复码时只剩退出 -->
@@ -100,18 +104,8 @@
   </app-auth-shell>
 
   <app-reauthenticate-dialog
-    [visible]="registration.reauth.visible()"
-    (visibleChange)="registration.setReauthVisible($event)"
-    [saving]="registration.reauth.saving()"
-    [(error)]="registration.reauth.error"
+    [reauth]="registration.reauth"
     [description]="t('account.twoFactorRequired.reauthDescription')"
-    [hasPassword]="registration.reauth.hasPassword()"
-    [twoFactorEnabled]="registration.reauth.twoFactorEnabled()"
-    [hasPasskeys]="registration.reauth.hasPasskeys()"
-    [(passkeyFailure)]="registration.reauth.passkeyFailure"
-    [codeRejected]="registration.reauth.codeRejected()"
-    (confirmed)="registration.reauth.confirm($event)"
-    (passkeyRequested)="registration.reauth.confirmWithPasskey()"
-    (signInAgain)="registration.reauth.signInAgain()"
+    [signInAgainReturnUrl]="signInAgainReturnUrl"
   />
 </ng-container>

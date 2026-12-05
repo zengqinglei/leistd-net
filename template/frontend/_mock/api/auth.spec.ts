@@ -9,7 +9,7 @@ import { MockException } from '../core/models';
 import { TENANT_SETTING_VALUES } from '../data/settings';
 import { DELETED_USERS, MockUser, USERS } from '../data/user';
 import {
-  ensureMockReauthentication,
+  ensureMockRecentVerification,
   expireMockSessionAuthentication,
   //#if (Impersonation)
   getMockImpersonator,
@@ -535,7 +535,7 @@ describe('mock email two-factor', () => {
     const profile = AUTH_API['PUT /api/v1/auth/me'] as Handler;
     const original = demo.email;
     demo.preferredTwoFactorMethod = 'email';
-    setMockSessionUserId(demo.id);
+    setMockSessionUserId(demo.id, true);
     try {
       profile({
         headers,
@@ -595,7 +595,7 @@ describe('mock email two-factor', () => {
     const beginSetup = AUTH_API['POST /api/v1/auth/me/two-factor/email/setup'] as Handler;
     const enable = AUTH_API['POST /api/v1/auth/me/two-factor/email/enable'] as Handler;
     demo.emailTwoFactorEnabled = false;
-    setMockSessionUserId(demo.id);
+    setMockSessionUserId(demo.id, true);
     const now = Date.now();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
     try {
@@ -627,108 +627,164 @@ describe('mock email two-factor', () => {
 
 //#endif
 /**
- * 确认身份与后端同一组可观察规则：刚认证过放行；出示了凭证只按它判定（方式不具备、口令或验证码不对各有错误码，
- * 两种同时出示是字段错误）；会话不够新时既无口令又没开两步验证要求重新登录，其余要求确认身份。
+ * 敏感操作二次验证与后端同一组可观察规则：请求体不带证明，只看会话。有第二因子时要求有效期内的多因素会话
+ * （否则 403 `Auth:RecentVerificationRequired`，二次验证后重发即通过）；没有第二因子时只看认证时刻，
+ * 超出时有口令的 `Auth:ReauthenticationRequired`（口令确认后通过），没有口令的 `Auth:SignInAgainRequired`。
  */
-describe('mock reauthentication', () => {
+describe('mock recent verification', () => {
   const profile = AUTH_API['PUT /api/v1/auth/me'] as Handler;
   const beginSetup = AUTH_API['POST /api/v1/auth/me/two-factor/setup'] as Handler;
   const disable = AUTH_API['POST /api/v1/auth/me/two-factor/disable'] as Handler;
+  const stepUpMethods = AUTH_API['GET /api/v1/auth/step-up'] as Handler;
+  const stepUp = AUTH_API['POST /api/v1/auth/step-up'] as Handler;
+  const verifyPassword = AUTH_API['POST /api/v1/auth/me/reauthentication/password'] as Handler;
   const demo = USERS.find((u) => u.username === 'demo')!;
   const admin = USERS.find((u) => u.username === 'admin')!;
   const snapshot = { ...demo };
+  const adminEmail = admin.email;
 
   beforeEach(() => {
-    setMockSessionUserId(demo.id);
+    setMockSessionUserId(demo.id, true);
     demo.twoFactorEnabled = true;
     demo.recoveryCodes = ['mock-recovery-1'];
   });
 
   afterEach(() => {
     setMockSessionUserId(null);
+    TENANT_SETTING_VALUES.delete('host:Security.RecentVerification.Enabled');
+    TENANT_SETTING_VALUES.delete('host:Security.RecentVerification.WindowMinutes');
     Object.assign(demo, snapshot, { recoveryCodes: [...(snapshot.recoveryCodes ?? [])] });
+    admin.email = adminEmail;
   });
 
-  function emailChange(extra: Record<string, unknown> = {}) {
-    return { body: { username: demo.username, email: 'demo@new.example.com', ...extra } };
+  function emailChange(user: MockUser = demo) {
+    return { body: { username: user.username, email: `${user.username}@new.example.com` } };
   }
 
-  it('lets a recent session change the email without a proof', () => {
+  it('lets a recent multi-factor session change the email', () => {
     profile(emailChange());
 
     expect(demo.email).toBe('demo@new.example.com');
   });
 
-  it('asks a stale session to confirm and judges only the proof that was shown', () => {
-    expireMockSessionAuthentication();
+  // 记住设备免第二步得到的单因素会话：有第二因子就要求二次验证，验证后同一会话直接通过
+  it('asks a single-factor session to step up, then lets the replay through', () => {
+    setMockSessionUserId(demo.id);
 
-    expect(rejectionOf(() => profile(emailChange())).error.code).toBe(
-      'Auth:ReauthenticationRequired',
-    );
-    expect(rejectionOf(() => profile(emailChange({ currentPassword: 'wrong' }))).error.code).toBe(
-      'Security:CurrentPasswordIncorrect',
-    );
-    expect(rejectionOf(() => profile(emailChange({ twoFactorCode: '000000' }))).error.code).toBe(
-      'Auth:TwoFactorCodeInvalid',
-    );
+    const required = rejectionOf(() => profile(emailChange()));
+    expect(required.status).toBe(403);
+    expect(required.error.code).toBe('Auth:RecentVerificationRequired');
     expect(demo.email).toBe(snapshot.email);
 
-    profile(emailChange({ twoFactorCode: '123456' }));
+    expect(stepUpMethods({ headers: new HttpHeaders() })).toMatchObject({
+      twoFactorMethods: ['authenticator', 'recoveryCode'],
+    });
+    expect(
+      rejectionOf(() => stepUp({ headers: new HttpHeaders(), body: { code: '000000' } })).error
+        .code,
+    ).toBe('Auth:TwoFactorCodeInvalid');
+    stepUp({ headers: new HttpHeaders(), body: { code: '123456' } });
+
+    profile(emailChange());
     expect(demo.email).toBe('demo@new.example.com');
   });
 
-  it('rejects both proofs at once as a field error without a business code', () => {
-    const error = rejectionOf(() =>
-      profile(emailChange({ currentPassword: demo.password, twoFactorCode: '123456' })),
-    );
-
-    expect(error.status).toBe(400);
-    expect(error.error.code).toBeUndefined();
-    expect(error.error.errors[0].field).toBe('twoFactorCode');
-  });
-
-  // 出示了本账号不具备的方式：不回落到"刚认证过"，按方式不具备拒绝
-  it('rejects a method the account does not have even on a recent session', () => {
-    demo.twoFactorEnabled = false;
-
-    expect(rejectionOf(() => profile(emailChange({ twoFactorCode: '123456' }))).error.code).toBe(
-      'Auth:ReauthenticationMethodUnavailable',
-    );
-  });
-
-  it('asks an account without a password or two-factor to sign in again', () => {
+  it('asks a multi-factor session again once the window has passed', () => {
     expireMockSessionAuthentication();
-    const passwordless = { ...admin, password: undefined, twoFactorEnabled: false } as MockUser;
 
-    expect(rejectionOf(() => ensureMockReauthentication(passwordless, {})).error.code).toBe(
+    expect(rejectionOf(() => profile(emailChange())).error.code).toBe(
+      'Auth:RecentVerificationRequired',
+    );
+  });
+
+  // 有效期取设置：改成 1 分钟后下一次判定就按 1 分钟
+  it('follows the configured window without a restart', () => {
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      setMockSessionUserId(demo.id, true);
+      clock.mockReturnValue(now + 2 * 60_000);
+      expect(beginSetup({})).toHaveProperty('setupId');
+
+      TENANT_SETTING_VALUES.set('host:Security.RecentVerification.WindowMinutes', '1');
+      expect(rejectionOf(() => beginSetup({})).error.code).toBe('Auth:RecentVerificationRequired');
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  // 开关只管"管理他人"：本人账户安全始终要求
+  it('keeps asking for own account security when the switch is off', () => {
+    TENANT_SETTING_VALUES.set('host:Security.RecentVerification.Enabled', 'false');
+    setMockSessionUserId(demo.id);
+
+    expect(() => ensureMockRecentVerification(demo)).not.toThrow();
+    expect(rejectionOf(() => ensureMockRecentVerification(demo, true)).error.code).toBe(
+      'Auth:RecentVerificationRequired',
+    );
+  });
+
+  // 没有第二因子：有效期内放行；超出时只给口令，口令确认刷新认证时刻（仍是单因素）
+  it('asks an account without a second factor for its password once the window has passed', () => {
+    setMockSessionUserId(admin.id);
+    profile(emailChange(admin));
+    expect(admin.email).toBe('admin@new.example.com');
+
+    admin.email = adminEmail;
+    expireMockSessionAuthentication();
+    expect(rejectionOf(() => profile(emailChange(admin))).error.code).toBe(
+      'Auth:ReauthenticationRequired',
+    );
+    expect(rejectionOf(() => verifyPassword({ body: { password: 'wrong' } })).error.code).toBe(
+      'Security:CurrentPasswordIncorrect',
+    );
+    verifyPassword({ body: { password: admin.password } });
+
+    profile(emailChange(admin));
+    expect(admin.email).toBe('admin@new.example.com');
+  });
+
+  it('asks an account without a password or a second factor to sign in again', () => {
+    const passwordless = {
+      ...admin,
+      id: 'mock-passwordless',
+      password: undefined,
+      twoFactorEnabled: false,
+      passkeys: [],
+      emailTwoFactorEnabled: false,
+    } as MockUser;
+    USERS.push(passwordless);
+    onTestFinished(() => {
+      USERS.splice(USERS.indexOf(passwordless), 1);
+    });
+    setMockSessionUserId(passwordless.id);
+    expireMockSessionAuthentication();
+
+    expect(rejectionOf(() => ensureMockRecentVerification(passwordless, true)).error.code).toBe(
       'Auth:SignInAgainRequired',
     );
-    expect(
-      rejectionOf(() => ensureMockReauthentication(passwordless, { password: 'x' })).error.code,
-    ).toBe('Auth:ReauthenticationMethodUnavailable');
   });
 
-  // 换绑：现有验证器上的码同时算确认身份；恢复码不算，会话不够新时先确认身份，确认不过不用掉恢复码
-  it('lets the current code replace on a stale session but not a recovery code alone', () => {
-    expireMockSessionAuthentication();
+  // 换绑与停用要求近期多因素，不再在请求体里出示验证码
+  it('replaces and turns off the authenticator on a recent multi-factor session only', () => {
+    expect(beginSetup({})).toHaveProperty('setupId');
 
-    expect(beginSetup({ body: { code: '123456' } })).toHaveProperty('setupId');
-    expect(
-      rejectionOf(() => beginSetup({ body: { recoveryCode: 'mock-recovery-1' } })).error.code,
-    ).toBe('Auth:ReauthenticationRequired');
-    expect(demo.recoveryCodes).toEqual(['mock-recovery-1']);
+    setMockSessionUserId(demo.id);
+    expect(rejectionOf(() => disable({})).error.code).toBe('Auth:RecentVerificationRequired');
+    expect(demo.twoFactorEnabled).toBe(true);
 
-    beginSetup({ body: { recoveryCode: 'mock-recovery-1', password: demo.password } });
-    expect(demo.recoveryCodes).toEqual([]);
-  });
-
-  it('requires the password to turn off two-factor when the account has one', () => {
-    expect(rejectionOf(() => disable({ body: { code: '123456' } })).error.code).toBe(
-      'Security:PasswordRequired',
-    );
-
-    disable({ body: { password: demo.password, code: '123456' } });
+    setMockSessionUserId(demo.id, true);
+    disable({});
     expect(demo.twoFactorEnabled).toBe(false);
+  });
+
+  // 登记第一个因子：认证时刻在有效期内即可，不要求多因素；超出时要求重新登录
+  it('lets a recent session enroll the first factor and asks a stale one to sign in again', () => {
+    setMockSessionUserId(admin.id);
+    expect(beginSetup({})).toHaveProperty('setupId');
+
+    expireMockSessionAuthentication();
+    expect(rejectionOf(() => beginSetup({})).error.code).toBe('Auth:SignInAgainRequired');
   });
 });
 //#if (ExternalLogin)
@@ -770,23 +826,27 @@ describe('mock external link completion', () => {
     unlink({ params: { id: google!.link!.id } });
   });
 
-  it('asks a stale session to confirm before linking and links with the shown password', () => {
+  it('asks a stale session to confirm before linking and links after the password check', () => {
     const admin = USERS.find((u) => u.id === 'user_admin')!;
+    const verifyPassword = AUTH_API['POST /api/v1/auth/me/reauthentication/password'] as Handler;
     setMockSessionUserId(admin.id);
     expireMockSessionAuthentication();
 
     expect(rejectionOf(() => complete({ params: { provider: 'google' } })).error.code).toBe(
       'Auth:ReauthenticationRequired',
     );
-    complete({ params: { provider: 'google' }, body: { password: admin.password } });
+    verifyPassword({ body: { password: admin.password } });
+    complete({ params: { provider: 'google' } });
 
     const google = links().providers.find((item) => item.provider === 'google');
     expect(google?.link).not.toBeNull();
-    // 解绑同样先确认身份，确认之前绑定不变
+    // 解绑同样要求近期验证，确认之前绑定不变
+    expireMockSessionAuthentication();
     expect(rejectionOf(() => unlink({ params: { id: google!.link!.id } })).error.code).toBe(
       'Auth:ReauthenticationRequired',
     );
-    unlink({ params: { id: google!.link!.id }, body: { password: admin.password } });
+    verifyPassword({ body: { password: admin.password } });
+    unlink({ params: { id: google!.link!.id } });
     expect(links().providers.find((item) => item.provider === 'google')?.link).toBeNull();
   });
 });
@@ -801,7 +861,7 @@ describe('mock passwordless account', () => {
   const octo = USERS.find((u) => u.id === 'user_octo')!;
   const password = 'First!Passw0rd';
 
-  beforeEach(() => setMockSessionUserId(octo.id));
+  beforeEach(() => setMockSessionUserId(octo.id, true));
 
   afterEach(() => {
     setMockSessionUserId(null);
@@ -822,15 +882,16 @@ describe('mock passwordless account', () => {
     expect(me({})).toMatchObject({ hasPassword: false, isTwoFactorEnabled: true });
   });
 
-  // 刚完成外部登录的会话可以直接设置；会话不够新时只能出示验证码
-  it('sets a first password on a recent session and asks a stale one for the code', () => {
+  // 刚完成外部登录（含第二步）的会话可以直接设置；超出有效期时要求二次验证（账号没有口令可出示）
+  it('sets a first password on a recent session and asks a stale one to step up', () => {
     expireMockSessionAuthentication();
     const body = { newPassword: password, confirmPassword: password };
 
     expect(rejectionOf(() => setPassword({ body })).error.code).toBe(
-      'Auth:ReauthenticationRequired',
+      'Auth:RecentVerificationRequired',
     );
-    setPassword({ body: { ...body, twoFactorCode: '123456' } });
+    setMockSessionUserId(octo.id, true);
+    setPassword({ body });
     expect(octo.password).toBe(password);
 
     const again = rejectionOf(() => setPassword({ body }));
@@ -847,12 +908,8 @@ describe('mock passwordless account', () => {
     expect(unlink({ params: { id: 'missing' } })).toBe('ok');
   });
 
-  it('turns off two-factor with the code alone and rejects a password it does not have', () => {
-    expect(rejectionOf(() => disable({ body: { password: 'x', code: '123456' } })).error.code).toBe(
-      'Auth:ReauthenticationMethodUnavailable',
-    );
-
-    disable({ body: { code: '123456' } });
+  it('turns off two-factor on a recent multi-factor session without a password', () => {
+    disable({});
     expect(octo.twoFactorEnabled).toBe(false);
   });
 });
@@ -1104,9 +1161,9 @@ describe('mock passkeys', () => {
   const completeRegistration = AUTH_API['POST /api/v1/auth/me/two-factor/passkeys'] as Handler;
   const rename = AUTH_API['PUT /api/v1/auth/me/two-factor/passkeys/:id/name'] as Handler;
   const remove = AUTH_API['POST /api/v1/auth/me/two-factor/passkeys/:id/remove'] as Handler;
-  const reauthOptions = AUTH_API[
-    'POST /api/v1/auth/me/reauthentication/passkey-options'
-  ] as Handler;
+  const stepUpMethods = AUTH_API['GET /api/v1/auth/step-up'] as Handler;
+  const stepUpOptions = AUTH_API['POST /api/v1/auth/step-up/passkey-options'] as Handler;
+  const stepUp = AUTH_API['POST /api/v1/auth/step-up'] as Handler;
   const regenerate = AUTH_API['POST /api/v1/auth/me/two-factor/recovery-codes'] as Handler;
   const signInOptions = AUTH_API['POST /api/v1/auth/passkey-login/options'] as Handler;
   const signIn = AUTH_API['POST /api/v1/auth/passkey-login'] as Handler;
@@ -1121,7 +1178,8 @@ describe('mock passkeys', () => {
 
   beforeEach(() => {
     snapshot = structuredClone(USERS);
-    setMockSessionUserId(zihang.id);
+    // 已有身份验证器：登记、删除通行密钥都要求近期多因素
+    setMockSessionUserId(zihang.id, true);
   });
 
   // 原地复原：其他用例组持有的是这些用户对象本身
@@ -1266,13 +1324,15 @@ describe('mock passkeys', () => {
     ).toBe('Auth:PasskeyVerificationFailed');
   });
 
-  it('asks a stale session to confirm before registering', () => {
+  // 登记第一个因子只看认证时刻：超出有效期时要求重新登录，重新登录后即可登记
+  it('asks a stale session to sign in again before registering the first passkey', () => {
     expireMockSessionAuthentication();
 
     expect(rejectionOf(() => beginRegistration({ body: {} })).error.code).toBe(
-      'Auth:ReauthenticationRequired',
+      'Auth:SignInAgainRequired',
     );
-    expect(challengeOf(beginRegistration({ body: { password: zihang.password } }))).toBeTruthy();
+    setMockSessionUserId(zihang.id);
+    expect(challengeOf(beginRegistration({ body: {} }))).toBeTruthy();
   });
 
   it('signs in without a password from a registered passkey, once per ceremony', () => {
@@ -1395,28 +1455,27 @@ describe('mock passkeys', () => {
     expect(error.error.code).toBeUndefined();
   });
 
-  it('confirms identity with a passkey for any operation that needs it', () => {
+  // 已有通行密钥的单因素会话：敏感操作要求二次验证，用通行密钥验证后同一会话直接通过
+  it('steps up with a passkey for any operation that needs it', () => {
     register('cred-a');
-    expireMockSessionAuthentication();
-    const change = (passkey: unknown) =>
-      profile({ body: { username: zihang.username, email: 'zihang@new.example.com', passkey } });
+    setMockSessionUserId(zihang.id);
+    const change = () =>
+      profile({ body: { username: zihang.username, email: 'zihang@new.example.com' } });
 
-    expect(rejectionOf(() => change(assertion('cred-a', 'x'))).error.code).toBe(
-      'Auth:PasskeyCeremonyExpired',
-    );
-    const challenge = challengeOf(reauthOptions({}));
-    expect(rejectionOf(() => change(assertion('cred-other', challenge))).error.code).toBe(
-      'Auth:PasskeyVerificationFailed',
-    );
+    expect(rejectionOf(change).error.code).toBe('Auth:RecentVerificationRequired');
+    expect(stepUpMethods({ headers })).toMatchObject({ defaultTwoFactorMethod: 'passkey' });
+    const challenge = challengeOf(stepUpOptions({ headers }));
+    expect(
+      rejectionOf(() => stepUp({ headers, body: { passkey: assertion('cred-other', challenge) } }))
+        .error.code,
+    ).toBe('Auth:PasskeyVerificationFailed');
 
-    change(assertion('cred-a', challengeOf(reauthOptions({}))));
+    stepUp({
+      headers,
+      body: { passkey: assertion('cred-a', challengeOf(stepUpOptions({ headers }))) },
+    });
+    change();
     expect(user(zihang.id).email).toBe('zihang@new.example.com');
-  });
-
-  it('refuses passkey confirmation to an account without passkeys', () => {
-    expect(rejectionOf(() => reauthOptions({})).error.code).toBe(
-      'Auth:ReauthenticationMethodUnavailable',
-    );
   });
 
   it('renames a passkey and validates the name', () => {
@@ -1438,8 +1497,9 @@ describe('mock passkeys', () => {
     AUTH_API['PUT /api/v1/auth/me/two-factor/preferred-method']({
       body: { method: 'passkey' },
     } as never);
+    setMockSessionUserId(zihang.id, true);
 
-    remove({ params: { id: passkey.id }, body: {} });
+    remove({ params: { id: passkey.id } });
 
     expect(status({})).toMatchObject({ passkeys: [], recoveryCodesLeft: 0, defaultMethod: null });
     expect(user(zihang.id).preferredTwoFactorMethod).toBeUndefined();
@@ -1459,31 +1519,35 @@ describe('mock passkeys', () => {
   it('keeps the last passkey where the organization requires two-factor authentication', () => {
     const { passkey } = register('cred-a');
     TENANT_SETTING_VALUES.set('host:Security.RequireTwoFactor', 'true');
+    setMockSessionUserId(zihang.id, true);
 
-    const error = rejectionOf(() => remove({ params: { id: passkey.id }, body: {} }));
+    const error = rejectionOf(() => remove({ params: { id: passkey.id } }));
 
     expect(error.status).toBe(403);
     expect(error.error.code).toBe('Auth:TwoFactorRequiredByPolicy');
     expect(me({})).toMatchObject({ hasPasskeys: true, twoFactorSetupRequired: false });
   });
 
-  it('regenerates recovery codes with a passkey for an account without an authenticator', () => {
+  // 只有通行密钥的账号重新生成恢复码：要求近期多因素，不在请求体里出示证明
+  it('regenerates recovery codes for an account without an authenticator after a step-up', () => {
     register('cred-a');
     user(zihang.id).recoveryCodes = ['one-left'];
+    // 单因素会话（如记住设备免第二步）：先要求二次验证
+    setMockSessionUserId(zihang.id);
 
-    expect(rejectionOf(() => regenerate({ body: { code: '123456' } })).error.code).toBe(
-      'Auth:TwoFactorCodeInvalid',
-    );
-    const result = regenerate({
-      body: { passkey: assertion('cred-a', challengeOf(reauthOptions({}))) },
-    }) as { recoveryCodes: string[] };
+    expect(rejectionOf(() => regenerate({})).error.code).toBe('Auth:RecentVerificationRequired');
+    stepUpMethods({ headers });
+    stepUp({
+      headers,
+      body: { passkey: assertion('cred-a', challengeOf(stepUpOptions({ headers }))) },
+    });
+    const result = regenerate({}) as { recoveryCodes: string[] };
 
     expect(result.recoveryCodes).toHaveLength(10);
   });
 });
-//#if (OpenIddictServer)
 
-/** 二次验证：要求已登录，方式与校验沿用登录第二步；通过后会话仍是本人。 */
+/** 二次验证（OIDC 二次验证页与确认身份对话框共用）：要求已登录，方式与校验沿用登录第二步；通过后会话仍是本人。 */
 describe('mock step-up', () => {
   const methods = AUTH_API['GET /api/v1/auth/step-up'] as Handler;
   const stepUp = AUTH_API['POST /api/v1/auth/step-up'] as Handler;
@@ -1522,5 +1586,4 @@ describe('mock step-up', () => {
     expect(getMockSessionUserId()).toBe(demo.id);
   });
 });
-//#endif
 //#endif

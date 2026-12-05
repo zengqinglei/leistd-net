@@ -19,7 +19,11 @@ import {
   TENANT_SETTING_VALUES,
   USER_SETTING_VALUES,
 } from '../data/settings';
+// prettier-ignore
 import {
+  //#if (LocalIdentity)
+  ensureMockRecentVerification,
+  //#endif
   getCurrentUser,
   getMockSessionSubjectId,
   getMockSessionTenantKey,
@@ -432,6 +436,13 @@ export const SETTING_API = {
     assertValidValue(definition, value);
     //#if (IncludeNotifications)
     assertRetentionOrder(tenantKey, name, value);
+    //#endif
+    //#if (LocalIdentity)
+    // 敏感操作二次验证两项的写入与清除始终要求近期验证，不受开关影响
+    const operator = getCurrentUser();
+    if (operator && name.startsWith('Security.RecentVerification.')) {
+      ensureMockRecentVerification(operator, true);
+    }
     //#endif
     return write(TENANT_SETTING_VALUES, `${tenantKey}:${name}`, value);
   },

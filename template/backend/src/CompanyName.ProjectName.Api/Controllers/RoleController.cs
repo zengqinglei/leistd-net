@@ -3,6 +3,9 @@ using CompanyName.ProjectName.Application.Permissions.Provider;
 using CompanyName.ProjectName.Application.Roles.AppServices;
 using CompanyName.ProjectName.Application.Roles.Dtos;
 using Leistd.OperationRecords.AspNetCore.Attributes;
+#if (RemoteTokenAuth)
+using Leistd.Security.AspNetCore.StepUp;
+#endif
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Leistd.Data.Paging;
@@ -43,6 +46,9 @@ public sealed class RoleController(IRoleAppService roleAppService) : BaseControl
     /// <summary>创建角色（需要角色创建权限）。</summary>
     [HttpPost]
     [Authorize(Policy = PermissionConstant.Roles.Create)]
+#if (RemoteTokenAuth)
+    [RequireStepUp]
+#endif
     // 创建类端点还没有目标标识，省略路由键，被拒记录的目标记为 "-"
     [OperationRecordAction(OperationRecordActions.RoleCreated)]
     public async Task<RoleOutputDto> CreateAsync(
@@ -55,6 +61,9 @@ public sealed class RoleController(IRoleAppService roleAppService) : BaseControl
     /// <summary>更新角色（需要角色更新权限）。</summary>
     [HttpPut("{id}")]
     [Authorize(Policy = PermissionConstant.Roles.Update)]
+#if (RemoteTokenAuth)
+    [RequireStepUp]
+#endif
     [OperationRecordAction(OperationRecordActions.RoleUpdated, "id")]
     public async Task<RoleOutputDto> UpdateAsync(
         Guid id,
@@ -67,6 +76,9 @@ public sealed class RoleController(IRoleAppService roleAppService) : BaseControl
     /// <summary>删除角色（需要角色删除权限）。</summary>
     [HttpDelete("{id}")]
     [Authorize(Policy = PermissionConstant.Roles.Delete)]
+#if (RemoteTokenAuth)
+    [RequireStepUp]
+#endif
     // 目标标识取路由上的 id，与成功路径写下的值逐字一致，按目标检索才查得全
     [OperationRecordAction(OperationRecordActions.RoleDeleted, "id")]
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken)

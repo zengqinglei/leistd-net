@@ -26,6 +26,9 @@
     "sessions": {
       "title": "Sessions"
     },
+    "recentVerification": {
+      "title": "Step-up verification for sensitive actions"
+    },
     //#endif
     //#if (Email)
     "smtp": {
@@ -67,6 +70,7 @@
     //#if (ExternalLogin)
     "externalLoginOff": "The sign-in page stops showing this provider. People who only sign in with it can't sign in until it is turned back on. Saved credentials are kept.",
     //#endif
+    "recentVerificationOff": "Managing roles, permissions and other people's accounts no longer asks administrators to verify again. Changes to your own account security and to these settings still ask.",
     "requireTwoFactor": "This changes how everyone signs in: when on, people without two-factor authentication must set it up at their next sign-in; when off, it is no longer required."
   },
   "secret": {
@@ -164,7 +168,7 @@
     //#else
     "Registration": "Whether self sign-up is open, how new accounts are verified and how long codes stay valid",
     //#endif
-    "Security": "Sign-in lockout, two-factor requirements and how long idle sessions last",
+    "Security": "Sign-in lockout, two-factor requirements, how long idle sessions last and step-up verification for sensitive actions",
     //#if (ExternalLogin)
     "ExternalLogin": "Sign-in with GitHub, Google and other providers: a switch and client credentials for each",
     //#endif

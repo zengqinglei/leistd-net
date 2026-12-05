@@ -12,6 +12,9 @@ using Leistd.Authorization.Constants;
 using Leistd.Notifications.AspNetCore.Endpoints;
 #endif
 using Leistd.OperationRecords.AspNetCore.Attributes;
+#if (LocalIdentity)
+using CompanyName.ProjectName.Application.Auth.AppServices;
+#endif
 #if (RemoteTokenAuth)
 using Leistd.Security.AspNetCore.StepUp;
 #endif
@@ -63,6 +66,12 @@ public static class ComponentEndpoints
             .WithMetadataOn(SettingEndpoints.SetForCurrentTenantName, new RequireStepUpAttribute())
 #endif
             ;
+#if (OpenIddictServer)
+
+        // 共享给其他服务只读的租户设置（IsShared，如敏感操作二次验证策略）：资源服务以机器身份按租户读取。
+        // 与其他机器端点一样只在签发令牌的形态下映射、挂在 internal 下
+        api.MapGroup("internal/shared-settings").MapSharedSettings(options => options.Policy = ApiPolicies.IdentityMachine);
+#endif
 
         api.MapGroup("permissions")
             .MapPermissionManagement(options =>
@@ -74,6 +83,22 @@ public static class ComponentEndpoints
             })
 #if (LocalIdentity)
             .WithMetadataOn(PermissionManagementEndpoints.GetCurrentName, new AllowDuringTwoFactorSetupAttribute())
+            // 角色授权替换是管理他人的敏感操作：与角色、用户管理同一判定（开关关闭时放行）
+            .AddEndpointFilter(async (context, next) =>
+            {
+                if (context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName ==
+                    PermissionManagementEndpoints.ReplaceGrantsName(PermissionGrantProviderNames.Role))
+                {
+                    await context.HttpContext.RequestServices.GetRequiredService<IAuthAppService>()
+                        .EnsureRecentVerificationForOthersAsync(context.HttpContext.RequestAborted);
+                }
+
+                return await next(context);
+            })
+#endif
+#if (RemoteTokenAuth)
+            // 角色授权替换是管理他人的敏感操作：要求近期多因素认证，受开关控制
+            .WithMetadataOn(PermissionManagementEndpoints.ReplaceGrantsName(PermissionGrantProviderNames.Role), new RequireStepUpAttribute())
 #endif
             // 授权阶段被拒也要留痕；目标标识拼成 "Role/{roleId}"，与成功路径写下的逐字一致，按目标检索才查得全
             .WithMetadataOn(

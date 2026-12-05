@@ -1,4 +1,3 @@
-import { WebAuthnJson } from '../../../shared/dtos/account-security.dto';
 import { PagedRequestDto } from '../../../shared/dtos/paged-request.dto';
 
 /** 交互应用的类型；机器客户端（`service`）在单独的页签里维护。 */
@@ -70,13 +69,6 @@ export interface GetOpenApplicationsInputDto extends PagedRequestDto {
   clientType?: OpenApplicationClientType;
 }
 
-/** 写机器客户端与服务 API 时出示的再认证证明：均可空，一次只出示一种，首次提交不带。 */
-export interface ReauthenticationProofInputDto {
-  currentPassword?: string | null;
-  twoFactorCode?: string | null;
-  passkey?: WebAuthnJson | null;
-}
-
 /** 机器客户端的类别：内部服务，或只能调用对外开放 API 的外部合作方。 */
 export type ServiceClientKind = 'internal' | 'partner';
 
@@ -102,7 +94,7 @@ export interface ServiceClientOutputDto {
   clientSecret?: string | null;
 }
 
-export interface UpdateServiceClientInputDto extends ReauthenticationProofInputDto {
+export interface UpdateServiceClientInputDto {
   displayName?: string | null;
   scopes: string[];
   clientCredentials: boolean;
@@ -131,7 +123,7 @@ export interface ServiceApiOutputDto {
   builtIn: boolean;
 }
 
-export interface UpdateServiceApiInputDto extends ReauthenticationProofInputDto {
+export interface UpdateServiceApiInputDto {
   displayName?: string | null;
   ownerClientId: string;
   exchangeTarget: boolean;
@@ -139,7 +131,7 @@ export interface UpdateServiceApiInputDto extends ReauthenticationProofInputDto 
   disabled: boolean;
 }
 
-export interface CreateServiceApiInputDto extends ReauthenticationProofInputDto {
+export interface CreateServiceApiInputDto {
   name: string;
   audience: string;
   displayName?: string | null;

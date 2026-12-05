@@ -1,18 +1,22 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { toast } from '@spartan-ng/brain/sonner';
 import { of, throwError } from 'rxjs';
 
-import { ApplicationHttpError } from '../../../../core/errors/application-http-error';
+import {
+  confirmWithCode,
+  reauthenticateCancelButton,
+  reauthenticateClosed,
+  reauthenticateForm,
+  reauthenticationAuthStub,
+  reauthenticationRequired,
+  switchReauthenticationMethod,
+} from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog.testing';
+import { ConfirmService } from '../../../../core/feedback/confirm-service';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing';
 //#endif
 import { AuthService } from '../../../../core/services/auth-service';
-import {
-  renderSubmission,
-  rejectedField,
-} from '../../../../core/validation/form-submission.testing';
 import { TwoFactorStatusOutputDto } from '../../../../shared/dtos/account-security.dto';
 import { AccountService } from '../../services/account-service';
 import { TwoFactorSettings } from './two-factor-settings';
@@ -27,12 +31,22 @@ describe('TwoFactorSettings', () => {
     | 'getTwoFactorStatus'
     | 'beginTwoFactorSetup'
     | 'disableTwoFactor'
+    | 'regenerateRecoveryCodes'
     //#if (Email)
     | 'setPreferredTwoFactorMethod'
     //#endif
   >;
-  /** 是否设有口令取自当前用户：没有口令的账号停用时只填验证码。 */
+  let auth: ReturnType<typeof reauthenticationAuthStub>;
+  let confirm: { open: ReturnType<typeof vi.fn> };
   const currentUser = signal<unknown>({ hasPassword: true, isTwoFactorEnabled: true });
+
+  const ENABLED: TwoFactorStatusOutputDto = {
+    enabled: true,
+    passkeys: [],
+    passkeysAvailable: true,
+    recoveryCodesLeft: 8,
+    requiredByPolicy: false,
+  };
 
   async function render(status: TwoFactorStatusOutputDto): Promise<HTMLElement> {
     account.getTwoFactorStatus.mockReturnValue(of(status));
@@ -43,11 +57,19 @@ describe('TwoFactorSettings', () => {
     return fixture.nativeElement as HTMLElement;
   }
 
+  function click(host: HTMLElement, testId: string): void {
+    host.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)!.click();
+  }
+
   beforeEach(() => {
+    vi.spyOn(toast, 'success').mockImplementation(() => '');
+    auth = reauthenticationAuthStub(['authenticator', 'recoveryCode']);
+    confirm = { open: vi.fn().mockResolvedValue(true) };
     account = {
       getTwoFactorStatus: vi.fn().mockName('AccountService.getTwoFactorStatus'),
       beginTwoFactorSetup: vi.fn().mockName('AccountService.beginTwoFactorSetup'),
       disableTwoFactor: vi.fn().mockName('AccountService.disableTwoFactor'),
+      regenerateRecoveryCodes: vi.fn().mockName('AccountService.regenerateRecoveryCodes'),
       //#if (Email)
       setPreferredTwoFactorMethod: vi.fn().mockName('AccountService.setPreferredTwoFactorMethod'),
       //#endif
@@ -56,9 +78,10 @@ describe('TwoFactorSettings', () => {
       imports: [TwoFactorSettings],
       providers: [
         { provide: AccountService, useValue: account },
+        { provide: ConfirmService, useValue: confirm },
         {
           provide: AuthService,
-          useValue: { currentUser, loadUser: () => of(undefined), signInAgain: vi.fn() },
+          useValue: { ...auth, currentUser, loadUser: () => of(undefined) },
         },
         //#if (IncludeLocalization)
         ...provideTranslocoTesting(['en']),
@@ -135,44 +158,35 @@ describe('TwoFactorSettings', () => {
     expect(host.querySelector('[data-testid="two-factor-set-default"]')).not.toBeNull();
   });
 
-  // 验证器丢了：用一个恢复码开始换绑，不经过"停用"，组织强制两步验证时同样可用
-  it('replaces a lost authenticator with a recovery code even when two-factor is required', async () => {
-    account.beginTwoFactorSetup.mockReturnValue(
-      of({
-        setupId: 'setup-1',
-        secret: 'JBSWY3DPEHPK3PXP',
-        otpAuthUri: 'otpauth://totp/App:alice',
-      }),
-    );
-    const host = await render({
-      enabled: true,
-      passkeys: [],
-      passkeysAvailable: true,
-      recoveryCodesLeft: 8,
-      requiredByPolicy: true,
-    });
+  // 验证器丢了：换绑不经过"停用"，组织强制两步验证时同样可用；会话不满足近期多因素时在确认身份里用恢复码
+  it('replaces a lost authenticator by verifying with a recovery code even when two-factor is required', async () => {
+    account.beginTwoFactorSetup
+      .mockReturnValueOnce(throwError(() => reauthenticationRequired()))
+      .mockReturnValueOnce(
+        of({
+          setupId: 'setup-1',
+          secret: 'JBSWY3DPEHPK3PXP',
+          otpAuthUri: 'otpauth://totp/App:alice',
+        }),
+      );
+    const host = await render({ ...ENABLED, requiredByPolicy: true });
 
-    host.querySelector<HTMLButtonElement>('[data-testid="two-factor-replace"]')!.click();
-    fixture.detectChanges();
-    host.querySelector<HTMLButtonElement>('[data-testid="two-factor-replace-toggle"]')!.click();
-    fixture.detectChanges();
-    const input = host.querySelector<HTMLInputElement>(
-      '[data-testid="two-factor-replace-recovery-code"]',
-    )!;
+    click(host, 'two-factor-replace');
+    await fixture.whenStable();
+    expect(reauthenticateForm()).not.toBeNull();
+    await switchReauthenticationMethod(fixture, 'recoveryCode');
+    const input = document.getElementById('reauthenticate-recovery-code') as HTMLInputElement;
     input.value = ' AAAA-BBBB ';
     input.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-    host
-      .querySelector('[data-testid="two-factor-replace-form"]')!
-      .dispatchEvent(new Event('submit'));
-    fixture.detectChanges();
+    await fixture.whenStable();
+    reauthenticateForm()!
+      .querySelector<HTMLButtonElement>('[data-testid="reauthenticate-submit"]')!
+      .click();
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(account.beginTwoFactorSetup).toHaveBeenCalledWith({
-      recoveryCode: ' AAAA-BBBB ',
-      password: undefined,
-    });
+    expect(auth.completeStepUp).toHaveBeenCalledExactlyOnceWith({ recoveryCode: 'AAAA-BBBB' });
+    expect(account.beginTwoFactorSetup).toHaveBeenCalledTimes(2);
     expect(host.querySelector('[data-testid="two-factor-secret"]')).not.toBeNull();
   });
 
@@ -190,10 +204,6 @@ describe('TwoFactorSettings', () => {
     expect(host.querySelector('[data-testid="recovery-codes-low-regenerate"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="two-factor-regenerate"]')).toBeNull();
 
-    host.querySelector<HTMLButtonElement>('[data-testid="recovery-codes-low-regenerate"]')!.click();
-    fixture.detectChanges();
-    expect(host.querySelector('[data-testid="two-factor-regenerate-form"]')).not.toBeNull();
-
     fixture.destroy();
     host = await render({
       enabled: true,
@@ -205,27 +215,6 @@ describe('TwoFactorSettings', () => {
 
     expect(host.querySelector('[data-testid="recovery-codes-low"]')).toBeNull();
     expect(host.querySelector('[data-testid="two-factor-regenerate"]')).not.toBeNull();
-  });
-
-  // 换绑改用恢复码：可见标签"恢复码"，切换后焦点落在恢复码输入框
-  it('labels the recovery code input and focuses it after switching', async () => {
-    const host = await render({
-      enabled: true,
-      passkeys: [],
-      passkeysAvailable: true,
-      recoveryCodesLeft: 8,
-      requiredByPolicy: false,
-    });
-    host.querySelector<HTMLButtonElement>('[data-testid="two-factor-replace"]')!.click();
-    fixture.detectChanges();
-
-    host.querySelector<HTMLButtonElement>('[data-testid="two-factor-replace-toggle"]')!.click();
-    await fixture.whenStable();
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-
-    const input = host.querySelector<HTMLInputElement>('#two-factor-replace-recovery-code')!;
-    expect(host.querySelector('label[for="two-factor-replace-recovery-code"]')).not.toBeNull();
-    expect(document.activeElement).toBe(input);
   });
 
   //#if (Email)
@@ -261,194 +250,63 @@ describe('TwoFactorSettings', () => {
   });
 
   //#endif
-  describe('turning it off', () => {
-    afterEach(() => currentUser.set({ hasPassword: true, isTwoFactorEnabled: true }));
+  // 停用：先确认后果，会话不满足近期多因素时确认身份后重发；请求体不带口令或验证码
+  it('turns it off after confirming the consequence and identity', async () => {
+    account.disableTwoFactor
+      .mockReturnValueOnce(throwError(() => reauthenticationRequired()))
+      .mockReturnValueOnce(of(undefined));
+    let sessionsChanged = 0;
+    const host = await render(ENABLED);
+    fixture.componentInstance.sessionsChanged.subscribe(() => sessionsChanged++);
+    account.getTwoFactorStatus.mockReturnValue(of({ ...ENABLED, enabled: false }));
 
-    async function openDisableForm(): Promise<HTMLElement> {
-      const host = await render({
-        enabled: true,
-        passkeys: [],
-        passkeysAvailable: true,
-        recoveryCodesLeft: 8,
-        requiredByPolicy: false,
-      });
-      host.querySelector<HTMLButtonElement>('[data-testid="two-factor-turn-off"]')!.click();
-      fixture.detectChanges();
-      return host;
-    }
+    click(host, 'two-factor-turn-off');
+    await fixture.whenStable();
+    expect(confirm.open).toHaveBeenCalledOnce();
+    expect(account.disableTwoFactor).toHaveBeenCalledExactlyOnceWith();
 
-    async function typeCode(host: HTMLElement): Promise<void> {
-      const input = host.querySelector<HTMLInputElement>('#two-factor-disable-code')!;
-      input.value = '123456';
-      input.dispatchEvent(new Event('input'));
-      await fixture.whenStable();
-    }
+    await confirmWithCode(fixture, '123456');
 
-    it('asks for the password and the code, both with visible labels', async () => {
-      account.disableTwoFactor.mockReturnValue(of(undefined));
-      const host = await openDisableForm();
-
-      expect(host.querySelector('label[for="two-factor-disable-password"]')).not.toBeNull();
-      expect(host.querySelector('label[for="two-factor-disable-code"]')).not.toBeNull();
-      const password = host.querySelector<HTMLInputElement>('#two-factor-disable-password')!;
-      password.value = 'current-password';
-      password.dispatchEvent(new Event('input'));
-      await typeCode(host);
-      host.querySelector<HTMLButtonElement>('[data-testid="two-factor-disable-submit"]')!.click();
-      await fixture.whenStable();
-
-      expect(account.disableTwoFactor).toHaveBeenCalledExactlyOnceWith({
-        password: 'current-password',
-        code: '123456',
-      });
-    });
-
-    // 没有口令的账号只填验证码，请求里也不带口令（带了服务端按"方式不具备"拒绝）
-    it('asks an account without a password for the code only', async () => {
-      currentUser.set({ hasPassword: false, isTwoFactorEnabled: true });
-      account.disableTwoFactor.mockReturnValue(of(undefined));
-      const host = await openDisableForm();
-
-      expect(host.querySelector('#two-factor-disable-password')).toBeNull();
-      const submit = host.querySelector<HTMLButtonElement>(
-        '[data-testid="two-factor-disable-submit"]',
-      )!;
-      expect(submit.disabled).toBe(false);
-
-      await typeCode(host);
-      expect(submit.disabled).toBe(false);
-      submit.click();
-      await fixture.whenStable();
-
-      expect(account.disableTwoFactor).toHaveBeenCalledExactlyOnceWith({
-        password: undefined,
-        code: '123456',
-      });
-    });
-
-    // 刚在登录时用过的码被拒：错误说明里补一句等新码；口令不对等其他原因不补
-    it('suggests waiting for a new code only when the code itself is rejected', async () => {
-      currentUser.set({ hasPassword: false, isTwoFactorEnabled: true });
-      const notify = vi.spyOn(toast, 'error').mockImplementation(() => '');
-      const reject = (code: string, detail: string) =>
-        throwError(() =>
-          ApplicationHttpError.from(
-            new HttpErrorResponse({ status: 400, error: { code, detail } }),
-          ),
-        );
-      account.disableTwoFactor
-        .mockReturnValueOnce(
-          reject('Auth:TwoFactorCodeInvalid', 'The verification code is incorrect.'),
-        )
-        .mockReturnValueOnce(
-          reject('Security:CurrentPasswordIncorrect', 'The current password is incorrect.'),
-        );
-      const host = await openDisableForm();
-      const submit = host.querySelector<HTMLButtonElement>(
-        '[data-testid="two-factor-disable-submit"]',
-      )!;
-
-      await typeCode(host);
-      submit.click();
-      await fixture.whenStable();
-      submit.click();
-      await fixture.whenStable();
-
-      const descriptions = notify.mock.calls.map(([, options]) => options?.description);
-      //#if (IncludeLocalization)
-      expect(descriptions).toEqual([
-        'The verification code is incorrect. common.twoFactorCodeReuseHint',
-        'The current password is incorrect.',
-      ]);
-      //#else
-      expect(descriptions).toEqual([
-        'The verification code is incorrect. If you just used this code, wait for a new one.',
-        'The current password is incorrect.',
-      ]);
-      //#endif
-    });
+    expect(account.disableTwoFactor).toHaveBeenCalledTimes(2);
+    expect(sessionsChanged).toBe(1);
+    expect(toast.success).toHaveBeenCalledOnce();
+    expect(await reauthenticateClosed(fixture)).toBe(true);
   });
 
-  it('review R1 displays recovery and password errors, resets modes and focuses server errors', async () => {
-    await render({
-      enabled: true,
-      passkeys: [],
-      passkeysAvailable: true,
-      recoveryCodesLeft: 8,
-      requiredByPolicy: false,
-    });
-    const panel = fixture.componentInstance;
-    panel['setMode']('replace');
-    panel['toggleRecoveryCode']();
+  it('does not turn it off when either confirmation is cancelled', async () => {
+    account.disableTwoFactor.mockReturnValue(throwError(() => reauthenticationRequired()));
+    const host = await render(ENABLED);
+
+    confirm.open.mockResolvedValueOnce(false);
+    click(host, 'two-factor-turn-off');
     await fixture.whenStable();
-    await renderSubmission(fixture, () => panel['startReplace']());
-    const recovery = (fixture.nativeElement as HTMLElement).querySelector(
-      '#two-factor-replace-recovery-code',
-    )!;
-    expect(document.activeElement).toBe(recovery);
-    expect(
-      recovery
-        .closest('[data-slot="field"]')!
-        .querySelector('hlm-field-error')!
-        .hasAttribute('hidden'),
-    ).toBe(false);
-    panel.verificationForm.recoveryCode().value.set('x'.repeat(65));
-    expect(
-      panel.verificationForm
-        .recoveryCode()
-        .errors()
-        .map((e) => e.kind),
-    ).toContain('maxLength');
-    panel['setMode']('disable');
+    expect(account.disableTwoFactor).not.toHaveBeenCalled();
+
+    click(host, 'two-factor-turn-off');
     await fixture.whenStable();
-    expect(panel.verificationForm().touched()).toBe(false);
-    expect(panel.verificationForm().dirty()).toBe(false);
-    await renderSubmission(fixture, () => panel['disable']());
-    expect(document.activeElement?.id).toBe('two-factor-disable-password');
+    reauthenticateCancelButton()!.click();
+    expect(await reauthenticateClosed(fixture)).toBe(true);
+    fixture.detectChanges();
+
+    expect(account.disableTwoFactor).toHaveBeenCalledOnce();
+    expect(toast.success).not.toHaveBeenCalled();
     expect(
-      (fixture.nativeElement as HTMLElement)
-        .querySelector('#two-factor-disable-password')!
-        .closest('[data-slot="field"]')!
-        .querySelector('hlm-field-error')!
-        .hasAttribute('hidden'),
+      host.querySelector<HTMLButtonElement>('[data-testid="two-factor-turn-off"]')!.disabled,
     ).toBe(false);
-    panel.verificationForm.password().value.set('raw password');
-    panel.verificationForm.code().value.set('123456');
-    account.disableTwoFactor.mockReturnValue(throwError(() => rejectedField('Password')));
-    await renderSubmission(fixture, () => panel['disable']());
-    expect(document.activeElement?.id).toBe('two-factor-disable-password');
   });
 
-  it('review R1 only toasts the unmapped part of a mixed field response', async () => {
-    const notify = vi.spyOn(toast, 'error').mockImplementation(() => '');
-    await render({
-      enabled: true,
-      passkeys: [],
-      passkeysAvailable: true,
-      recoveryCodesLeft: 8,
-      requiredByPolicy: false,
-    });
-    const panel = fixture.componentInstance;
-    panel['setMode']('disable');
+  // 重新生成恢复码：确认后果后直接重发（会话已满足），显示新的一组
+  it('regenerates the recovery codes and shows them', async () => {
+    account.regenerateRecoveryCodes.mockReturnValue(of({ recoveryCodes: ['code-1', 'code-2'] }));
+    const host = await render(ENABLED);
+
+    click(host, 'two-factor-regenerate');
     await fixture.whenStable();
-    panel.verificationForm.password().value.set('password');
-    panel.verificationForm.code().value.set('123456');
-    account.disableTwoFactor.mockReturnValue(
-      throwError(() =>
-        ApplicationHttpError.from(
-          new HttpErrorResponse({
-            status: 400,
-            error: {
-              errors: [{ field: 'Password', detail: 'Only at field' }, { detail: 'Only in toast' }],
-            },
-          }),
-        ),
-      ),
-    );
-    await renderSubmission(fixture, () => panel['disable']());
-    expect(notify).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
-      description: 'Only in toast',
-    });
-    expect(document.activeElement?.id).toBe('two-factor-disable-password');
+    fixture.detectChanges();
+
+    expect(confirm.open).toHaveBeenCalledOnce();
+    expect(account.regenerateRecoveryCodes).toHaveBeenCalledExactlyOnceWith();
+    expect(reauthenticateForm()).toBeNull();
+    expect(host.querySelector('app-recovery-codes')).not.toBeNull();
   });
 });

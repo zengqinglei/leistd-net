@@ -2,6 +2,9 @@
   //#if (TenantWorkspace)
   "staff": {
     "manage": "Platform staff",
+    //#if (LocalIdentity)
+    "reauth": "Changing platform staff access is a sensitive action. Confirm it is you to continue.",
+    //#endif
     "title": "Platform staff for {{name}}",
     "summary": "{{name}} · {{count}} granted",
     "grant": "Grant access",

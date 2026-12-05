@@ -9,7 +9,6 @@ import {
   inject,
   Injector,
   input,
-  model,
   output,
   signal,
   untracked,
@@ -26,67 +25,57 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
+import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 
 import { OtpCodeInput } from '../../../shared/components/otp-code-input/otp-code-input';
 import { ImeGuard } from '../../../shared/directives/ime-guard';
-import { WebAuthnJson } from '../../../shared/dtos/account-security.dto';
+import { TwoFactorMethod } from '../../../shared/dtos/auth.dto';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../shared/utils/english-text';
 //#endif
 import { injectFormSubmission } from '../../validation/form-submission';
 import { PASSWORD_MAX_LENGTH } from '../../validation/password-rule';
 import { isSubmittedInvalid } from '../../validation/submit-error-state-matcher';
-import { WebAuthnFailure } from '../../webauthn/webauthn-error';
 import { DialogClose } from '../dialog-close/dialog-close';
 
-/** 本人出示的凭证：恰好一种，调用方按各自接口的字段名带上后重试原操作。 */
+import type { Reauthentication } from './reauthentication';
+
+/** 确认是本人的方式：第二步方式（与登录第二步、OIDC 二次验证页同一组），或没有第二因子时的口令。 */
+export type ReauthenticationMethod = TwoFactorMethod | 'password';
+
+/** 对话框交出的凭证：恰好一种。通行密钥由确认身份状态在点击里调起浏览器，不经这里。 */
+// prettier-ignore
 export type ReauthenticationProof =
-  | {
-      readonly password: string;
-      readonly twoFactorCode?: undefined;
-      readonly passkey?: undefined;
-    }
-  | {
-      readonly twoFactorCode: string;
-      readonly password?: undefined;
-      readonly passkey?: undefined;
-    }
-  | {
-      /** 通行密钥断言（`getPasskey` 的结果），各接口的字段名都是 `passkey`。 */
-      readonly passkey: WebAuthnJson;
-      readonly password?: undefined;
-      readonly twoFactorCode?: undefined;
-    };
+  | { readonly password: string }
+  | { readonly code: string }
+  //#if (Email)
+  | { readonly emailCode: string }
+  //#endif
+  | { readonly recoveryCode: string };
 
-/** 对话框能收的凭证。 */
-type ProofMethod = 'passkey' | 'password' | 'code';
-
-/** 对话框当前收哪种凭证；`signInAgain` 表示账号没有可出示的凭证，只能重新登录。 */
-type Method = ProofMethod | 'signInAgain';
+/** 对话框当前收哪种凭证；`signInAgain` 表示没有可在页面内出示的凭证，只能重新登录。 */
+type Method = ReauthenticationMethod | 'signInAgain';
 
 const CODE_PATTERN = /^\d{6}$/;
-const PASSWORD_INPUT_ID = 'reauthenticate-password';
-const CODE_INPUT_ID = 'reauthenticate-code';
-const CODE_DESCRIPTION_ID = 'reauthenticate-code-description';
-const CODE_ERROR_ID = 'reauthenticate-code-error';
-const CODE_REUSE_HINT_ID = 'reauthenticate-code-reuse-hint';
-const PASSKEY_BUTTON_ID = 'reauthenticate-passkey';
-const PASSKEY_ERROR_ID = 'reauthenticate-passkey-error';
-const METHOD_FOCUS_IDS: Record<ProofMethod, string> = {
-  passkey: PASSKEY_BUTTON_ID,
-  password: PASSWORD_INPUT_ID,
-  code: CODE_INPUT_ID,
+const INPUT_IDS: Record<ReauthenticationMethod, string> = {
+  password: 'reauthenticate-password',
+  authenticator: 'reauthenticate-code',
+  email: 'reauthenticate-email-code',
+  recoveryCode: 'reauthenticate-recovery-code',
+  passkey: 'reauthenticate-passkey',
 };
+const CODE_DESCRIPTION_ID = 'reauthenticate-code-description';
+const ERROR_ID = 'reauthenticate-error';
+const CODE_REUSE_HINT_ID = 'reauthenticate-code-reuse-hint';
 
 /**
- * 确认是本人：改邮箱、设置口令、设置或换绑两步验证、绑定或解绑外部账号、重置他人的口令或两步验证这类操作
- * 在会话不够新时由服务端要求。调用方先不带凭证提交，收到要求后打开它，再带上交出的凭证重试。
+ * 「确认是你本人」：敏感操作在会话不满足近期验证时由服务端要求，调用方经 `injectReauthentication` 打开它，
+ * 验证通过后原请求自动重发。
  *
- * 只负责输入、错误与提交状态，不取用户信息、不调业务接口。能出示什么由调用方按**当前用户**（管理员操作他人时
- * 是操作者本人）传入：登记了通行密钥时以它为主（点一下由调用方调起浏览器），其次口令，已开两步验证时
- * 可改用验证码；没有口令时另给"重新登录"的后路；三者都没有时只能重新登录。凭证对不对由服务端判定，被拒的原因由调用方经 {@link error}
- * 交回，就地显示、对话框保持打开。只交出当前所选的那一种；切换方式、关闭或成功后清掉已输入的内容。
+ * 方式由服务端决定（{@link Reauthentication.methods}）：要求多因素时是本人已有的第二步方式——身份验证器、通行密钥、
+ * 邮箱验证码（先发再填）、恢复码，默认方式直接给出，其余列在下方可换；没有第二因子的账号只给口令；
+ * 都没有时只能重新登录。验证码不对、锁定等原因就地显示，对话框保持打开；切换方式、关闭或成功后清掉已输入的内容。
  */
 @Component({
   selector: 'app-reauthenticate-dialog',
@@ -97,6 +86,7 @@ const METHOD_FOCUS_IDS: Record<ProofMethod, string> = {
     FormField,
     HlmButton,
     HlmInput,
+    HlmSkeleton,
     HlmSpinner,
     NgIcon,
     OtpCodeInput,
@@ -111,79 +101,64 @@ const METHOD_FOCUS_IDS: Record<ProofMethod, string> = {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ReauthenticateDialog {
-  private readonly reauthFormRoot = viewChild.required<ElementRef<HTMLElement>>('reauthFormRoot');
+  private readonly reauthFormRoot = viewChild<ElementRef<HTMLElement>>('reauthFormRoot');
   private readonly document = inject(DOCUMENT);
   private readonly injector = inject(Injector);
   //#if (!IncludeLocalization)
   protected readonly t = englishText(ENGLISH);
   //#endif
 
-  readonly visible = model(false);
-  /** 带着凭证的重试在途：不再交出新的凭证。 */
-  readonly saving = input(false);
+  /** 调用方的确认身份状态（`injectReauthentication()`）：开关、方式、在途与错误都从这里读。 */
+  readonly reauth = input.required<Reauthentication>();
   /** 针对具体操作的说明；留空时用通用说明。 */
   readonly description = input('');
-  /** 出示凭证的人（当前用户）是否设有本地口令。 */
-  readonly hasPassword = input(true);
-  /** 出示凭证的人（当前用户）是否已开两步验证。 */
-  readonly twoFactorEnabled = input(false);
-  /** 出示凭证的人（当前用户）是否登记了通行密钥。 */
-  readonly hasPasskeys = input(false);
-  /** 服务端拒绝凭证的原因，显示在输入框下方；本人改动输入时清掉。 */
-  readonly error = model<string | null>(null);
-  /**
-   * 被拒的是验证码本身（不是锁定等其他原因）：同一个码只能用一次，刚在登录或别处用过的码会被拒，
-   * 此时在错误下方提示等待新码。
-   */
-  readonly codeRejected = input(false);
-  /** 通行密钥在浏览器这一侧没成（取消或失败）：按归类显示本地化说明；本人切换方式或再试时清掉。 */
-  readonly passkeyFailure = model<WebAuthnFailure | null>(null);
-  readonly confirmed = output<ReauthenticationProof>();
-  /**
-   * 本人选择用通行密钥确认（在点击里发出）：调用方取断言选项、调起浏览器，再带着断言重试
-   * （`Reauthentication.confirmWithPasskey`）。对话框不调接口。
-   */
-  readonly passkeyRequested = output<void>();
-  /** 本人选择重新登录（没有可出示的凭证，或用不了身份验证器）。 */
-  readonly signInAgain = output<void>();
+  /** 选择重新登录后回到的站内地址；默认当前页面。 */
+  readonly signInAgainReturnUrl = input<string | undefined>(undefined);
+  /** 本人关掉了对话框（取消或 Esc）：挂起的操作已放弃。 */
+  readonly dismissed = output<void>();
 
-  /** 本人具备的方式，按默认顺序：抗钓鱼的通行密钥在前，其次口令，最后身份验证器上的验证码。 */
-  protected readonly methods = computed<ProofMethod[]>(() => [
-    ...(this.hasPasskeys() ? (['passkey'] as const) : []),
-    ...(this.hasPassword() ? (['password'] as const) : []),
-    ...(this.twoFactorEnabled() ? (['code'] as const) : []),
-  ]);
+  protected readonly visible = computed(() => this.reauth().visible());
+  protected readonly saving = computed(() => this.reauth().saving());
+  protected readonly loading = computed(() => this.reauth().loading());
+  protected readonly error = computed(() => this.reauth().error());
+  protected readonly passkeyFailure = computed(() => this.reauth().passkeyFailure());
+  protected readonly maskedEmail = computed(() => this.reauth().maskedEmail());
 
-  /** 本人改选的方式；不在可选方式里（账号状态变了）时回到默认。 */
-  private readonly chosen = signal<ProofMethod | null>(null);
+  /** 本人改选的方式；不在可选方式里（方式重新取过）时回到默认。 */
+  private readonly chosen = signal<ReauthenticationMethod | null>(null);
 
   protected readonly method = computed<Method>(() => {
-    const methods = this.methods();
+    const methods = this.reauth().methods();
     const chosen = this.chosen();
     return chosen && methods.includes(chosen) ? chosen : (methods[0] ?? 'signInAgain');
   });
 
-  /** 可以改用的其余方式，按默认顺序。 */
+  /** 可以改用的其余方式，按服务端给出的顺序。 */
   protected readonly alternatives = computed(() =>
-    this.methods().filter((method) => method !== this.method()),
+    this.reauth()
+      .methods()
+      .filter((method) => method !== this.method()),
+  );
+
+  /** 第二步方式都用不了时可以重新登录（重新登录也要过第二步）；只给口令时不给这条后路。 */
+  protected readonly offerSignInAgain = computed(
+    () => this.method() !== 'signInAgain' && this.method() !== 'password',
   );
 
   private readonly submitForm = injectFormSubmission();
-  private readonly formModel = signal({ password: '', code: '' });
-  // 只做必填与长度的快速反馈；口令对不对由服务端判定，被拒的原因作为该字段的错误显示，
-  // 输入框随之带上 aria-invalid，并经 aria-describedby 关联到这条错误
+  private readonly formModel = signal({ password: '', code: '', recoveryCode: '' });
+  // 只做必填与长度的快速反馈；凭证对不对由服务端判定，被拒的原因作为该字段的错误显示
   protected readonly reauthForm = form(this.formModel, (path) => {
     required(path.password, { when: () => this.method() === 'password' });
-    required(path.code, { when: () => this.method() === 'code' });
-    pattern(path.code, CODE_PATTERN, {
-      when: () => this.method() === 'code',
-      error: { kind: 'otpCode' },
-    });
     maxLength(path.password, PASSWORD_MAX_LENGTH);
     validate(path.password, () => {
       const message = this.error();
       return message ? { kind: 'credentialRejected', message } : null;
     });
+    required(path.code, { when: () => this.isCode() });
+    pattern(path.code, CODE_PATTERN, { when: () => this.isCode(), error: { kind: 'otpCode' } });
+    required(path.recoveryCode, { when: () => this.method() === 'recoveryCode' });
+    maxLength(path.recoveryCode, 64);
   });
 
   protected readonly code = this.reauthForm.code().value;
@@ -191,24 +166,22 @@ export class ReauthenticateDialog {
   /** 最近交出的验证码：输满自动提交与回车提交同时到达时只交一次，改动输入后才允许再交。 */
   private submittedCode: string | null = null;
 
-  protected readonly passwordInputId = PASSWORD_INPUT_ID;
-  protected readonly codeInputId = CODE_INPUT_ID;
+  protected readonly inputIds = INPUT_IDS;
   protected readonly codeDescriptionId = CODE_DESCRIPTION_ID;
-  protected readonly codeErrorId = CODE_ERROR_ID;
+  protected readonly errorId = ERROR_ID;
   protected readonly codeReuseHintId = CODE_REUSE_HINT_ID;
-  protected readonly passkeyButtonId = PASSKEY_BUTTON_ID;
-  protected readonly passkeyErrorId = PASSKEY_ERROR_ID;
-  protected readonly showCodeReuseHint = computed(() => !!this.error() && this.codeRejected());
+  protected readonly showCodeReuseHint = computed(
+    () => !!this.error() && this.reauth().codeRejected() && this.method() === 'authenticator',
+  );
   protected readonly codeDescribedBy = computed(() => {
     if (!this.error()) {
       return isSubmittedInvalid(this.reauthForm.code) ? null : CODE_DESCRIPTION_ID;
     }
-    const ids = CODE_ERROR_ID;
-    return this.showCodeReuseHint() ? `${ids} ${CODE_REUSE_HINT_ID}` : ids;
+    return this.showCodeReuseHint() ? `${ERROR_ID} ${CODE_REUSE_HINT_ID}` : ERROR_ID;
   });
 
   constructor() {
-    // 可选方式变了（本人切换，或调用方按刷新后的账号状态重新传入）：清掉另一种已输入的内容
+    // 方式变了（本人切换，或服务端重新给出）：清掉另一种已输入的内容
     effect(() => {
       this.method();
       untracked(() => {
@@ -224,100 +197,119 @@ export class ReauthenticateDialog {
     });
   }
 
-  /** 桥接 hlm-dialog 声明式 state 到对外 visible 契约；关闭时清掉已输入的内容与错误。 */
+  /** 桥接 hlm-dialog 声明式 state；关闭时清掉已输入的内容与本人的选择。 */
   protected onDialogStateChange(state: BrnDialogState): void {
-    const open = state === 'open';
-    this.visible.set(open);
-    if (!open) {
+    if (state !== 'open') {
       this.chosen.set(null);
       this.clearInputs();
-      this.error.set(null);
-      this.passkeyFailure.set(null);
     }
   }
 
-  protected selectMethod(method: ProofMethod): void {
-    this.chosen.set(method);
-    this.error.set(null);
-    this.passkeyFailure.set(null);
-    this.focus(METHOD_FOCUS_IDS[method]);
+  protected dismiss(): void {
+    this.reauth().setVisible(false);
+    this.dismissed.emit();
   }
 
-  protected onPasswordInput(): void {
-    this.error.set(null);
+  protected selectMethod(method: ReauthenticationMethod): void {
+    const reauth = this.reauth();
+    this.chosen.set(method);
+    reauth.error.set(null);
+    reauth.passkeyFailure.set(null);
+    //#if (Email)
+    if (method === 'email' && !reauth.emailSent()) {
+      reauth.sendEmailCode();
+    }
+    //#endif
+    this.focus(INPUT_IDS[method]);
+  }
+
+  protected signInAgain(): void {
+    this.reauth().signInAgain(this.signInAgainReturnUrl());
+  }
+
+  protected clearError(): void {
+    this.reauth().error.set(null);
   }
 
   protected onCodeChange(value: string): void {
     this.submittedCode = null;
     // 清空不算改动：被拒后由本组件清空验证码，错误要留到本人开始重输
     if (value.length > 0) {
-      this.error.set(null);
+      this.clearError();
     }
   }
 
   protected confirm(): void {
     switch (this.method()) {
       case 'password':
-        this.submitPassword();
+        void this.submit(() => ({ password: this.formModel().password }));
         return;
-      case 'code':
-        this.submitCode();
+      case 'recoveryCode':
+        void this.submit(() => ({ recoveryCode: this.formModel().recoveryCode.trim() }));
+        return;
+      case 'authenticator':
+      //#if (Email)
+      case 'email':
+      //#endif
+        void this.submitCode();
         return;
       case 'passkey':
-        this.requestPasskey();
+        if (!this.saving()) {
+          this.reauth().passkeyFailure.set(null);
+          this.reauth().confirmWithPasskey();
+        }
         return;
       case 'signInAgain':
-        this.signInAgain.emit();
+        this.signInAgain();
         return;
     }
-  }
-
-  private async submitPassword(): Promise<void> {
-    if (this.saving()) return;
-    await this.submitForm(this.reauthForm, this.reauthFormRoot().nativeElement, async () => {
-      this.confirmed.emit({ password: this.formModel().password });
-    });
-  }
-
-  private requestPasskey(): void {
-    if (this.saving()) {
-      return;
-    }
-    this.error.set(null);
-    this.passkeyFailure.set(null);
-    this.passkeyRequested.emit();
   }
 
   protected async submitCode(): Promise<void> {
-    if (this.saving() || this.code() === this.submittedCode) return;
-    await this.submitForm(this.reauthForm, this.reauthFormRoot().nativeElement, async () => {
+    if (this.code() === this.submittedCode) return;
+    await this.submit(() => {
       const code = this.code();
       this.submittedCode = code;
-      this.confirmed.emit({ twoFactorCode: code });
+      //#if (Email)
+      if (this.method() === 'email') {
+        return { emailCode: code };
+      }
+      //#endif
+      return { code };
     });
+  }
+
+  private async submit(proof: () => ReauthenticationProof): Promise<void> {
+    const root = this.reauthFormRoot()?.nativeElement;
+    if (this.saving() || !root) return;
+    await this.submitForm(this.reauthForm, root, async () => {
+      this.reauth().confirm(proof());
+    });
+  }
+
+  private isCode(): boolean {
+    const method = this.method();
+    return method === 'authenticator' || method === 'email';
   }
 
   private presentError(): void {
     if (!this.error()) {
       return;
     }
-    switch (this.method()) {
-      case 'password':
-        this.reauthForm().markAsTouched();
-        this.focus(PASSWORD_INPUT_ID);
-        return;
-      case 'code':
-        this.clearCode();
-        this.focus(CODE_INPUT_ID);
-        return;
-      case 'passkey':
-        this.focus(PASSKEY_BUTTON_ID);
-        return;
+    const method = this.method();
+    if (method === 'signInAgain') {
+      return;
     }
+    if (method === 'password') {
+      this.reauthForm().markAsTouched();
+    } else if (this.isCode()) {
+      this.clearCode();
+    }
+    this.focus(INPUT_IDS[method]);
   }
 
   private clearInputs(): void {
-    this.formModel.set({ password: '', code: '' });
+    this.formModel.set({ password: '', code: '', recoveryCode: '' });
     this.reauthForm().reset();
     this.clearCode();
   }
@@ -341,15 +333,17 @@ export class ReauthenticateDialog {
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
   'common.reauthenticate.header': 'Confirm it is you',
-  'common.reauthenticate.description':
-    'This change affects how you or someone else signs in. Confirm it is you to continue.',
+  'common.reauthenticate.description': 'This is a sensitive action. Confirm it is you to continue.',
   'common.reauthenticate.passwordLabel': 'Your current password',
   'common.reauthenticate.codeLabel': 'Verification code',
   'common.reauthenticate.codeHint': 'Enter the 6-digit code from your authenticator app.',
+  'common.reauthenticate.recoveryLabel': 'Recovery code',
+  'common.reauthenticate.recoveryHint': 'Enter one of the recovery codes you saved.',
   'common.twoFactorCodeReuseHint': 'If you just used this code, wait for a new one.',
-  'common.reauthenticate.useCode': 'Use an authenticator code instead',
-  'common.reauthenticate.usePassword': 'Use your password instead',
-  'common.reauthenticate.usePasskeyInstead': 'Use a passkey instead',
+  'common.reauthenticate.use.authenticator': 'Use an authenticator code instead',
+  'common.reauthenticate.use.passkey': 'Use a passkey instead',
+  'common.reauthenticate.use.recoveryCode': 'Use a recovery code instead',
+  'common.reauthenticate.use.password': 'Use your password instead',
   'common.reauthenticate.passkeyHint':
     'Use the passkey saved on this device, your phone or a security key.',
   'common.reauthenticate.usePasskey': 'Use passkey',
@@ -357,12 +351,21 @@ const ENGLISH: Record<string, string> = {
     'The passkey request was cancelled. Try again when ready.',
   'common.reauthenticate.passkeyFailed':
     "The passkey couldn't be used. Try again, or choose another way.",
-  'common.reauthenticate.cannotUseAuthenticator': "Can't use your authenticator? Sign in again",
-  'common.reauthenticate.cannotUsePasskey': "Can't use your passkey? Sign in again",
+  'common.reauthenticate.cannotVerify': "Can't use any of these? Sign in again",
   'common.reauthenticate.signInAgainHint':
     'Your account has no password, passkey or authenticator to confirm with. Sign in again to continue.',
   'common.reauthenticate.signInAgain': 'Sign in again',
   'common.reauthenticate.confirm': 'Confirm',
+  // 输入框标签的三元式在两种形态下都在：不随邮件能力裁剪
+  'common.reauthenticate.emailLabel': 'Email verification code',
+  //#if (Email)
+  'common.reauthenticate.use.email': 'Use an email code instead',
+  'common.reauthenticate.emailHint': 'We sent a 6-digit code to {{email}}.',
+  'common.reauthenticate.emailPending': 'A code will be sent to {{email}}.',
+  'common.reauthenticate.emailSending': 'Sending a code to {{email}}…',
+  'common.reauthenticate.resend': 'Resend code',
+  'common.reauthenticate.resendIn': 'Resend in {{seconds}}s',
+  //#endif
   'common.cancel': 'Cancel',
 };
 //#endif

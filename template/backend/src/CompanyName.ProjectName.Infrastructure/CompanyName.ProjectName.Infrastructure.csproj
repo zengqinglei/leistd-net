@@ -94,6 +94,8 @@
 <!--#endif-->
     <PackageReference Include="Leistd.ServiceClient.OAuth" />
     <PackageReference Include="Leistd.ServiceClient.Refit" />
+    <!-- Identity 共享给本服务只读的设置（敏感操作二次验证策略），自带缓存与兜底 -->
+    <PackageReference Include="Leistd.Settings.ServiceClient" />
 <!--#endif-->
   </ItemGroup>
 

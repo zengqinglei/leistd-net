@@ -51,8 +51,10 @@ public static class DependencyInjection
         // 重复调用不得重复登记：授权会枚举全部处理器，登记两次就判两次、Hub 调用里查两次库
         services.TryAddScoped<LocalMemberAccessSnapshot>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IAuthorizationHandler, LocalMemberAccessHandler>());
-        // 二次验证（[RequireStepUp]）：窗口与 acr 读 Leistd:Security:StepUp；无因子豁免按 Identity 的实时状态
+        // 二次验证（[RequireStepUp]）：acr 读 Leistd:Security:StepUp；开关与有效期复用 Identity 的「敏感操作二次验证」设置
+        // （共享设置，按当前租户读，见 SharedStepUpPolicyProvider）；无因子豁免按 Identity 的实时状态
         services.AddStepUp();
+        services.Replace(ServiceDescriptor.Scoped<IStepUpPolicyProvider, SharedStepUpPolicyProvider>());
         services.Replace(ServiceDescriptor.Scoped<ISecondFactorStatus, IdentitySecondFactorStatus>());
 #endif
         // 默认策略要按宿主配置的主体标识 claim 判定自然人，因此经 Options 管道取 ClaimTypeOptions

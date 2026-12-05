@@ -5,10 +5,17 @@ import { TENANT_HEADER } from '../../src/app/core/tenancy/tenant-protocol';
 //#endif
 import { MockException } from '../core/models';
 import { TENANT_SETTING_VALUES, USER_SETTING_VALUES } from '../data/settings';
-//#if (ExternalLogin && IncludeMultiTenancy)
+//#if (LocalIdentity || (ExternalLogin && IncludeMultiTenancy))
 import { USERS } from '../data/user';
 //#endif
-import { setMockSessionTenantKey, setMockSessionUserId } from '../utils/current-user';
+// prettier-ignore
+import {
+  //#if (LocalIdentity)
+  expireMockSessionAuthentication,
+  //#endif
+  setMockSessionTenantKey,
+  setMockSessionUserId,
+} from '../utils/current-user';
 //#if (LocalIdentity)
 import { AUTH_API } from './auth';
 //#endif
@@ -45,6 +52,17 @@ describe('settings mock', () => {
   const putUser = 'PUT /api/v1/settings/current-user';
   const putTenant = 'PUT /api/v1/settings/current-tenant';
   const testTelemetry = 'POST /api/v1/settings/telemetry/test';
+  //#if (LocalIdentity)
+  function codeOf(run: () => unknown): string | undefined {
+    try {
+      run();
+    } catch (error: unknown) {
+      if (error instanceof MockException) return (error.error as { code?: string }).code;
+      throw error;
+    }
+    return undefined;
+  }
+  //#endif
   function statusOf(run: () => unknown): number {
     try {
       run();
@@ -87,6 +105,35 @@ describe('settings mock', () => {
     );
   });
 
+  //#if (LocalIdentity)
+  // 敏感操作二次验证两项的写入始终要求近期验证：有第二因子而会话是单因素时要求多因素验证，
+  // 没有第二因子时只看认证时刻，超时要口令确认
+  it('asks for recent verification before changing the step-up verification settings', () => {
+    const admin = USERS.find((user) => user.id === 'user_admin')!;
+    const twoFactorEnabled = admin.twoFactorEnabled;
+    const write = (value: string) => () =>
+      api[putTenant](request({ name: 'Security.RecentVerification.WindowMinutes', value }));
+    try {
+      signIn('user_admin');
+      admin.twoFactorEnabled = false;
+      expect(statusOf(write('10'))).toBe(200);
+
+      expireMockSessionAuthentication();
+      expect(codeOf(write('10'))).toBe('Auth:ReauthenticationRequired');
+
+      // 记住设备免第二步：认证时刻是此刻，但会话是单因素
+      admin.twoFactorEnabled = true;
+      signIn('user_admin');
+      expect(codeOf(write('10'))).toBe('Auth:RecentVerificationRequired');
+      expect(TENANT_SETTING_VALUES.get('host:Security.RecentVerification.WindowMinutes')).toBe(
+        '10',
+      );
+    } finally {
+      admin.twoFactorEnabled = twoFactorEnabled;
+    }
+  });
+
+  //#endif
   // 改自己的偏好只要登录，改系统默认值要 App.Settings——两个端点存在的理由就是这层差异。
   it('separates personal preferences from system defaults by permission', () => {
     signIn('user_demo');

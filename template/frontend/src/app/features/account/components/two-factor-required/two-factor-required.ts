@@ -115,6 +115,14 @@ export class TwoFactorRequired {
       }),
   });
 
+  /**
+   * 登记途中只能重新登录时（跨过了有效期），登录后回到原目标而不是设置页本身：设置页地址会被回跳过滤掉，
+   * 内层目标（例如授权请求）随之丢失。没有可接续的目标时用默认（当前页面），登录后由守卫按需送回这里。
+   */
+  protected get signInAgainReturnUrl(): string | undefined {
+    return this.returnUrls.resolve(this.route.snapshot.queryParamMap.get('returnUrl')) ?? undefined;
+  }
+
   constructor() {
     // 取当前部署是否配了通行密钥；取不到时按没配处理，只给身份验证器
     this.securityConfig.refresh();
