@@ -19,7 +19,8 @@ internal static class OpenApplicationExceptionMappings
             ServiceClientErrorCodes.ClientIdTaken,
             ServiceClientErrorCodes.OwnsServiceApi,
             ServiceApiErrorCodes.NameTaken,
-            ServiceApiErrorCodes.AudienceTaken);
+            ServiceApiErrorCodes.AudienceTaken,
+            ServiceAccessErrorCodes.AudienceImmutable);
     }
 }
 #endif

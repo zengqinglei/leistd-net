@@ -2,8 +2,14 @@ import {
   CreateOpenApplicationInputDto,
   CreateServiceApiInputDto,
   CreateServiceClientInputDto,
+  ImportServiceAccessInputDto,
+  ImportServiceAccessOutputDto,
   OpenApplicationOutputDto,
   OpenApplicationScopeOutputDto,
+  ServiceAccessChangeOutputDto,
+  ServiceAccessManifestDto,
+  ServiceAccessPreviewOutputDto,
+  ServiceAccessSecretOutputDto,
   ServiceApiOutputDto,
   ServiceClientOutputDto,
   UpdateOpenApplicationInputDto,
@@ -627,6 +633,181 @@ function updateServiceApi(req: MockRequest): ServiceApiOutputDto {
   return api;
 }
 
+// ---- 服务访问清单：按名称 / Client ID 定位，缺的新建、不一致的对齐、多出的只列出不删除 ----
+
+const internalClients = () => SERVICE_CLIENTS.filter((client) => client.kind === 'internal');
+const catalogApis = () => SERVICE_APIS.filter((api) => !api.builtIn);
+const displayList = (values: string[]) => [...values].sort().join(', ');
+
+function exportServiceAccess(): ServiceAccessManifestDto {
+  requirePermission(PERMISSIONS.openApplications.serviceAccess);
+  return {
+    version: 1,
+    serviceApis: catalogApis()
+      .map(({ builtIn: _builtIn, ...api }) => api)
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    serviceClients: internalClients()
+      .map((client) => ({
+        clientId: client.clientId,
+        displayName: client.displayName,
+        scopes: [...client.scopes].sort(),
+        clientCredentials: client.clientCredentials,
+        tokenExchange: client.tokenExchange,
+        exchangeTargets: [...client.exchangeTargets].sort(),
+      }))
+      .sort((a, b) => a.clientId.localeCompare(b.clientId)),
+  };
+}
+
+function changesOf(
+  current: Record<string, string | null>,
+  desired: Record<string, string | null>,
+): ServiceAccessChangeOutputDto[] {
+  return Object.keys(desired)
+    .filter((field) => current[field] !== desired[field])
+    .map((field) => ({ field, current: current[field], desired: desired[field] }));
+}
+
+function apiFields(api: ServiceAccessManifestDto['serviceApis'][number]) {
+  return {
+    displayName: api.displayName,
+    ownerClientId: api.ownerClientId,
+    exchangeTarget: String(api.exchangeTarget),
+    external: String(api.external),
+    disabled: String(api.disabled),
+  };
+}
+
+function clientFields(client: ServiceAccessManifestDto['serviceClients'][number]) {
+  return {
+    displayName: client.displayName,
+    scopes: displayList(client.scopes),
+    clientCredentials: String(client.clientCredentials),
+    tokenExchange: String(client.tokenExchange),
+    exchangeTargets: displayList(client.tokenExchange ? client.exchangeTargets : []),
+  };
+}
+
+/** 整份先校验（简化版）：授权引用的 API 与所属客户端须在目录或清单里，Client ID 不能被其他应用占用。 */
+function validateManifest(manifest: ServiceAccessManifestDto) {
+  if (
+    manifest?.version !== 1 ||
+    !Array.isArray(manifest.serviceApis) ||
+    !Array.isArray(manifest.serviceClients)
+  ) {
+    throw bad('ServiceAccess:ManifestInvalid', 'The service access manifest is invalid.');
+  }
+  const apiNames = new Set([...SERVICE_APIS, ...manifest.serviceApis].map((api) => api.name));
+  const clientIds = new Set(manifest.serviceClients.map((client) => client.clientId));
+  for (const client of manifest.serviceClients) {
+    if (
+      applications.some((item) => item.clientId === client.clientId) ||
+      SERVICE_CLIENTS.some((item) => item.clientId === client.clientId && item.kind === 'partner')
+    ) {
+      throw new MockException(409, {
+        code: 'ServiceClient:ClientIdTaken',
+        message: `Client ID already exists: ${client.clientId}`,
+      });
+    }
+    const unknown = client.scopes.find((name) => !apiNames.has(name));
+    if (unknown) throw bad('ServiceClient:ScopeUnsupported', `Unknown service API: ${unknown}`);
+    const target = client.exchangeTargets.find((name) => !client.scopes.includes(name));
+    if (client.tokenExchange && target) {
+      throw bad('ServiceClient:ExchangeTargetInvalid', `Invalid exchange target: ${target}`);
+    }
+  }
+  for (const api of manifest.serviceApis) {
+    if (SERVICE_APIS.some((item) => item.name === api.name && item.builtIn)) {
+      throw new MockException(409, {
+        code: 'ServiceApi:NameTaken',
+        message: `Name taken: ${api.name}`,
+      });
+    }
+    if (
+      !clientIds.has(api.ownerClientId) &&
+      !internalClients().some((client) => client.clientId === api.ownerClientId)
+    ) {
+      throw bad('ServiceApi:OwnerClientInvalid', 'Owner client not found.');
+    }
+  }
+}
+
+function previewOf(manifest: ServiceAccessManifestDto): ServiceAccessPreviewOutputDto {
+  const preview: ServiceAccessPreviewOutputDto = { created: [], aligned: [], extra: [] };
+  for (const api of manifest.serviceApis) {
+    const existing = catalogApis().find((item) => item.name === api.name);
+    const changes = existing ? changesOf(apiFields(existing), apiFields(api)) : [];
+    if (!existing) preview.created.push({ kind: 'serviceApi', name: api.name, changes });
+    else if (changes.length > 0)
+      preview.aligned.push({ kind: 'serviceApi', name: api.name, changes });
+  }
+  for (const client of manifest.serviceClients) {
+    const existing = internalClients().find((item) => item.clientId === client.clientId);
+    const changes = existing ? changesOf(clientFields(existing), clientFields(client)) : [];
+    if (!existing) preview.created.push({ kind: 'serviceClient', name: client.clientId, changes });
+    else if (changes.length > 0) {
+      preview.aligned.push({ kind: 'serviceClient', name: client.clientId, changes });
+    }
+  }
+  for (const api of catalogApis()) {
+    if (!manifest.serviceApis.some((item) => item.name === api.name)) {
+      preview.extra.push({ kind: 'serviceApi', name: api.name, changes: [] });
+    }
+  }
+  for (const client of internalClients()) {
+    if (!manifest.serviceClients.some((item) => item.clientId === client.clientId)) {
+      preview.extra.push({ kind: 'serviceClient', name: client.clientId, changes: [] });
+    }
+  }
+  return preview;
+}
+
+function previewServiceAccess(req: MockRequest): ServiceAccessPreviewOutputDto {
+  requirePermission(PERMISSIONS.openApplications.serviceAccess);
+  const manifest = req.body as ServiceAccessManifestDto;
+  validateManifest(manifest);
+  return previewOf(manifest);
+}
+
+function importServiceAccess(req: MockRequest): ImportServiceAccessOutputDto {
+  requirePermission(PERMISSIONS.openApplications.serviceAccess);
+  const body = req.body as ImportServiceAccessInputDto;
+  validateManifest(body.manifest);
+  ensureOperatorReauthenticated();
+  const preview = previewOf(body.manifest);
+  const secrets: ServiceAccessSecretOutputDto[] = [];
+  for (const input of body.manifest.serviceClients) {
+    let client = SERVICE_CLIENTS.find((item) => item.clientId === input.clientId);
+    if (!client) {
+      const secret = input.secret ?? `mock-secret-${crypto.randomUUID()}`;
+      client = {
+        id: input.clientId,
+        clientId: input.clientId,
+        displayName: null,
+        kind: 'internal',
+        scopes: [],
+        clientCredentials: false,
+        tokenExchange: false,
+        exchangeTargets: [],
+        partnerName: null,
+        partnerContact: null,
+        partnerNote: null,
+        creationTime: new Date().toISOString(),
+        clientSecret: secret,
+      };
+      SERVICE_CLIENTS.unshift(client);
+      secrets.push({ clientId: client.clientId, clientSecret: secret });
+    }
+    applyServiceClient(client, input);
+  }
+  for (const input of body.manifest.serviceApis) {
+    const api = SERVICE_APIS.find((item) => item.name === input.name);
+    if (api) Object.assign(api, input);
+    else SERVICE_APIS.push({ ...input, builtIn: false });
+  }
+  return { preview, secrets };
+}
+
 export const OPEN_APPLICATION_API = {
   'GET /api/v1/open-applications': (req: MockRequest) => getOpenApplications(req),
   'GET /api/v1/open-applications/scopes': () => getScopes(),
@@ -651,6 +832,11 @@ export const OPEN_APPLICATION_API = {
   },
   'POST /api/v1/open-applications/service-apis': (req: MockRequest) => createServiceApi(req),
   'PUT /api/v1/open-applications/service-apis/:name': (req: MockRequest) => updateServiceApi(req),
+  'GET /api/v1/open-applications/service-access/export': () => exportServiceAccess(),
+  'POST /api/v1/open-applications/service-access/preview': (req: MockRequest) =>
+    previewServiceAccess(req),
+  'POST /api/v1/open-applications/service-access/import': (req: MockRequest) =>
+    importServiceAccess(req),
   'GET /api/v1/open-applications/:id': (req: MockRequest) => getOpenApplication(req),
   'POST /api/v1/open-applications': (req: MockRequest) => createOpenApplication(req),
   'PUT /api/v1/open-applications/:id': (req: MockRequest) => updateOpenApplication(req),

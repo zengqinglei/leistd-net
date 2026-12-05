@@ -123,9 +123,8 @@ services:
       # 轮换期间新旧证书同时登记（下标 1 起），步骤见 docs/operations/runbooks/token-certificate-rotation.md
       # - OAuth__SigningCertificates__1__Path=/run/secrets/oauth-signing-certificate-next
       # - OAuth__SigningCertificates__1__Password=${OAUTH_SIGNING_CERTIFICATE_NEXT_PASSWORD}
-      # 由本服务签发令牌的下游 API（每项登记一个服务级 scope；下游服务的 Authentication:Audience 取 Name；
-      # Scope 与 OwnerClientId 可单独配置，不配时取 Name）
-      # - OAuth__ApiResources__0__Name=orders-api
+      # 下游服务 API、机器客户端与授权不在这里配置：用服务访问清单经 db-migrator 登记，
+      # 命令见 docs/deploy/configuration.md 的「服务访问清单」
 #endif
 
       # CORS Configuration (optional)

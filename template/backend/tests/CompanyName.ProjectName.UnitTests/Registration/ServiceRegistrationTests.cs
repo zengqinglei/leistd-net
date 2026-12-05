@@ -143,10 +143,7 @@ public class ServiceRegistrationTests
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
 #if (OpenIddictServer)
-            ["OAuth:Resource"] = "cohesion-api",
-            ["OAuth:ApiResources:0:Name"] = "downstream-api",
-            ["OAuth:ApiResources:0:Scope"] = "downstream.read",
-            ["OAuth:ApiResources:0:OwnerClientId"] = "caller-app"
+            ["OAuth:Resource"] = "cohesion-api"
 #endif
         }).Build();
         var once = new ServiceCollection().AddLogging().AddSingleton<IConfiguration>(configuration).AddApplicationServices();
@@ -163,10 +160,6 @@ public class ServiceRegistrationTests
         var twiceOptions = twiceProvider.GetRequiredService<IOptions<OAuthResourceOptions>>().Value;
         Assert.Equal("cohesion-api", onceOptions.Resource);
         Assert.Equal(onceOptions.Resource, twiceOptions.Resource);
-        var onceResource = Assert.Single(onceOptions.ApiResources);
-        var twiceResource = Assert.Single(twiceOptions.ApiResources);
-        Assert.Equal(("downstream-api", "downstream.read", "caller-app"), (onceResource.Name, onceResource.Scope, onceResource.OwnerClientId));
-        Assert.Equal((onceResource.Name, onceResource.Scope, onceResource.OwnerClientId), (twiceResource.Name, twiceResource.Scope, twiceResource.OwnerClientId));
 #endif
     }
 #if (OpenIddictServer)

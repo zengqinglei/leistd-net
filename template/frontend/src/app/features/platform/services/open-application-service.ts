@@ -8,9 +8,13 @@ import {
   CreateServiceApiInputDto,
   CreateServiceClientInputDto,
   GetOpenApplicationsInputDto,
+  ImportServiceAccessInputDto,
+  ImportServiceAccessOutputDto,
   OpenApplicationOutputDto,
   OpenApplicationScopeOutputDto,
   ResetOpenApplicationSecretOutputDto,
+  ServiceAccessManifestDto,
+  ServiceAccessPreviewOutputDto,
   ServiceApiOutputDto,
   ServiceClientOutputDto,
   UpdateOpenApplicationInputDto,
@@ -125,6 +129,28 @@ export class OpenApplicationService {
   updateServiceApi(name: string, data: UpdateServiceApiInputDto): Observable<ServiceApiOutputDto> {
     return this.http.put<ServiceApiOutputDto>(
       `${this.baseUrl}/service-apis/${encodeURIComponent(name)}`,
+      data,
+    );
+  }
+
+  // 服务访问清单：导出当前环境、预览差异（只读）、导入（写，要求近期认证）。
+
+  exportServiceAccess(): Observable<ServiceAccessManifestDto> {
+    return this.http.get<ServiceAccessManifestDto>(`${this.baseUrl}/service-access/export`);
+  }
+
+  previewServiceAccess(
+    manifest: ServiceAccessManifestDto,
+  ): Observable<ServiceAccessPreviewOutputDto> {
+    return this.http.post<ServiceAccessPreviewOutputDto>(
+      `${this.baseUrl}/service-access/preview`,
+      manifest,
+    );
+  }
+
+  importServiceAccess(data: ImportServiceAccessInputDto): Observable<ImportServiceAccessOutputDto> {
+    return this.http.post<ImportServiceAccessOutputDto>(
+      `${this.baseUrl}/service-access/import`,
       data,
     );
   }

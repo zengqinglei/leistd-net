@@ -147,7 +147,8 @@ public class OperationActionDefinitionProvider : IOperationActionDefinitionProvi
                      OperationRecordActions.ServiceClientUpdated,
                      OperationRecordActions.ServiceClientDeleted,
                      OperationRecordActions.ServiceApiCreated,
-                     OperationRecordActions.ServiceApiUpdated
+                     OperationRecordActions.ServiceApiUpdated,
+                     OperationRecordActions.ServiceAccessImported
                  })
         {
             context.Add(

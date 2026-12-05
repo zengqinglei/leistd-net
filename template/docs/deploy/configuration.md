@@ -181,7 +181,7 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
 <!--#if (OpenIddictServer)-->
 - 浏览器整页进入授权端点，发现文档、JWKS、令牌与 UserInfo 由 Resource 后端访问，不要求为这些服务端协议通信开放浏览器 CORS。本机 Angular 开发代理将 `/api/**` 转到 API。
   生产 API 的 `Cors:AllowedOrigins` 默认为空；仅供显式需要的其他 API 集成使用，不负责浏览器认证导航。
-- 下游资源服务与各类客户端的登记见 [服务间调用](../standards/service-invocation.md#identity-与资源服务对接)。服务 API 以库为准，在「开放应用 → 服务 API」维护；`OAuth:ApiResources` 只在启动时登记库里还没有的项，并给旧版本镜像出的 scope 行补齐所属客户端（`OwnerClientId`，缺省取 `Name`）等属性；删掉配置项不删除 API。配置项的受众已属于另一个服务 API 时启动失败并报出键名。
+- 下游资源服务与各类客户端的登记见 [服务间调用](../standards/service-invocation.md#identity-与资源服务对接)。服务 API、机器客户端与授权以库为准，逐项在开放应用页维护，成批登记用下面的[服务访问清单](#服务访问清单)。
 - 发现文档的 `scopes_supported` 只公布标准 scope 与 `OAuth:Resource`；界面登记的服务 API 不公布，能否申请以登记与客户端授权为准。
 - 各类撤销在下游资源服务上生效的时间不同。资源服务只验签，不回本服务查状态；Access Token 有效期由 `OAuth:AccessTokenLifetime` 决定（默认 10 分钟）。
   调短它让下面的窗口收敛更快，代价是依赖方续期更频繁；它必须是整秒且长于 1 分钟——资源服务的浏览器会话在令牌剩余 1 分钟时续期，
@@ -243,6 +243,44 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
 <!--#endif-->
 - 模板不内置限流。匿名认证端点（`captcha`、`passkey-login/options`、`session-login` 等）由网关按来源 IP 限流；应用内的失败计数按账号聚合，轮换账号的撞库不会触发它。
 
+<!--#if (OpenIddictServer)-->
+
+## 服务访问清单
+
+一份 JSON 声明服务 API 与内部服务客户端（不含内置 API、外部合作方与密钥），用于冷启动、在环境之间复制和评审「谁能调谁」。字段与界面同名，导出按名称排序：
+
+```json
+{
+  "version": 1,
+  "serviceApis": [
+    { "name": "orders.read", "audience": "orders-api", "displayName": "Orders", "ownerClientId": "orders-service",
+      "exchangeTarget": true, "external": false, "disabled": false }
+  ],
+  "serviceClients": [
+    { "clientId": "orders-service", "displayName": "Orders", "scopes": ["orders.read"],
+      "clientCredentials": true, "tokenExchange": true, "exchangeTargets": ["orders.read"] }
+  ]
+}
+```
+
+- 应用是声明的目标状态：缺的新建、不一致的对齐（API 按 `name`、客户端按 `clientId` 定位），当前环境多出来的项只列出、不删除。整份按「当前目录 + 清单」校验，任一项不过整份拒绝，错误码与界面编辑一致；受众登记后不可修改。已停用、不可作交换目标的 API 也能如实授予。
+- 新建的客户端当场生成密钥，只输出一次；已存在的客户端保持原密钥。`secret` 字段只在执行方的宿主是开发环境时接受（只用于新建），其他环境整份拒绝。
+- 界面：「开放应用 → 机器客户端」的导出与导入（选文件 → 预览新建、对齐、多出三类 → 确认）。导入要求近期验证，记操作记录 `service-access.imported`（不含密钥）。
+- DbMigrator：`--service-access <文件>` 只读预演（库还没迁移时按空目录加内置 API 计算）；加 `--apply` 依次执行 schema 迁移、对齐内置 API、在一个事务里应用清单（清单提到的旧镜像行在这个事务里接管，被拒绝时原样保留），新密钥打印到标准输出。控制库连接与 API 相同，不要设置 `ConnectionStrings:MigrationTarget`。
+- 内置 API 是 `OAuth:Resource`：DbMigrator 读自己的配置，默认值与 API 的 `appsettings.json` 相同。改过 API 的这个值时，执行清单的 Migrator 必须传同一个值（如 `-e OAuth__Resource=<值>`），否则预演与对齐按默认值计算，引用内置 API 的清单会被拒绝。
+
+主 Compose 用 `db-migrator` 镜像执行（`run` 的参数替换默认的 `--apply`）：
+
+```bash
+docker compose run --rm -v ./service-access.json:/manifest.json:ro db-migrator --service-access /manifest.json
+docker compose run --rm -v ./service-access.json:/manifest.json:ro db-migrator --service-access /manifest.json --apply
+# 改过 API 的 OAuth:Resource 时，两条命令都加：-e OAuth__Resource=<与 API 相同的值>
+```
+
+主 Compose 默认是 Production：把打印的密钥交给调用方（`Leistd__ServiceAuth__ClientSecret`）。本机联调想用清单里的固定 `secret` 时，给这条命令加 `-e DOTNET_ENVIRONMENT=Development`。全新部署可在 `up` 之前执行（`--apply` 自己先迁移），已有部署随时执行，改动立即生效。
+
+**从 `OAuth:ApiResources` 升级（破坏性变更）**：该配置项与启动时的初始登记已删除，删掉 compose、环境变量里的 `OAuth__ApiResources__*`。旧配置项与清单的映射是 `name = Scope ?? Name`、`audience = Name`、`ownerClientId = OwnerClientId ?? Name`。旧版本镜像出的 scope 行在新版 API 启动时按没配 `OwnerClientId` 的情况补齐：所属客户端取该行保存的受众（原 `Name`，不是行名）、可作交换目标，原有授权与交换照旧。显式配置过 `OwnerClientId` 的部署，在新版 API 首次启动前按上述映射写一份清单，用上面的命令先预演（旧行显示为「对齐」）再 `--apply`。
+<!--#endif-->
 <!--#if (IncludeDistributedEvents)-->
 
 ## 分布式事件

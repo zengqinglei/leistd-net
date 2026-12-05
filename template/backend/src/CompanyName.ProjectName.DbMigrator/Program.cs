@@ -22,6 +22,9 @@ Guid? restoreTenant = null;
 Guid? resetTwoFactorUser = null;
 Guid? resetTwoFactorTenant = null;
 #endif
+#if (OpenIddictServer)
+string? serviceAccessManifest = null;
+#endif
 for (var index = 0; index < args.Length; index++)
 {
     var argument = args[index];
@@ -96,6 +99,17 @@ for (var index = 0; index < args.Length; index++)
             }
             break;
 #endif
+#if (OpenIddictServer)
+        case "--service-access":
+            if (index + 1 >= args.Length || string.IsNullOrWhiteSpace(args[index + 1]) || args[index + 1].StartsWith("--", StringComparison.Ordinal))
+            {
+                Console.Error.WriteLine("--service-access requires a manifest file path.");
+                return 2;
+            }
+            if (serviceAccessManifest is not null) { Console.Error.WriteLine("Duplicate --service-access."); return 2; }
+            serviceAccessManifest = args[++index];
+            break;
+#endif
         case "--help" or "-h":
             WriteUsage();
             return 0;
@@ -134,6 +148,17 @@ if (resetTwoFactorUser.HasValue && restoreTenant.HasValue)
     return 2;
 }
 #endif
+#if (OpenIddictServer)
+#if (IncludeMultiTenancy)
+if (serviceAccessManifest is not null && (resetTwoFactorUser.HasValue || restoreTenant.HasValue))
+#else
+if (serviceAccessManifest is not null && resetTwoFactorUser.HasValue)
+#endif
+{
+    Console.Error.WriteLine("--service-access is a separate command; run it on its own.");
+    return 2;
+}
+#endif
 // 刻意不把 args 交给宿主：命令行配置提供程序会把 `--apply`（无值开关）当配置键解析。
 // 本作业的配置来自环境变量与 appsettings——K8s Job 的标准做法，不需要命令行覆盖。
 var builder = Host.CreateApplicationBuilder();
@@ -151,6 +176,14 @@ if (adminSubject.HasValue)
 {
     builder.ConfigureContainer(containerFactory);
     builder.Services.AddResourceAdminBootstrapServices(builder.Configuration);
+}
+else
+#endif
+#if (OpenIddictServer)
+if (serviceAccessManifest is not null)
+{
+    builder.ConfigureContainer(containerFactory);
+    builder.Services.AddServiceAccessManifestServices(builder.Configuration, builder.Environment);
 }
 else
 #endif
@@ -191,6 +224,16 @@ try
         Console.WriteLine(result);
         await host.StopAsync();
         return 0;
+    }
+#endif
+#if (OpenIddictServer)
+    if (serviceAccessManifest is { } manifestPath)
+    {
+        // 预演只读；--apply 先迁移 schema、对齐内置 API，再在一个事务里应用清单
+        var (exitCode, output) = await scope.ServiceProvider.GetRequiredService<ServiceAccessManifestRunner>()
+            .RunAsync(manifestPath, apply, host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping);
+        (exitCode == 0 ? Console.Out : Console.Error).WriteLine(output);
+        return exitCode;
     }
 #endif
 #if (LocalIdentity)
@@ -291,6 +334,11 @@ static void WriteUsage()
     Console.WriteLine("  --reset-two-factor <user-id>  Preview turning off a user's two-factor authentication");
 #endif
     Console.WriteLine("                 (secret, recovery codes and sessions) when no one can reset it online; add --apply to persist.");
+#endif
+#if (OpenIddictServer)
+    Console.WriteLine("  --service-access <file>  Preview registering the service APIs, internal service clients and grants");
+    Console.WriteLine("                 declared in the manifest; add --apply to migrate the schema and apply it in one transaction.");
+    Console.WriteLine("                 New client secrets are printed once.");
 #endif
 #if (LocalIdentity && IncludeMultiTenancy)
     Console.WriteLine("  --restore-tenant-admin <tenant-id>  Preview restoring the tenant's original administrator account,");

@@ -38,23 +38,21 @@ public sealed class TenantOidcFlowTests(ProjectWebApplicationFactory factory)
     // 调用本服务 API 的令牌必须申请它的 scope：受众由授予的 scope 推出，API 只接受受众是自己的令牌
     private static readonly string ApiScope = new OAuthResourceOptions().Resource;
 
-    // 夹具的整个类共用一个库：服务 API 以库为准、启动时不删也不改已登记的行，
-    // 需要不同受众或归属的派生宿主各用自己的 API 名与受众
+    // 夹具的整个类共用一个库：用到的服务 API 与客户端各用自己的名称与受众
     private const string DownstreamApi = "downstream-api";
 
     /// <summary>
-    /// 为下游 API 签发令牌：配置里登记的下游 API 可以授予给客户端，申请它得到的令牌受众就是它，
+    /// 为下游 API 签发令牌：登记的下游 API 可以授予给客户端，申请它得到的令牌受众就是它，
     /// 而本服务自己的 API 不接受这样的令牌。
     /// </summary>
     /// <remarks>受众写死成本服务时，下游拿不到属于自己的令牌；不校验受众时，签给下游的令牌又能调用本服务。</remarks>
     [Fact]
     public async Task A_downstream_api_scope_yields_a_token_for_that_api_only()
     {
-        using var host = Factory.WithWebHostBuilder(builder =>
-            builder.UseSetting($"{OAuthResourceOptions.SectionName}:ApiResources:0:Name", DownstreamApi));
-
+        var host = Factory;
         using var hostAdmin = await ProjectWebApplicationFactory.LoginAsync(
             host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
+        await EnsureServiceApiAsync(hostAdmin.Client, DownstreamApi);
         var scopes = await hostAdmin.Client.GetFromJsonAsync<OpenApplicationScopeOutputDto[]>("/api/v1/open-applications/scopes");
         Assert.Contains(scopes!, scope => scope.Name == DownstreamApi && scope.Audience == DownstreamApi);
         Assert.Contains(scopes!, scope => scope.Name == ApiScope && scope.Audience == ApiScope);
@@ -71,71 +69,16 @@ public sealed class TenantOidcFlowTests(ProjectWebApplicationFactory factory)
         Assert.Equal(HttpStatusCode.OK, (await api.GetAsync("/connect/userinfo")).StatusCode);
     }
 
-    // 配置只做初始登记：从 OAuth:ApiResources 移除的下游 API 重启后仍在，界面上改过的归属也不被配置改回
-    [Fact]
-    public async Task A_removed_api_resource_stays_registered()
-    {
-        const string removedApi = "removed-probe-api";
-        using (var configured = Factory.WithWebHostBuilder(builder =>
-                   builder.UseSetting($"{OAuthResourceOptions.SectionName}:ApiResources:0:Name", removedApi)))
-        {
-            Assert.True(await ScopeExistsAsync(configured, removedApi));
-        }
-
-        using var removed = Factory.WithWebHostBuilder(builder =>
-            builder.UseSetting($"{OAuthResourceOptions.SectionName}:ApiResources:0:Name", "other-api"));
-
-        Assert.True(await ScopeExistsAsync(removed, removedApi));
-        Assert.True(await ScopeExistsAsync(removed, "other-api"));
-    }
-
-    private static async Task<bool> ScopeExistsAsync(WebApplicationFactory<Program> host, string name)
-    {
-        await using var scope = host.Services.CreateAsyncScope();
-        var scopes = scope.ServiceProvider.GetRequiredService<IOpenIddictScopeManager>();
-        return await scopes.FindByNameAsync(name) is not null;
-    }
-
-    // 下游 API 的标识会登记为同名 scope：为空、重复或撞上内置 scope 时启动失败，报出键名
-    [Theory]
-    [InlineData("openid", null)]
-    [InlineData(DownstreamApi, DownstreamApi)]
-    [InlineData(" ", null)]
-    public void Conflicting_api_resources_fail_startup(string first, string? second)
-    {
-        using var host = Factory.WithWebHostBuilder(builder =>
-        {
-            builder.UseSetting($"{OAuthResourceOptions.SectionName}:ApiResources:0:Name", first);
-            if (second is not null)
-            {
-                builder.UseSetting($"{OAuthResourceOptions.SectionName}:ApiResources:1:Name", second);
-            }
-        });
-
-        var exception = Assert.ThrowsAny<Exception>(() => host.Services);
-
-        Assert.Contains("OAuth:ApiResources", exception.ToString());
-    }
-
     [Theory]
     [InlineData("owner-probe-api", "owner-probe-api", "owner")]
     [InlineData("https://api.example.test/orders", "orders-worker", "worker")]
     public async Task Only_the_resource_owner_can_exchange_a_token_from_another_presenter(string resource, string owner, string suffix)
     {
-        using var host = Factory.WithWebHostBuilder(builder =>
-        {
-            builder.UseSetting("OAuth:ApiResources:0:Name", resource);
-            builder.UseSetting("OAuth:ApiResources:0:Scope", $"orders-{suffix}.read");
-            builder.UseSetting("OAuth:ApiResources:0:OwnerClientId", owner);
-            builder.UseSetting("OAuth:ApiResources:1:Name", $"https://api.example.test/inventory-{suffix}");
-            builder.UseSetting("OAuth:ApiResources:1:Scope", $"inventory-{suffix}.read");
-            builder.UseSetting("OAuth:ApiResources:1:OwnerClientId", owner);
-            builder.UseSetting("OAuth:ApiResources:2:Name", "https://api.example.test/billing");
-            builder.UseSetting("OAuth:ApiResources:2:Scope", "billing.read");
-        });
+        var host = Factory;
         using var admin = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var authorized = await RegisterExchangeAsync(admin.Client, owner,
+            [($"orders-{suffix}.read", resource), ($"inventory-{suffix}.read", $"https://api.example.test/inventory-{suffix}")]);
         var presenter = await CreateClientAsync(admin.Client, $"orders-{suffix}.read", $"inventory-{suffix}.read");
-        var authorized = await CreateExchangeClientAsync(admin.Client, owner);
         var unauthorized = await CreateExchangeClientAsync(admin.Client, "another-client-" + Guid.NewGuid().ToString("N"));
         foreach (var sourceScope in new[] { $"orders-{suffix}.read", $"inventory-{suffix}.read" })
         {
@@ -174,14 +117,10 @@ public sealed class TenantOidcFlowTests(ProjectWebApplicationFactory factory)
         {
             builder.ConfigureTestServices(services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock)));
             builder.UseSetting("OAuth:AccessTokenLifetime", "00:01:30");
-            builder.UseSetting("OAuth:ApiResources:0:Name", resource);
-            builder.UseSetting("OAuth:ApiResources:0:Scope", $"lifetime-probe-{milliseconds}.read");
-            builder.UseSetting("OAuth:ApiResources:1:Name", "https://api.example.test/billing");
-            builder.UseSetting("OAuth:ApiResources:1:Scope", "billing.read");
         });
         using var admin = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var exchanger = await RegisterExchangeAsync(admin.Client, resource, [($"lifetime-probe-{milliseconds}.read", resource)]);
         var presenter = await CreateClientAsync(admin.Client, $"lifetime-probe-{milliseconds}.read");
-        var exchanger = await CreateExchangeClientAsync(admin.Client, resource);
         var source = await AuthorizeAndExchangeAsync(host, admin, presenter.ClientId, presenter.ClientSecret, $"lifetime-probe-{milliseconds}.read");
         Assert.Equal(90, Lifetime(source.AccessToken));
 
@@ -200,7 +139,7 @@ public sealed class TenantOidcFlowTests(ProjectWebApplicationFactory factory)
         Assert.Equal(ReadClaim(source.AccessToken, "exp"), ReadClaim(token!.AccessToken, "exp"));
     }
 
-    // 源资源随所属客户端各不相同：所属客户端只在初始登记时写入
+    // 源资源随所属客户端各不相同：整个类共用一个库
     private static string ExchangeSource(string owner) => $"{owner}-source";
     private static string ExchangeSourceScope(string owner) => $"{owner}.read";
     private const string ExchangeTarget = "https://api.example.test/billing";
@@ -212,12 +151,12 @@ public sealed class TenantOidcFlowTests(ProjectWebApplicationFactory factory)
     public async Task Token_exchange_issues_a_single_hop_token_for_the_target_only()
     {
         var owner = NewExchangeOwner();
-        using var host = ExchangeHost(owner);
+        using var host = ExchangeHost();
         using var hostAdmin = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
         var tenantName = $"xchg{Guid.CreateVersion7():N}"[..16];
         var tenantId = await CreateTenantAsync(hostAdmin.Client, tenantName);
+        var exchanger = await RegisterExchangeAsync(hostAdmin.Client, owner, [(ExchangeSourceScope(owner), ExchangeSource(owner))]);
         var presenter = await CreateClientAsync(hostAdmin.Client, ExchangeSourceScope(owner));
-        var exchanger = await CreateExchangeClientAsync(hostAdmin.Client, owner);
         using var tenantSession = await LoginTenantAdminAsync(host, tenantId);
         var source = await AuthorizeAndExchangeAsync(host, tenantSession, presenter.ClientId, presenter.ClientSecret, ExchangeSourceScope(owner));
 
@@ -267,12 +206,13 @@ public sealed class TenantOidcFlowTests(ProjectWebApplicationFactory factory)
     public async Task Token_exchange_rejects_requests_outside_the_single_hop_rules()
     {
         var owner = NewExchangeOwner();
-        using var host = ExchangeHost(owner);
+        using var host = ExchangeHost();
         using var hostAdmin = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
         var tenantId = await CreateTenantAsync(hostAdmin.Client, $"xchg{Guid.CreateVersion7():N}"[..16]);
-        var presenter = await CreateClientAsync(hostAdmin.Client, ExchangeSourceScope(owner), ExchangeTargetScope);
         // 调用方也有源资源的 scope 权限：scope 与 audience 对不上时，只能由交换端点自己的规则拒绝
-        var exchanger = await CreateExchangeClientAsync(hostAdmin.Client, owner, ExchangeSourceScope(owner));
+        var exchanger = await RegisterExchangeAsync(hostAdmin.Client, owner, [(ExchangeSourceScope(owner), ExchangeSource(owner))],
+            ExchangeSourceScope(owner));
+        var presenter = await CreateClientAsync(hostAdmin.Client, ExchangeSourceScope(owner), ExchangeTargetScope);
         var withoutExchange = await CreateClientAsync(hostAdmin.Client, ExchangeTargetScope);
         var source = (await AuthorizeAndExchangeAsync(host, hostAdmin, presenter.ClientId, presenter.ClientSecret, ExchangeSourceScope(owner))).AccessToken;
         var targetAudience = (await AuthorizeAndExchangeAsync(host, hostAdmin, presenter.ClientId, presenter.ClientSecret, ExchangeTargetScope)).AccessToken;
@@ -290,9 +230,9 @@ public sealed class TenantOidcFlowTests(ProjectWebApplicationFactory factory)
         // 调用方与目标的配置问题（原生验证或控制器的目标约束）都答其他码
         var cases = new (string Name, string Subject, (string Id, string Secret) Caller, Action<Dictionary<string, string>>? Change, string Error)[]
         {
-            // 未登记或未授予的受众由客户端 aud: 权限检查拒绝（OpenIddict 原生的 invalid_request）
-            ("unknown-audience", source, exchanger, form => form["audience"] = "unknown-api", OpenIddictConstants.Errors.InvalidRequest),
-            ("source-resource-as-target", source, exchanger, form => { form["audience"] = ExchangeSource(owner); form["scope"] = ExchangeSourceScope(owner); }, OpenIddictConstants.Errors.InvalidRequest),
+            // 未登记、或已登记但未授予的受众：令牌端点按客户端 aud: 权限拒绝，答 invalid_target（RFC 8693 §2.2.2）
+            ("unknown-audience", source, exchanger, form => form["audience"] = "unknown-api", OpenIddictConstants.Errors.InvalidTarget),
+            ("source-resource-as-target", source, exchanger, form => { form["audience"] = ExchangeSource(owner); form["scope"] = ExchangeSourceScope(owner); }, OpenIddictConstants.Errors.InvalidTarget),
             ("scope-of-another-resource", source, exchanger, form => form["scope"] = ExchangeSourceScope(owner), OpenIddictConstants.Errors.InvalidTarget),
             ("refresh-token-requested", source, exchanger, form => form["requested_token_type"] = "urn:ietf:params:oauth:token-type:refresh_token", OpenIddictConstants.Errors.InvalidRequest),
             ("id-token-requested", source, exchanger, form => form["requested_token_type"] = "urn:ietf:params:oauth:token-type:id_token", OpenIddictConstants.Errors.InvalidRequest),
@@ -331,13 +271,8 @@ public sealed class TenantOidcFlowTests(ProjectWebApplicationFactory factory)
     private static string NewExchangeOwner() => "orders-api-" + Guid.CreateVersion7().ToString("N")[..12];
 
     // 主体与租户换成别的 claim 名：交换令牌必须按配置写回，不能退回默认名
-    private WebApplicationFactory<Program> ExchangeHost(string owner) => Factory.WithWebHostBuilder(builder =>
+    private WebApplicationFactory<Program> ExchangeHost() => Factory.WithWebHostBuilder(builder =>
     {
-        builder.UseSetting("OAuth:ApiResources:0:Name", ExchangeSource(owner));
-        builder.UseSetting("OAuth:ApiResources:0:Scope", ExchangeSourceScope(owner));
-        builder.UseSetting("OAuth:ApiResources:0:OwnerClientId", owner);
-        builder.UseSetting("OAuth:ApiResources:1:Name", ExchangeTarget);
-        builder.UseSetting("OAuth:ApiResources:1:Scope", ExchangeTargetScope);
         builder.ConfigureTestServices(services => services.Configure<ClaimTypeOptions>(options =>
         {
             options.UserIds = ["user_id"];
@@ -389,26 +324,43 @@ public sealed class TenantOidcFlowTests(ProjectWebApplicationFactory factory)
         return json.RootElement.Clone();
     }
 
+    // 目标 API 的所属客户端；整个类共用，各次导入声明的值相同
+    private const string TargetOwner = "billing-service";
+
+    /// <summary>经导入清单登记交换：源 API 的所属客户端就是调用方，调用方获准交换到目标 API；返回调用方的一次性密钥。</summary>
+    private static async Task<(string Id, string Secret)> RegisterExchangeAsync(
+        HttpClient admin, string caller, (string Scope, string Audience)[] sources, params string[] extraScopes)
+    {
+        var secrets = await ImportServiceAccessAsync(admin, new ServiceAccessManifestDto
+        {
+            ServiceApis =
+            [
+                .. sources.Select(source => new ServiceAccessManifestApiDto
+                {
+                    Name = source.Scope, Audience = source.Audience, OwnerClientId = caller, ExchangeTarget = true
+                }),
+                new ServiceAccessManifestApiDto
+                {
+                    Name = ExchangeTargetScope, Audience = ExchangeTarget, OwnerClientId = TargetOwner, ExchangeTarget = true
+                }
+            ],
+            ServiceClients =
+            [
+                new ServiceAccessManifestClientDto
+                {
+                    ClientId = caller, Scopes = [ExchangeTargetScope, .. extraScopes], TokenExchange = true, ExchangeTargets = [ExchangeTargetScope]
+                },
+                new ServiceAccessManifestClientDto { ClientId = TargetOwner }
+            ]
+        });
+        return (caller, secrets[caller]);
+    }
+
     private static async Task<(string Id, string Secret)> CreateExchangeClientAsync(HttpClient admin, string id, params string[] extraScopes)
     {
         var client = await CreateServiceClientAsync(admin, id, [ExchangeTargetScope, .. extraScopes], clientCredentials: false,
             exchangeTargets: [ExchangeTargetScope]);
         return (id, client.ClientSecret!);
-    }
-
-    [Fact]
-    public void One_resource_cannot_have_two_owners_even_with_different_scope_names()
-    {
-        using var host = Factory.WithWebHostBuilder(builder =>
-        {
-            builder.UseSetting("OAuth:ApiResources:0:Name", "https://api.example.test/owned");
-            builder.UseSetting("OAuth:ApiResources:0:Scope", "first.read");
-            builder.UseSetting("OAuth:ApiResources:0:OwnerClientId", "first-client");
-            builder.UseSetting("OAuth:ApiResources:1:Name", "https://api.example.test/owned");
-            builder.UseSetting("OAuth:ApiResources:1:Scope", "second.read");
-            builder.UseSetting("OAuth:ApiResources:1:OwnerClientId", "second-client");
-        });
-        Assert.Contains("OAuth:ApiResources", Assert.ThrowsAny<Exception>(() => host.Services).ToString());
     }
 
     private static long Lifetime(string accessToken) => ReadClaim(accessToken, "exp") - ReadClaim(accessToken, "iat");

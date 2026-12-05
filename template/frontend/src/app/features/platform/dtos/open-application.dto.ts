@@ -139,3 +139,68 @@ export interface CreateServiceApiInputDto {
   exchangeTarget: boolean;
   external: boolean;
 }
+
+/** 服务访问清单里的服务 API：按 `name` 定位，字段与 {@link ServiceApiOutputDto} 同名。 */
+export interface ServiceAccessManifestApiDto {
+  name: string;
+  audience: string;
+  displayName: string | null;
+  ownerClientId: string;
+  exchangeTarget: boolean;
+  external: boolean;
+  disabled: boolean;
+}
+
+/** 服务访问清单里的内部服务客户端：按 `clientId` 定位；`secret` 只在开发环境接受，导出从不带。 */
+export interface ServiceAccessManifestClientDto {
+  clientId: string;
+  displayName: string | null;
+  scopes: string[];
+  clientCredentials: boolean;
+  tokenExchange: boolean;
+  exchangeTargets: string[];
+  secret?: string;
+}
+
+/** 服务访问清单：声明服务 API 与内部服务客户端，不含内置 API 与外部合作方。 */
+export interface ServiceAccessManifestDto {
+  version: number;
+  serviceApis: ServiceAccessManifestApiDto[];
+  serviceClients: ServiceAccessManifestClientDto[];
+}
+
+/** 对齐项的一个字段：值是展示用字符串（布尔为 `true`/`false`，列表以 `, ` 连接，缺显示名为 null）。 */
+export interface ServiceAccessChangeOutputDto {
+  field: string;
+  current: string | null;
+  desired: string | null;
+}
+
+export interface ServiceAccessItemOutputDto {
+  kind: 'serviceApi' | 'serviceClient';
+  name: string;
+  /** 只有对齐项非空。 */
+  changes: ServiceAccessChangeOutputDto[];
+}
+
+/** 清单与当前环境的差异：将新建、将对齐、当前环境多出（保留不删）。 */
+export interface ServiceAccessPreviewOutputDto {
+  created: ServiceAccessItemOutputDto[];
+  aligned: ServiceAccessItemOutputDto[];
+  extra: ServiceAccessItemOutputDto[];
+}
+
+export interface ImportServiceAccessInputDto {
+  manifest: ServiceAccessManifestDto;
+}
+
+/** 新建客户端的一次性密钥，只在这次响应里出现。 */
+export interface ServiceAccessSecretOutputDto {
+  clientId: string;
+  clientSecret: string;
+}
+
+export interface ImportServiceAccessOutputDto {
+  preview: ServiceAccessPreviewOutputDto;
+  secrets: ServiceAccessSecretOutputDto[];
+}

@@ -27,8 +27,8 @@ public sealed record ServiceApi(
 
 /// <summary>服务 API 目录：签发、交换归属与管理界面都从 scope 表读，不缓存（行数很少）。</summary>
 /// <remarks>
-/// 一行 scope 有没有 <see cref="OwnerClientIdProperty"/> 等属性键，区分它是已登记的服务 API 还是旧版本按配置镜像出的行；
-/// 旧行在启动时由 <c>SystemInitializer</c> 补齐。标准 scope 没有这些键，不算服务 API。
+/// 一行 scope 有没有 <see cref="OwnerClientIdProperty"/> 等属性键，区分它是已登记的服务 API 还是旧版本按配置镜像出的行
+/// （<see cref="ReadLegacy"/>）；旧行由 <see cref="BuiltInScopeAligner"/> 补齐。标准 scope 没有这些键，不算服务 API。
 /// </remarks>
 public sealed class ServiceApiCatalog(IOpenIddictScopeManager scopeManager, IOptions<OAuthResourceOptions> oauthOptions)
 {
@@ -104,6 +104,19 @@ public sealed class ServiceApiCatalog(IOpenIddictScopeManager scopeManager, IOpt
             IsTrue(descriptor, ExternalProperty),
             IsTrue(descriptor, DisabledProperty),
             name == builtInResource);
+    }
+
+    /// <summary>旧版本按 <c>OAuth:ApiResources</c> 镜像出的行（非标准 scope、有受众、没有目录属性键），按旧配置的默认值读出；其余为 <c>null</c>。</summary>
+    /// <remarks>
+    /// 旧配置的行名是 <c>Scope ?? Name</c>、受众是 <c>Name</c>，不填 <c>OwnerClientId</c> 时所属客户端取 <c>Name</c>：
+    /// 所以默认所属客户端是这一行保存的受众，不是行名；可作交换目标。API 启动与 DbMigrator 共用这一判定。
+    /// </remarks>
+    public static ServiceApi? ReadLegacy(OpenIddictScopeDescriptor descriptor)
+    {
+        if (descriptor.Name is not { } name || OAuthScopes.StandardNames.Contains(name) ||
+            descriptor.Properties.ContainsKey(OwnerClientIdProperty) || descriptor.Resources.FirstOrDefault() is not { } audience)
+            return null;
+        return new ServiceApi(name, audience, descriptor.DisplayName, audience, ExchangeTarget: true, External: false, Disabled: false, BuiltIn: false);
     }
 
     /// <summary>写入目录属性键，其余属性原样保留。</summary>

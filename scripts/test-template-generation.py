@@ -494,7 +494,7 @@ public sealed class EndpointOptions { public string? Path { get; init; } }
     ]
     shared_options = [
         'public class ServerOptions { public const string SectionName = "OAuth"; public CertificateOptions[] Certificates { get; set; } }',
-        'public class ResourceOptions { public const string SectionName = "OAuth"; public ResourceItemOptions[] ApiResources { get; set; } }',
+        'public class ResourceOptions { public const string SectionName = "OAuth"; public ResourceItemOptions[] Resources { get; set; } }',
         'public class CertificateOptions { public string Path { get; set; } } public class ResourceItemOptions { public string Scope { get; set; } }',
         'public class NamedOptions { public const string SectionPrefix = "Shared"; public string BaseAddress { get; set; } }',
         'public class FixedOptions { public const string SectionName = "Shared"; public int Retries { get; set; } }',
@@ -503,10 +503,10 @@ public sealed class EndpointOptions { public string? Path { get; init; } }
         shared_catalog = options_catalog(sources)
         for name, key, expected in [
             ('server path', 'OAuth__Certificates__0__Path', None),
-            ('resource path', 'OAuth__ApiResources__0__Scope', None),
+            ('resource path', 'OAuth__Resources__0__Scope', None),
             ('unknown certificate property', 'OAuth__Certificates__0__Unknown', 'Unknown is not a property'),
             ('cross-type certificate property', 'OAuth__Certificates__0__Scope', 'Scope is not a property of CertificateOptions'),
-            ('cross-type resource property', 'OAuth__ApiResources__0__Path', 'Path is not a property of ResourceItemOptions'),
+            ('cross-type resource property', 'OAuth__Resources__0__Path', 'Path is not a property of ResourceItemOptions'),
             ('shared named section', 'Shared__Identity__BaseAddress', None),
             ('shared fixed section', 'Shared__Retries', None),
             ('unknown named property', 'Shared__Identity__Unknown', 'Unknown is not an Options property'),

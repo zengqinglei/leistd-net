@@ -53,6 +53,7 @@
     "service-client.secret-reset": "Reset the secret of machine client {{target}}",
     "service-api.created": "Created service API {{target}}",
     "service-api.updated": "Updated service API {{target}}",
+    "service-access.imported": "Imported the service access manifest",
     "permission-grants.replaced": "Changed permissions for {{target}}",
     "tenant.created": "Created tenant {{target}}",
     "tenant.updated": "Updated tenant {{target}}",
@@ -125,7 +126,8 @@
     //#endif
     "open-application.created": "Created an open application",
     "service-client.created": "Created a machine client",
-    "service-api.created": "Created a service API"
+    "service-api.created": "Created a service API",
+    "service-access.imported": "Imported the service access manifest"
   },
   "table": {
     "currentPageReport": "{{total}} in total",

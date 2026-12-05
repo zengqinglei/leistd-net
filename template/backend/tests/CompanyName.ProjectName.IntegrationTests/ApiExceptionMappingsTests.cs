@@ -146,7 +146,7 @@ public sealed class ApiExceptionMappingsTests(ProjectWebApplicationFactory facto
             typeof(ExternalAuthErrorCodes),
 #endif
 #if (OpenIddictServer)
-            typeof(OpenAppErrorCodes), typeof(ServiceClientErrorCodes), typeof(ServiceApiErrorCodes),
+            typeof(OpenAppErrorCodes), typeof(ServiceClientErrorCodes), typeof(ServiceApiErrorCodes), typeof(ServiceAccessErrorCodes),
 #endif
 #if (RemoteTokenAuth)
             typeof(Leistd.Security.Errors.SecurityErrorCodes),

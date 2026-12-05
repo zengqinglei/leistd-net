@@ -50,6 +50,7 @@ const ACTION_SENTENCES: Record<string, (target: string) => string> = {
   'service-client.secret-reset': (t) => `Reset the secret of machine client ${t}`,
   'service-api.created': (t) => `Created service API ${t}`,
   'service-api.updated': (t) => `Updated service API ${t}`,
+  'service-access.imported': () => 'Imported the service access manifest',
   //#endif
   //#if (RemoteTokenAuth)
   'resource.admin-granted': (t) => `Added ${t} to the administrator role`,

@@ -52,7 +52,7 @@ public sealed class InternalOrderController : ControllerBase
 
 ## Identity 与资源服务对接
 
-下游资源在 Identity「开放应用 → 服务 API」页签登记为服务 API：名称（scope）、受众、所属客户端，以及可作交换目标、对外开放、停用；改动立即生效，只能停用不能删除。部署配置 OAuth:ApiResources（例如 { "Name": "orders-api", "OwnerClientId": "orders-worker" }，Scope 与 OwnerClientId 不配时取资源名）只做初始登记，库里已有的以界面为准。调用方的 TokenExchange:Scope 不会据此推断，仍须显式填写（见下方配置说明）。同一受众仅一个服务 API，客户端可拥有多个。Resource 的 Authentication:Audience 使用资源 Name，Authentication:Issuer 与 Identity 的 OAuth:Issuer 精确一致，含路径与尾斜杠。
+下游资源在 Identity 登记为服务 API：名称（scope）、受众、所属客户端，以及可作交换目标、对外开放、停用；改动立即生效，只能停用不能删除。逐项维护用「开放应用 → 服务 API」与「机器客户端」页签；成批登记、冷启动或在环境之间复制用服务访问清单（界面导入导出或 Identity 的 DbMigrator `--service-access`，见 Identity 配置参考的「服务访问清单」）。调用方的 TokenExchange:Scope 不会据此推断，仍须显式填写（见下方配置说明）。未授予或未登记的交换受众答 `invalid_target`。同一受众仅一个服务 API，客户端可拥有多个。Resource 的 Authentication:Audience 使用资源 Name，Authentication:Issuer 与 Identity 的 OAuth:Issuer 精确一致，含路径与尾斜杠。
 <!--#if (OpenIddictServer)-->
 Identity 自身 API 的标识是 OAuth:Resource，同名登记为只读的内置服务 API，本服务只接受受众是它的令牌。访问令牌的受众由授予的 scope 推出：标准 scope 与内置 API 固定在 `backend/src/CompanyName.ProjectName.Application/Auth/OAuth/OAuthScopes.cs`，其余服务 API 存在 OpenIddict scope 表，签发、交换归属与开放应用校验都经 `ServiceApiCatalog` 读库。
 <!--#endif-->

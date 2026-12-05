@@ -624,6 +624,45 @@ public sealed class FixtureTokenController(IConfiguration config, IOptions<Claim
 }
 '@
 
+# 下游服务 API、交换客户端与授权由服务访问清单登记（取代 OAuth:ApiResources）。命令走控制库路径：
+# 用 idp 的基础环境，不带上面循环里只迁业务 schema 的 ConnectionStrings__MigrationTarget。
+function Initialize-ServiceAccess {
+    $targets = @("billing-api", "e2e-idp-api"); if ($Workspace) { $targets += "orders-api" }
+    $manifest = Join-Path $runRoot "service-access.json"
+    Write-JsonFile $manifest @{
+        version = 1
+        serviceApis = @(
+            @{ name = "orders-api"; audience = "orders-api"; ownerClientId = "orders-api"; exchangeTarget = $true },
+            @{ name = "billing-api"; audience = "billing-api"; ownerClientId = "billing-api"; exchangeTarget = $true })
+        serviceClients = @(
+            @{ clientId = "orders-api"; scopes = @("orders-api", "billing-api", "e2e-idp-api"); clientCredentials = $true
+                tokenExchange = $true; exchangeTargets = $targets },
+            # billing-api 的所属客户端：只承担交换归属，不授予任何 API
+            @{ clientId = "billing-api"; scopes = @(); clientCredentials = $false; tokenExchange = $false; exchangeTargets = @() })
+    }
+    $environment = $services.idp.Environment
+    $preview = Invoke-Tool "dotnet" @($services.idp.Migrator, "--service-access", $manifest) "service-access-preview" -Variables $environment
+    if ($preview.Output -notmatch "create serviceClient orders-api") { throw "服务访问清单预演没有列出待建的交换客户端，见 $runRoot/service-access-preview.log。" }
+    $applied = Invoke-Tool "dotnet" @($services.idp.Migrator, "--service-access", $manifest, "--apply") "service-access-apply" -Variables $environment
+    $secret = [regex]::Match($applied.Output, "(?m)^\s*secret for orders-api: (\S+)").Groups[1].Value
+    if (-not $secret) { throw "服务访问清单没有输出交换客户端的一次性密钥，见 $runRoot/service-access-apply.log。" }
+    return $secret
+}
+
+# 依赖服务启动前，确认目录与授权已经就位：清单再预演无变化，接口读到的归属与交换目标符合预期
+function Assert-ServiceAccess {
+    $again = Invoke-Tool "dotnet" @($services.idp.Migrator, "--service-access", (Join-Path $runRoot "service-access.json")) "service-access-recheck" -Variables $services.idp.Environment
+    if ($again.Output -notmatch "No change") { throw "服务访问清单应用后仍有差异，见 $runRoot/service-access-recheck.log。" }
+    $apis = (Assert-Http "service-apis" 200 ($urls.idp + "/api/v1/open-applications/service-apis") -Session $admin).Data
+    foreach ($name in @("orders-api", "billing-api")) {
+        Assert-Value "service-api-owner-$name" $name (@($apis) | Where-Object { $_.name -eq $name }).ownerClientId
+    }
+    $clients = (Assert-Http "service-clients" 200 ($urls.idp + "/api/v1/open-applications/service-clients") -Session $admin).Data
+    $exchanger = @($clients) | Where-Object { $_.clientId -eq "orders-api" }
+    Assert-Value "service-client-exchange-targets" (@("billing-api", "e2e-idp-api") + $(if ($Workspace) { @("orders-api") } else { @() }) | Sort-Object) `
+        (@($exchanger.exchangeTargets) | Sort-Object)
+}
+
 function Initialize-Environment {
     Write-Host "Artifacts: $runRoot"
     $script:context = Select-DockerContext
@@ -707,8 +746,6 @@ function Initialize-Environment {
             $environment.OAuth__UseDevelopmentCertificates = "false"
             $environment.OAuth__SigningCertificates__0__Path = Join-Path $runRoot "signing.pfx"
             $environment.OAuth__EncryptionCertificates__0__Path = Join-Path $runRoot "encryption.pfx"
-            $environment.OAuth__ApiResources__0__Name = "orders-api"
-            $environment.OAuth__ApiResources__1__Name = "billing-api"
         }
         if ($role -eq "Resource") {
             $environment.Authentication__Issuer = $issuer
@@ -758,16 +795,18 @@ function Initialize-Environment {
     foreach ($name in @("idp", "solo")) {
         Invoke-Tool "dotnet" @($services[$name].Migrator, "--apply") "migrate-control-$name" -Variables $services[$name].Environment | Out-Null
     }
+    $exchangeSecret = Initialize-ServiceAccess
     Start-Api "idp"
     Start-Api "solo"
     $script:admin = Login
     New-Application "orders-web" @("openid", "profile", "email", "roles", "orders-api") -Public | Out-Null
     New-Application "billing-web" @("openid", "profile", "email", "roles", "billing-api") -Public | Out-Null
     New-Application "idp-web" @("openid", "profile", "email", "roles", "e2e-idp-api") -Public | Out-Null
-    $script:exchangeClient = New-Application "orders-api" @("orders-api", "billing-api", "e2e-idp-api") -Exchange
+    $script:exchangeClient = @{ clientId = "orders-api"; clientSecret = $exchangeSecret }
     $script:identityMachine = New-Application "orders-machine" @("e2e-idp-api")
     $script:plainClient = New-Application "orders-only" @("orders-api")
     $script:noDelegateClient = New-Application "no-delegate" @("orders-api", "billing-api")
+    Assert-ServiceAccess
     foreach ($name in @("orders", "billing")) {
         $environment = $services[$name].Environment
         $browser = New-Application "$name-browser" @("openid", "profile", "email", "roles", "offline_access", "$name-api") -BrowserService $name

@@ -12,7 +12,6 @@ using Leistd.UnitOfWork;
 #if (LocalIdentity)
 #if (OpenIddictServer)
 using CompanyName.ProjectName.Application.Auth.OAuth;
-using CompanyName.ProjectName.Application.Auth.Options;
 #endif
 #endif
 using CompanyName.ProjectName.Domain.Users.Entities;
@@ -30,9 +29,6 @@ using Leistd.Authorization.Grants;
 using Leistd.Lock.Abstractions;
 using Leistd.MultiTenancy.Context;
 using Leistd.MultiTenancy.Tenancy;
-#if (OpenIddictServer)
-using OpenIddict.Abstractions;
-#endif
 
 namespace CompanyName.ProjectName.Application.Initialization;
 
@@ -48,8 +44,7 @@ public class SystemInitializer(
     IPermissionGrantSeeder permissionGrantSeeder,
     ICurrentTenant currentTenant,
 #if (OpenIddictServer)
-    IOpenIddictScopeManager scopeManager,
-    IOptions<OAuthResourceOptions> oauthOptions,
+    BuiltInScopeAligner scopeAligner,
 #endif
 #if (LocalIdentity)
     IOptions<DefaultAdminOptions> adminOptions,
@@ -115,7 +110,8 @@ public class SystemInitializer(
 #endif
 
 #if (OpenIddictServer)
-        await InitializeOpenIddictAsync(cancellationToken);
+        // 服务 API 以库为准（开放应用页或服务访问清单维护）：启动时只对齐固定定义、补齐旧版本镜像出的行
+        await scopeAligner.AlignAsync(cancellationToken);
 #endif
 
 #else
@@ -240,88 +236,4 @@ public class SystemInitializer(
                 count);
         }
     }
-
-#if (OpenIddictServer)
-    // 服务 API 登记在 scope 表里，以库为准（开放应用页维护）。启动时只做三件事：
-    // 固定定义（标准 scope 与内置 API）对齐到代码值；旧版本按配置镜像出的行补齐目录属性；
-    // 配置里库中还没有的项做初始登记。不删任何行：删掉配置项不影响已登记的 API。
-    private async Task InitializeOpenIddictAsync(CancellationToken cancellationToken)
-    {
-        var options = oauthOptions.Value;
-        foreach (var scope in OAuthScopes.Fixed(options))
-        {
-            await EnsureFixedScopeAsync(scope, scope.Name == options.Resource, cancellationToken);
-        }
-
-        for (var index = 0; index < options.ApiResources.Length; index++)
-        {
-            await RegisterApiResourceAsync(options.ApiResources[index], index, cancellationToken);
-        }
-    }
-
-    private async Task EnsureFixedScopeAsync(OAuthScope scope, bool builtInApi, CancellationToken cancellationToken)
-    {
-        var existing = await scopeManager.FindByNameAsync(scope.Name, cancellationToken);
-        var descriptor = new OpenIddictScopeDescriptor();
-        if (existing != null)
-        {
-            await scopeManager.PopulateAsync(descriptor, existing, cancellationToken);
-        }
-
-        var expected = builtInApi
-            ? new ServiceApi(scope.Name, scope.Name, scope.DisplayName, scope.Name, ExchangeTarget: true, External: false, Disabled: false, BuiltIn: true)
-            : null;
-        if (existing != null && descriptor.DisplayName == scope.DisplayName && descriptor.Resources.SetEquals(scope.Resources) &&
-            ServiceApiCatalog.Read(descriptor, scope.Name) == expected)
-        {
-            return;
-        }
-
-        descriptor.Name = scope.Name;
-        descriptor.DisplayName = scope.DisplayName;
-        descriptor.Resources.Clear();
-        descriptor.Resources.UnionWith(scope.Resources);
-        if (builtInApi)
-        {
-            ServiceApiCatalog.Write(descriptor, scope.Name, exchangeTarget: true, external: false, disabled: false);
-        }
-
-        if (existing == null)
-            await scopeManager.CreateAsync(descriptor, cancellationToken);
-        else
-            await scopeManager.UpdateAsync(existing, descriptor, cancellationToken);
-    }
-
-    private async Task RegisterApiResourceAsync(OAuthApiResource api, int index, CancellationToken cancellationToken)
-    {
-        var existing = await scopeManager.FindByNameAsync(api.ScopeName, cancellationToken);
-        if (existing != null)
-        {
-            var current = new OpenIddictScopeDescriptor();
-            await scopeManager.PopulateAsync(current, existing, cancellationToken);
-            // 已有目录属性的行不动：界面上的修改以库为准
-            if (current.Properties.ContainsKey(ServiceApiCatalog.OwnerClientIdProperty))
-                return;
-
-            ServiceApiCatalog.Write(current, api.Owner, exchangeTarget: true, external: false, disabled: false);
-            await scopeManager.UpdateAsync(existing, current, cancellationToken);
-            logger.LogInformation("Upgraded legacy service API scope {Scope}", api.ScopeName);
-            return;
-        }
-
-        // 部署配置与库里的数据冲突属于配置错误：报出配置键，启动失败
-        await foreach (var other in scopeManager.FindByResourceAsync(api.Name, cancellationToken))
-        {
-            throw new InvalidOperationException(
-                $"OAuth:ApiResources:{index}:Name '{api.Name}' is already the audience of service API " +
-                $"'{await scopeManager.GetNameAsync(other, cancellationToken)}'.");
-        }
-
-        var descriptor = new OpenIddictScopeDescriptor { Name = api.ScopeName, DisplayName = api.ScopeName };
-        descriptor.Resources.Add(api.Name);
-        ServiceApiCatalog.Write(descriptor, api.Owner, exchangeTarget: true, external: false, disabled: false);
-        await scopeManager.CreateAsync(descriptor, cancellationToken);
-        logger.LogInformation("Registered service API {Scope} from OAuth:ApiResources", api.ScopeName);
-    }
-#endif
 }

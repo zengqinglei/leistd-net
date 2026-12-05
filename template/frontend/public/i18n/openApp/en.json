@@ -257,8 +257,49 @@
       "updated": "Service API updated"
     }
   },
+  "serviceAccess": {
+    "export": "Export",
+    "import": "Import",
+    "dialog": {
+      "header": "Import service access manifest",
+      "description": "Creates and aligns the service APIs and internal service clients declared in the manifest. Items that exist only in this environment are kept.",
+      "file": "Manifest file",
+      "fileHint": "A JSON file exported from another environment or written by hand.",
+      "fileInvalid": "The file is not valid JSON.",
+      "previewing": "Comparing with this environment...",
+      "noChanges": "This environment already matches the manifest.",
+      "back": "Choose another file",
+      "apply": "Apply"
+    },
+    "section": {
+      "created": "To create ({{count}})",
+      "aligned": "To align ({{count}})",
+      "extra": "Extra in this environment, kept ({{count}})",
+      "none": "None"
+    },
+    "kind": {
+      "serviceApi": "Service API",
+      "serviceClient": "Internal service"
+    },
+    "field": {
+      "displayName": "Display name",
+      "ownerClientId": "Owner client",
+      "exchangeTarget": "Can be an exchange target",
+      "external": "Open to external partners",
+      "disabled": "Disabled",
+      "scopes": "Callable APIs",
+      "clientCredentials": "Direct calls (client_credentials)",
+      "tokenExchange": "Token exchange",
+      "exchangeTargets": "Exchange targets"
+    },
+    "emptyValue": "(empty)",
+    "toast": {
+      "imported": "Service access manifest imported"
+    }
+  },
   "reauth": {
     "serviceClient": "Changing machine clients needs you to confirm it is you.",
-    "serviceApi": "Changing service APIs needs you to confirm it is you."
+    "serviceApi": "Changing service APIs needs you to confirm it is you.",
+    "serviceAccess": "Importing the service access manifest needs you to confirm it is you."
   }
 }

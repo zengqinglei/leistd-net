@@ -179,7 +179,7 @@ dotnet user-secrets set "DefaultAdmin:Password" "<至少 12 个字符的口令>"
 角色、权限和超级管理员属于不同授权维度；业务接口应同时覆盖允许、拒绝和超级管理员旁路场景。
 <!--#if (OpenIddictServer)-->
 
-OpenIddict 的 issuer、证书和 HTTPS 要求通过 `OAuth` 配置，部署要求见 [配置参考](../docs/deploy/configuration.md)，证书轮换见 [令牌证书轮换](../docs/operations/runbooks/token-certificate-rotation.md)。`OAuth:Resource`、`OAuth:ApiResources` 与各类客户端的登记见 [服务间调用](../docs/standards/service-invocation.md#identity-与资源服务对接)。
+OpenIddict 的 issuer、证书和 HTTPS 要求通过 `OAuth` 配置，部署要求见 [配置参考](../docs/deploy/configuration.md)，证书轮换见 [令牌证书轮换](../docs/operations/runbooks/token-certificate-rotation.md)。`OAuth:Resource`、服务访问清单与各类客户端的登记见 [服务间调用](../docs/standards/service-invocation.md#identity-与资源服务对接)。
 <!--#endif-->
 <!--#if (ExternalLogin)-->
 

@@ -138,6 +138,16 @@ public abstract class AuthorizationTestBase(ProjectWebApplicationFactory factory
         return (await created.Content.ReadFromJsonAsync<ServiceApiOutputDto>())!;
     }
 
+    /// <summary>经导入接口应用一份服务访问清单（会话刚登录，不用确认身份）；返回新建客户端的一次性密钥，按 Client ID。</summary>
+    protected static async Task<Dictionary<string, string>> ImportServiceAccessAsync(HttpClient hostAdmin, ServiceAccessManifestDto manifest)
+    {
+        using var imported = await hostAdmin.PostAsJsonAsync("/api/v1/open-applications/service-access/import",
+            new ImportServiceAccessInputDto { Manifest = manifest });
+        Assert.True(imported.IsSuccessStatusCode, $"{(int)imported.StatusCode} {await imported.Content.ReadAsStringAsync()}");
+        var result = await imported.Content.ReadFromJsonAsync<ImportServiceAccessOutputDto>();
+        return result!.Secrets.ToDictionary(secret => secret.ClientId, secret => secret.ClientSecret, StringComparer.Ordinal);
+    }
+
     /// <summary>还没有这个服务 API 时登记它：受众同名，所属客户端新建一个。</summary>
     protected static async Task EnsureServiceApiAsync(HttpClient hostAdmin, string name)
     {
