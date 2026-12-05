@@ -116,9 +116,7 @@ describe('WebhookSubscriptionTable', () => {
     expect(expander.getAttribute('aria-expanded')).toBe('false');
     expander.click();
     await fixture.whenStable();
-    const reason = document
-      .getElementById(button.getAttribute('aria-describedby')!)
-      ?.textContent?.trim();
+    const reason = button.querySelector('.sr-only')?.textContent?.trim();
     expect(reason).toBeTruthy();
     expect(
       host().querySelector('[data-testid="webhook-disabled-reason"]')?.textContent?.trim(),

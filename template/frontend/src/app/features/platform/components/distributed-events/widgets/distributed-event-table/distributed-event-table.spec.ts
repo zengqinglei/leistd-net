@@ -265,9 +265,7 @@ describe('distributed event selection and status badges', () => {
       expect(buttons).toHaveLength(1);
       const button = buttons[0];
       expect(button.closest('tr')?.getAttribute('data-record-id')).toBe('failed');
-      expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toBe(
-        'broker-unreachable',
-      );
+      expect(button.textContent).toContain('broker-unreachable');
       const badge = button.querySelector<HTMLElement>('[hlmBadge]')!;
       expect(getComputedStyle(badge).whiteSpace).toBe('nowrap');
       expect(badge.scrollWidth).toBeLessThanOrEqual(badge.clientWidth);

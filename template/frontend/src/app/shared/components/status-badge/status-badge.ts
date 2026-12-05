@@ -26,7 +26,7 @@ let nextReasonId = 0;
 
 /**
  * 状态徽章，带状态圆点。非正常状态有记录原因时传 `reason`：整枚徽章变成可聚焦按钮，尾部带 i 图标，
- * 悬停或聚焦显示 Tooltip，触屏点按打开 Popover，读屏经 `aria-describedby` 读到同一段文字。
+ * 悬停或聚焦显示 Tooltip（原因并进按钮的可访问名称），触屏点按打开 Popover（经 `aria-describedby` 关联）；读屏都读得到同一段文字。
  */
 @Component({
   selector: 'app-status-badge',

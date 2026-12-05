@@ -154,8 +154,7 @@ describe('WebhookDeliveryTable row actions', () => {
     //#endif
     await render(1440);
     const button = row('failed-1').querySelector('[data-testid="status-badge-reason"]')!;
-    const reason = document.getElementById(button.getAttribute('aria-describedby')!);
-    expect(reason?.textContent?.trim()).toBe('The endpoint returned HTTP 503');
+    expect(button.textContent).toContain('The endpoint returned HTTP 503');
     expect(row('failed-1').querySelector('td .font-mono.tabular-nums')?.textContent?.trim()).toBe(
       '503',
     );
@@ -171,9 +170,7 @@ describe('WebhookDeliveryTable row actions', () => {
     const button = row('failed-1').querySelector<HTMLButtonElement>(
       '[data-testid="status-badge-reason"]',
     )!;
-    expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toBe(
-      'Connection refused',
-    );
+    expect(button.querySelector('.sr-only')?.textContent?.trim()).toBe('Connection refused');
     expect(row('pending-1').querySelector('[data-testid="status-badge-reason"]')).toBeNull();
     const badge = button.querySelector<HTMLElement>('[hlmBadge]')!;
     expect(getComputedStyle(badge).whiteSpace).toBe('nowrap');

@@ -21,7 +21,7 @@ class Host {
   readonly reason = signal<string | null>('Connection refused');
 }
 
-/** 有原因时整枚徽章可聚焦、带 i 图标，悬停或聚焦显示原因并经 aria-describedby 关联；没有原因时是普通徽章。 */
+/** 有原因时整枚徽章可聚焦、带 i 图标，悬停或聚焦显示原因，原因并进可访问名称；没有原因时是普通徽章。 */
 describe('StatusBadge', () => {
   async function render(reason: string | null = 'Connection refused', label = 'Failed') {
     const fixture = TestBed.createComponent(Host);
@@ -52,13 +52,24 @@ describe('StatusBadge', () => {
     expect(badge.querySelector('ng-icon')).toBeNull();
   });
 
-  it('describes the badge with the reason for screen readers', async () => {
-    const { root, button } = await render();
+  // 原因在可访问名称里而不是 aria-describedby：Brain Tooltip 收起时会删掉宿主的 aria-describedby，
+  // 三个时点（悬停前、悬停中、收起后）读屏都要读得到原因
+  it('keeps the reason in the accessible name before, during and after the tooltip', async () => {
+    const { button } = await render();
+    const name = () => button!.textContent?.replace(/\s+/g, ' ').trim();
 
-    expect(button!.textContent?.trim()).toBe('Failed');
     expect(button!.querySelector('ng-icon[name="lucideInfo"]')).not.toBeNull();
-    const description = root.querySelector(`#${button!.getAttribute('aria-describedby')}`);
-    expect(description?.textContent?.trim()).toBe('Connection refused');
+    expect(button!.querySelector('[data-slot="badge"]')?.textContent?.trim()).toBe('Failed');
+    expect(name()).toBe('Failed Connection refused');
+
+    await userEvent.hover(button!);
+    await vi.waitFor(() => expect(tooltip()).not.toBeNull());
+    expect(name()).toBe('Failed Connection refused');
+
+    await userEvent.hover(elsewhere());
+    await vi.waitFor(() => expect(tooltip()).toBeNull());
+    expect(name()).toBe('Failed Connection refused');
+    expect(button!.getAttribute('aria-describedby')).toBeNull();
   });
 
   it('shows the reason on hover and hides it when the pointer leaves', async () => {

@@ -147,10 +147,9 @@ describe('UserTable', () => {
     const badges = host.querySelectorAll('[data-testid="user-locked"]');
     expect(badges.length).toBe(1);
     expect(badges[0].closest('tr')?.textContent).toContain('alice');
-    // 锁定期限是原因：徽章是可聚焦按钮，经 aria-describedby 读到同一段文字
+    // 锁定期限是原因：徽章是可聚焦按钮，原因并进它的可访问名称
     const button = badges[0].querySelector('button')!;
-    const reason = host.querySelector(`#${button.getAttribute('aria-describedby')}`);
-    expect(reason?.textContent?.trim()).not.toBe('');
+    expect(button.querySelector('.sr-only')?.textContent?.trim()).not.toBe('');
   });
 
   //#endif

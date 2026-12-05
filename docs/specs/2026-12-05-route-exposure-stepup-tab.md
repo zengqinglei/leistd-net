@@ -21,7 +21,7 @@
 3. **部署文档新增「对外暴露」**
    - 对外只转发前端、`/api`、`/hubs`；Identity 另加 `/connect`、`/.well-known`。
    - 边缘拦截 `/api/v1/internal/` 与 `/api/health/`。
-   - 附 ingress-nginx 与 Gateway API 示例。
+   - 附 ingress-nginx 示例（正则路径，不区分大小写）；Gateway API 的正则支持与优先级由实现决定，不给通用示例，按所用控制器确认或在前置代理拦截。
 4. **服务调用规范写明划分规则**
    - 只允许机器主体调用的端点放在 internal 下。
    - 员工、用户及代表用户的交换令牌调用的端点放在 `/api/v1/` 下。
@@ -49,7 +49,7 @@
 
 - 系统目录拆成两个端点：`GET /api/v1/systems` 只给本人会话；资源服务回源改走 `GET /api/v1/internal/systems`（`ApiPolicies.IdentityMachine`），删掉同时放行两类主体的 `SystemDirectoryPolicies.Read`。
 - 机器策略改用 `MachineScopeRequirement`（要求与判定合一，同 ASP.NET Core `AssertionRequirement`）。路由约定测试逐端点、逐方法判定「有机器要求 ⇔ 在 `/api/v1/internal/` 下」，任何经 `AddMachineScopePolicy` 登记的策略都能识别；Identity 与 Resource 两种形态都运行。
-- 部署示例改为不区分大小写的拦截（ingress-nginx 正则路径；Gateway API `RegularExpression` 加 `(?i)`），因为应用路由不区分大小写。
+- 部署示例改为不区分大小写的拦截（ingress-nginx 正则路径），因为应用路由不区分大小写；Gateway API 的正则优先级由实现决定，第二轮审查后去掉通用示例，改为按控制器确认或前置代理拦截。
 - 框架 XML 注释与组件文档同步到 `MapTenantConnectionMachineReads`。
 
 ### 2.4 版本规则
