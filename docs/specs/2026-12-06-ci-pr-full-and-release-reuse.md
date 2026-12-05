@@ -27,7 +27,7 @@
 | R1 | 完整阶段执行组按实测耗时重新分配为 8 组 | Given 最近三次 full 的场景区间中位数（末场景以本组测试阶段的结束标记计时，准备、容器与队列分开归类），When 按最长处理时间优先分配并计入每组准备成本，Then 最长组不超过均值的 1.3 倍，分组依据与数据更新到常驻文档 | 计划器与矩阵结果核对的现有自检（组成员唯一、覆盖全部场景）；人工核对实测 |
 | R2 | 形态生成编号片由 5 个增为 6 个，保持现有取模分配与对照片职责 | Given 分片数变更，Then 生成器、生成文档归属检查、证明汇总与 CI 矩阵用同一分片定义，形态无缺号无重复、对照片的映射/等价/Ci 变体/verify/模板包职责不变；收益按切换后真实运行的分片耗时核对 | `check-quality-proof.ps1 -Kind generation/documentation` 全量证明与归错片反例 |
 | R3 | 非草稿、目标为 develop 的同仓库 PR 执行放行候选的全部代码责任（full 全部场景、两个容器、全部框架测试与消费、PG/OIDC、形态生成、包与生成文档），计划标 `ReleaseGrade=true`，仍无发布权限；草稿与 fork PR 保持 core。文档规则优先：整单纯文档按现有文档责任；同 PR 的纯文档增量照旧承接前一 head，承接产生的计划不是 `ReleaseGrade`，合入后按 R4 回退 full | Given 非草稿代码 PR，Then 计划 `Tier=full`、`ReleaseGrade=true`、Jobs 全部适用、两个容器；Given 草稿或草稿转就绪（`ready_for_review`），Then 分别为 core 与放行级；Given 整单纯文档或代码 PR 的后续纯文档提交，Then 按文档规则且无 `ReleaseGrade`；Given 放行级计划缺一个容器或作业，Then 汇总拒绝 | `test-quality-validation-plan.py` 正反例 |
-| R4 | develop push 复用 PR 的当场证据，条件全部成立才命中：候选是两父合并提交；第二父等于来源 PR 的 head；合并提交经 REST 对应唯一一个已合入 develop 的 PR（`merge_commit_sha` 等于候选、head 等于第二父）；来源是该 PR 关联的同仓库 `pull_request` 事件 `ci.yml` 运行，取该 PR 在这个 head 上的最新运行与最新 attempt，计划 `PullRequest.Number` 须为该 PR（关闭重开取更新的运行，部分重跑缺本 attempt 的计划或完整作业即回退）；来源计划 `ReleaseGrade=true` 且责任逐项等于放行责任；来源 `CandidateSha` 是该运行的 `github.sha`，其父提交为 `[PR.BaseSha, PR.HeadSha]`（沿用 `validate_pr_context`），从固定 SHA 读取的树等于候选树；来源计划记录的 `WorkflowSha`（`GITHUB_WORKFLOW_SHA`）等于其 `CandidateSha`；逐项作业（直接 PR 的作业名无 `quality / ` 前缀）与汇总成功。远端核验只在 `quality-plan` 做一次，汇总只核对冻结见证与本次状态 | Given 全部成立，Then `QualityExecution=reuse`，`QualityReuse` 另存来源测试合并 SHA 并按其树验收、`HeadSha` 绑定候选第二父，被复用作业实际 skipped，汇总后 `QualityValidated=true`；Given 树不同、草稿或 core 来源、来源候选或 workflow 错绑、较旧绿灯而最新失败、失败/取消/缺失、构件过期、fork、非两父、API 失败，Then 带原因回退 full 当场执行 | `test-quality-validation-plan.py` 正反例与汇总回归；真实 CI 一次命中、一次回退 |
+| R4 | develop push 复用 PR 的当场证据，条件全部成立才命中：候选是两父合并提交；第二父等于来源 PR 的 head；合并提交经 REST 对应唯一一个已合入 develop 的 PR（`merge_commit_sha` 等于候选、head 等于第二父）；来源是同仓库 `pull_request` 事件、head 分支为该 PR head 分支的 `ci.yml` 运行（PR 关闭后运行的 `pull_requests` 为空，以分支与计划构件绑定），取其中在这个 head 上的最新运行与最新 attempt，计划 `PullRequest.Number` 须为该 PR（关闭重开取更新的运行，部分重跑缺本 attempt 的计划或完整作业即回退）；来源计划 `ReleaseGrade=true` 且责任逐项等于放行责任；来源 `CandidateSha` 是该运行的 `github.sha`，其父提交为 `[PR.BaseSha, PR.HeadSha]`（沿用 `validate_pr_context`），从固定 SHA 读取的树等于候选树；来源计划记录的 `WorkflowSha`（`GITHUB_WORKFLOW_SHA`）等于其 `CandidateSha`；逐项作业（直接 PR 的作业名无 `quality / ` 前缀）与汇总成功。远端核验只在 `quality-plan` 做一次，汇总只核对冻结见证与本次状态 | Given 全部成立，Then `QualityExecution=reuse`，`QualityReuse` 另存来源测试合并 SHA 并按其树验收、`HeadSha` 绑定候选第二父，被复用作业实际 skipped，汇总后 `QualityValidated=true`；Given 树不同、草稿或 core 来源、来源候选或 workflow 错绑、较旧绿灯而最新失败、失败/取消/缺失、构件过期、fork、非两父、API 失败，Then 带原因回退 full 当场执行 | `test-quality-validation-plan.py` 正反例与汇总回归；真实 CI 一次命中、一次回退 |
 | R5 | 复用时仍现场执行：依赖审计强制执行（`DependencyAudit=true`，汇总拒绝失败、跳过或关闭），以及按计划产物适用条件执行的最终 Framework/模板包打包、隔离消费、来源证明与发布；Release 正文写明复用的来源是 PR（修正现有正文把来源写成 develop 的格式） | Given 复用，Then 上述作业执行且成功；Given 复用但审计未执行或失败，Then 汇总拒绝；Given 纯模板 develop push（`ReleaseRequired=false`、模板变更），Then 仍执行模板包验证 | `test-quality-validation-plan.py` 审计拒绝用例；真实 CI |
 | R6 | stable（main）只复用 develop 当场执行的证据，规则不变；develop 已复用 PR 时，main 同树发布回退为当场 full | Given develop 运行 `QualityExecution=reuse`，When main 同树发布，Then 当场执行 full，成本计入 R7 | `test-quality-validation-plan.py` 预期路径用例 |
 | R7 | 成本按现行成本观测规则验收 | Given 切换后的观测窗口（7 天、每类至少 5 次合入，纳入全部 PR attempt 含失败、取消、重跑），Then 报告 PR 到交付的墙钟、runner 合计、复用命中率、排队时间；切换前后按同一现行采样规则取样，采用新的达标阈值：①放行级 PR 墙钟中位 ≤ 25 分钟；②应发布 beta 的合入，「从 PR 首次运行到 beta 发布完成」的墙钟中位低于切换前，应发布而未完成的运行单列；无需发布 beta 的合入（如纯模板 `ReleaseRequired=false`）不计入此项，但计入各自的成本统计；③每次合入的总交付成本（该 PR 全部 ci.yml attempt 加合并提交上 release.yml 的 runner 合计）中位不高于切换前的 1.2 倍（现行规则要求低于基线，本变更把 PR 预跑的成本前移，改为此阈值并同步常驻规则）。窗口内发生的 stable 发布，其同树全量的 runner 时长计入当期总成本并单列；草稿 PR 仍按 L2 的 510 秒目标 | 人工按 `ci-release-gates.md#成本观测` |
@@ -79,3 +79,20 @@
 | T7 真实 CI 验收 | 本 PR 自身验证 R3 的入口与放行级计划；测试合并提交执行的是本 PR 更新后的 `ci.yml`，合并树相同且满足 R4 时首轮即可命中，只有实际发生 workflow、树或证据不匹配才记为回退并写明原因；首轮未覆盖的路径（命中或回退）在之后的 PR 补验，核对 REST 返回的 head、作业名、合并后仍能取得固定测试提交 | §4 对命中与回退记录 run 与 attempt、候选树、被跳过与现场执行的作业、汇总输出与产物结果；成本按 R7 |
 
 不做的事：合并队列、GitLab 模板流水线、工具链缓存、修改测试内容或放行判据。
+
+## 4. 结果
+
+### 实际交付
+
+- #365（develop `11354f3e`）：执行组 8 组、形态生成 6 片；放行级 PR 计划；develop 发版复用；两份 workflow 增加 `pull-requests: read`；常驻规则同步。同 PR 合入框架记录器修复（见 `2026-12-06-self-proving-actor.md`）。
+- 复用绑定修正（本规格后续 PR）：见下方偏差。
+
+### 与计划的偏差
+
+- release.yml 的 `candidate` 作业会再执行一次远端核验（与 stable 复用现状一致，不影响其输出），未改为只做一次。
+- T7 首轮实测（release.yml run 47574561093，合并 #365）回退 full，原因「Latest source PR run is not a successful same-repository run of the merged PR」：PR 关闭后 GitHub 把来源运行 47559254605 的 `pull_requests` 清空，实现要求运行列出被合入的 PR，合入后永远不成立。改为以被合入 PR 的 head 分支与运行自身计划构件的 `PullRequest.Number` 绑定，仍列出其他 PR 的运行不采用；夹具补「合并后列表为空仍复用」正例与「其他分支」「空列表但计划属于其他 PR」反例。
+
+### 验收记录
+
+- #365 自身 CI（run 47559254605）：放行级计划，26 项全部成功。
+- 复用命中待修正合入后的下一次 develop 合入验证；成本按 R7 在观测窗口结束后记录。

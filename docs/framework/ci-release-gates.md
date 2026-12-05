@@ -97,7 +97,7 @@ candidate 与 CI 分别查询 Actions API；失败、取消、进行中、缺失
 
 develop push 的 beta 候选可复用合入它的 PR 在放行级计划下的当场执行，条件全部成立才命中：
 
-- 候选是两父合并提交，第二父等于来源 PR 的 head；合并提交经 REST 对应唯一一个已合入 develop 的 PR（`merge_commit_sha` 等于候选、head 等于第二父，否则回退）；来源是该 PR 关联的同仓库 `pull_request` 事件 `ci.yml` 运行，取该 PR 在这个 head 上的最新运行与最新 attempt，计划 `PullRequest.Number` 须为该 PR（关闭重开取更新的运行；部分重跑缺本 attempt 的计划或完整作业即回退）。
+- 候选是两父合并提交，第二父等于来源 PR 的 head；合并提交经 REST 对应唯一一个已合入 develop 的 PR（`merge_commit_sha` 等于候选、head 等于第二父，否则回退）；来源是同仓库 `pull_request` 事件、head 分支为该 PR head 分支的 `ci.yml` 运行（PR 关闭后 GitHub 会清空运行的 `pull_requests`，绑定靠分支与运行自身计划构件；仍列出其他 PR 的运行不采用），取其中在这个 head 上的最新运行与最新 attempt，计划 `PullRequest.Number` 须为该 PR（关闭重开取更新的运行；部分重跑缺本 attempt 的计划或完整作业即回退）。
 - 来源计划 `ReleaseGrade=true`，责任逐项等于[放行责任](#放行责任)；来源 `CandidateSha` 是该运行的测试合并提交，父提交为 `[PR.BaseSha, PR.HeadSha]`，从固定 SHA 读取的树等于候选树；来源计划记录的 `WorkflowSha`（`GITHUB_WORKFLOW_SHA`）须等于其 `CandidateSha`，即实际执行的 workflow 就是测试合并提交里的版本，否则回退。
 - 逐项作业（直接 PR 的作业名没有 `quality / ` 前缀）与汇总成功；远端核验只在计划作业做一次并冻结见证，汇总只核对见证与本次状态。
 
