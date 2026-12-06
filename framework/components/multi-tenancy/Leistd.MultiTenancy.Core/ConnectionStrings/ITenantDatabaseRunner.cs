@@ -5,6 +5,7 @@ namespace Leistd.MultiTenancy.ConnectionStrings;
 /// <para>回调运行时已切到该库的代表租户上下文。执行器不开工作单元：需要事务时在回调里
 /// <c>Begin(requiresNew: true)</c> 后经 <c>IDbContextProvider</c> 取上下文。</para>
 /// <para>一个库失败只记日志并计入结果，其余库照常执行；调用方取消时停止并抛出。</para>
+/// <para>进程级设置在租户上下文读不到：在调用本方法前于宿主上下文读一次，把值交给回调。</para>
 /// </remarks>
 /// <example>
 /// <code>
