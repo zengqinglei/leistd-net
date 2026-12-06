@@ -6,8 +6,8 @@ import { of } from 'rxjs';
 //#endif
 
 //#if (IncludeLocalization && Email)
-import en from '../../../../../public/i18n/en.json';
-import zhCN from '../../../../../public/i18n/zh-CN.json';
+import enMessages from '../../../../../public/i18n/en.json';
+import zhCNMessages from '../../../../../public/i18n/zh-CN.json';
 //#endif
 //#if (Email)
 import { expectTouchTarget, setCoarsePointer } from '../../../shared/utils/coarse-pointer.testing';
@@ -352,7 +352,7 @@ describe('ReauthenticateDialog method list height', () => {
       providers: [
         provideZonelessChangeDetection(),
         ...provideTranslocoTesting([lang], {
-          getTranslation: () => of(lang === 'en' ? en : zhCN),
+          getTranslation: () => of(lang === 'en' ? enMessages : zhCNMessages),
         }),
       ],
       //#else
