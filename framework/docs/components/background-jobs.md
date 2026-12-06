@@ -91,6 +91,13 @@ public sealed class InvoiceArchiveJob(IOptionsSnapshot<InvoiceOptions> options, 
 }
 ```
 
+### 逐个租户库处理时读进程级设置
+
+进程级设置（`SettingScopes.Host`）只在宿主上下文可读。`ITenantDatabaseRunner` 按每个库的 `TenantId` 切换上下文：宿主库那一轮在宿主上下文，独立库那几轮在租户上下文，在后者里读会抛 `HostScopeUnavailableException`，这些库都失败。两种读法：
+
+- 绑定到选项（`AddHostSettings` 加构建后的 `UseHostSettings()`，见[设置](settings.md#注册)），注入 `IOptionsMonitor<T>`，任何上下文都可读。
+- 未绑定的，在进入循环、打开任何租户工作单元之前，于显式的宿主上下文（`ICurrentTenant.Change(null)`）经 `ISettingProvider` 读一次，回调只用捕获的值。不能假定任务入口就是宿主上下文：队列工作项会还原入队时的租户。也不要在回调里切到宿主再读：切换租户不改变已绑定工作单元的连接归属。
+
 记录每次真正开始的执行时，宿主提供存储并按 Scoped 登记观察者；组件内部登记的任务也会回调。下面的 IJobRunStore 代表宿主自己的执行记录存储：`InsertAsync` 按给定 Id 插入开始记录，`SaveAsync` 按 Id 写入终态、记录不存在时补建。Id 在 Started 之前生成，Started 被取消、超时或插入结果未知时，Completed 仍落到同一条记录，不会留下停在“执行中”的重复行：
 
 ```csharp
@@ -322,7 +329,7 @@ builder.Services.AddRecurringJob<OrderFulfillmentSweepJob>(
 - 观察者在宿主上下文回调，但任务可能已在共享作用域解析过租户库 DbContext。执行记录写入应像上例另建作用域并使用宿主库，不复用任务的 DbContext；共享的普通 Scoped 统计服务仍可在 Completed 读取。
 - 实例标识由宿主提供，执行记录与遥测的 `service.instance.id` 共用该值；部署保证唯一时可用 Pod/机器名，同机多进程用启动时生成的 GUID 或其他唯一组合。机器名加应用名不能区分同应用的多个进程。
 - 自研调度器如需支持观察者，应自行实现上述回调与隔离契约；Core 登记本身不触发回调。
-- 任务执行时没有请求主体与租户；逐个租户库处理时用多租户组件的 `ITenantDatabaseRunner`。
+- 任务执行时没有请求主体与租户；逐个租户库处理时用多租户组件的 `ITenantDatabaseRunner`，独立库的回调里不能读进程级设置，见[逐个租户库处理时读进程级设置](#逐个租户库处理时读进程级设置)。
 - 队列不持久：进程退出时未执行的工作项丢失，`TryQueue` 的返回值必须处理。
 - 任务名同时是锁与水位的键，发布后改名会让旧水位作废。
 - 状态读取描述的是调用方所在进程：任务跑在独立 Worker 时，在 Worker 里读取或由它上报；某个进程总开关关闭不代表整个集群都不跑。集群任务的水位来自共享存储，在与调度器相同的宿主上下文里读取（不在租户作用域内）。

@@ -366,7 +366,7 @@ IHttpClientBuilder controlPlane = builder.Services.AddRemoteTenantConnectionStor
   宿主确认该租户的数据与保留义务已经了结、不再恢复时删除租户：软删除后它不再被列出，但不会删除业务数据或物理库。
   不要用删光连接登记来消除失败，那样该租户改走宿主库，不是退役。
   `IgnoreQueryFilters()` 只放开同一个库里的租户，独立库要逐个进入：`ICurrentTenant.Change(database.TenantId)` → `Begin(requiresNew: true)` → 经 `IDbContextProvider` 取上下文
-  （直接注入的 `DbContext` 不跟随租户路由）。`ITenantDatabaseRunner.ForEachDatabaseAsync` 封装了切租户与逐库失败隔离。
+  （直接注入的 `DbContext` 不跟随租户路由）。`ITenantDatabaseRunner.ForEachDatabaseAsync` 封装了切租户与逐库失败隔离；独立库的回调在租户上下文，进程级设置要在循环前于宿主上下文读，见[后台作业](background-jobs.md#逐个租户库处理时读进程级设置)。
   与宿主连接配置相同的登记并入宿主库；指纹判的是连接配置而非物理库，逐库逻辑须能重复执行。
   远端形态的库目录按连接名与 `activeOnly` 在进程内缓存 `DatabaseDirectoryCacheLifetime`（默认 30 秒），同键并发回源合并；不可达时在新鲜期后最多 `MaxStaleness` 内沿用旧清单（含原 `FailedTenants`），每键 30 秒重试并记 Warning。无可用旧清单或超过上限则整轮失败，不仅处理宿主库。
   新增、停用或改路由的库最多晚一个周期出现在清单里，`activeOnly: true` 的作业可能晚一个周期才发现变化；`FailedTenants` 随清单一起缓存，同一周期内保持原样。

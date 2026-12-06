@@ -4,7 +4,12 @@ import { TestBed } from '@angular/core/testing';
 //#if (IncludeLocalization)
 import { TranslocoTestingModule } from '@jsverse/transloco';
 //#endif
+import { HlmButton } from '@spartan-ng/helm/button';
+import { HlmEmptyImports } from '@spartan-ng/helm/empty';
+import { HlmTableImports } from '@spartan-ng/helm/table';
+import { page } from 'vitest/browser';
 
+import { setCoarsePointer } from '../../utils/coarse-pointer.testing';
 import { TableLoading, TableLoadingBody } from './table-loading';
 
 @Component({
@@ -42,6 +47,70 @@ class Host {
   readonly loading = signal(true);
   readonly hasRows = signal(false);
   readonly columns = signal(3);
+}
+
+/** 与列表表格同构：Spartan 表格、骨架与跨列 Empty 占位共用同一个表体。 */
+@Component({
+  imports: [
+    NgTemplateOutlet,
+    TableLoading,
+    TableLoadingBody,
+    HlmButton,
+    ...HlmEmptyImports,
+    ...HlmTableImports,
+  ],
+  template: `
+    <app-table-loading
+      #state="appTableLoading"
+      [loading]="mode() === 'loading'"
+      [hasRows]="false"
+      [columns]="3"
+      [rowHeight]="49"
+      [compactRowHeight]="57"
+    >
+      <div hlmTableContainer>
+        <table hlmTable>
+          <thead hlmTHead>
+            <tr hlmTr>
+              <th hlmTh>Name</th>
+              <th hlmTh>Status</th>
+              <th hlmTh>Time</th>
+            </tr>
+          </thead>
+          <tbody hlmTBody appTableLoadingBody>
+            @if (state.initialLoading()) {
+              <ng-container [ngTemplateOutlet]="state.skeleton() ?? null" />
+            } @else {
+              <tr hlmTr class="hover:bg-transparent">
+                <td hlmTd colspan="3" class="h-(--table-placeholder-height) !p-0 !border-0">
+                  <div hlmEmpty class="p-6">
+                    <div hlmEmptyHeader>
+                      <div hlmEmptyMedia variant="icon"></div>
+                      @if (mode() === 'error') {
+                        <p hlmEmptyTitle role="alert">Couldn't load the list</p>
+                        <p hlmEmptyDescription>Network unavailable</p>
+                      } @else {
+                        <p hlmEmptyTitle>No roles yet</p>
+                        <p hlmEmptyDescription>Create one to get started</p>
+                      }
+                    </div>
+                    @if (mode() === 'error') {
+                      <div hlmEmptyContent>
+                        <button hlmBtn variant="outline">Retry</button>
+                      </div>
+                    }
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </app-table-loading>
+  `,
+})
+class PlaceholderHost {
+  readonly mode = signal<'loading' | 'empty' | 'error'>('loading');
 }
 
 describe('TableLoading', () => {
@@ -112,5 +181,37 @@ describe('TableLoading', () => {
     expect(status.textContent?.trim()).toBe('');
     action.focus();
     expect(document.activeElement).toBe(action);
+  });
+  describe('placeholder height', () => {
+    afterEach(() => setCoarsePointer(false));
+
+    /** 同一表体依次经历骨架、空态与首次失败，返回各状态下表体的高度。 */
+    async function bodyHeights(): Promise<Record<string, number>> {
+      const fixture = TestBed.createComponent(PlaceholderHost);
+      const heights: Record<string, number> = {};
+      for (const mode of ['loading', 'empty', 'error'] as const) {
+        fixture.componentInstance.mode.set(mode);
+        await fixture.whenStable();
+        const body = (fixture.nativeElement as HTMLElement).querySelector('tbody')!;
+        heights[mode] = body.getBoundingClientRect().height;
+      }
+      return heights;
+    }
+
+    it('keeps the body height of skeleton, empty and failure on wide fine pointers', async () => {
+      // 单元格已给出高度，Empty 在表格里用 p-6：失败多一个重试按钮也放得下 5×49px
+      expect(await bodyHeights()).toEqual({ loading: 245, empty: 245, error: 245 });
+    });
+
+    it('uses the compact row height on narrow screens', async () => {
+      await page.viewport(390, 844);
+      onTestFinished(() => page.viewport(1280, 800));
+      expect(await bodyHeights()).toEqual({ loading: 285, empty: 285, error: 285 });
+    });
+
+    it('applies the 61px touch row floor to the skeleton and the placeholder alike', async () => {
+      await setCoarsePointer(true);
+      expect(await bodyHeights()).toEqual({ loading: 305, empty: 305, error: 305 });
+    });
   });
 });

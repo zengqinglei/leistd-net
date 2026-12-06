@@ -226,10 +226,10 @@
                       <td
                         hlmTd
                         [attr.colspan]="table.getVisibleLeafColumns().length"
-                        class="!p-0 !border-0"
+                        class="h-(--table-placeholder-height) !p-0 !border-0"
                       >
                         @if (error(); as message) {
-                          <div hlmEmpty class="min-h-64" data-testid="staff-error">
+                          <div hlmEmpty class="p-6" data-testid="staff-error">
                             <div hlmEmptyHeader>
                               <div hlmEmptyMedia variant="icon">
                                 <ng-icon name="lucideCircleAlert" />
@@ -244,11 +244,11 @@
                             </div>
                           </div>
                         } @else if (rows().length > 0) {
-                          <div hlmEmpty data-testid="staff-no-match">
+                          <div hlmEmpty class="p-6" data-testid="staff-no-match">
                             <p hlmEmptyDescription>{{ t('tenants.staff.noMatch') }}</p>
                           </div>
                         } @else {
-                          <div hlmEmpty class="min-h-64" data-testid="staff-empty">
+                          <div hlmEmpty class="p-6" data-testid="staff-empty">
                             <div hlmEmptyHeader>
                               <div hlmEmptyMedia variant="icon">
                                 <ng-icon name="lucideUsers" />

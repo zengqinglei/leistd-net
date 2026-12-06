@@ -401,106 +401,90 @@
           </div>
         }
 
-        @if (loadError(); as error) {
-          <!-- 首次加载失败与"没有匹配"分开表达：说出原因并给重试 -->
-          <div hlmEmpty class="border" data-testid="event-load-error">
-            <div hlmEmptyHeader>
-              <div hlmEmptyMedia variant="icon"><ng-icon name="lucideCircleAlert" /></div>
-              <h3 hlmEmptyTitle role="alert">{{ t('distributedEvents.loadFailed') }}</h3>
-              <p hlmEmptyDescription>{{ error }}</p>
-            </div>
-            <div hlmEmptyContent>
-              <button hlmBtn variant="outline" (click)="reload()">
-                {{ t('distributedEvents.retry') }}
-              </button>
-            </div>
-          </div>
-        } @else if (!loading() && !rows().length) {
-          <div hlmEmpty class="border">
-            <div hlmEmptyHeader>
-              <div hlmEmptyMedia variant="icon"><ng-icon name="lucideInbox" /></div>
-              <h3 hlmEmptyTitle>{{ t('distributedEvents.noResults') }}</h3>
-              <p hlmEmptyDescription>{{ t('distributedEvents.emptyHelp') }}</p>
-            </div>
-          </div>
-        } @else {
-          @switch (view()) {
-            @case ('outbox') {
-              <app-distributed-outbox-table
-                [rows]="rows()"
-                [loading]="loading()"
-                [totalCount]="totalCount()"
-                [page]="page()"
-                [pageSize]="pageSize()"
-                [canManage]="canManage()"
-                [selected]="selected()"
-                [recordId]="recordId()"
-                [busy]="busy()"
-                (open)="openRecord($event)"
-                (recover)="recover('single', $event)"
-                (selectionChange)="selected.set($event)"
-                (pageChange)="changePage($event)"
-                (pageSizeChange)="update({ pageSize: $event })"
-                (jumpTo)="jump($event.view, $event.status, $event.eventName)"
-              />
-            }
-            @case ('inbox') {
-              <app-distributed-inbox-table
-                [rows]="rows()"
-                [loading]="loading()"
-                [totalCount]="totalCount()"
-                [page]="page()"
-                [pageSize]="pageSize()"
-                [canManage]="canManage()"
-                [selected]="selected()"
-                [recordId]="recordId()"
-                [busy]="busy()"
-                (open)="openRecord($event)"
-                (recover)="recover('single', $event)"
-                (selectionChange)="selected.set($event)"
-                (pageChange)="changePage($event)"
-                (pageSizeChange)="update({ pageSize: $event })"
-                (jumpTo)="jump($event.view, $event.status, $event.eventName)"
-              />
-            }
-            @case ('rejections') {
-              <app-distributed-rejection-table
-                [rows]="rows()"
-                [loading]="loading()"
-                [totalCount]="totalCount()"
-                [page]="page()"
-                [pageSize]="pageSize()"
-                [canManage]="canManage()"
-                [selected]="selected()"
-                [recordId]="recordId()"
-                [busy]="busy()"
-                (open)="openRecord($event)"
-                (recover)="recover('single', $event)"
-                (selectionChange)="selected.set($event)"
-                (pageChange)="changePage($event)"
-                (pageSizeChange)="update({ pageSize: $event })"
-                (jumpTo)="jump($event.view, $event.status, $event.eventName)"
-              />
-            }
-            @case ('catalog') {
-              <app-distributed-catalog-table
-                [rows]="rows()"
-                [loading]="loading()"
-                [totalCount]="totalCount()"
-                [page]="page()"
-                [pageSize]="pageSize()"
-                [canManage]="canManage()"
-                [selected]="selected()"
-                [recordId]="recordId()"
-                [busy]="busy()"
-                (open)="openRecord($event)"
-                (recover)="recover('single', $event)"
-                (selectionChange)="selected.set($event)"
-                (pageChange)="changePage($event)"
-                (pageSizeChange)="update({ pageSize: $event })"
-                (jumpTo)="jump($event.view, $event.status, $event.eventName)"
-              />
-            }
+        @switch (view()) {
+          @case ('outbox') {
+            <app-distributed-outbox-table
+              [rows]="rows()"
+              [loading]="loading()"
+              [loadError]="loadError()"
+              [totalCount]="totalCount()"
+              [page]="page()"
+              [pageSize]="pageSize()"
+              [canManage]="canManage()"
+              [selected]="selected()"
+              [recordId]="recordId()"
+              [busy]="busy()"
+              (open)="openRecord($event)"
+              (retry)="reload()"
+              (recover)="recover('single', $event)"
+              (selectionChange)="selected.set($event)"
+              (pageChange)="changePage($event)"
+              (pageSizeChange)="update({ pageSize: $event })"
+              (jumpTo)="jump($event.view, $event.status, $event.eventName)"
+            />
+          }
+          @case ('inbox') {
+            <app-distributed-inbox-table
+              [rows]="rows()"
+              [loading]="loading()"
+              [loadError]="loadError()"
+              [totalCount]="totalCount()"
+              [page]="page()"
+              [pageSize]="pageSize()"
+              [canManage]="canManage()"
+              [selected]="selected()"
+              [recordId]="recordId()"
+              [busy]="busy()"
+              (open)="openRecord($event)"
+              (retry)="reload()"
+              (recover)="recover('single', $event)"
+              (selectionChange)="selected.set($event)"
+              (pageChange)="changePage($event)"
+              (pageSizeChange)="update({ pageSize: $event })"
+              (jumpTo)="jump($event.view, $event.status, $event.eventName)"
+            />
+          }
+          @case ('rejections') {
+            <app-distributed-rejection-table
+              [rows]="rows()"
+              [loading]="loading()"
+              [loadError]="loadError()"
+              [totalCount]="totalCount()"
+              [page]="page()"
+              [pageSize]="pageSize()"
+              [canManage]="canManage()"
+              [selected]="selected()"
+              [recordId]="recordId()"
+              [busy]="busy()"
+              (open)="openRecord($event)"
+              (retry)="reload()"
+              (recover)="recover('single', $event)"
+              (selectionChange)="selected.set($event)"
+              (pageChange)="changePage($event)"
+              (pageSizeChange)="update({ pageSize: $event })"
+              (jumpTo)="jump($event.view, $event.status, $event.eventName)"
+            />
+          }
+          @case ('catalog') {
+            <app-distributed-catalog-table
+              [rows]="rows()"
+              [loading]="loading()"
+              [loadError]="loadError()"
+              [totalCount]="totalCount()"
+              [page]="page()"
+              [pageSize]="pageSize()"
+              [canManage]="canManage()"
+              [selected]="selected()"
+              [recordId]="recordId()"
+              [busy]="busy()"
+              (open)="openRecord($event)"
+              (retry)="reload()"
+              (recover)="recover('single', $event)"
+              (selectionChange)="selected.set($event)"
+              (pageChange)="changePage($event)"
+              (pageSizeChange)="update({ pageSize: $event })"
+              (jumpTo)="jump($event.view, $event.status, $event.eventName)"
+            />
           }
         }
       </div>

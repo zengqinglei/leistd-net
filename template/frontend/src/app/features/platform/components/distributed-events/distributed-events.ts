@@ -13,21 +13,13 @@ import { ActivatedRoute, Params, Router } from '@angular/router';
 import { TranslocoDirective, TranslocoService, translateSignal } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideCircleAlert,
-  lucideInbox,
-  lucideRefreshCw,
-  lucideSearch,
-  lucideSend,
-  lucideX,
-} from '@ng-icons/lucide';
+import { lucideRefreshCw, lucideSearch, lucideSend, lucideX } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
 // 日期区间输入框自带日历按钮及其图标，本页不必登记 lucideCalendar。
 import { HlmDateRangeInput, HlmDateRangePicker } from '@spartan-ng/helm/date-picker';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { HlmSelectImports } from '@spartan-ng/helm/select';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
@@ -123,7 +115,6 @@ const LIST_FILTER_KEYS = [
     HlmCheckbox,
     HlmDateRangePicker,
     HlmDateRangeInput,
-    ...HlmEmptyImports,
     ...HlmInputGroupImports,
     ...HlmSelectImports,
     HlmSpinner,
@@ -146,8 +137,6 @@ const LIST_FILTER_KEYS = [
   ],
   providers: [
     provideIcons({
-      lucideCircleAlert,
-      lucideInbox,
       lucideRefreshCw,
       lucideSearch,
       lucideSend,
