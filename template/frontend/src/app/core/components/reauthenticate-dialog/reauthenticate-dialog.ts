@@ -152,6 +152,10 @@ export class ReauthenticateDialog {
       .methods()
       .filter((method): method is TwoFactorMethod => method !== 'password'),
   );
+  /** 能换方式（读取中按可换处理，读到后不再跳高）时定高，只有一种方式时高度随内容。 */
+  protected readonly switchable = computed(
+    () => this.loading() || this.reauth().methods().length > 1,
+  );
   /** 两种以上备选时，方式列表是否展开。 */
   protected readonly showAlternatives = signal(false);
 

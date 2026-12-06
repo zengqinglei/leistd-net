@@ -57,6 +57,17 @@ describe('FacetedFilter', () => {
     expect(cleared).toHaveBeenCalledWith(null);
   });
 
+  it('treats an empty value as nothing selected: no badge, no clear command', () => {
+    const single = createFilter({ value: '' });
+    expect(single.componentInstance.hasSelection()).toBe(false);
+    expect(single.nativeElement.querySelector('[hlmBadge]')).toBeNull();
+    expect(page.getByRole('button', { name: 'Clear filter', exact: true }).query()).toBeNull();
+
+    const multiple = createFilter({ multiple: true, values: [''] });
+    expect(multiple.componentInstance.hasSelection()).toBe(false);
+    expect(multiple.nativeElement.querySelector('[hlmBadge]')).toBeNull();
+  });
+
   it('keeps absent multiple values visible and clears them together', () => {
     const fixture = createFilter({ multiple: true, values: ['missing'] });
     expect(fixture.componentInstance.selectedOptions()).toEqual([

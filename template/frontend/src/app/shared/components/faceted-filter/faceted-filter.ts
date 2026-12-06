@@ -32,7 +32,7 @@ let nextFacetedFilterId = 0;
 /**
  * 分面筛选器：虚线描边按钮 + 可搜索选项面板 + 清除。单选（默认）用 `value` / `valueChange`，
  * 选中即关闭；多选（`multiple`）用 `values` / `valuesChange`，连续勾选不关闭。文案由父级以已翻译
- * 字符串传入。
+ * 字符串传入。空字符串与 `null` 同样视为未选，地址参数缺省写成 `?? ''` 也不会出现空徽章。
  *
  * 无障碍采用 WAI-ARIA「combobox + listbox」模式并自持键盘导航：`aria-selected` 只表示业务选中，
  * 键盘高亮由 `aria-activedescendant` 表达。不复用 Command 原语，它把 `aria-selected` 绑定为键盘 active。
@@ -244,8 +244,11 @@ export class FacetedFilter {
     return keyword ? options.filter((o) => o.label.toLowerCase().includes(keyword)) : options;
   });
 
+  private readonly selectedValue = computed(() => (this.value() === '' ? null : this.value()));
+  private readonly selectedValues = computed(() => this.values().filter((value) => value !== ''));
+
   readonly selectedOption = computed(() => {
-    const value = this.value();
+    const value = this.selectedValue();
     return value === null
       ? null
       : (this.options().find((option) => option.value === value) ?? {
@@ -254,13 +257,13 @@ export class FacetedFilter {
         });
   });
   readonly selectedOptions = computed(() =>
-    this.values().map(
+    this.selectedValues().map(
       (value) =>
         this.options().find((option) => String(option.value) === value) ?? { value, label: value },
     ),
   );
   readonly hasSelection = computed(() =>
-    this.multiple() ? this.values().length > 0 : this.value() !== null,
+    this.multiple() ? this.selectedValues().length > 0 : this.selectedValue() !== null,
   );
 
   protected readonly activeOptionId = computed(() => {
@@ -348,7 +351,7 @@ export class FacetedFilter {
   onSelect(option: FacetedFilterOption): void {
     if (this.multiple()) {
       const key = String(option.value);
-      const current = this.values();
+      const current = this.selectedValues();
       const next = current.includes(key) ? current.filter((v) => v !== key) : [...current, key];
       this.valuesChange.emit(next);
       // 多选：保持面板打开，便于连续勾选。
