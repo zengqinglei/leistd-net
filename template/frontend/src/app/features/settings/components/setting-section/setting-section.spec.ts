@@ -2949,7 +2949,7 @@ describe('SettingSection sections, secrets and tests', () => {
           hintLabel: 'About {{name}}',
           restore: 'Reset to default ({{value}})',
           booleanValue: { on: 'On', off: 'Off' },
-          units: { attemptsZeroNever: 'attempts (0 = never lock)', minutes: 'minutes' },
+          units: { attempts: 'attempts', minutes: 'minutes' },
           sections: {
             telemetryExport: { title: 'Telemetry export', category: 'OTLP' },
             logging: { title: 'Logging' },
@@ -3597,7 +3597,7 @@ describe('SettingSection sections, secrets and tests', () => {
   it('shows units as equal-width addons that screen readers get through the description', async () => {
     restoreDeclarations.push(
       swapTable(SETTING_UNITS, {
-        'Logging.Attempts': 'settings.units.attemptsZeroNever',
+        'Logging.Attempts': 'settings.units.attempts',
         'Logging.Minutes': 'settings.units.minutes',
       }),
     );

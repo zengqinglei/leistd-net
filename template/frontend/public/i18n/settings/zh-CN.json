@@ -9,8 +9,7 @@
     "minutes": "分钟",
     "seconds": "秒",
     "days": "天",
-    "attemptsZeroNever": "次（0 = 不锁定）",
-    "daysZeroNever": "天（0 = 不记住）"
+    "attempts": "次"
   },
   "sections": {
     //#if (LocalIdentity)
@@ -122,6 +121,10 @@
     "Critical": "只记录导致服务无法继续工作的故障。几乎等于关掉日志。"
   },
   "settingHints": {
+    //#if (LocalIdentity)
+    "lockoutMaxFailedAttempts": "填 0 不锁定。",
+    "rememberDeviceDays": "填 0 不记住，每次登录都要两步验证。",
+    //#endif
     //#if (RemoteTokenAuth)
     "serviceClientSecret": "只写，只显示尾 4 位；未设置时使用部署配置里的密钥。",
     "identityBaseAddress": "本服务以机器身份调用 Identity 的基地址，如 https://identity.example.com/；保存后新建的客户端即用新地址。",
