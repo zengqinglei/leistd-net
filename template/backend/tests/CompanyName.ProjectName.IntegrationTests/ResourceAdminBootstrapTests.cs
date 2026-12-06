@@ -683,6 +683,14 @@ public sealed class ResourceAdminBootstrapTests
             await resume;
         }
 
+        public async Task RecordSucceededAsync(string action, OperationTarget target, OperationActor actor, string authorizationBasis, CancellationToken cancellationToken = default)
+        {
+            await inner.RecordSucceededAsync(action, target, actor, authorizationBasis, cancellationToken);
+            commit.Arm();
+            reached.TrySetResult();
+            await resume;
+        }
+
         public Task RecordFailedAsync(string action, OperationTarget target, string authorizationBasis, OperationFailure failure = default)
             => inner.RecordFailedAsync(action, target, authorizationBasis, failure);
     }

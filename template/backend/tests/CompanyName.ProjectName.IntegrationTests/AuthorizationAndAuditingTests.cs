@@ -821,6 +821,13 @@ public sealed class AuthorizationAndAuditingTests(ProjectWebApplicationFactory f
                 ? throw new InvalidOperationException("Injected failure after the role was deleted.")
                 : inner.RecordSucceededAsync(action, target, authorizationBasis, cancellationToken);
 
+        public Task RecordSucceededAsync(
+            string action, OperationTarget target, OperationActor actor, string authorizationBasis,
+            CancellationToken cancellationToken = default) =>
+            action == OperationRecordActions.RoleDeleted
+                ? throw new InvalidOperationException("Injected failure after the role was deleted.")
+                : inner.RecordSucceededAsync(action, target, actor, authorizationBasis, cancellationToken);
+
         public Task RecordFailedAsync(
             string action, OperationTarget target, string authorizationBasis, OperationFailure failure = default) =>
             inner.RecordFailedAsync(action, target, authorizationBasis, failure);

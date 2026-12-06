@@ -30,6 +30,26 @@ internal sealed class OperationRecorder(
         OperationTarget target,
         string authorizationBasis,
         CancellationToken cancellationToken = default)
+        => RecordSucceededCoreAsync(action, target, null, authorizationBasis, cancellationToken);
+
+    public Task RecordSucceededAsync(
+        string action,
+        OperationTarget target,
+        OperationActor actor,
+        string authorizationBasis,
+        CancellationToken cancellationToken = default)
+    {
+        // 覆盖 default(OperationActor) 与空白标识
+        ArgumentException.ThrowIfNullOrWhiteSpace(actor.Id, nameof(actor));
+        return RecordSucceededCoreAsync(action, target, actor, authorizationBasis, cancellationToken);
+    }
+
+    private Task RecordSucceededCoreAsync(
+        string action,
+        OperationTarget target,
+        OperationActor? actor,
+        string authorizationBasis,
+        CancellationToken cancellationToken)
     {
         var definition = GetDefinition(action, authorizationBasis);
 
@@ -45,7 +65,7 @@ internal sealed class OperationRecorder(
         // 提交后的投递故障由适配报告，不能再把已提交的业务改报成失败。
         return writer.InsertAsync(
             Create(action, target, authorizationBasis, definition, currentTenant.Id,
-                OperationRecordOutcome.Succeeded, OperationFailure.None),
+                OperationRecordOutcome.Succeeded, OperationFailure.None, actor),
             cancellationToken);
     }
 
@@ -103,26 +123,43 @@ internal sealed class OperationRecorder(
         IOperationActionDefinition definition,
         Guid? tenantId,
         OperationRecordOutcome outcome,
-        OperationFailure failure)
+        OperationFailure failure,
+        OperationActor? explicitActor = null)
     {
         var correlationId = correlationIdProvider.Get();
         var claimTypes = options.Value;
 
         // 读 claim 原始值而不是 ICurrentUser.Id：后者只在 sub 是 GUID 时有值，机器与后台作业主体不是。
         var authenticated = currentUser.IsAuthenticated;
-        // 本次请求的主体就是目标本人：所属租户与模拟信息才能取自主体
-        var principalIsTarget = authenticated && currentUser.SubjectId == target.Id;
-        // 自证类动作成功时，操作人就是刚被凭据证实的目标：请求里残留的会话（同一浏览器换人登录）或只带标识、
-        // 不带名字的中间主体（两步登录的待完成主体）都不是"什么人"。失败时目标未被证实，操作人仍取请求主体。
-        var proven = definition.TargetIsActor && target.Id != OperationTarget.NoTargetId
-            && (!authenticated || outcome == OperationRecordOutcome.Succeeded);
-        var actorId = proven ? target.Id : authenticated ? currentUser.SubjectId : null;
-        // 操作人所属租户取自其主体；操作人不是本次主体时退回请求所在的租户上下文（自证类动作只能发生在那里）
-        var actorTenantId = authenticated && (!proven || principalIsTarget) ? currentUser.TenantId : currentTenant.Id;
-        // 操作人名是快照：自证类动作取目标名，改名或销号之后审计仍回答"当时是谁"
-        var actorName = proven ? target.Name : authenticated ? currentUser.Name ?? currentUser.Username : null;
-        // 模拟信息属于请求主体：操作人换成了另一个人时不能挂到这条记录上
-        var ownPrincipal = authenticated && (!proven || principalIsTarget);
+        string? actorId;
+        Guid? actorTenantId;
+        string? actorName;
+        bool ownPrincipal;
+        if (explicitActor is { } actor)
+        {
+            // 显式操作人优先于自证类推断；模拟信息只在主体就是这个人（标识与所属租户都相同）时保留
+            actorId = actor.Id;
+            actorTenantId = actor.TenantId;
+            actorName = actor.Name;
+            ownPrincipal = authenticated && currentUser.SubjectId == actor.Id && currentUser.TenantId == actor.TenantId;
+        }
+        else
+        {
+            // 本次请求的主体就是目标本人：所属租户与模拟信息才能取自主体
+            var principalIsTarget = authenticated && currentUser.SubjectId == target.Id;
+            // 自证类动作成功时，操作人就是刚被凭据证实的目标：请求里残留的会话（同一浏览器换人登录）或只带标识、
+            // 不带名字的中间主体（两步登录的待完成主体）都不是"什么人"。失败时目标未被证实，操作人仍取请求主体。
+            var proven = definition.TargetIsActor && target.Id != OperationTarget.NoTargetId
+                && (!authenticated || outcome == OperationRecordOutcome.Succeeded);
+            actorId = proven ? target.Id : authenticated ? currentUser.SubjectId : null;
+            // 操作人所属租户取自其主体；操作人不是本次主体时退回请求所在的租户上下文（自证类动作只能发生在那里）
+            actorTenantId = authenticated && (!proven || principalIsTarget) ? currentUser.TenantId : currentTenant.Id;
+            // 操作人名是快照：自证类动作取目标名，改名或销号之后审计仍回答"当时是谁"
+            actorName = proven ? target.Name : authenticated ? currentUser.Name ?? currentUser.Username : null;
+            // 模拟信息属于请求主体：操作人换成了另一个人时不能挂到这条记录上
+            ownPrincipal = authenticated && (!proven || principalIsTarget);
+        }
+
         var impersonatorId = ownPrincipal ? currentUser.FindClaim(claimTypes.ImpersonatorIdClaimType)?.Value : null;
         var impersonatorName = ownPrincipal ? currentUser.FindClaim(claimTypes.ImpersonatorNameClaimType)?.Value : null;
 

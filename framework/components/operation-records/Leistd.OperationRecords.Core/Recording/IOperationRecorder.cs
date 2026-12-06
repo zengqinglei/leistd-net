@@ -32,6 +32,27 @@ public interface IOperationRecorder
         string authorizationBasis,
         CancellationToken cancellationToken = default);
 
+    /// <summary>记录一次成功的操作，并显式指定操作人。</summary>
+    /// <remarks>
+    /// <para>操作人的取值优先级：显式传入 &gt; 自证类推断（<see cref="IOperationActionDefinition.TargetIsActor"/>）&gt; 请求主体。
+    /// 显式传入时操作人标识、名字与所属租户全部取自 <paramref name="actor"/>，不再推断。</para>
+    /// <para>模拟信息属于请求主体：只在请求已认证、且主体的标识与所属租户都等于 <paramref name="actor"/> 时记录，否则为空。</para>
+    /// <para>只为署名时用本重载，不必切换当前主体；记录所在租户、可见性检查、链路与事务边界与
+    /// <see cref="RecordSucceededAsync(string, OperationTarget, string, CancellationToken)"/> 相同。
+    /// 需要租户上下文与链路一并切换时，仍用环境上下文切换主体。失败记录不提供这一参数：失败时"谁"未被证实。</para>
+    /// </remarks>
+    /// <param name="action">业务动作码，与被拒路径使用的值逐字一致。</param>
+    /// <param name="target">操作目标；无目标传 <see cref="OperationTarget.None"/>。</param>
+    /// <param name="actor">操作人；<see langword="default"/> 或空白标识抛 <see cref="ArgumentException"/>。</param>
+    /// <param name="authorizationBasis">授权依据，由业务定义。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    Task RecordSucceededAsync(
+        string action,
+        OperationTarget target,
+        OperationActor actor,
+        string authorizationBasis,
+        CancellationToken cancellationToken = default);
+
     /// <summary>记录一次被拒绝或失败的操作。</summary>
     /// <remarks>
     /// <para>写失败只记日志、不抛出，不把原本的 403/400 变成 500；参数与动作码校验失败照常抛出。</para>

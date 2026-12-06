@@ -895,6 +895,14 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
                 await inner.RecordSucceededAsync(action, target, authorizationBasis, cancellationToken);
             }
 
+            public async Task RecordSucceededAsync(
+                string action, OperationTarget target, OperationActor actor, string authorizationBasis,
+                CancellationToken cancellationToken = default)
+            {
+                await gate.PassAsync(action);
+                await inner.RecordSucceededAsync(action, target, actor, authorizationBasis, cancellationToken);
+            }
+
             public Task RecordFailedAsync(
                 string action, OperationTarget target, string authorizationBasis, OperationFailure failure = default)
                 => inner.RecordFailedAsync(action, target, authorizationBasis, failure);
