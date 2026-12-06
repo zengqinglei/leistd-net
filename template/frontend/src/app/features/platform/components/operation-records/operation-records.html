@@ -152,6 +152,7 @@
         [filtered]="hasActiveFilters()"
         [loadError]="loadError()"
         (retry)="reloadList()"
+        (clearFilters)="clearFilters()"
         (paginationChange)="onPaginationChange($event)"
       />
     </div>

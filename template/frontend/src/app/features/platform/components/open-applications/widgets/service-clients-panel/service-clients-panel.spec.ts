@@ -1,7 +1,7 @@
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, DeferBlockState, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { toast } from '@spartan-ng/brain/sonner';
 import { of, throwError } from 'rxjs';
@@ -131,6 +131,33 @@ describe('ServiceClientsPanel', () => {
     await router.navigate([], { queryParams: { tab: 'clients', keyword: 'orders' } });
     await fixture.whenStable();
     expect(component.rows().map((row) => row.id)).toEqual(['orders-sync']);
+  });
+
+  // 本地筛选：清除只改 URL 与搜索框，结果从已加载的数据恢复，不重新请求
+  it('clears the kind and search from the filtered empty state and restores the rows locally', async () => {
+    await router.navigate([], {
+      queryParams: { tab: 'clients', kind: 'partner', keyword: 'orders' },
+    });
+    await fixture.whenStable();
+    // 表格包在 @defer 里，测试环境不会自己渲染它
+    const [deferred] = await fixture.getDeferBlocks();
+    await deferred.render(DeferBlockState.Complete);
+    const host = fixture.nativeElement as HTMLElement;
+    expect(component.rows()).toHaveLength(0);
+    const requests = service.getServiceClients.mock.calls.length;
+    const clear = host.querySelector<HTMLButtonElement>('[data-testid="list-clear-filters"]');
+    expect(clear).not.toBeNull();
+
+    clear!.click();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await fixture.whenStable();
+
+    expect(router.parseUrl(router.url).queryParams).toEqual({ tab: 'clients' });
+    expect(component.searchQuery()).toBe('');
+    expect(component.rows()).toHaveLength(2);
+    expect(service.getServiceClients).toHaveBeenCalledTimes(requests);
+    expect(host.querySelector('[data-testid="list-clear-filters"]')).toBeNull();
+    expect(host.textContent).toContain('ACME Logistics');
   });
 
   // 没有第二因子的管理员超出有效期：口令确认后原样重发，请求体不带任何证明

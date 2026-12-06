@@ -20,7 +20,6 @@ import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideChevronRight,
-  lucideCircleAlert,
   lucideEllipsis,
   lucidePencil,
   lucidePlus,
@@ -32,7 +31,6 @@ import { toast } from '@spartan-ng/brain/sonner';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { HlmSheetImports } from '@spartan-ng/helm/sheet';
 import { HlmTableImports } from '@spartan-ng/helm/table';
@@ -45,6 +43,7 @@ import { injectReauthentication } from '../../../../../../core/components/reauth
 import { applicationErrorMessage } from '../../../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../../../core/feedback/confirm-service';
 import { WorkspaceContextService } from '../../../../../../core/services/workspace-context-service';
+import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import { ReadonlyListPopover } from '../../../../../../shared/components/readonly-list-popover/readonly-list-popover';
 import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
@@ -99,7 +98,7 @@ import { TenantStaffEditDialog } from './widgets/tenant-staff-edit-dialog/tenant
     ...HlmTableImports,
     ...HlmDropdownMenuImports,
     ...HlmTooltipImports,
-    ...HlmEmptyImports,
+    ListEmpty,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif
@@ -107,7 +106,6 @@ import { TenantStaffEditDialog } from './widgets/tenant-staff-edit-dialog/tenant
   providers: [
     provideIcons({
       lucideChevronRight,
-      lucideCircleAlert,
       lucideEllipsis,
       lucidePencil,
       lucidePlus,
@@ -334,7 +332,6 @@ const ENGLISH: Record<string, string> = {
   'tenants.staff.removed': 'Access removed',
   'tenants.staff.removeDescription':
     '{{person}} will no longer be able to enter {{name}}. Their operation records in {{name}} are kept.',
-  'tenants.staff.noMatch': 'No matching staff',
   'tenants.staff.emptyTitle': 'No platform staff yet',
   'tenants.staff.emptyDescription':
     'Grant access so home accounts can enter {{name}} with a linked account and the roles you choose.',
@@ -344,8 +341,6 @@ const ENGLISH: Record<string, string> = {
   'tenants.staff.inactive': 'Disabled',
   'common.close': 'Close',
   'common.details': 'View details',
-  'common.loadFailed': "Couldn't load the list",
-  'common.retry': 'Retry',
 };
 //#endif
 //#endif

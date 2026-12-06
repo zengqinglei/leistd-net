@@ -408,6 +408,21 @@ export class Users {
     this.searchSubject.next(value);
   }
 
+  /** 空态「清除筛选」：一次导航清空筛选与搜索并回到第一页，保留排序与每页条数；待写回的搜索一并作废。 */
+  clearFilters(): void {
+    this.searchQuery.set('');
+    this.searchSubject.next('');
+    this.updateQuery({
+      keyword: null,
+      isActive: null,
+      //#if (LocalIdentity)
+      isEmailVerified: null,
+      //#endif
+      roles: null,
+      page: 1,
+    });
+  }
+
   onActiveChange(value: boolean | null | undefined) {
     this.updateQuery({ isActive: serializeBoolean(value), page: 1 });
   }

@@ -302,51 +302,15 @@
                       [attr.colspan]="table.getVisibleLeafColumns().length"
                       class="h-(--table-placeholder-height) !p-0 !border-0"
                     >
-                      <div hlmEmpty class="p-6">
-                        <div hlmEmptyHeader>
-                          <!-- 加载失败与"暂无数据"分开表达：说出原因并给重试，不让人误以为确实没有数据。 -->
-                          @if (loadError(); as error) {
-                            <div hlmEmptyMedia variant="icon">
-                              <ng-icon name="lucideCircleAlert" />
-                            </div>
-                            <p hlmEmptyTitle role="alert">
-                              {{ t('common.loadFailed') }}
-                            </p>
-                            <p hlmEmptyDescription>{{ error }}</p>
-                          } @else {
-                            <div hlmEmptyMedia variant="icon">
-                              <ng-icon [name]="filtered() ? 'lucideSearchX' : 'lucideInbox'" />
-                            </div>
-                            @if (filtered()) {
-                              <p hlmEmptyTitle>
-                                {{ t('openApp.table.emptyFilteredTitle') }}
-                              </p>
-                              <p hlmEmptyDescription>
-                                {{ t('openApp.table.emptyFilteredHint') }}
-                              </p>
-                            } @else {
-                              <p hlmEmptyTitle>
-                                {{ t('openApp.table.emptyTitle') }}
-                              </p>
-                              <p hlmEmptyDescription>
-                                {{ t('openApp.table.emptyHint') }}
-                              </p>
-                            }
-                          }
-                        </div>
-                        @if (loadError()) {
-                          <div hlmEmptyContent>
-                            <button
-                              hlmBtn
-                              variant="outline"
-                              data-testid="table-retry"
-                              (click)="retry.emit()"
-                            >
-                              {{ t('common.retry') }}
-                            </button>
-                          </div>
-                        }
-                      </div>
+                      <app-list-empty
+                        icon="lucideInbox"
+                        [title]="t('openApp.table.emptyTitle')"
+                        [description]="t('openApp.table.emptyHint')"
+                        [filtered]="filtered()"
+                        [error]="loadError()"
+                        (retry)="retry.emit()"
+                        (clearFilters)="clearFilters.emit()"
+                      />
                     </td>
                   </tr>
                 }

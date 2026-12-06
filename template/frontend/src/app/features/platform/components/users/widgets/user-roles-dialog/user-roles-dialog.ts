@@ -15,16 +15,18 @@ import { form } from '@angular/forms/signals';
 //#if (IncludeLocalization)
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 //#endif
+import { provideIcons } from '@ng-icons/core';
+import { lucideShieldCheck } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCheckboxImports } from '@spartan-ng/helm/checkbox';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { firstValueFrom, map, Observable } from 'rxjs';
 
 import { DialogClose } from '../../../../../../core/components/dialog-close/dialog-close';
 import { injectFormSubmission } from '../../../../../../core/validation/form-submission';
+import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import { ListLoading } from '../../../../../../shared/components/list-loading/list-loading';
 import { ImeGuard } from '../../../../../../shared/directives/ime-guard';
 //#if (!IncludeLocalization)
@@ -44,14 +46,15 @@ type WriteGuard = (send: () => Observable<unknown>) => Observable<unknown>;
   imports: [ImeGuard, DialogClose,
     HlmButton,
     HlmSpinner,
+    ListEmpty,
     ListLoading,
     ...HlmDialogImports,
-    ...HlmEmptyImports,
     ...HlmCheckboxImports,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif
   ],
+  providers: [provideIcons({ lucideShieldCheck })],
   templateUrl: './user-roles-dialog.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -149,12 +152,10 @@ export class UserRolesDialog {
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
   'app.startup.loading': 'Loading...',
-  'common.retry': 'Retry',
-  'common.loadFailed': "Couldn't load the list",
   'users.rolesDialog.title': 'Roles · {{name}}',
   'users.rolesDialog.description':
     'The user inherits every permission granted to the selected roles.',
-  'common.noData': 'No data',
+  'users.rolesDialog.emptyTitle': 'No roles yet',
   'common.cancel': 'Cancel',
   'common.save': 'Save',
 };

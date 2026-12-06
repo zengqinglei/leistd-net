@@ -228,47 +228,23 @@
                         [attr.colspan]="table.getVisibleLeafColumns().length"
                         class="h-(--table-placeholder-height) !p-0 !border-0"
                       >
-                        @if (error(); as message) {
-                          <div hlmEmpty class="p-6" data-testid="staff-error">
-                            <div hlmEmptyHeader>
-                              <div hlmEmptyMedia variant="icon">
-                                <ng-icon name="lucideCircleAlert" />
-                              </div>
-                              <p hlmEmptyTitle role="alert">{{ t('common.loadFailed') }}</p>
-                              <p hlmEmptyDescription>{{ message }}</p>
-                            </div>
-                            <div hlmEmptyContent>
-                              <button hlmBtn variant="outline" (click)="load()">
-                                {{ t('common.retry') }}
-                              </button>
-                            </div>
-                          </div>
-                        } @else if (rows().length > 0) {
-                          <div hlmEmpty class="p-6" data-testid="staff-no-match">
-                            <p hlmEmptyDescription>{{ t('tenants.staff.noMatch') }}</p>
-                          </div>
-                        } @else {
-                          <div hlmEmpty class="p-6" data-testid="staff-empty">
-                            <div hlmEmptyHeader>
-                              <div hlmEmptyMedia variant="icon">
-                                <ng-icon name="lucideUsers" />
-                              </div>
-                              <p hlmEmptyTitle>{{ t('tenants.staff.emptyTitle') }}</p>
-                              <p hlmEmptyDescription>
-                                {{
-                                  t('tenants.staff.emptyDescription', {
-                                    name: tenant()?.name ?? '',
-                                  })
-                                }}
-                              </p>
-                            </div>
-                            <div hlmEmptyContent>
-                              <button hlmBtn variant="outline" (click)="openGrant()">
-                                <ng-icon name="lucidePlus" />{{ t('tenants.staff.grant') }}
-                              </button>
-                            </div>
-                          </div>
-                        }
+                        <!-- 有人员但搜索无匹配时为筛选无匹配，清除只清本地搜索 -->
+                        <app-list-empty
+                          icon="lucideUsers"
+                          data-testid="staff-placeholder"
+                          [title]="t('tenants.staff.emptyTitle')"
+                          [description]="
+                            t('tenants.staff.emptyDescription', { name: tenant()?.name ?? '' })
+                          "
+                          [filtered]="rows().length > 0"
+                          [error]="error()"
+                          (retry)="load()"
+                          (clearFilters)="search.set('')"
+                        >
+                          <button hlmBtn type="button" variant="outline" (click)="openGrant()">
+                            <ng-icon name="lucidePlus" />{{ t('tenants.staff.grant') }}
+                          </button>
+                        </app-list-empty>
                       </td>
                     </tr>
                   }

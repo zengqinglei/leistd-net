@@ -128,9 +128,7 @@
     "secretSet": "Secret set",
     "noSecret": "No secret",
     "emptyTitle": "No open applications yet",
-    "emptyHint": "Create a new open application",
-    "emptyFilteredTitle": "No matching open applications",
-    "emptyFilteredHint": "Adjust the search or filters"
+    "emptyHint": "Create a new open application"
   },
   "popover": {
     "empty": "Nothing configured",
@@ -173,8 +171,6 @@
     "filterScopes": "Filter APIs",
     "emptyTitle": "No machine clients yet",
     "emptyHint": "Create an internal service or an external partner client",
-    "emptyFilteredTitle": "No matching machine clients",
-    "emptyFilteredHint": "Adjust the search or filters",
     "dialog": {
       "createInternalHeader": "New internal service",
       "createPartnerHeader": "New external partner",

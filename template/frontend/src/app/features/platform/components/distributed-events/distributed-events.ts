@@ -222,6 +222,10 @@ export class DistributedEvents {
   readonly timeRange = computed(() =>
     validTimeRange(this.query()['startTime'], this.query()['endTime']),
   );
+  /** 当前页签有生效的筛选或搜索：工具栏「清除筛选」与表格的筛选无匹配态共用。 */
+  readonly hasActiveFilters = computed(
+    () => LIST_FILTER_KEYS.some((key) => !!this.query()[key]) || this.timeRange() !== null,
+  );
   readonly selectedRange = computed<[Date, Date] | undefined>(() =>
     dateRangeFromQuery(this.query()['startTime'], this.query()['endTime'], this.displayTimeZone()),
   );

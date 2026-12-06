@@ -21,7 +21,6 @@
     "remove": "移除访问",
     "removed": "已移除访问",
     "removeDescription": "{{person}} 将无法再进入 {{name}}；其在 {{name}} 的操作记录保留。",
-    "noMatch": "无匹配的平台人员",
     "emptyTitle": "暂无平台人员",
     "emptyDescription": "授予访问后，宿主用户可以用关联账号进入 {{name}}，按所选角色操作。",
     "filterRoles": "筛选角色",
@@ -88,9 +87,7 @@
   "table": {
     "currentPageReport": "共 {{total}} 条",
     "emptyTitle": "暂无租户",
-    "emptyHint": "新建一个租户",
-    "emptyFilteredTitle": "没有匹配的租户",
-    "emptyFilteredHint": "调整搜索关键字"
+    "emptyHint": "新建一个租户"
   },
   "detailTitle": "租户详情",
   "copyId": "复制租户 ID",

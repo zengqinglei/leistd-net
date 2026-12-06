@@ -6,7 +6,7 @@
 
 - 分页、排序、筛选只取 `queryParamMap`，用 `router.navigate({ queryParams })` 回写，非法值回退默认，不存 localStorage。
 - 详情页 id 只取路由参数，分段／标签选中项放 query（可分享、可回退）；切 id 重载并丢弃迟到响应，状态留组件。
-- 加载、失败与空态见[界面规范](./frontend-ui.md#1-设计原则)，服务端分页与排序见 [API §5](./api.md#5-分页规范)。
+- 加载、失败与空态见界面规范 §1，服务端分页与排序见 [API §5](./api.md#5-分页规范)。
 
 ## 2. 数据表格
 
@@ -19,8 +19,8 @@
 <!--#if (IncludeWebhooks)-->
 - 抽屉示例：Webhook 投递日志的投递详情。
 <!--#endif-->
-- 可排序列（`column.getCanSort()`）在表头放官方排序按钮 `hlmBtn variant="ghost" size="sm"`，文字与列对齐；`[attr.aria-sort]` 用 `tableSortAria`，只给排序列，spec 用 `expectAriaSortOnSortedHeaderOnly` 测无排序、排序与换列。
-- 骨架用 `app-table-loading`，传实际行高；空态与失败放其内跨列格，高 `h-(--table-placeholder-height)`，内放 `p-6` Empty。表头（含吸附列）用 `bg-muted`，正文跟随行的常态与悬停；保留 Spartan 表头 `px-2`、正文格 `p-2`，只加首列 `first:ps-4`。时间列用 `appDate` 的 `short`，把 `full` 放入可聚焦 Tooltip；审计表格按秒对时，用 `full`。
+- 可排序列（`column.getCanSort()`）在表头放官方排序按钮 `hlmBtn variant="ghost" size="sm"`，文字与列对齐；`[attr.aria-sort]` 用 `tableSortAria`，只给排序列，spec 用 `expectAriaSortOnSortedHeaderOnly`。
+- 骨架用 `app-table-loading`，传实际行高。暂无、筛选无匹配、首次失败用 `app-list-empty`，暂无态可投影动作；表格放跨列格（仅此用 `h-(--table-placeholder-height)`），非表格三态同容器定高，不够加骨架行；`clearFilters` 由所属页面或面板清空筛选。表头（含吸附列）用 `bg-muted`，正文随行常态与悬停；保留 Spartan 表头 `px-2`、正文格 `p-2`，只加首列 `first:ps-4`。时间列用 `appDate` 的 `short`，`full` 放可聚焦 Tooltip；审计表按秒对时用 `full`。
 - 操作常用在前；桌面 ≤3 项平铺图标按钮，>3 留两项，余进「…」，`<sm` 全收。破坏性项（删除、停用、重置凭据、移除访问）用 `destructive`，菜单里放分隔线后（前无项不画）。
 - 只读溢出用 `readonly-list-popover`；摘要全可点、数量完整，浮层可聚焦并按视口限高。仅此处条目单行截断可免键盘与触屏全文入口。
 - 禁用原因跟随控件，以 `aria-describedby` 关联，挂在不弹提示的元素上；置灰按钮的 Tooltip 挂外层，菜单说明放该项下方（`text-xs text-muted-foreground`）。原因不进数据格；身份列保留两行，姓名截断、「你」徽章 `shrink-0`。

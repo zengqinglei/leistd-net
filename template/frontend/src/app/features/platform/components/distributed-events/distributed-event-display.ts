@@ -152,11 +152,9 @@ export const ENGLISH: Record<string, string> = {
   'distributedEvents.clear': 'Clear filters',
   'distributedEvents.noResults': 'No matching events',
   'distributedEvents.onlyAnomalies': 'Only anomalies',
-  'distributedEvents.retry': 'Retry',
-  'distributedEvents.loadFailed': "Couldn't load the list",
   'distributedEvents.loading': 'Loading events',
-  'distributedEvents.emptyHelp':
-    'Change the filters or send a test event to inspect the delivery path.',
+  'distributedEvents.emptyTitle': 'No events yet',
+  'distributedEvents.emptyHelp': 'Send a test event to inspect the delivery path.',
   'distributedEvents.selectPage': 'Select recoverable records on this page',
   'distributedEvents.selectRecord': 'Select record {{id}}',
   'distributedEvents.actions': 'Actions',

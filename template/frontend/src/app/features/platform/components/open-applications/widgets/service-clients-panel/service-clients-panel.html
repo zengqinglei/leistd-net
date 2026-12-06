@@ -164,6 +164,7 @@
     [filtered]="hasActiveFilters()"
     [loadError]="loadError()"
     (retry)="reloadList()"
+    (clearFilters)="clearFilters()"
     (edit)="openEditDialog($event)"
     (resetSecret)="handleResetSecret($event)"
     (delete)="handleDelete($event)"

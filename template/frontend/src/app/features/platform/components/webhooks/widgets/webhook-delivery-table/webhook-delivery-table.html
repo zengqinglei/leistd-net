@@ -259,42 +259,15 @@
                       [attr.colspan]="table.getVisibleLeafColumns().length"
                       class="h-(--table-placeholder-height) !p-0 !border-0"
                     >
-                      <div hlmEmpty class="p-6">
-                        <div hlmEmptyHeader>
-                          @if (loadError(); as error) {
-                            <div hlmEmptyMedia variant="icon">
-                              <ng-icon name="lucideCircleAlert" />
-                            </div>
-                            <p hlmEmptyTitle role="alert">{{ t('common.loadFailed') }}</p>
-                            <p hlmEmptyDescription>{{ error }}</p>
-                          } @else {
-                            <div hlmEmptyMedia variant="icon">
-                              <ng-icon [name]="filtered() ? 'lucideSearchX' : 'lucideInbox'" />
-                            </div>
-                            @if (filtered()) {
-                              <p hlmEmptyTitle>{{ t('webhooks.deliveries.emptyFilteredTitle') }}</p>
-                              <p hlmEmptyDescription>
-                                {{ t('webhooks.deliveries.emptyFilteredHint') }}
-                              </p>
-                            } @else {
-                              <p hlmEmptyTitle>{{ t('webhooks.deliveries.emptyTitle') }}</p>
-                              <p hlmEmptyDescription>{{ t('webhooks.deliveries.emptyHint') }}</p>
-                            }
-                          }
-                        </div>
-                        @if (loadError()) {
-                          <div hlmEmptyContent>
-                            <button
-                              hlmBtn
-                              variant="outline"
-                              data-testid="table-retry"
-                              (click)="reload.emit()"
-                            >
-                              {{ t('common.retry') }}
-                            </button>
-                          </div>
-                        }
-                      </div>
+                      <app-list-empty
+                        icon="lucideInbox"
+                        [title]="t('webhooks.deliveries.emptyTitle')"
+                        [description]="t('webhooks.deliveries.emptyHint')"
+                        [filtered]="filtered()"
+                        [error]="loadError()"
+                        (retry)="reload.emit()"
+                        (clearFilters)="clearFilters.emit()"
+                      />
                     </td>
                   </tr>
                 }

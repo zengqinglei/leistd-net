@@ -63,6 +63,7 @@ import { AuthService } from '../../../../core/services/auth-service';
 import { AuthorizationService } from '../../../../core/services/authorization-service';
 import { LayoutService } from '../../../../core/services/layout-service';
 //#if (IncludeOperationRecords)
+import { ListEmpty } from '../../../../shared/components/list-empty/list-empty';
 import { RelativeTimeLabel } from '../../../../shared/components/relative-time-label/relative-time-label';
 //#endif
 import { StatPanel } from '../../../../shared/components/stat-panel/stat-panel';
@@ -232,6 +233,7 @@ const AVATAR_CLASSES = [
     AppNumber,
     //#if (IncludeOperationRecords)
     ...HlmAvatarImports,
+    ListEmpty,
     OperationRecordDetail,
     RelativeTimeLabel,
     StatusBadge,
@@ -1053,7 +1055,6 @@ const ENGLISH: Record<string, string> = {
   'platform.dashboard.recent.impersonatedBy': 'Done by {{name}} on their behalf',
   'platform.dashboard.quick.title': 'Quick links',
   'common.details': 'View details',
-  'common.loadFailed': "Couldn't load the list",
   'common.retry': 'Retry',
 };
 //#endif

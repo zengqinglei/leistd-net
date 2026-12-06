@@ -17,7 +17,6 @@ import {
   lucideBan,
   lucideBuilding2,
   lucideChevronRight,
-  lucideCircleAlert,
   lucideCircleCheck,
   lucideEllipsis,
   lucideInfo,
@@ -25,7 +24,6 @@ import {
   lucideLogIn,
   //#endif
   lucidePencil,
-  lucideSearchX,
   lucideTrash2,
   //#if (TenantWorkspace)
   lucideUsers,
@@ -33,13 +31,13 @@ import {
 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef, PaginationState } from '@tanstack/angular-table';
 
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
@@ -75,7 +73,7 @@ import { TenantOutputDto } from '../../../../dtos/tenant.dto';
 @Component({
   selector: 'app-tenant-table',
   imports: [
-    ...HlmEmptyImports,
+    ListEmpty,
     NgTemplateOutlet,
     ColumnValue,
     StatusBadge,
@@ -100,7 +98,6 @@ import { TenantOutputDto } from '../../../../dtos/tenant.dto';
       lucideBan,
       lucideBuilding2,
       lucideChevronRight,
-      lucideCircleAlert,
       lucideCircleCheck,
       lucideEllipsis,
       lucideInfo,
@@ -108,7 +105,6 @@ import { TenantOutputDto } from '../../../../dtos/tenant.dto';
       lucideLogIn,
       //#endif
       lucidePencil,
-      lucideSearchX,
       lucideTrash2,
       //#if (TenantWorkspace)
       lucideUsers,
@@ -131,6 +127,8 @@ export class TenantTable {
   readonly pagination = input<PaginationState>({ pageIndex: 0, pageSize: 20 });
   readonly loading = input(false);
   readonly filtered = input(false);
+  /** 筛选无匹配时的「清除筛选」：由所属页面或面板清空本列表的全部筛选与搜索。 */
+  readonly clearFilters = output<void>();
   /** 加载失败的原因：有值且没有行时显示错误态与重试，与"暂无数据"区分。 */
   readonly loadError = input<string | null>(null);
   readonly retry = output<void>();
@@ -271,8 +269,6 @@ const ENGLISH: Record<string, string> = {
   //#if (TenantWorkspace)
   'tenants.staff.manage': 'Platform staff',
   //#endif
-  'common.loadFailed': "Couldn't load the list",
-  'common.retry': 'Retry',
   'tenants.colName': 'Name',
   'tenants.colDisplayName': 'Display name',
   'tenants.colDescription': 'Description',
@@ -290,8 +286,6 @@ const ENGLISH: Record<string, string> = {
   'tenants.impersonateInactiveHint': 'Deactivated tenants cannot be signed in to',
   //#endif
   'common.delete': 'Delete',
-  'tenants.table.emptyFilteredTitle': 'No matching tenants',
-  'tenants.table.emptyFilteredHint': 'Adjust the search keyword',
   'tenants.table.emptyTitle': 'No tenants yet',
   'tenants.table.emptyHint': 'Create a new tenant',
   'tenants.table.currentPageReport': '{{total}} in total',

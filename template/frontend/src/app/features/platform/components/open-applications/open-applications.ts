@@ -332,6 +332,13 @@ export class OpenApplications {
     this.searchSubject.next(value);
   }
 
+  /** 空态「清除筛选」：一次导航清空筛选与搜索并回到第一页，保留页签、排序与每页条数；待写回的搜索一并作废。 */
+  clearFilters(): void {
+    this.searchQuery.set('');
+    this.searchSubject.next('');
+    this.updateQuery({ keyword: null, applicationType: null, clientType: null, page: 1 });
+  }
+
   onApplicationTypeChange(value: OpenApplicationType | null | undefined) {
     this.updateQuery({ applicationType: value ?? null, page: 1 });
   }

@@ -597,6 +597,24 @@ export class Webhooks {
     this.updateQuery({ range: preset === '7d' ? null : preset });
   }
 
+  /**
+   * 空态「清除筛选」：一次导航清空当前视图的筛选与搜索并回到第一页，保留视图与每页条数；
+   * 统计区间不属于列表筛选，保留。待写回的搜索一并作废。
+   */
+  clearFilters(): void {
+    this.searchQuery.set('');
+    this.searchSubject.next('');
+    this.updateQuery({
+      keyword: null,
+      status: null,
+      eventType: null,
+      subscriptionId: null,
+      startTime: null,
+      endTime: null,
+      page: 1,
+    });
+  }
+
   onSearchQueryChange(value: string): void {
     this.searchQuery.set(value);
     this.searchSubject.next(value);

@@ -175,11 +175,18 @@ describe('UserRolesDialog', () => {
     expect(dialog.isSelected('role-admin')).toBe(true);
   });
 
-  // 定高取能放下各状态的最小档（h-120：英文说明折两行时，失败态的 Empty 加重试放不进 h-96）：加载、失败、空态都不出现正文滚动
+  // 定高取能放下各状态的最小档（h-120：英文说明折两行时，失败态的 Empty 加重试放不进 h-96）：加载、失败、空态都不出现正文滚动；
+  // 三态共用的占位区本身也等高（外层弹窗定高会掩盖差异，所以直接量占位区）
   it('fits the loading, failed and empty states in the fixed height without scrolling', async () => {
     const body = () =>
       document.querySelector<HTMLElement>('[data-slot="dialog-content"] [data-dialog-body]')!;
-    const fits = () => expect(body().scrollHeight).toBeLessThanOrEqual(body().clientHeight);
+    const heights: number[] = [];
+    const fits = () => {
+      expect(body().scrollHeight).toBeLessThanOrEqual(body().clientHeight);
+      heights.push(
+        body().querySelector('[data-testid="roles-placeholder"]')!.getBoundingClientRect().height,
+      );
+    };
 
     host.availableRoles.set([]);
     host.rolesLoading.set(true);
@@ -190,13 +197,14 @@ describe('UserRolesDialog', () => {
     host.rolesLoading.set(false);
     host.rolesError.set('Role options failed');
     await fixture.whenStable();
-    expect(body().querySelector('[data-testid="roles-retry"]')).not.toBeNull();
+    expect(body().querySelector('[data-testid="list-retry"]')).not.toBeNull();
     fits();
 
     host.rolesError.set(null);
     await fixture.whenStable();
-    expect(body().querySelector('[data-testid="roles-empty"]')).not.toBeNull();
+    expect(body().querySelector('app-list-empty')).not.toBeNull();
     fits();
+    expect(heights).toEqual([240, 240, 240]);
   });
 
   // 高度在打开时确定：加载中只有行骨架（不叠加空态、不放裸 spinner），加载完成（含为空）弹窗高度不变
@@ -205,7 +213,7 @@ describe('UserRolesDialog', () => {
     host.rolesLoading.set(true);
     await fixture.whenStable();
     const content = document.querySelector<HTMLElement>('[data-slot="dialog-content"]')!;
-    const empty = () => content.querySelector('[data-testid="roles-empty"]');
+    const empty = () => content.querySelector('app-list-empty');
     const loading = () => content.querySelector('app-list-loading');
     expect([loading(), empty()].map(Boolean)).toEqual([true, false]);
     expect(content.querySelector('[data-dialog-body] hlm-spinner')).toBeNull();

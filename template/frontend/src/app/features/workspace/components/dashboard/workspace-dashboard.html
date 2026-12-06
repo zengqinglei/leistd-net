@@ -176,32 +176,34 @@
                 }
               </ul>
             } @else if (notificationService.loadFailed()) {
-              <div hlmEmpty class="py-6" role="alert">
-                <div hlmEmptyHeader>
-                  <p hlmEmptyTitle>{{ t('common.loadFailed') }}</p>
-                </div>
-                <div hlmEmptyContent>
-                  <button
-                    hlmBtn
-                    variant="outline"
-                    size="sm"
-                    (click)="notificationService.loadNotifications()"
-                  >
-                    {{ t('common.retry') }}
-                  </button>
-                </div>
+              <div class="h-64">
+                <app-list-empty
+                  icon="lucideBell"
+                  [title]="t('workspace.dashboard.notifications.empty')"
+                  failed
+                  (retry)="notificationService.loadNotifications()"
+                />
               </div>
             } @else if (notificationService.loading()) {
-              <div class="flex flex-col gap-3" aria-busy="true">
+              <!-- 骨架、暂无与失败共用定高 h-64：三行通知骨架（图标、标题、正文、时间）正好占满，Empty 居中 -->
+              <div class="-mx-3 flex h-64 flex-col gap-0.5 overflow-hidden" aria-busy="true">
                 @for (placeholder of [1, 2, 3]; track placeholder) {
-                  <hlm-skeleton class="h-5 w-full" />
+                  <div class="flex items-start gap-4 px-3 py-3" aria-hidden="true">
+                    <div hlmSkeleton class="size-8 shrink-0 rounded-full"></div>
+                    <div class="flex min-w-0 flex-1 flex-col gap-2">
+                      <div hlmSkeleton class="h-4 w-3/5"></div>
+                      <div hlmSkeleton class="h-4 w-full"></div>
+                      <div hlmSkeleton class="h-3 w-16"></div>
+                    </div>
+                  </div>
                 }
               </div>
             } @else {
-              <div hlmEmpty class="py-6">
-                <div hlmEmptyHeader>
-                  <p hlmEmptyTitle>{{ t('workspace.dashboard.notifications.empty') }}</p>
-                </div>
+              <div class="h-64">
+                <app-list-empty
+                  icon="lucideBell"
+                  [title]="t('workspace.dashboard.notifications.empty')"
+                />
               </div>
             }
           </div>

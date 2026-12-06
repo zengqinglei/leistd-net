@@ -11,21 +11,15 @@ import {
 import { TranslocoDirective } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideChevronRight,
-  lucideCircleAlert,
-  lucideEllipsis,
-  lucideInbox,
-  lucidePencil,
-} from '@ng-icons/lucide';
+import { lucideChevronRight, lucideEllipsis, lucideInbox, lucidePencil } from '@ng-icons/lucide';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef } from '@tanstack/angular-table';
 
+import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
@@ -57,8 +51,8 @@ import { ServiceApiOutputDto } from '../../../../dtos/open-application.dto';
 @Component({
   selector: 'app-service-api-table',
   imports: [
+    ListEmpty,
     StatusBadge,
-    ...HlmEmptyImports,
     NgTemplateOutlet,
     ColumnValue,
     TableFit,
@@ -77,7 +71,6 @@ import { ServiceApiOutputDto } from '../../../../dtos/open-application.dto';
   providers: [
     provideIcons({
       lucideChevronRight,
-      lucideCircleAlert,
       lucideEllipsis,
       lucideInbox,
       lucidePencil,
@@ -150,8 +143,6 @@ export class ServiceApiTable {
 
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
-  'common.loadFailed': "Couldn't load the list",
-  'common.retry': 'Retry',
   'common.actions': 'Actions',
   'common.details': 'View details',
   'common.edit': 'Edit',

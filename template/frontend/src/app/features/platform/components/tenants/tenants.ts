@@ -208,6 +208,13 @@ export class Tenants {
     this.refreshRequests.next();
   }
 
+  /** 空态「清除筛选」：一次导航清空筛选与搜索并回到第一页，保留排序与每页条数；待写回的搜索一并作废。 */
+  clearFilters(): void {
+    this.searchQuery.set('');
+    this.searchSubject.next('');
+    this.updateQuery({ keyword: null, page: 1 });
+  }
+
   onSearchQueryChange(value: string): void {
     this.searchQuery.set(value);
     this.searchSubject.next(value);

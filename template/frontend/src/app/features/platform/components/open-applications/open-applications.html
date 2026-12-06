@@ -132,6 +132,7 @@
               [filtered]="hasActiveFilters()"
               [loadError]="loadError()"
               (retry)="reloadList()"
+              (clearFilters)="clearFilters()"
               [canUpdate]="canUpdate()"
               [canDelete]="canDelete()"
               [canResetSecret]="canResetSecret()"

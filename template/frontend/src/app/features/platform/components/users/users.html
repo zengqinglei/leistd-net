@@ -160,6 +160,7 @@
         [filtered]="hasActiveFilters()"
         [loadError]="loadError()"
         (retry)="reloadList()"
+        (clearFilters)="clearFilters()"
         [canUpdate]="canUpdateUser()"
         <!--#if (LocalIdentity)-->
         [canDelete]="canDeleteUser()"

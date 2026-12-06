@@ -8,7 +8,7 @@
 - **界面稳定**：整页离开前保持外观；导航成功时一次应用偏好；静态 HTML 决定首帧；首帧后才出现的页面级内容（如二维码）等高占位。
 - 加载、失败、内容三者互斥，失败在同一位置说明原因并给重试。①首次加载用骨架占住内容的位置与大致尺寸：弹窗、抽屉整块正文用 `app-dialog-loading`，局部目录用该区的行骨架（`app-list-loading` 等），不放裸 `hlm-spinner`。②重新加载保留内容，不清空或替换为加载行，期间标忙、保留交互：刷新按钮只显示加载、不禁用；刷新失败保留内容并提示。③动作在途用按钮内 spinner：提交类按钮按官方组合禁用防重复提交（`[disabled]` 加 `hlm-spinner`，不另写忙碌组件），文案保留，spinner 替换 `data-icon="inline-start"` 前置图标、无图标时自然增宽，只在发起动作的按钮显示（同组其余只禁用，行内操作按行标记）。④只有无内容形状的整页处理（应用启动、外部登录回调）用居中 spinner 加文案。加载态跟随当前请求，翻页、筛选取消旧请求；弹窗见 §2.7。
 - **标签不折行，内容可折行**。导航、按钮、徽章、表头、快捷入口和固定文案的短标题（卡片/面板标题、指标/待办名称、指标卡对比说明）是标签，应写短并单行（`whitespace-nowrap` 或 `truncate`）。截断丢信息时，用可聚焦 Tooltip 展示全文（按需提示用 `appTruncatedTooltip`）；关键数量独立显示。正文、字段说明、操作记录及数据标题（通知、业务对象名称）可折行；摘要限行须给展开入口。
-- 界面改动复核 390、768、1024、1440 宽，人工复核，单测宽度取法见[测试规范 §3](./testing.md#3-前端)。
+- 界面改动人工复核 390、768、1024、1440 宽，单测宽度取法见[测试规范 §3](./testing.md#3-前端)。
 <!--#if (IncludeLocalization)-->
 - **按代表语言组复核**：每种书写系统（拉丁、CJK 等）选最宽语言。更长的语言由[伪语言](./frontend-i18n.md#5-伪语言与加语言)代表：宽度受限区域新增或改动时写伪语言 spec；受压时按上文标签规则截断或收进「更多」，不撑出横向滚动。
 <!--#endif-->
@@ -25,7 +25,7 @@
 
 ### 2.2 样式方案
 
-- 布局与微调**必须**优先用 Tailwind CSS v4 原子类；自定义样式必须沿用 Spartan 主题的 CSS 变量与 `.dark` class。
+- 布局与微调**必须**优先用 Tailwind CSS v4 原子类；自定义样式沿用 Spartan 主题 CSS 变量与 `.dark` class。
 - 页面只用语义令牌，不写 `blue-*`、hex 等色值。换品牌改 `frontend/src/styles.css`：亮暗同色相、中性略带品牌彩度；`--input` 控件边界比装饰线 `--border` 深，聚焦由 `--ring` 强调。
   - 例外只有三类：图像遮罩及其上文字（`bg-black/25 text-white`）、二维码底色（`bg-white`，扫码需浅底）、第三方品牌标识 SVG 的官方色值
 - 居中或带 `text-balance` 的标题与导语加 `break-keep wrap-anywhere`，正文段落不加
@@ -46,7 +46,7 @@
 ### 2.5 图标 / 文案跨页一致
 
 - 跨页图标尺寸、文案一致；对齐须用浏览器实测。
-- 图标使用 `@ng-icons` + lucide：模板写 `<ng-icon name="lucideXxx">`，并在组件级用 `provideIcons({ lucideXxx })` 按需注册。
+- 图标用 `@ng-icons` + lucide：`<ng-icon name="lucideXxx">`，组件级 `provideIcons({ lucideXxx })` 按需注册。
 - 图标按钮（`size="icon*"`）配 `aria-label` 与 `hlmTooltip`；弹窗关闭、口令显隐、行展开不加 Tooltip。
 <!--#if (IncludeNotifications)-->
 - 通知图标从 `frontend/src/app/core/services/notification-service.ts` 的映射派生 `NOTIFICATION_ICONS`，使用方整组注册。
@@ -65,9 +65,9 @@
 | 12px | 辅助说明、时间戳、徽章 | `text-xs` |
 | 30px | 仪表盘与指标卡的大数字 | `text-3xl` + `tabular-nums` |
 
-- 营销页（着陆页、认证页品牌面板）可用 `text-4xl` 到 `text-6xl` 的展示字号、光晕、同心细环与渐变字，仍不用任意值。应用内仅工作台欢迎区例外：问候与搜索背后可有顶部居中的主色淡光晕（约12%），数据区仍用普通表面。
+- 营销页（着陆页、认证页品牌面板）可用 `text-4xl` 到 `text-6xl` 的展示字号、光晕、同心细环与渐变字，仍不用任意值。应用内仅工作台欢迎区例外：问候与搜索背后可有顶部居中主色淡光晕（约12%），数据区用普通表面。
 - 字重只用 400 / 500 / 600，不用 `font-bold` / `font-extrabold`。
-- 输入框的 `text-base md:text-sm` 不要改：iOS Safari 遇到小于 16px 的输入框会在聚焦时放大页面。
+- 输入框的 `text-base md:text-sm` 不要改：iOS Safari 聚焦小于 16px 的输入框会放大页面。
 
 圆角按角色分三档：
 
@@ -82,8 +82,8 @@
 - **当前项用中性色，不用品牌色**：侧栏菜单沿用 Spartan 的 `data-active` 样式（`sidebar-accent` 底），细描边由 `styles.css` 统一补；顶栏导航沿用 navigation-menu 的默认当前态；抽屉与设置面板里的 ghost 按钮挂 `aria-[current=page]:bg-muted`。品牌色留给主操作、焦点环与链接。
 - **页头一行同高32px**：照 shadcn 官方页头，页头及着陆页、认证页工具条的按钮用 `sm` / `icon-sm`，与默认头像、Logo、侧栏触发器同高，头像触发器按钮与头像同大；项间 `gap-3`。默认36px档留给表单与内容区。
 - **间距**：兄弟元素之间用 `flex` / `grid` + `gap-*`，不用 `space-y-*` 与逐个元素的外边距。页面外框统一 `p-4 sm:p-6`。
-- **暗色**：表面分五层逐级提亮（`sidebar` < `background` < `card` < `popover` < `muted`），不用纯黑；层级已在 `styles.css` 定好，页面不写 `dark:` 颜色覆盖。
-- **空态与首次加载失败用 Spartan Empty**，区分暂无数据、筛选无匹配与读取失败，重试放 content；表格用 colspan 单元格，保留错误语义。
+- **暗色**：表面分五层逐级提亮（`sidebar` < `background` < `card` < `popover` < `muted`），不用纯黑；层级在 `styles.css` 定好，页面不写 `dark:` 颜色覆盖。
+- **页面级空态与首次加载失败用 Spartan Empty**，重试放 content；列表用 `app-list-empty`（列表规范 §2）。
 
 ### 2.7 弹窗生命周期
 

@@ -191,35 +191,13 @@
                     [attr.colspan]="table.getVisibleLeafColumns().length"
                     class="h-(--table-placeholder-height) !p-0 !border-0"
                   >
-                    <div hlmEmpty class="p-6">
-                      <div hlmEmptyHeader>
-                        @if (loadError(); as error) {
-                          <div hlmEmptyMedia variant="icon">
-                            <ng-icon name="lucideCircleAlert" />
-                          </div>
-                          <p hlmEmptyTitle role="alert">{{ t('common.loadFailed') }}</p>
-                          <p hlmEmptyDescription>{{ error }}</p>
-                        } @else {
-                          <div hlmEmptyMedia variant="icon">
-                            <ng-icon name="lucideInbox" />
-                          </div>
-                          <p hlmEmptyTitle>{{ t('openApp.serviceApi.emptyTitle') }}</p>
-                          <p hlmEmptyDescription>{{ t('openApp.serviceApi.emptyHint') }}</p>
-                        }
-                      </div>
-                      @if (loadError()) {
-                        <div hlmEmptyContent>
-                          <button
-                            hlmBtn
-                            variant="outline"
-                            data-testid="table-retry"
-                            (click)="retry.emit()"
-                          >
-                            {{ t('common.retry') }}
-                          </button>
-                        </div>
-                      }
-                    </div>
+                    <app-list-empty
+                      icon="lucideInbox"
+                      [title]="t('openApp.serviceApi.emptyTitle')"
+                      [description]="t('openApp.serviceApi.emptyHint')"
+                      [error]="loadError()"
+                      (retry)="retry.emit()"
+                    />
                   </td>
                 </tr>
               }

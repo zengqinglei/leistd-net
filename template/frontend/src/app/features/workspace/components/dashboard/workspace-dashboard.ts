@@ -49,7 +49,6 @@ import { toast } from '@spartan-ng/brain/sonner';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmKbdImports } from '@spartan-ng/helm/kbd';
 //#if (LocalIdentity || IncludeNotifications)
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
@@ -75,6 +74,7 @@ import {
 import { WorkspaceContextService } from '../../../../core/services/workspace-context-service';
 //#endif
 //#if (IncludeNotifications)
+import { ListEmpty } from '../../../../shared/components/list-empty/list-empty';
 import { NotificationItem } from '../../../../shared/components/notification-item/notification-item';
 //#endif
 //#if (LocalIdentity || IncludeNotifications)
@@ -131,7 +131,6 @@ const DEVICE_ICONS: Record<DeviceKind, string> = {
   standalone: true,
   // prettier-ignore
   imports: [
-    ...HlmEmptyImports,
     RouterLink,
     NgIcon,
     HlmBadge,
@@ -149,6 +148,7 @@ const DEVICE_ICONS: Record<DeviceKind, string> = {
     TruncatedTooltip,
     //#if (IncludeNotifications)
     AppNumber,
+    ListEmpty,
     NotificationItem,
     //#endif
     //#if (IncludeLocalization)

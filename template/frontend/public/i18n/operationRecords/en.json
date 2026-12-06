@@ -144,8 +144,6 @@
     "impersonatedBy": "acting on behalf, by {{name}}",
     "unknownActor": "Anonymous",
     "emptyTitle": "No operation records yet",
-    "emptyHint": "Records appear here as soon as an audited operation runs",
-    "emptyFilteredTitle": "No matching records",
-    "emptyFilteredHint": "Adjust the search"
+    "emptyHint": "Records appear here as soon as an audited operation runs"
   }
 }

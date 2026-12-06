@@ -4,19 +4,13 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, output } f
 import { TranslocoDirective } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideChevronRight,
-  lucideCircleAlert,
-  lucideDatabase,
-  lucideSearchX,
-  lucideUserPen,
-} from '@ng-icons/lucide';
+import { lucideChevronRight, lucideDatabase, lucideUserPen } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { ColumnDef, PaginationState } from '@tanstack/angular-table';
 
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
@@ -50,7 +44,7 @@ import { injectOperationActionSentence } from './operation-action-sentence';
 @Component({
   selector: 'app-operation-record-table',
   imports: [
-    ...HlmEmptyImports,
+    ListEmpty,
     NgTemplateOutlet,
     ColumnValue,
     TableLoading,
@@ -70,9 +64,7 @@ import { injectOperationActionSentence } from './operation-action-sentence';
   providers: [
     provideIcons({
       lucideChevronRight,
-      lucideCircleAlert,
       lucideDatabase,
-      lucideSearchX,
       lucideUserPen,
     }),
   ],
@@ -93,6 +85,8 @@ export class OperationRecordTable {
   readonly pagination = input<PaginationState>({ pageIndex: 0, pageSize: 20 });
   readonly loading = input(false);
   readonly filtered = input(false);
+  /** 筛选无匹配时的「清除筛选」：由所属页面或面板清空本列表的全部筛选与搜索。 */
+  readonly clearFilters = output<void>();
   /** 加载失败的原因：有值且没有行时显示错误态与重试，与"暂无数据"区分。 */
   readonly loadError = input<string | null>(null);
   readonly retry = output<void>();
@@ -199,8 +193,6 @@ export class OperationRecordTable {
 
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
-  'common.loadFailed': "Couldn't load the list",
-  'common.retry': 'Retry',
   'operationRecords.table.colAction': 'Action',
   'operationRecords.table.colOutcome': 'Outcome',
   'operationRecords.table.colActor': 'Operator',
@@ -210,8 +202,6 @@ const ENGLISH: Record<string, string> = {
   'operationRecords.outcome.failed': 'Rejected',
   'operationRecords.table.unknownActor': 'Anonymous',
   'operationRecords.table.impersonatedBy': 'acting on behalf, by {{name}}',
-  'operationRecords.table.emptyFilteredTitle': 'No matching records',
-  'operationRecords.table.emptyFilteredHint': 'Adjust the search',
   'operationRecords.table.emptyTitle': 'No operation records yet',
   'operationRecords.table.emptyHint': 'Records appear here as soon as an audited operation runs',
   'operationRecords.table.currentPageReport': '{{total}} in total',

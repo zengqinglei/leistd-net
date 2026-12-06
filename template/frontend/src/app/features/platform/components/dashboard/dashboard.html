@@ -472,30 +472,32 @@
                   }
                 </li>
               } @empty {
-                <li hlmEmpty class="py-8">
-                  <div hlmEmptyHeader>
-                    <p hlmEmptyTitle>
-                      {{ t('platform.dashboard.recent.empty') }}
-                    </p>
-                  </div>
+                <li class="h-56">
+                  <app-list-empty
+                    icon="lucideDatabase"
+                    [title]="t('platform.dashboard.recent.empty')"
+                  />
                 </li>
               }
             </ul>
           } @else if (recentRecordsFailed()) {
-            <div hlmEmpty class="py-8" role="alert">
-              <div hlmEmptyHeader>
-                <p hlmEmptyTitle>{{ t('common.loadFailed') }}</p>
-              </div>
-              <div hlmEmptyContent>
-                <button hlmBtn variant="outline" size="sm" (click)="loadRecentRecords()">
-                  {{ t('common.retry') }}
-                </button>
-              </div>
+            <div class="h-56">
+              <app-list-empty
+                icon="lucideDatabase"
+                [title]="t('platform.dashboard.recent.empty')"
+                failed
+                (retry)="loadRecentRecords()"
+              />
             </div>
           } @else {
-            <div class="flex flex-col gap-3 p-4" aria-busy="true">
-              @for (placeholder of [1, 2, 3]; track placeholder) {
-                <hlm-skeleton class="h-5 w-full" />
+            <!-- 骨架、暂无与失败共用定高 h-56：放得下失败态的 Empty 加重试，骨架按真实行（头像加一行文字）补足 -->
+            <div class="flex h-56 flex-col divide-y overflow-hidden" aria-busy="true">
+              @for (placeholder of [1, 2, 3, 4]; track placeholder) {
+                <div class="flex items-center gap-3 px-4 py-3" aria-hidden="true">
+                  <div hlmSkeleton class="size-7 shrink-0 rounded-full"></div>
+                  <div hlmSkeleton class="h-4 flex-1"></div>
+                  <div hlmSkeleton class="h-4 w-16 shrink-0"></div>
+                </div>
               }
             </div>
           }
