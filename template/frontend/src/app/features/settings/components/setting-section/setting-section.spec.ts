@@ -1856,6 +1856,31 @@ describe('SettingSection logging', () => {
     await userEvent.keyboard('{Escape}');
   });
 
+  // 设置即改即存：点名称不切换开关、不展开下拉，文本框照常聚焦
+  it('does not change switches or open selects when their name is clicked', async () => {
+    const host = await render([
+      row({ name: 'Probe.Flag', group: 'Operations', isBoolean: true, defaultValue: 'false' }),
+      row({
+        name: 'Probe.Mode',
+        group: 'Operations',
+        defaultValue: 'fast',
+        allowedValues: ['fast', 'slow'],
+      }),
+      row({ name: 'Probe.Text', group: 'Operations', defaultValue: 'x' }),
+    ]);
+    const name = (key: string) => host.querySelector<HTMLElement>(`[id="${key}-label"]`)!;
+
+    await userEvent.click(name('Probe.Flag'));
+    await userEvent.click(name('Probe.Mode'));
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(document.getElementById('Probe.Flag')!.getAttribute('aria-checked')).toBe('false');
+    expect(document.getElementById('Probe.Mode')!.getAttribute('aria-expanded')).not.toBe('true');
+
+    await userEvent.click(name('Probe.Text'));
+    expect(document.activeElement).toBe(document.getElementById('Probe.Text'));
+  });
+
   it('describes the telemetry export settings behind their info icons', async () => {
     const host = await render([
       row({
@@ -3621,8 +3646,12 @@ describe('SettingSection sections, secrets and tests', () => {
       );
       return unit.getBoundingClientRect().width;
     });
-    expect(widths[0]).toBe(112);
+    // 按最长的单位定宽：块不再为长文案留位；单位不折行，放不下即横向溢出
+    expect(widths[0]).toBe(80);
     expect(widths[1]).toBe(widths[0]);
+    for (const unit of host.querySelectorAll<HTMLElement>('[data-testid="setting-unit"]')) {
+      expect(unit.scrollWidth).toBeLessThanOrEqual(unit.clientWidth);
+    }
   });
 
   // A6：只在本层值偏离非空的回落值时出现，写出回落值；点了清除本层

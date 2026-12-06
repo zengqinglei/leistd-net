@@ -313,6 +313,7 @@
              不另起一行。机密行没有输入框，名称经 id 给只读值组命名。 -->
           @let hint = hintKeyOf(setting, scope());
           <span class="flex max-w-full min-w-0 items-center gap-1">
+            <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events -- 只取消标签把点击转给控件，键盘在名称上本不触发控件 -->
             <label
               hlmFieldLabel
               class="min-w-0"
@@ -322,6 +323,7 @@
               [appTruncatedTooltip]="nameText"
               #nameTip="appTruncatedTooltip"
               [attr.tabindex]="nameTip.truncated() ? 0 : null"
+              (click)="onNameClick(setting, $event)"
               ><span #nameText class="min-w-0 truncate">{{ setting.displayName }}</span></label
             >
             @if (hint) {
@@ -617,7 +619,7 @@
               </div>
             </div>
           } @else if (unitKeyOf(setting); as unit) {
-            <!-- 单位与零值含义是输入框尾部的附加块：块宽统一、长文案在块内折行，总宽仍与其他输入类控件一致。
+            <!-- 单位是输入框尾部的附加块：块宽统一，按最长的单位定宽（英文 attempts），总宽仍与其他输入类控件一致。
                附加块只给视觉，读屏经 Field 的隐藏描述读到同一段文字 -->
             <div
               hlmInputGroup
@@ -643,13 +645,11 @@
               <div
                 hlmInputGroupAddon
                 align="inline-end"
-                class="bg-muted w-28 shrink-0 self-stretch justify-start rounded-e-md border-s ps-2.5 py-0"
+                class="bg-muted w-20 shrink-0 self-stretch justify-start rounded-e-md border-s ps-2.5 py-0"
                 aria-hidden="true"
                 data-testid="setting-unit"
               >
-                <span hlmInputGroupText class="text-xs leading-tight whitespace-normal">{{
-                  t(unit)
-                }}</span>
+                <span hlmInputGroupText class="text-xs whitespace-nowrap">{{ t(unit) }}</span>
               </div>
             </div>
           } @else {

@@ -619,6 +619,21 @@ export class SettingSection {
     return setting.isBoolean === true;
   }
 
+  /**
+   * 点名称不改值：开关、下拉与项目控件一点就改，而设置即改即存，名称的点击不转发给控件；
+   * `for` 照旧，读屏仍从名称读到控件名。文本框照常聚焦。
+   */
+  protected onNameClick(setting: SettingOutputDto, event: MouseEvent): void {
+    if (
+      this.customControlOf(setting) ||
+      this.isBoolean(setting) ||
+      this.isTimeZone(setting) ||
+      this.choicesOf(setting)
+    ) {
+      event.preventDefault();
+    }
+  }
+
   protected inputTypeOf(setting: SettingOutputDto): string {
     return this.isNumeric(setting) ? 'number' : 'text';
   }
