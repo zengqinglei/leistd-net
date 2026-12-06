@@ -10,7 +10,8 @@
     (stateChanged)="onDialogStateChange($event)"
   >
     <!--
-      能换方式时桌面定高，容纳列满四种方式的展开态：切换方式、展开列表、出现错误时标题与按钮不动，正文超出时滚动；
+      能换方式时桌面定高 h-96，容纳验证码、邮箱验证码与三种方式的展开态：切换方式、展开列表、出现错误时标题与按钮不动，
+      列满四种方式等超出时正文滚动；
       窄屏页脚按钮竖排，只给最小高度，展开列表时随之增高。只有一种方式（含只给口令）时无从切换，高度随内容
     -->
     <hlm-dialog-content
@@ -19,7 +20,7 @@
       [showCloseButton]="false"
       [attr.data-switchable]="switchable() ? '' : null"
       (keydown.escape)="closeGuard.requestClose($event)"
-      class="min-w-[min(28rem,calc(100vw_-_2rem))] data-switchable:min-h-96 sm:max-w-md sm:data-switchable:h-125"
+      class="min-w-[min(28rem,calc(100vw_-_2rem))] data-switchable:min-h-96 sm:max-w-md sm:data-switchable:h-96"
     >
       <hlm-dialog-header>
         <h2 hlmDialogTitle>{{ t('common.reauthenticate.header') }}</h2>
@@ -169,35 +170,18 @@
                         <!--#endif-->
                       </hlm-field-description>
                     }
-                    <app-otp-code-input
-                      [inputId]="inputIds[method() === 'email' ? 'email' : 'authenticator']"
-                      [autofocus]="true"
-                      [describedBy]="codeDescribedBy()"
-                      [formField]="reauthForm.code"
-                      (valueChange)="onCodeChange($event)"
-                      (completed)="submitCode()"
-                    />
-                    @if (!error()) {
-                      @for (error of reauthForm.code().errors(); track error.kind) {
-                        <hlm-field-error [validator]="error.kind">{{
-                          error.message ?? t('validation.' + error.kind, error)
-                        }}</hlm-field-error>
-                      }
-                    }
-                    @if (error(); as message) {
-                      <hlm-field-error forceShow [id]="errorId">{{ message }}</hlm-field-error>
-                    }
-                    @if (showCodeReuseHint()) {
-                      <hlm-field-description
-                        data-testid="reauthenticate-code-reuse-hint"
-                        [id]="codeReuseHintId"
-                        >{{ t('common.twoFactorCodeReuseHint') }}</hlm-field-description
-                      >
-                    }
-                    <!--#if (Email)-->
-                    @if (method() === 'email') {
-                      <!-- 套一层：字段里的直接子元素会被拉满整行，按钮文字随之居中 -->
-                      <div>
+                    <!-- 邮箱的「重新发送」与验证码格同一行：确认身份框桌面定高 h-96，省出一行 -->
+                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <app-otp-code-input
+                        [inputId]="inputIds[method() === 'email' ? 'email' : 'authenticator']"
+                        [autofocus]="true"
+                        [describedBy]="codeDescribedBy()"
+                        [formField]="reauthForm.code"
+                        (valueChange)="onCodeChange($event)"
+                        (completed)="submitCode()"
+                      />
+                      <!--#if (Email)-->
+                      @if (method() === 'email') {
                         <button
                           hlmBtn
                           variant="link"
@@ -216,9 +200,26 @@
                               : t('common.reauthenticate.resend')
                           }}
                         </button>
-                      </div>
+                      }
+                      <!--#endif-->
+                    </div>
+                    @if (!error()) {
+                      @for (error of reauthForm.code().errors(); track error.kind) {
+                        <hlm-field-error [validator]="error.kind">{{
+                          error.message ?? t('validation.' + error.kind, error)
+                        }}</hlm-field-error>
+                      }
                     }
-                    <!--#endif-->
+                    @if (error(); as message) {
+                      <hlm-field-error forceShow [id]="errorId">{{ message }}</hlm-field-error>
+                    }
+                    @if (showCodeReuseHint()) {
+                      <hlm-field-description
+                        data-testid="reauthenticate-code-reuse-hint"
+                        [id]="codeReuseHintId"
+                        >{{ t('common.twoFactorCodeReuseHint') }}</hlm-field-description
+                      >
+                    }
                   </div>
                 }
               }
@@ -235,29 +236,9 @@
 
             @let single = alternatives().length === 1 ? alternatives()[0] : null;
             @let folded = alternatives().length > 1 && !showAlternatives();
-            @if (offerSignInAgain() || single || folded) {
-              <!--
-                贴在页脚上方的一行，与登录第二步同一写法：左边重新登录（淡色），右边换一种方式（主色）；
-                放不下时右边整体换到下一行，仍靠右
-              -->
-              <div
-                class="mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm"
-              >
-                @if (offerSignInAgain()) {
-                  <!-- 手上的方式都用不了：重新登录（登录第二步同样要第二因子）后再回来 -->
-                  <button
-                    hlmBtn
-                    type="button"
-                    variant="link"
-                    size="sm"
-                    class="text-muted-foreground px-0"
-                    data-testid="reauthenticate-sign-in-again-link"
-                    [disabled]="saving()"
-                    (click)="signInAgain()"
-                  >
-                    {{ t('common.reauthenticate.cannotVerify') }}
-                  </button>
-                }
+            @if (single || folded) {
+              <!-- 贴在页脚上方：换一种方式（主色）靠右；重新登录在页脚左侧，展开列表时这里不占行 -->
+              <div class="mt-auto flex justify-end text-sm">
                 @if (single) {
                   <!-- 只有一种备选：直接写明换成什么 -->
                   <button
@@ -292,6 +273,21 @@
           }
         </div>
         <hlm-dialog-footer>
+          @if (offerSignInAgain() && !loading()) {
+            <!-- 手上的方式都用不了：重新登录（登录第二步同样要第二因子）后再回来。放页脚左侧，正文少占一行；重读方式时不出现 -->
+            <button
+              hlmBtn
+              type="button"
+              variant="link"
+              size="sm"
+              class="text-muted-foreground self-center px-0 sm:me-auto"
+              data-testid="reauthenticate-sign-in-again-link"
+              [disabled]="saving()"
+              (click)="signInAgain()"
+            >
+              {{ t('common.reauthenticate.cannotVerify') }}
+            </button>
+          }
           <button
             [disabled]="closeGuard.busy()"
             hlmBtn

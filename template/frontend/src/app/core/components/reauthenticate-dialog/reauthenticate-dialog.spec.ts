@@ -169,7 +169,7 @@ describe('ReauthenticateDialog', () => {
     expect(reauthenticateAlternatives()).toEqual(['authenticator']);
   });
 
-  // 说明讲原因、不重复标题；「重新登录」是贴在页脚上方一行左侧的链接按钮，取消为描边按钮
+  // 说明讲原因、不重复标题；「重新登录」是页脚左侧的链接按钮（正文少占一行），取消为描边按钮
   it('explains why by default, offers signing in again as a button and cancels with an outline button', async () => {
     await settle();
 
@@ -179,8 +179,9 @@ describe('ReauthenticateDialog', () => {
     const signInAgain = button('reauthenticate-sign-in-again-link')!;
     expect(signInAgain.tagName).toBe('BUTTON');
     expect(signInAgain.type).toBe('button');
-    expect(signInAgain.parentElement!.classList).toContain('mt-auto');
-    expect(signInAgain.parentElement!.contains(button('reauthenticate-switch'))).toBe(true);
+    expect(signInAgain.closest('[data-slot="dialog-footer"]')).not.toBeNull();
+    expect(signInAgain.closest('[data-dialog-body]')).toBeNull();
+    expect(button('reauthenticate-switch')!.parentElement!.classList).toContain('mt-auto');
     signInAgain.focus();
     expect(document.activeElement).toBe(signInAgain);
     signInAgain.click();
@@ -246,6 +247,19 @@ describe('ReauthenticateDialog', () => {
     expect(height()).toBeGreaterThanOrEqual(384);
   });
 
+  // 桌面定高 h-96：三种方式的展开列表完整放下，正文不出现滚动
+  it('fits three listed methods in the fixed desktop height without scrolling the body', async () => {
+    reauth.methods.set(['passkey', 'authenticator', 'recoveryCode']);
+    await settle();
+    button('reauthenticate-other-methods')!.click();
+    await settle();
+
+    const body = document.querySelector<HTMLElement>('hlm-dialog-content [data-dialog-body]')!;
+    expect(document.querySelector('hlm-dialog-content')!.getBoundingClientRect().height).toBe(384);
+    expect(reauthenticateAlternatives()).toHaveLength(3);
+    expect(body.scrollHeight).toBeLessThanOrEqual(body.clientHeight);
+  });
+
   it('keeps a rejected code in the dialog, clears the input and suggests waiting', async () => {
     await confirmWithCode(fixture, '000000');
     reauth.error.set('Wait for the next code.');
@@ -264,6 +278,7 @@ describe('ReauthenticateDialog', () => {
     expect(reauthenticateMethod()).toBe('loading');
     expect(button('reauthenticate-loading')).not.toBeNull();
     expect(button('reauthenticate-submit')!.disabled).toBe(true);
+    expect(button('reauthenticate-sign-in-again-link')).toBeNull();
   });
 
   it('signs in again to the given return url when nothing can be presented', async () => {

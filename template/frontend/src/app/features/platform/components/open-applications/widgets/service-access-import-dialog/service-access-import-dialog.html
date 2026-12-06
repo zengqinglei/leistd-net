@@ -50,22 +50,21 @@
               <h3 class="text-sm font-semibold">{{ group.label }}</h3>
               @for (item of group.items; track item.kind + ':' + item.name) {
                 <div class="flex min-w-0 flex-col gap-1 rounded-md border px-3 py-2">
+                  <!-- 名称在前，分类徽章紧随其后；名称过长时徽章换到下一行 -->
                   <div class="flex min-w-0 flex-wrap items-center gap-2">
-                    <span hlmBadge variant="outline" class="shrink-0">
+                    <span class="min-w-0 font-mono text-sm break-all">{{ item.name }}</span>
+                    <span hlmBadge variant="secondary" class="shrink-0">
                       {{
                         item.kind === 'serviceApi'
                           ? t('openApp.serviceAccess.kind.serviceApi')
                           : t('openApp.serviceAccess.kind.serviceClient')
                       }}
                     </span>
-                    <span class="min-w-0 font-mono text-sm break-all">{{ item.name }}</span>
                   </div>
                   @if (item.changes.length > 0) {
-                    <dl
-                      class="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs"
-                    >
+                    <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
                       @for (change of item.changes; track change.field) {
-                        <dt class="text-muted-foreground">
+                        <dt class="text-muted-foreground whitespace-nowrap">
                           {{ t('openApp.serviceAccess.field.' + change.field) }}
                         </dt>
                         <dd class="break-all">

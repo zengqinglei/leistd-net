@@ -1122,8 +1122,8 @@ export class SettingSection {
     // 再次操作就再排一次写入，以最后一次为准。表单里的值即最新意图：前一次写入刷新的快照不会把控件拨回旧值。
     this.setDraft(key, value ?? '');
     this.clearServerErrors(key);
-    // 恢复默认与即选即存的控件（开关、下拉、专用控件）没有留给本人再提交的输入：取消或被拒时退回已读的值，
-    // 恢复入口与下级的显隐随之复原。文本框保留输入，改了再提交
+    // 恢复默认与即选即存的控件（开关、下拉、专用控件）没有留给本人再提交的输入：被拒时退回已读的值，
+    // 恢复入口与下级的显隐随之复原。文本框被拒时保留输入，改了再提交；取消一律退回，见下方
     const revertOnFailure = value === null || !this.isTextInput(setting);
     // 写入已被服务端接受：之后重取快照失败时库里已是新值，不能把控件拨回旧值
     let written = false;
@@ -1183,19 +1183,17 @@ export class SettingSection {
           { defaultValue: false },
         );
         if (!sent) {
-          // 取消不是失败：行回到常态，文本框的输入留在控件里，可以再提交
-          if (isLatest()) {
-            this.clearRowState(key);
+          // 取消不是失败，是本人放弃这次修改：行回到常态，各类控件（含文本框）都退回已读的值，
+          // 免得框里留着没保存的值、看起来像已经改好
+          if (!isLatest()) {
+            return;
           }
-          if (revertOnFailure) {
-            this.dropDraft(key, value, isLatest);
-          }
-          // 开关与下拉已经显示了新值：包装可能同步完成（来不及渲染），绑定值看起来没变，控件不会自己回去。
-          // 与确认取消相同，先渲染再直接把控件拨回原值，不依赖包装完成的时机
-          if (revert && isLatest()) {
-            this.changeDetector.detectChanges();
-            revert();
-          }
+          this.clearRowState(key);
+          // 控件已经显示了新值：包装可能同步完成（来不及渲染），绑定值看起来没变，控件不会自己回去。
+          // 与确认取消相同，先渲染一次再退回，不依赖包装完成的时机
+          this.changeDetector.detectChanges();
+          this.dropDraft(key, value, isLatest);
+          revert?.();
           return;
         }
         written = true;
