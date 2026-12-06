@@ -18,13 +18,7 @@ import {
 } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideBan,
-  lucideCircleCheck,
-  lucideDownload,
-  lucideRefreshCw,
-  lucideSearch,
-} from '@ng-icons/lucide';
+import { lucideDownload, lucideRefreshCw, lucideSearch } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
 import { HlmButton } from '@spartan-ng/helm/button';
 // 只引入范围选择器与其输入框形态（官方称 Input Picker），imports 面更干净；输入框自带清空与
@@ -38,6 +32,7 @@ import {
 } from '@spartan-ng/helm/input-group';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
+import { HlmToggleGroupImports } from '@spartan-ng/helm/toggle-group';
 // 导出与刷新按钮上的 hlmTooltip 指令要在作用域内，否则只是无效属性。
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { PaginationState } from '@tanstack/angular-table';
@@ -81,6 +76,15 @@ import {
 import { OperationRecordService } from '../../services/operation-record-service';
 import { OperationRecordTable } from './widgets/operation-record-table/operation-record-table';
 
+/** 结果的候选值，即后端查询串接受的 camelCase 名称。 */
+const OUTCOME_VALUES: readonly OperationRecordOutcome[] = ['succeeded', 'failed'];
+
+/** URL 里的结果按候选解析，其余值按「全部」处理：分段、列表、导出与筛选激活判断共用。 */
+function outcomeFromParams(params: ParamMap): OperationRecordOutcome | null {
+  const value = params.get('outcome') as OperationRecordOutcome | null;
+  return value && OUTCOME_VALUES.includes(value) ? value : null;
+}
+
 /**
  * 操作记录页。审计表只读，不提供新建、编辑与删除；后端契约不含排序，固定按时间倒序，
  * 因此也不提供排序入口。
@@ -98,6 +102,7 @@ import { OperationRecordTable } from './widgets/operation-record-table/operation
     HlmDateRangePicker,
     HlmDateRangeInput,
     FacetedFilter,
+    ...HlmToggleGroupImports,
     ...HlmTooltipImports,
     //#if (IncludeLocalization)
     TranslocoDirective,
@@ -107,8 +112,6 @@ import { OperationRecordTable } from './widgets/operation-record-table/operation
   providers: [
     // 图标漏登记不报错，只是不渲染。
     provideIcons({
-      lucideBan,
-      lucideCircleCheck,
       lucideDownload,
       lucideRefreshCw,
       lucideSearch,
@@ -172,10 +175,10 @@ export class OperationRecords {
   /** 服务端下发的筛选项：类别与动作码都不在前端硬编码。 */
   readonly filterOptions = signal<OperationRecordFilterOptionsDto>({ categories: [], actions: [] });
 
-  /** 当前选中的类别、动作与结果，空串表示不筛。 */
+  /** 当前选中的类别与动作，空串表示不筛；结果为 null 表示全部。 */
   readonly selectedCategory = computed(() => this.queryParams().get('category') ?? '');
   readonly selectedAction = computed(() => this.queryParams().get('action') ?? '');
-  readonly selectedOutcome = computed(() => this.queryParams().get('outcome') ?? '');
+  readonly selectedOutcome = computed(() => outcomeFromParams(this.queryParams()));
 
   /** 动作候选随选中的类别裁剪，免得选出相交为空的矛盾条件。 */
   readonly actionOptions = computed(() => {
@@ -194,7 +197,7 @@ export class OperationRecords {
       this.selectedRange() !== undefined ||
       this.selectedCategory() !== '' ||
       this.selectedAction() !== '' ||
-      this.selectedOutcome() !== '',
+      this.selectedOutcome() !== null,
   );
 
   //#if (IncludeLocalization)
@@ -242,10 +245,7 @@ export class OperationRecords {
   }
   //#endif
 
-  /** 结果的候选值，即后端查询串接受的 camelCase 名称。 */
-  private readonly outcomeValues: readonly OperationRecordOutcome[] = ['succeeded', 'failed'];
-
-  /** 筛选器候选项交给 `app-faceted-filter`：动作与类别会随业务增长，需要它自带的搜索。 */
+  /** 类别与动作交给 `app-faceted-filter`：会随业务增长，需要它自带的搜索；结果用分段。 */
   readonly categoryFilterOptions = computed<FacetedFilterOption[]>(() => {
     return this.filterOptions().categories.map((category) => ({
       value: category,
@@ -260,13 +260,9 @@ export class OperationRecords {
     }));
   });
 
-  readonly outcomeFilterOptions = computed<FacetedFilterOption[]>(() => {
-    return this.outcomeValues.map((outcome) => ({
-      value: outcome,
-      label: this.outcomeText(outcome),
-      icon: outcome === 'succeeded' ? 'lucideCircleCheck' : 'lucideBan',
-    }));
-  });
+  readonly outcomeOptions = computed(() =>
+    OUTCOME_VALUES.map((outcome) => ({ value: outcome, label: this.outcomeText(outcome) })),
+  );
 
   readonly filtersLoading = signal(false);
   readonly filtersError = signal<string | null>(null);
@@ -392,12 +388,9 @@ export class OperationRecords {
     this.updateQuery({ action: next || null, page: 1 });
   }
 
-  onOutcomeChange(value: string | boolean | null): void {
-    const next = value == null ? '' : String(value);
-    if (next === this.selectedOutcome()) {
-      return;
-    }
-    this.updateQuery({ outcome: next || null, page: 1 });
+  /** 分段不可取消选中、重按已选项不发出；「全部」删去该参数。 */
+  onOutcomeChange(value: unknown): void {
+    this.updateQuery({ outcome: value === 'all' ? null : value, page: 1 });
   }
 
   onPaginationChange(pagination: PaginationState) {
@@ -453,7 +446,7 @@ export class OperationRecords {
       // 服务端接收数组，界面一次只筛一个，包成单元素数组。
       categories: params.get('category') ? [params.get('category')!] : undefined,
       actions: params.get('action') ? [params.get('action')!] : undefined,
-      outcome: params.get('outcome') || undefined,
+      outcome: outcomeFromParams(params) ?? undefined,
     };
   }
 
@@ -500,6 +493,7 @@ export class OperationRecords {
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
   'app.startup.loading': 'Loading...',
+  'common.all': 'All',
   'common.retry': 'Retry',
   'operationRecords.filter.searchPlaceholder': 'Search action / target / operator...',
   'operationRecords.filter.category': 'Category',

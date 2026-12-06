@@ -28,15 +28,23 @@
           </hlm-input-group>
 
           <!--#if (LocalIdentity)-->
-          <app-faceted-filter
-            [label]="t('users.table.colStatus')"
-            [options]="activeOptions()"
-            [value]="selectedIsActive()"
-            [searchPlaceholder]="t('users.table.colStatus')"
-            [clearLabel]="t('common.clearFilter')"
-            [emptyLabel]="t('common.noResults')"
-            (valueChange)="onActiveChange($any($event))"
-          />
+          <!-- 主状态用单选描边分段，首项「全部」且不可取消选中；窄屏独占一行，放不下时组内横滑 -->
+          <div class="w-full overflow-x-auto sm:w-auto sm:overflow-visible">
+            <hlm-toggle-group
+              type="single"
+              variant="outline"
+              [nullable]="false"
+              [value]="activeSegment()"
+              [attr.aria-label]="t('users.table.colStatus')"
+              data-testid="user-status-filter"
+              (valueChange)="onActiveChange($event === 'all' ? null : $event === 'true')"
+            >
+              <button hlmToggleGroupItem value="all">{{ t('common.all') }}</button>
+              @for (option of activeOptions(); track option.value) {
+                <button hlmToggleGroupItem [value]="option.value">{{ option.label }}</button>
+              }
+            </hlm-toggle-group>
+          </div>
 
           <app-faceted-filter
             [label]="t('users.filter.emailLabel')"

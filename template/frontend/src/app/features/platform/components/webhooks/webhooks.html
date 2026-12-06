@@ -65,17 +65,19 @@
                 />
               </hlm-input-group>
 
-              <!-- 状态只有两三个值：单选描边分段快捷切换，再点一次取消即为全部；窄屏独占一行，放不下时组内横滑 -->
+              <!-- 状态只有两三个值：单选描边分段，首项「全部」且不可取消选中，点「全部」只清本组；窄屏独占一行，放不下时组内横滑 -->
               @if (view() === 'deliveries') {
                 <div class="w-full overflow-x-auto sm:w-auto sm:overflow-visible">
                   <hlm-toggle-group
                     type="single"
                     variant="outline"
-                    [value]="selectedDeliveryStatus()"
+                    [nullable]="false"
+                    [value]="selectedDeliveryStatus() ?? 'all'"
                     [attr.aria-label]="t('webhooks.filter.status')"
                     data-testid="webhook-status-filter"
-                    (valueChange)="onFilterChange('status', $event)"
+                    (valueChange)="onFilterChange('status', $event === 'all' ? null : $event)"
                   >
+                    <button hlmToggleGroupItem value="all">{{ t('common.all') }}</button>
                     <button hlmToggleGroupItem value="succeeded">
                       {{ t('webhooks.deliveryStatus.succeeded') }}
                     </button>
@@ -166,11 +168,13 @@
                   <hlm-toggle-group
                     type="single"
                     variant="outline"
-                    [value]="selectedSubscriptionStatus()"
+                    [nullable]="false"
+                    [value]="selectedSubscriptionStatus() ?? 'all'"
                     [attr.aria-label]="t('webhooks.filter.status')"
                     data-testid="webhook-status-filter"
-                    (valueChange)="onFilterChange('status', $event)"
+                    (valueChange)="onFilterChange('status', $event === 'all' ? null : $event)"
                   >
+                    <button hlmToggleGroupItem value="all">{{ t('common.all') }}</button>
                     <button hlmToggleGroupItem value="enabled">
                       {{ t('webhooks.subscriptionStatus.enabled') }}
                     </button>

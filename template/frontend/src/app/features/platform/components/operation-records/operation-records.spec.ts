@@ -8,6 +8,7 @@ import { Router, provideRouter } from '@angular/router';
 import { TranslocoService } from '@jsverse/transloco';
 //#endif
 import { toast } from '@spartan-ng/brain/sonner';
+import { BrnToggleGroupItem } from '@spartan-ng/brain/toggle-group';
 import { PaginationState } from '@tanstack/angular-table';
 import { Observable, of, Subject, throwError } from 'rxjs';
 
@@ -91,11 +92,31 @@ describe('OperationRecords', () => {
       .componentInstance as OperationRecordTable;
   }
 
-  /** 三个筛选器按模板顺序：类别、动作、结果。 */
+  /** 分面筛选按模板顺序：类别、动作；结果是分段，见 {@link outcomeItems}。 */
   function filters(): FacetedFilter[] {
     return fixture.debugElement
       .queryAll(By.directive(FacetedFilter))
       .map((element) => element.componentInstance as FacetedFilter);
+  }
+
+  /** 结果分段的各项；值是绑定的输入，不反映到 DOM 属性上，从指令实例读。 */
+  function outcomeItems(): { value: unknown; button: HTMLButtonElement }[] {
+    return fixture.debugElement
+      .queryAll(By.css('[data-testid="operation-outcome-filter"] [hlmToggleGroupItem]'))
+      .map((node) => ({
+        value: node.injector.get(BrnToggleGroupItem).value(),
+        button: node.nativeElement as HTMLButtonElement,
+      }));
+  }
+
+  function outcomeItem(value: string): HTMLButtonElement {
+    return outcomeItems().find((item) => item.value === value)!.button;
+  }
+
+  function selectedOutcome(): unknown[] {
+    return outcomeItems()
+      .filter((item) => item.button.getAttribute('data-state') === 'on')
+      .map((item) => item.value);
   }
 
   function exportButton(): HTMLButtonElement | undefined {
@@ -319,28 +340,54 @@ describe('OperationRecords', () => {
 
     filters()[0].valueChange.emit('alpha');
     filters()[1].valueChange.emit('alpha.created');
-    filters()[2].valueChange.emit('succeeded');
+    // 已选的结果再点不取消，也不重新请求
+    outcomeItem('succeeded').click();
     await fixture.whenStable();
 
     expect(service.getOperationRecords).toHaveBeenCalledTimes(requests);
+    expect(queryParam('outcome')).toBe('succeeded');
+    expect(selectedOutcome()).toEqual(['succeeded']);
   });
 
+  // 结果分段首项「全部」：点它只清结果，保留动作等其他筛选
   it('writes the outcome and the action filters to the URL and the query', async () => {
     await open();
     fixture.detectChanges();
+    expect(outcomeItems().map((item) => item.value)).toEqual(['all', 'succeeded', 'failed']);
+    expect(selectedOutcome()).toEqual(['all']);
 
-    filters()[2].valueChange.emit('failed');
+    outcomeItem('failed').click();
     await fixture.whenStable();
     filters()[1].valueChange.emit('beta.updated');
     await fixture.whenStable();
 
     expect(lastQuery().outcome).toBe('failed');
     expect(lastQuery().actions).toEqual(['beta.updated']);
+    expect(selectedOutcome()).toEqual(['failed']);
 
-    filters()[2].valueChange.emit(null);
+    outcomeItem('all').click();
     await fixture.whenStable();
     expect(queryParam('outcome')).toBeNull();
+    expect(queryParam('action')).toBe('beta.updated');
     expect(lastQuery().outcome).toBeUndefined();
+    expect(lastQuery().actions).toEqual(['beta.updated']);
+    expect(selectedOutcome()).toEqual(['all']);
+  });
+
+  // 深链选中对应项；无效值按「全部」处理：分段、列表、导出与筛选激活判断一致
+  it('selects the outcome from the URL and treats an unknown outcome as all', async () => {
+    await open({ outcome: 'failed' });
+    expect(selectedOutcome()).toEqual(['failed']);
+
+    await router.navigate([page], { queryParams: { outcome: 'bogus' } });
+    await fixture.whenStable();
+    expect(selectedOutcome()).toEqual(['all']);
+    expect(lastQuery().outcome).toBeUndefined();
+    expect(component.hasActiveFilters()).toBe(false);
+
+    service.exportOperationRecords.mockReturnValue(new Subject<Blob>());
+    component.onExport();
+    expect(service.exportOperationRecords.mock.calls.at(-1)?.[0].outcome).toBeUndefined();
   });
 
   // 占位文字输入后就消失，不能当标签：日期区间输入框另有读屏可见的 label
@@ -408,18 +455,29 @@ describe('OperationRecords', () => {
     await open();
 
     const host = fixture.nativeElement as HTMLElement;
+    // 结果分段不依赖候选项：加载、失败与重试期间都在且可用
+    const outcomeUsable = () =>
+      outcomeItems().length === 3 && outcomeItems().every((item) => !item.button.disabled);
     expect(host.querySelector('[data-testid="operation-filters-loading"]')).not.toBeNull();
-    expect(host.querySelectorAll('app-faceted-filter')).toHaveLength(1);
+    expect(host.querySelectorAll('app-faceted-filter')).toHaveLength(0);
+    expect(outcomeUsable()).toBe(true);
     expect(host.querySelector('hlm-spinner:not(button hlm-spinner)')).toBeNull();
 
     pending.error(new Error('Filter options unavailable'));
     await fixture.whenStable();
     expect(host.querySelector('[data-testid="operation-filters-loading"]')).toBeNull();
-    service.getFilterOptions.mockReturnValue(of(filterOptions));
+    expect(outcomeUsable()).toBe(true);
+    const retrying = new Subject<OperationRecordFilterOptionsDto>();
+    service.getFilterOptions.mockReturnValue(retrying);
     host.querySelector<HTMLButtonElement>('[data-testid="operation-filters-retry"]')!.click();
     await fixture.whenStable();
     expect(service.getFilterOptions).toHaveBeenCalledTimes(2);
-    expect(host.querySelectorAll('app-faceted-filter')).toHaveLength(3);
+    expect(outcomeUsable()).toBe(true);
+    retrying.next(filterOptions);
+    retrying.complete();
+    await fixture.whenStable();
+    expect(host.querySelectorAll('app-faceted-filter')).toHaveLength(2);
+    expect(outcomeUsable()).toBe(true);
   });
 
   it('shows a failed first load as a retryable error state, not as an empty list', async () => {

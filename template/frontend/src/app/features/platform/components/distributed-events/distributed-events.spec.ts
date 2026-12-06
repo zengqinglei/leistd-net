@@ -7,6 +7,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
 import { toast } from '@spartan-ng/brain/sonner';
+import { BrnToggleGroupItem } from '@spartan-ng/brain/toggle-group';
 import { of, Subject, throwError } from 'rxjs';
 import { page } from 'vitest/browser';
 
@@ -672,24 +673,77 @@ describe('DistributedEvents page', () => {
     expect(counts()[0].textContent?.trim()).toBe('3');
   });
 
-  it('filters status with a single-choice toggle group that clears on a second click', async () => {
-    await setup(true);
-    // 发件箱状态依次是待发送、已发送、死信
-    const item = () =>
-      host().querySelectorAll(
-        '[data-testid=event-status-filter] [hlmToggleGroupItem]',
-      )[2] as HTMLButtonElement;
-    expect(
-      host().querySelectorAll('[data-testid=event-status-filter] [hlmToggleGroupItem]'),
-    ).toHaveLength(3);
+  // 分段项的值是绑定的输入，不反映到 DOM 属性上，从指令实例读
+  const statusItems = () =>
+    fixture.debugElement
+      .queryAll(By.css('[data-testid=event-status-filter] [hlmToggleGroupItem]'))
+      .map((node) => ({
+        value: node.injector.get(BrnToggleGroupItem).value(),
+        button: node.nativeElement as HTMLButtonElement,
+      }));
+  const statusItem = (value: string) => statusItems().find((item) => item.value === value)!.button;
+  const selectedStatus = () =>
+    statusItems()
+      .filter((item) => item.button.getAttribute('data-state') === 'on')
+      .map((item) => item.value);
+
+  // 首项「全部」；已选项再点不取消、不重复请求；点「全部」只清状态，保留其他筛选
+  it('filters status with a segment whose All clears only the status', async () => {
+    await setup(true, null, { eventName: 'order.paid' });
+    expect(statusItems().map((item) => item.value)).toEqual([
+      'all',
+      'pending',
+      'sent',
+      'deadLettered',
+    ]);
+    expect(selectedStatus()).toEqual(['all']);
     expect(host().querySelector('app-faceted-filter')?.textContent).not.toMatch(/status/i);
-    item().click();
+
+    statusItem('deadLettered').click();
     await settle();
     expect(component.query()['status']).toBe('deadLettered');
-    expect(item().getAttribute('data-state')).toBe('on');
-    item().click();
+    expect(service.getOutboxList.mock.calls.at(-1)?.[0]?.status).toBe('deadLettered');
+    expect(selectedStatus()).toEqual(['deadLettered']);
+
+    const calls = service.getOutboxList.mock.calls.length;
+    statusItem('deadLettered').click();
+    await settle();
+    expect(component.query()['status']).toBe('deadLettered');
+    expect(selectedStatus()).toEqual(['deadLettered']);
+    expect(service.getOutboxList).toHaveBeenCalledTimes(calls);
+
+    statusItem('all').click();
     await settle();
     expect(component.query()['status']).toBeUndefined();
+    expect(component.query()['eventName']).toBe('order.paid');
+    expect(service.getOutboxList.mock.calls.at(-1)?.[0]).toMatchObject({
+      status: undefined,
+      eventName: 'order.paid',
+    });
+    expect(selectedStatus()).toEqual(['all']);
+  });
+
+  // 无效值（含别的页签的状态）按「全部」处理：分段、请求与筛选激活判断一致；合法深链选中对应项
+  it('treats a status outside the current tab as All and selects a valid deep link', async () => {
+    await setup(true, null, { status: 'processed' });
+    expect(selectedStatus()).toEqual(['all']);
+    expect(service.getOutboxList.mock.calls.at(-1)?.[0]?.status).toBeUndefined();
+    expect(component.hasActiveFilters()).toBe(false);
+
+    await router.navigate(['/platform/distributed-events'], {
+      queryParams: { view: 'inbox', status: 'processed' },
+    });
+    await settle();
+    expect(selectedStatus()).toEqual(['processed']);
+    expect(service.getInboxList.mock.calls.at(-1)?.[0]?.status).toBe('processed');
+    expect(component.hasActiveFilters()).toBe(true);
+
+    // 目录页没有状态分段：带状态参数也不算生效的筛选
+    await router.navigate(['/platform/distributed-events'], {
+      queryParams: { view: 'catalog', status: 'pending' },
+    });
+    await settle();
+    expect(component.hasActiveFilters()).toBe(false);
   });
 
   it('shows the transport name with one health badge and relative report times', async () => {

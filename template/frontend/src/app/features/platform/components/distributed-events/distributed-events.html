@@ -225,16 +225,18 @@
               />
             </hlm-input-group>
             @if (view() !== 'catalog') {
-              <!-- 状态 ≤4 项，用单选描边分段快捷切换，再点一次取消即为全部；窄屏独占一行，放不下时组内横滑 -->
+              <!-- 状态 ≤4 项，用单选描边分段，首项「全部」且不可取消选中，点「全部」只清本组；窄屏独占一行，放不下时组内横滑 -->
               <div class="w-full overflow-x-auto sm:w-auto sm:overflow-visible">
                 <hlm-toggle-group
                   type="single"
                   variant="outline"
-                  [value]="statusFilter()"
+                  [nullable]="false"
+                  [value]="statusFilter() ?? 'all'"
                   [attr.aria-label]="t('distributedEvents.field.status')"
                   data-testid="event-status-filter"
-                  (valueChange)="setFilter('status', $any($event) || null)"
+                  (valueChange)="setFilter('status', $event === 'all' ? null : $any($event))"
                 >
+                  <button hlmToggleGroupItem value="all">{{ t('common.all') }}</button>
                   @for (state of states(); track state) {
                     <button hlmToggleGroupItem [value]="state">{{ stateText(state) }}</button>
                   }

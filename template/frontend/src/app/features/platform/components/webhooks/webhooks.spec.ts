@@ -597,47 +597,69 @@ describe('Webhooks page', () => {
       ].map((button) => ({ value: button.getAttribute('value'), button }));
     const status = () => router.parseUrl(router.url).queryParamMap.get('status');
 
-    it('toggles one delivery status and clears it on a second click', async () => {
+    const item = (value: string) => items().find((entry) => entry.value === value)!.button;
+    const selected = () =>
+      items()
+        .filter((entry) => entry.button.getAttribute('data-state') === 'on')
+        .map((entry) => entry.value);
+
+    // 首项「全部」；已选项再点不取消、不重复请求；点「全部」只清状态，保留其他筛选
+    it('selects a delivery status, keeps it on a second click and clears it with All', async () => {
       await setup(manage);
       await router.navigate(['/platform/webhooks'], {
-        queryParams: { view: 'deliveries', page: '2' },
+        queryParams: { view: 'deliveries', page: '2', eventType: 'order.created' },
       });
       await settle();
-      expect(items().map((item) => item.value)).toEqual(['succeeded', 'pending', 'failed']);
+      expect(items().map((entry) => entry.value)).toEqual([
+        'all',
+        'succeeded',
+        'pending',
+        'failed',
+      ]);
+      expect(selected()).toEqual(['all']);
 
-      items()
-        .find((item) => item.value === 'failed')!
-        .button.click();
+      item('failed').click();
       await settle();
       expect(status()).toBe('failed');
       expect(router.parseUrl(router.url).queryParamMap.get('page')).toBe('1');
       expect(vi.mocked(service.getDeliveries).mock.calls.at(-1)?.[0]?.status).toBe('failed');
-      expect(
-        items()
-          .find((item) => item.value === 'failed')!
-          .button.getAttribute('data-state'),
-      ).toBe('on');
+      expect(selected()).toEqual(['failed']);
 
-      items()
-        .find((item) => item.value === 'failed')!
-        .button.click();
+      const calls = vi.mocked(service.getDeliveries).mock.calls.length;
+      item('failed').click();
+      await settle();
+      expect(status()).toBe('failed');
+      expect(selected()).toEqual(['failed']);
+      expect(vi.mocked(service.getDeliveries).mock.calls.length).toBe(calls);
+
+      item('all').click();
       await settle();
       expect(status()).toBeNull();
+      expect(router.parseUrl(router.url).queryParamMap.get('eventType')).toBe('order.created');
       expect(vi.mocked(service.getDeliveries).mock.calls.at(-1)?.[0]?.status).toBeUndefined();
+      expect(vi.mocked(service.getDeliveries).mock.calls.at(-1)?.[0]?.eventType).toBe(
+        'order.created',
+      );
+      expect(selected()).toEqual(['all']);
     });
 
-    it('toggles the subscription status between enabled, disabled and all', async () => {
+    it('selects the subscription status from the URL and switches back to All', async () => {
       await setup(manage);
-      expect(items().map((item) => item.value)).toEqual(['enabled', 'disabled']);
-
-      items()[1].button.click();
+      await router.navigate(['/platform/webhooks'], { queryParams: { status: 'disabled' } });
       await settle();
-      expect(status()).toBe('disabled');
+      expect(items().map((entry) => entry.value)).toEqual(['all', 'enabled', 'disabled']);
+      expect(selected()).toEqual(['disabled']);
       expect(vi.mocked(service.getSubscriptions).mock.calls.at(-1)?.[0]?.isEnabled).toBe(false);
 
-      items()[1].button.click();
+      item('enabled').click();
+      await settle();
+      expect(status()).toBe('enabled');
+      expect(vi.mocked(service.getSubscriptions).mock.calls.at(-1)?.[0]?.isEnabled).toBe(true);
+
+      item('all').click();
       await settle();
       expect(status()).toBeNull();
+      expect(selected()).toEqual(['all']);
       expect(vi.mocked(service.getSubscriptions).mock.calls.at(-1)?.[0]?.isEnabled).toBeUndefined();
     });
   });
