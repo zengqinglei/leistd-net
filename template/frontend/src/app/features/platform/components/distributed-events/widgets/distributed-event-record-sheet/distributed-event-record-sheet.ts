@@ -36,7 +36,10 @@ import { applicationErrorMessage } from '../../../../../../core/errors/applicati
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
 import { CopyableId } from '../../../../../../shared/components/copyable-id/copyable-id';
 import { DialogLoading } from '../../../../../../shared/components/dialog-loading/dialog-loading';
-import { StatusDot } from '../../../../../../shared/directives/status-dot';
+import {
+  StatusBadge,
+  StatusTone,
+} from '../../../../../../shared/components/status-badge/status-badge';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 import { injectCopyToClipboard } from '../../../../../../shared/utils/clipboard';
 //#if (!IncludeLocalization)
@@ -51,14 +54,13 @@ import {
   EventDetail,
   EventRecord,
   EventView,
-  StateBadgeVariant,
   canRecover,
   canDiscard,
   displayState,
   recoveryAction,
   reasonKey,
   stateLabelKey,
-  stateVariant,
+  stateTone,
 } from '../../distributed-event-display';
 
 /** 需要人工处理的记录在正文顶部给出原因与下一步。 */
@@ -95,7 +97,7 @@ const CATALOG_LINK_FIELDS = ['pendingOutbox', 'pendingInbox', 'deadLettered', 'f
     ...HlmTooltipImports,
     CopyableId,
     DialogLoading,
-    StatusDot,
+    StatusBadge,
     AppDate,
     //#if (IncludeLocalization)
     TranslocoDirective,
@@ -310,8 +312,8 @@ export class DistributedEventRecordSheet {
   protected action(): string {
     return recoveryAction(this.view());
   }
-  protected badge(record: EventRecord): StateBadgeVariant {
-    return stateVariant(this.view(), this.state(record));
+  protected tone(record: EventRecord): StatusTone {
+    return stateTone(this.view(), this.state(record));
   }
   private state(record: EventRecord): string {
     return displayState(

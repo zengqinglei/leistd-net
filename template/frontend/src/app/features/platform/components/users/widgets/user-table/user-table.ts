@@ -60,16 +60,13 @@ import {
   type ReadonlyListItem,
   ReadonlyListPopover,
 } from '../../../../../../shared/components/readonly-list-popover/readonly-list-popover';
-//#if (LocalIdentity)
 import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
-//#endif
 import {
   TableLoading,
   TableLoadingBody,
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
-import { StatusDot } from '../../../../../../shared/directives/status-dot';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
@@ -110,10 +107,7 @@ type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
     NgTemplateOutlet,
     ColumnValue,
     ReadonlyListPopover,
-    StatusDot,
-    //#if (LocalIdentity)
     StatusBadge,
-    //#endif
     TableFit,
     TableLoading,
     TableLoadingBody,

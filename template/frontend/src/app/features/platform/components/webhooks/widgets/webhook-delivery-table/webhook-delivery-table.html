@@ -91,7 +91,7 @@
                           @case ('status') {
                             <app-status-badge
                               [label]="t(statusKeys[delivery.status])"
-                              [variant]="statusVariants[delivery.status]"
+                              [tone]="statusTones[delivery.status]"
                               [reason]="failureReason(delivery, t)"
                             />
                           }

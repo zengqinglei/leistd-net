@@ -11,9 +11,7 @@
         <div class="flex flex-wrap items-center gap-2">
           <h4 class="text-sm leading-none font-semibold">{{ t('account.twoFactor.header') }}</h4>
           @if (status()?.enabled) {
-            <span hlmBadge appStatusDot variant="success" data-testid="two-factor-on">{{
-              t('account.twoFactor.on')
-            }}</span>
+            <app-status-badge data-testid="two-factor-on" [label]="t('account.twoFactor.on')" />
           }
           @if (defaultChoice() && status()?.defaultMethod === 'authenticator') {
             <!-- 有别的方式可选时标出登录先给哪一种；其他方式的操作里有"设为默认" -->

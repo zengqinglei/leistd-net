@@ -46,12 +46,12 @@ import { applicationErrorMessage } from '../../../../../../core/errors/applicati
 import { ConfirmService } from '../../../../../../core/feedback/confirm-service';
 import { WorkspaceContextService } from '../../../../../../core/services/workspace-context-service';
 import { ReadonlyListPopover } from '../../../../../../shared/components/readonly-list-popover/readonly-list-popover';
+import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
   TableLoadingBody,
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
-import { StatusDot } from '../../../../../../shared/directives/status-dot';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 //#if (!IncludeLocalization)
@@ -90,7 +90,7 @@ import { TenantStaffEditDialog } from './widgets/tenant-staff-edit-dialog/tenant
     TableLoading,
     TableLoadingBody,
     ColumnValue,
-    StatusDot,
+    StatusBadge,
     TableFit,
     AppDate,
     TenantStaffEditDialog,

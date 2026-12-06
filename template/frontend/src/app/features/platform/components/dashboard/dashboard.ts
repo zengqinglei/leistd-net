@@ -66,10 +66,10 @@ import { LayoutService } from '../../../../core/services/layout-service';
 import { RelativeTimeLabel } from '../../../../shared/components/relative-time-label/relative-time-label';
 //#endif
 import { StatPanel } from '../../../../shared/components/stat-panel/stat-panel';
-import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
 //#if (IncludeOperationRecords)
-import { StatusDot } from '../../../../shared/directives/status-dot';
+import { StatusBadge } from '../../../../shared/components/status-badge/status-badge';
 //#endif
+import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
 import { formatAppDate } from '../../../../shared/pipes/app-date-pipe';
 import { AppNumber, formatAppNumber } from '../../../../shared/pipes/app-number-pipe';
 //#if (IncludeOperationRecords && LocalIdentity)
@@ -234,7 +234,7 @@ const AVATAR_CLASSES = [
     ...HlmAvatarImports,
     OperationRecordDetail,
     RelativeTimeLabel,
-    StatusDot,
+    StatusBadge,
     //#endif
     //#if (IncludeLocalization)
     TranslocoDirective,

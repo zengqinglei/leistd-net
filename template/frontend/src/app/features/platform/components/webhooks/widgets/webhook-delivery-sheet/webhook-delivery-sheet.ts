@@ -30,7 +30,7 @@ import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
 import { CopyableId } from '../../../../../../shared/components/copyable-id/copyable-id';
-import { StatusDot } from '../../../../../../shared/directives/status-dot';
+import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 import { injectCopyToClipboard } from '../../../../../../shared/utils/clipboard';
@@ -40,7 +40,7 @@ import { englishText } from '../../../../../../shared/utils/english-text';
 import { WebhookDeliveryDetailOutputDto } from '../../../../dtos/webhook.dto';
 import {
   DELIVERY_STATUS_KEYS,
-  DELIVERY_STATUS_VARIANTS,
+  DELIVERY_STATUS_TONES,
   headerLines,
   prettyJson,
   TRIGGER_KEYS,
@@ -64,7 +64,7 @@ import {
     HlmSkeleton,
     HlmSpinner,
     CopyableId,
-    StatusDot,
+    StatusBadge,
     AppDate,
     AppNumber,
     ...HlmSheetImports,
@@ -108,7 +108,7 @@ export class WebhookDeliverySheet {
   readonly retry = output<WebhookDeliveryDetailOutputDto>();
 
   protected readonly statusKeys = DELIVERY_STATUS_KEYS;
-  protected readonly statusVariants = DELIVERY_STATUS_VARIANTS;
+  protected readonly statusTones = DELIVERY_STATUS_TONES;
   protected readonly triggerKeys = TRIGGER_KEYS;
   protected readonly headerLines = headerLines;
 

@@ -101,10 +101,11 @@ describe('WebhookDeliverySheet', () => {
     const title = sheet().querySelector<HTMLElement>('[hlmSheetTitle]')!;
     expect(title.textContent?.trim()).toBe('order.created');
     expect(title.classList).toContain('text-base');
-    // 状态徽章紧跟标题，带状态点
+    // 状态徽章紧跟标题，经状态徽章组件带状态点
     const status = title.nextElementSibling as HTMLElement;
+    expect(status.tagName).toBe('APP-STATUS-BADGE');
     expect(status.dataset['testid']).toBe('webhook-delivery-sheet-status');
-    expect(status.hasAttribute('appStatusDot')).toBe(true);
+    expect(status.querySelector('[data-slot="badge"]')?.hasAttribute('appStatusDot')).toBe(true);
 
     // 重发与标题在同一行，位于右侧
     const titleRow = title.parentElement!.parentElement!.parentElement!;

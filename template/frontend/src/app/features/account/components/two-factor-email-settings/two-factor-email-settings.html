@@ -13,9 +13,10 @@
             {{ t('account.twoFactorEmail.header') }}
           </h4>
           @if (status()?.emailEnabled) {
-            <span hlmBadge appStatusDot variant="success" data-testid="two-factor-email-on">{{
-              t('account.twoFactorEmail.on')
-            }}</span>
+            <app-status-badge
+              data-testid="two-factor-email-on"
+              [label]="t('account.twoFactorEmail.on')"
+            />
           }
           @if (defaultChoice() && status()?.defaultMethod === 'email') {
             <!-- 有别的方式可选时标出登录先给哪一种；其他方式的操作里有"设为默认" -->

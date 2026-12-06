@@ -24,7 +24,7 @@ import { injectReauthentication } from '../../../../core/components/reauthentica
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
 import { AuthService } from '../../../../core/services/auth-service';
-import { StatusDot } from '../../../../shared/directives/status-dot';
+import { StatusBadge } from '../../../../shared/components/status-badge/status-badge';
 import { TwoFactorStatusOutputDto } from '../../../../shared/dtos/account-security.dto';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
@@ -57,7 +57,7 @@ const RECOVERY_CODES_LOW = 3;
     HlmSkeleton,
     ReauthenticateDialog,
     RecoveryCodes,
-    StatusDot,
+    StatusBadge,
     TwoFactorSetup,
     //#if (IncludeLocalization)
     TranslocoDirective,

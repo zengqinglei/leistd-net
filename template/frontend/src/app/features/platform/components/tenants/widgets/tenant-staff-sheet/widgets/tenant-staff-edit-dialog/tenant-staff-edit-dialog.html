@@ -57,13 +57,10 @@
                   person.linkedUsername
                 }}</span>
               </div>
-              <span
-                hlmBadge
-                appStatusDot
-                class="shrink-0"
-                [variant]="person.isActive ? 'success' : 'secondary'"
-                >{{ t(person.isActive ? 'tenants.staff.active' : 'tenants.staff.inactive') }}</span
-              >
+              <app-status-badge
+                [label]="t(person.isActive ? 'tenants.staff.active' : 'tenants.staff.inactive')"
+                [tone]="person.isActive ? 'neutral' : 'muted'"
+              />
             </div>
           } @else {
             <div hlmField #personField="hlmField">

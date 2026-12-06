@@ -217,13 +217,12 @@
             @if (twoFactor()) {
               <div hlmCardAction>
                 @if (securityPassed()) {
-                  <span hlmBadge appStatusDot variant="success">{{
-                    t('workspace.dashboard.security.passed')
-                  }}</span>
+                  <app-status-badge [label]="t('workspace.dashboard.security.passed')" />
                 } @else {
-                  <span hlmBadge appStatusDot variant="warning">{{
-                    t('workspace.dashboard.security.suggested')
-                  }}</span>
+                  <app-status-badge
+                    tone="warning"
+                    [label]="t('workspace.dashboard.security.suggested')"
+                  />
                 }
               </div>
             }
@@ -360,9 +359,7 @@
                       />
                     </div>
                     @if (row.isCurrent) {
-                      <span hlmBadge appStatusDot variant="success">{{
-                        t('workspace.dashboard.devices.current')
-                      }}</span>
+                      <app-status-badge [label]="t('workspace.dashboard.devices.current')" />
                     }
                   </li>
                 }

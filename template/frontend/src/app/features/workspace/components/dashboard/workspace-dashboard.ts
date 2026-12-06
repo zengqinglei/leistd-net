@@ -81,7 +81,7 @@ import { NotificationItem } from '../../../../shared/components/notification-ite
 import { RelativeTimeLabel } from '../../../../shared/components/relative-time-label/relative-time-label';
 //#endif
 //#if (LocalIdentity)
-import { StatusDot } from '../../../../shared/directives/status-dot';
+import { StatusBadge } from '../../../../shared/components/status-badge/status-badge';
 //#endif
 import { TruncatedTooltip } from '../../../../shared/directives/truncated-tooltip';
 //#if (LocalIdentity)
@@ -144,7 +144,7 @@ const DEVICE_ICONS: Record<DeviceKind, string> = {
     RelativeTimeLabel,
     //#endif
     //#if (LocalIdentity)
-    StatusDot,
+    StatusBadge,
     //#endif
     TruncatedTooltip,
     //#if (IncludeNotifications)

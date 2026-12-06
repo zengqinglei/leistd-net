@@ -13,6 +13,7 @@ import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
 import { StatPanel } from '../../../../../../shared/components/stat-panel/stat-panel';
+import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import { AppNumber, formatAppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
@@ -63,6 +64,7 @@ interface KpiNote {
     ...HlmToggleGroupImports,
     ...HlmTooltipImports,
     StatPanel,
+    StatusBadge,
     AppNumber,
     //#if (IncludeLocalization)
     TranslocoDirective,

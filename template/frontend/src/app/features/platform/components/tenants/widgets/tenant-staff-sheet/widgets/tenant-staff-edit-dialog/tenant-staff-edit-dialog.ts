@@ -49,8 +49,8 @@ import { WORKSPACE_SCOPE } from '../../../../../../../../core/interceptors/http-
 import { WorkspaceContextService } from '../../../../../../../../core/services/workspace-context-service';
 import { injectFormSubmission } from '../../../../../../../../core/validation/form-submission';
 import { isSubmittedInvalid } from '../../../../../../../../core/validation/submit-error-state-matcher';
+import { StatusBadge } from '../../../../../../../../shared/components/status-badge/status-badge';
 import { ImeGuard } from '../../../../../../../../shared/directives/ime-guard';
-import { StatusDot } from '../../../../../../../../shared/directives/status-dot';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../../../shared/utils/english-text';
 //#endif
@@ -85,7 +85,7 @@ type WriteGuard = (send: () => Observable<unknown>) => Observable<unknown>;
 @Component({
   selector: 'app-tenant-staff-edit-dialog',
   // prettier-ignore
-  imports: [ImeGuard, DialogClose, FormField, StatusDot,
+  imports: [ImeGuard, DialogClose, FormField, StatusBadge,
     HlmBadge,
     HlmButton,
     HlmSpinner,

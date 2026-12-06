@@ -41,8 +41,8 @@ import { AuthService } from '../../../../core/services/auth-service';
 import { injectFormSubmission } from '../../../../core/validation/form-submission';
 import { PASSKEY_NAME_MAX_LENGTH } from '../../../../core/webauthn/passkey-device-name';
 import { passkeySupport } from '../../../../core/webauthn/webauthn';
+import { StatusBadge } from '../../../../shared/components/status-badge/status-badge';
 import { ImeGuard } from '../../../../shared/directives/ime-guard';
-import { StatusDot } from '../../../../shared/directives/status-dot';
 import {
   PasskeyOutputDto,
   TwoFactorStatusOutputDto,
@@ -91,7 +91,7 @@ type PasskeyUnavailableReason = 'notConfigured' | 'unsupported' | 'insecureConte
     HlmSkeleton,
     ReauthenticateDialog,
     RecoveryCodes,
-    StatusDot,
+    StatusBadge,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif

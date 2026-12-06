@@ -27,13 +27,11 @@
             <h2 hlmSheetTitle class="min-w-0 wrap-anywhere">
               {{ current.displayName || current.name }}
             </h2>
-            <span
-              hlmBadge
-              appStatusDot
+            <app-status-badge
               data-testid="tenant-detail-status"
-              [variant]="current.isActive ? 'success' : 'secondary'"
-              >{{ current.isActive ? t('tenants.active') : t('tenants.inactive') }}</span
-            >
+              [label]="current.isActive ? t('tenants.active') : t('tenants.inactive')"
+              [tone]="current.isActive ? 'neutral' : 'muted'"
+            />
           </div>
           <div
             class="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-1 text-xs"

@@ -31,7 +31,6 @@ import {
   lucideUsers,
   //#endif
 } from '@ng-icons/lucide';
-import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
@@ -41,13 +40,13 @@ import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef, PaginationState } from '@tanstack/angular-table';
 
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
   TableLoadingBody,
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
-import { StatusDot } from '../../../../../../shared/directives/status-dot';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
@@ -79,14 +78,13 @@ import { TenantOutputDto } from '../../../../dtos/tenant.dto';
     ...HlmEmptyImports,
     NgTemplateOutlet,
     ColumnValue,
-    StatusDot,
+    StatusBadge,
     TableFit,
     TableLoading,
     TableLoadingBody,
     AppDate,
     AppNumber,
     NgIcon,
-    HlmBadge,
     HlmButton,
     HlmSpinner,
     TablePaginator,

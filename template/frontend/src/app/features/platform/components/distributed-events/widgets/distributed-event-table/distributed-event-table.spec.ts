@@ -234,7 +234,7 @@ describe('distributed event selection and status badges', () => {
     const badge = (id: string) =>
       host.querySelector(`[data-record-id="${id}"] [hlmBadge]`) as HTMLElement;
     const variants = ['1', '2', '3', '4'].map((id) => badge(id).getAttribute('data-variant'));
-    expect(variants).toEqual(['secondary', 'warning', 'destructive', 'success']);
+    expect(variants).toEqual(['secondary', 'warning', 'warning', 'secondary']);
     expect(badge('1').className).toContain("before:content-['']");
     //#if (IncludeLocalization)
     expect(badge('1').textContent?.trim()).toBe('distributedEvents.state.pendingSend');
@@ -322,6 +322,6 @@ describe('distributed event selection and status badges', () => {
     const variants = ['1', '2', '3', '4'].map((id) =>
       host.querySelector(`[data-record-id="${id}"] [hlmBadge]`)?.getAttribute('data-variant'),
     );
-    expect(variants).toEqual(['warning', 'warning', 'secondary', 'success']);
+    expect(variants).toEqual(['warning', 'warning', 'outline', 'secondary']);
   });
 });

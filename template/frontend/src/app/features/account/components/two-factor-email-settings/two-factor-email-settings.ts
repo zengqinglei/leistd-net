@@ -29,7 +29,7 @@ import { applicationErrorMessage } from '../../../../core/errors/application-htt
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
 import { injectFormSubmission } from '../../../../core/validation/form-submission';
 import { OtpCodeInput } from '../../../../shared/components/otp-code-input/otp-code-input';
-import { StatusDot } from '../../../../shared/directives/status-dot';
+import { StatusBadge } from '../../../../shared/components/status-badge/status-badge';
 import { TwoFactorStatusOutputDto } from '../../../../shared/dtos/account-security.dto';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
@@ -59,7 +59,7 @@ const CODE_INPUT_ID = 'two-factor-email-code';
     HlmSkeleton,
     OtpCodeInput,
     ReauthenticateDialog,
-    StatusDot,
+    StatusBadge,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif

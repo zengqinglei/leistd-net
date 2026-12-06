@@ -53,8 +53,8 @@ import { WorkspaceContextService } from '../../../../core/services/workspace-con
 //#endif
 import { FacetedFilter } from '../../../../shared/components/faceted-filter/faceted-filter';
 import { RelativeTimeLabel } from '../../../../shared/components/relative-time-label/relative-time-label';
+import { StatusBadge } from '../../../../shared/components/status-badge/status-badge';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
-import { StatusDot } from '../../../../shared/directives/status-dot';
 import { PagedResultDto } from '../../../../shared/dtos/paged-result.dto';
 import { formatAppDate } from '../../../../shared/pipes/app-date-pipe';
 import { AppNumber } from '../../../../shared/pipes/app-number-pipe';
@@ -82,6 +82,7 @@ import {
   recoveryAction,
   reasonKey,
   stateLabelKey,
+  TRANSPORT_STATUS_TONES,
   //#if (!IncludeLocalization)
   ENGLISH,
   //#endif
@@ -123,7 +124,7 @@ const LIST_FILTER_KEYS = [
     ...HlmTooltipImports,
     FacetedFilter,
     RelativeTimeLabel,
-    StatusDot,
+    StatusBadge,
     AppNumber,
     DistributedEventStatistics,
     DistributedOutboxTable,
@@ -205,6 +206,7 @@ export class DistributedEvents {
    */
   readonly status = signal<Dto.DistributedEventStatusOutputDto | null>(null);
   readonly statusLoading = signal(false);
+  protected readonly transportTones = TRANSPORT_STATUS_TONES;
   private readonly statusRefresh = new Subject<void>();
   readonly catalog = signal<Dto.DistributedEventCatalogOutputDto[]>([]);
   readonly loading = signal(false);
@@ -506,9 +508,6 @@ export class DistributedEvents {
   }
   protected stateText(state: string): string {
     return this.t(stateLabelKey(this.view(), state));
-  }
-  protected healthVariant(status: Dto.DistributedEventTransportStatus) {
-    return status === 'healthy' ? 'success' : status === 'unknown' ? 'secondary' : 'warning';
   }
   private selectedFor(discard: boolean): string[] {
     const ids = new Set(this.selected());

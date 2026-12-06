@@ -148,9 +148,10 @@
                     api.name
                   }}</span>
                   @if (api.disabled) {
-                    <span hlmBadge variant="outline">{{
-                      t('openApp.serviceClient.apiDisabled')
-                    }}</span>
+                    <app-status-badge
+                      tone="muted"
+                      [label]="t('openApp.serviceClient.apiDisabled')"
+                    />
                   }
                 </label>
               </div>
@@ -225,9 +226,10 @@
                         api.audience
                       }}</span>
                       @if (api.disabled) {
-                        <span hlmBadge variant="outline">{{
-                          t('openApp.serviceClient.apiDisabled')
-                        }}</span>
+                        <app-status-badge
+                          tone="muted"
+                          [label]="t('openApp.serviceClient.apiDisabled')"
+                        />
                       }
                     </label>
                   </div>

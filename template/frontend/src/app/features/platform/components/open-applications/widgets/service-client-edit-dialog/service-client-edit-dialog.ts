@@ -14,7 +14,6 @@ import { disabled, form, FormField, required, validate } from '@angular/forms/si
 import { TranslocoDirective } from '@jsverse/transloco';
 //#endif
 import { BrnDialogState } from '@spartan-ng/brain/dialog';
-import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCheckboxImports } from '@spartan-ng/helm/checkbox';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
@@ -28,6 +27,7 @@ import { firstValueFrom, Observable } from 'rxjs';
 
 import { DialogClose } from '../../../../../../core/components/dialog-close/dialog-close';
 import { injectFormSubmission } from '../../../../../../core/validation/form-submission';
+import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import { DialogFocus } from '../../../../../../shared/directives/dialog-focus';
 import { ImeGuard } from '../../../../../../shared/directives/ime-guard';
 //#if (!IncludeLocalization)
@@ -65,11 +65,11 @@ const RESERVED_SUFFIX = '-service';
 @Component({
   selector: 'app-service-client-edit-dialog',
   imports: [
+    StatusBadge,
     DialogFocus,
     ImeGuard,
     DialogClose,
     FormField,
-    HlmBadge,
     HlmButton,
     HlmInput,
     HlmSeparator,

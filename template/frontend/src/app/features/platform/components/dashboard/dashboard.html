@@ -432,17 +432,14 @@
                       }
                     </div>
                     <span class="flex shrink-0 @lg:w-20">
-                      <span
-                        hlmBadge
-                        appStatusDot
-                        [variant]="row.record.outcome === 'succeeded' ? 'success' : 'destructive'"
-                      >
-                        @if (row.record.outcome === 'succeeded') {
-                          {{ t('platform.dashboard.recent.succeeded') }}
-                        } @else {
-                          {{ t('platform.dashboard.recent.rejected') }}
-                        }
-                      </span>
+                      <app-status-badge
+                        [label]="
+                          row.record.outcome === 'succeeded'
+                            ? t('platform.dashboard.recent.succeeded')
+                            : t('platform.dashboard.recent.rejected')
+                        "
+                        [tone]="row.record.outcome === 'succeeded' ? 'neutral' : 'destructive'"
+                      />
                     </span>
                     <app-relative-time-label
                       class="text-muted-foreground text-xs @lg:w-24 @lg:text-end"

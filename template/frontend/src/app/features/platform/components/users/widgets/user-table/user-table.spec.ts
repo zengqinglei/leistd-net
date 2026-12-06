@@ -598,6 +598,13 @@ describe('UserTable', () => {
     const status = host.querySelector<HTMLElement>('[data-testid="user-detail-email-status"]');
     expect(status).not.toBeNull();
     expect(getComputedStyle(status!).display).not.toBe('none');
+    // 主行状态列里的同一枚徽章在窄容器隐藏（组件宿主自带 inline-flex，隐藏规则要压得住）
+    const inline = host.querySelector<HTMLElement>('[data-testid="user-email-unverified"]');
+    expect(inline).not.toBeNull();
+    expect(getComputedStyle(inline!).display).toBe('none');
+
+    host.style.width = '1200px';
+    await expect.poll(() => getComputedStyle(inline!).display).not.toBe('none');
   });
 
   //#endif

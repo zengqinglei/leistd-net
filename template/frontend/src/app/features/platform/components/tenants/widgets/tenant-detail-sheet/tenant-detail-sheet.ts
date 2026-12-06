@@ -16,7 +16,6 @@ import { FormField, form, maxLength, required, validate } from '@angular/forms/s
 //#if (IncludeLocalization)
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 //#endif
-import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
@@ -31,8 +30,8 @@ import { ConfirmService } from '../../../../../../core/feedback/confirm-service'
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
 import { injectFormSubmission } from '../../../../../../core/validation/form-submission';
 import { CopyableId } from '../../../../../../shared/components/copyable-id/copyable-id';
+import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import { ImeGuard } from '../../../../../../shared/directives/ime-guard';
-import { StatusDot } from '../../../../../../shared/directives/status-dot';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
@@ -69,12 +68,11 @@ interface ConnectionEditorModel {
     AppDate,
     CopyableId,
     FormField,
-    HlmBadge,
     HlmButton,
     HlmInput,
     HlmSkeleton,
     HlmSpinner,
-    StatusDot,
+    StatusBadge,
     ...HlmSheetImports,
     ...HlmFieldImports,
     //#if (IncludeLocalization)

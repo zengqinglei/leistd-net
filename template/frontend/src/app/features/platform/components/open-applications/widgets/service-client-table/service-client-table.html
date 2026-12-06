@@ -331,11 +331,13 @@
           }
           @case ('exchange') {
             @if (client.tokenExchange) {
-              <span hlmBadge variant="secondary" class="whitespace-nowrap">{{
-                t('openApp.serviceClient.exchangeOn', {
-                  count: (client.exchangeTargets.length | appNumber: 'integer' : displayLocale()),
-                })
-              }}</span>
+              <app-status-badge
+                [label]="
+                  t('openApp.serviceClient.exchangeOn', {
+                    count: (client.exchangeTargets.length | appNumber: 'integer' : displayLocale()),
+                  })
+                "
+              />
             } @else {
               <span class="text-xs text-muted-foreground">{{
                 t('openApp.serviceClient.exchangeOff')
