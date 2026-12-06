@@ -11,7 +11,7 @@
 
 ## 2. 方案
 
-按 GitLab 事件和文件范围调度作业，由 `verify.ps1 -Part` 与既有 `-Fast` 组合选择步骤。沿用 GitLab 的包缓存和仓库已使用的 Playwright 系统包缓存。Dockerfile 将还原资产和实际 NuGet 包写入可导出的层供发布阶段使用，注册表缓存可在新的 Docker-in-Docker 作业之间重用。下游的合并保护和作业开关归生成项目测试规范。
+按 GitLab 事件和文件范围调度作业，由 `verify.ps1 -Part` 与既有 `-Fast` 组合选择步骤。沿用 GitLab 的包缓存和仓库已使用的 Playwright 系统包缓存。Dockerfile 通过 `NUGET_PACKAGES` 将 NuGet 包直接写入还原层，发布阶段继承该目录，注册表缓存可在新的 Docker-in-Docker 作业之间重用。下游的合并保护和作业开关归生成项目测试规范。
 
 ## 3. 计划
 
@@ -22,7 +22,7 @@
 ## 4. 结果
 
 - 全栈、带 SPA 的 Resource 和纯 API 三种 GitLab YAML 均通过项目级 lint，无错误或警告。
-- 本机 OrbStack ARM64 双 builder 通过临时 Registry 验证镜像发布和分目标缓存。以相同的已预热基础镜像测得 API 应用层冷构建加推送为 110 秒。只改一处 C# 源码后，用全新 builder 导入缓存并推送为 42 秒，NuGet 还原和 npm 安装层均命中。API 标签、版本和运行用户符合预期，纯 API 的 DbMigrator 镜像也通过运行时检查。
+- 本机 OrbStack ARM64 双 builder 通过临时 Registry 验证镜像发布和分目标缓存。以相同的已预热基础镜像测得 API 应用层冷构建加推送为 90 秒。只改一处 C# 源码后，用全新 builder 导入缓存并推送为 39 秒，NuGet 还原和 npm 安装层均命中。API 标签、版本和运行用户符合预期，纯 API 的 DbMigrator 镜像也通过运行时检查。
 - 验收通过临时响应文件消费 `2.1.0-beta.94`，其框架组件源码与当前基线一致。测试和部署文档已同步，`fullstack-crud` 读取成本 70,636，低于 70,700 的原上限。
 - 30 个全档场景通过生成与文档检查。生成对照片通过 6,144 个输入映射、18 个实际等价对照、4 个 CI 变体及 10 种验证脚本形态。受影响的静态闸门通过。
 - 实跑两种轻量作业的镜像与生成脚本。后端 Release 构建零警告，390 个单测通过并编译集成测试项目。前端的 lint、1,872 个 Chromium 单测和生产构建通过，构建保留既有的 `NG8113` 未使用导入警告。

@@ -24,15 +24,13 @@ WORKDIR /src
 
 # 先拷还原输入。私有源配置可放在 backend/NuGet.Config，本地包源可放在 backend/.local-feed/。
 # 包也需写入可导出的层，新的 builder 命中还原层时仍能用 --no-restore 发布。
+ENV NUGET_PACKAGES=/opt/nuget/packages
 COPY --parents backend/Directory.*.props backend/Directory.Build.[rt]* backend/[Nn]u[Gg]et.[Cc]onfig backend/[.]local-feed/*.nupkg backend/src/**/*.csproj ./
-RUN --mount=type=cache,target=/root/.nuget/packages,sharing=shared \
-    --mount=type=cache,target=/root/.local/share/NuGet/http-cache,sharing=shared \
+RUN --mount=type=cache,target=/root/.local/share/NuGet/http-cache,sharing=shared \
     --mount=type=cache,target=/tmp/NuGetScratchroot,sharing=shared \
     export NUGET_SCRATCH=/tmp/NuGetScratchroot \
     && dotnet restore backend/src/CompanyName.ProjectName.Api/CompanyName.ProjectName.Api.csproj \
-    && dotnet restore backend/src/CompanyName.ProjectName.DbMigrator/CompanyName.ProjectName.DbMigrator.csproj \
-    && mkdir -p /opt/nuget \
-    && cp -a /root/.nuget/packages /opt/nuget/
+    && dotnet restore backend/src/CompanyName.ProjectName.DbMigrator/CompanyName.ProjectName.DbMigrator.csproj
 
 FROM backend-restore AS backend-source
 COPY --parents backend/[.]editorconfig backend/src/ ./
@@ -41,13 +39,11 @@ ARG APP_VERSION=1.0.0
 
 FROM backend-source AS api-build
 WORKDIR "/src/backend/src/CompanyName.ProjectName.Api"
-RUN --mount=type=bind,from=backend-restore,source=/opt/nuget/packages,target=/root/.nuget/packages \
-    dotnet publish "CompanyName.ProjectName.Api.csproj" -c Release --no-restore -o /app /p:UseAppHost=false /p:Version=$APP_VERSION
+RUN dotnet publish "CompanyName.ProjectName.Api.csproj" -c Release --no-restore -o /app /p:UseAppHost=false /p:Version=$APP_VERSION
 
 FROM backend-source AS migrator-build
 WORKDIR "/src/backend/src/CompanyName.ProjectName.DbMigrator"
-RUN --mount=type=bind,from=backend-restore,source=/opt/nuget/packages,target=/root/.nuget/packages \
-    dotnet publish "CompanyName.ProjectName.DbMigrator.csproj" -c Release --no-restore -o /app /p:UseAppHost=false /p:Version=$APP_VERSION
+RUN dotnet publish "CompanyName.ProjectName.DbMigrator.csproj" -c Release --no-restore -o /app /p:UseAppHost=false /p:Version=$APP_VERSION
 
 # -----------------------------------
 # Migrator Runtime Image
