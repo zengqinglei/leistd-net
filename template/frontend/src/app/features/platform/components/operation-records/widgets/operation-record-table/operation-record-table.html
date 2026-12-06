@@ -195,14 +195,12 @@
             @case ('outcome') {
               <div class="flex items-center gap-1.5 whitespace-nowrap">
                 @if (isSucceeded(record)) {
-                  <span hlmBadge appStatusDot variant="success">{{
-                    t('operationRecords.outcome.succeeded')
-                  }}</span>
+                  <app-status-badge [label]="t('operationRecords.outcome.succeeded')" />
                 } @else {
-                  <!-- 被拒绝的操作用 destructive 变体突出，失败原因挂在徽章上；完整内容见详情 -->
+                  <!-- 被拒绝的操作用 destructive 档突出，失败原因挂在徽章上；完整内容见详情 -->
                   <app-status-badge
                     data-testid="operation-record-failed"
-                    variant="destructive"
+                    tone="destructive"
                     [label]="t('operationRecords.outcome.failed')"
                     [reason]="failureReason(record)"
                   />

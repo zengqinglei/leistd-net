@@ -17,7 +17,6 @@ import { TranslocoDirective } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCheck, lucideCopy, lucideRefreshCw } from '@ng-icons/lucide';
-import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
@@ -34,7 +33,7 @@ import {
   SettingOutputDto,
 } from '../../../../../../core/settings/setting.dto';
 import { InfoHint } from '../../../../../../shared/components/info-hint/info-hint';
-import { StatusDot } from '../../../../../../shared/directives/status-dot';
+import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import { injectCopyToClipboard } from '../../../../../../shared/utils/clipboard';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
@@ -154,12 +153,11 @@ export interface SettingLeadContext {
   imports: [
     NgIcon,
     NgTemplateOutlet,
-    HlmBadge,
     HlmButton,
     HlmSpinner,
     InfoHint,
     SettingSectionHeading,
-    StatusDot,
+    StatusBadge,
     ...HlmFieldImports,
     ...HlmInputGroupImports,
     ...HlmTooltipImports,

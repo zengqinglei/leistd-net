@@ -8,7 +8,7 @@ import { StatusBadge } from './status-badge';
   selector: 'app-test-touch-status-badge-host',
   imports: [StatusBadge],
   template: `<div class="py-40">
-      <app-status-badge label="Failed" variant="destructive" reason="Connection refused" />
+      <app-status-badge label="Failed" tone="destructive" reason="Connection refused" />
     </div>
     <button type="button">Elsewhere</button>`,
   changeDetection: ChangeDetectionStrategy.OnPush,

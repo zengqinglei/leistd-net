@@ -1,6 +1,6 @@
 import { BreakpointObserver } from '@angular/cdk/layout';
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideInfo } from '@ng-icons/lucide';
@@ -16,16 +16,20 @@ import type { BadgeVariants } from '@spartan-ng/helm/badge';
 
 const COARSE_POINTER = '(pointer: coarse)';
 
-/** 状态只用有限的语义变体（界面规范 §2.3），不含 ghost、link。 */
-export type StatusBadgeVariant = Exclude<
-  BadgeVariants['variant'],
-  'ghost' | 'link' | null | undefined
->;
+/** 状态档位（界面规范 §2.3）：颜色只提示需要处理的情况，不用 success。 */
+export type StatusTone = 'neutral' | 'muted' | 'warning' | 'destructive';
+
+const TONE_VARIANTS: Record<StatusTone, BadgeVariants['variant']> = {
+  neutral: 'secondary',
+  muted: 'outline',
+  warning: 'warning',
+  destructive: 'destructive',
+};
 
 let nextReasonId = 0;
 
 /**
- * 状态徽章，带状态圆点。非正常状态有记录原因时传 `reason`：整枚徽章变成可聚焦按钮，尾部带 i 图标，
+ * 状态徽章，带状态圆点；`tone` 给档位，组件换算成徽章变体。非正常状态有记录原因时传 `reason`：整枚徽章变成可聚焦按钮，尾部带 i 图标，
  * 悬停或聚焦显示 Tooltip（原因并进按钮的可访问名称），触屏点按打开 Popover（经 `aria-describedby` 关联）；读屏都读得到同一段文字。
  */
 @Component({
@@ -46,7 +50,7 @@ let nextReasonId = 0;
 })
 export class StatusBadge {
   readonly label = input.required<string>();
-  readonly variant = input<StatusBadgeVariant>('secondary');
+  readonly tone = input<StatusTone>('neutral');
   /** 非正常状态的原因；为空时就是普通徽章。 */
   readonly reason = input<string | null>();
   protected readonly coarsePointer = toSignal(
@@ -55,5 +59,6 @@ export class StatusBadge {
       .pipe(map(({ breakpoints }) => breakpoints[COARSE_POINTER] === true)),
     { initialValue: false },
   );
+  protected readonly variant = computed(() => TONE_VARIANTS[this.tone()]);
   protected readonly reasonId = `status-badge-reason-${nextReasonId++}`;
 }

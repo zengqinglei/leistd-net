@@ -22,13 +22,11 @@
                 }}
               </h2>
               @if (detail(); as current) {
-                <span
-                  hlmBadge
-                  appStatusDot
-                  [variant]="badge(current.record)"
+                <app-status-badge
                   data-testid="event-detail-status"
-                  >{{ t(stateLabel(current.record)) }}</span
-                >
+                  [label]="t(stateLabel(current.record))"
+                  [tone]="tone(current.record)"
+                />
               }
               @if (catalogDetail(); as catalog) {
                 @if (catalog.outgoing) {
@@ -213,9 +211,10 @@
               </dt>
               <dd class="min-w-0 wrap-anywhere">
                 @if (field[0] === 'status') {
-                  <span hlmBadge appStatusDot [variant]="badge(detail.record)">{{
-                    t(stateLabel(detail.record))
-                  }}</span>
+                  <app-status-badge
+                    [label]="t(stateLabel(detail.record))"
+                    [tone]="tone(detail.record)"
+                  />
                 } @else if (field[0] === 'reason') {
                   <span>{{ reasonLabel($any(field[1])) }}</span><code
                     class="text-muted-foreground block font-mono text-xs"

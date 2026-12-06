@@ -35,6 +35,7 @@ import {
   type ReadonlyListItem,
   ReadonlyListPopover,
 } from '../../../../../../shared/components/readonly-list-popover/readonly-list-popover';
+import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
   TableLoadingBody,
@@ -71,6 +72,7 @@ import { ServiceClientOutputDto } from '../../../../dtos/open-application.dto';
 @Component({
   selector: 'app-service-client-table',
   imports: [
+    StatusBadge,
     ...HlmEmptyImports,
     NgTemplateOutlet,
     ColumnValue,

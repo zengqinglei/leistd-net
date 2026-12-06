@@ -316,9 +316,10 @@
                 </app-readonly-list-popover>
               }
               @case ('status') {
-                <span hlmBadge appStatusDot [variant]="staff.isActive ? 'success' : 'secondary'">{{
-                  t(staff.isActive ? 'tenants.staff.active' : 'tenants.staff.inactive')
-                }}</span>
+                <app-status-badge
+                  [label]="t(staff.isActive ? 'tenants.staff.active' : 'tenants.staff.inactive')"
+                  [tone]="staff.isActive ? 'neutral' : 'muted'"
+                />
               }
               @case ('creationTime') {
                 @if (mode === 'detail') {

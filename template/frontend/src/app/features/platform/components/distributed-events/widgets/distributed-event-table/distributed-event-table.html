@@ -103,7 +103,7 @@
                       @case ('status') {
                         <app-status-badge
                           [label]="t(statusLabel(row.original))"
-                          [variant]="badge(row.original)"
+                          [tone]="tone(row.original)"
                           [reason]="statusReason(row.original)"
                         />
                       }

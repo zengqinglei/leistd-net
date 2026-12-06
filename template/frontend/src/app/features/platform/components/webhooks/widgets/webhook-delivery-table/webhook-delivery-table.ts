@@ -56,7 +56,7 @@ import {
 import { resolveTableUpdater } from '../../../../../../shared/utils/table-query-state';
 import { tableViewportSignal } from '../../../../../../shared/utils/table-viewport';
 import { WebhookDeliveryOutputDto } from '../../../../dtos/webhook.dto';
-import { DELIVERY_STATUS_KEYS, DELIVERY_STATUS_VARIANTS } from '../../webhook-display';
+import { DELIVERY_STATUS_KEYS, DELIVERY_STATUS_TONES } from '../../webhook-display';
 
 /**
  * 投递日志表：事件类型与 id、订阅、状态、尝试次数、最近状态码、下次重试、发生时间与操作（详情、重发）。
@@ -186,7 +186,7 @@ export class WebhookDeliveryTable {
   };
 
   protected readonly statusKeys = DELIVERY_STATUS_KEYS;
-  protected readonly statusVariants = DELIVERY_STATUS_VARIANTS;
+  protected readonly statusTones = DELIVERY_STATUS_TONES;
 
   protected failureReason(
     delivery: WebhookDeliveryOutputDto,

@@ -24,7 +24,10 @@ import { interval } from 'rxjs';
 
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
 import { RelativeTimeLabel } from '../../../../../../shared/components/relative-time-label/relative-time-label';
-import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
+import {
+  StatusBadge,
+  StatusTone,
+} from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
   TableLoadingBody,
@@ -53,14 +56,13 @@ import {
   EventRecord,
   EventRow,
   EventView,
-  StateBadgeVariant,
   canRecover,
   canSelect,
   displayState,
   recoveryAction,
   reasonKey,
   stateLabelKey,
-  stateVariant,
+  stateTone,
 } from '../../distributed-event-display';
 
 export const EVENT_TABLE_IMPORTS = [
@@ -207,8 +209,8 @@ export abstract class DistributedEventTable {
   protected selectable(record: EventRecord | undefined): boolean {
     return !!record && canSelect(record);
   }
-  protected badge(row: EventRow): StateBadgeVariant {
-    return stateVariant(this.view(), displayState(this.view(), row.status, row.attempts));
+  protected tone(row: EventRow): StatusTone {
+    return stateTone(this.view(), displayState(this.view(), row.status, row.attempts));
   }
   protected statusLabel(row: EventRow): string {
     return stateLabelKey(this.view(), displayState(this.view(), row.status, row.attempts));

@@ -11,7 +11,6 @@ import {
   lucideSearchX,
   lucideUserPen,
 } from '@ng-icons/lucide';
-import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmTableImports } from '@spartan-ng/helm/table';
@@ -25,7 +24,6 @@ import {
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
-import { StatusDot } from '../../../../../../shared/directives/status-dot';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 //#if (!IncludeLocalization)
@@ -58,11 +56,9 @@ import { injectOperationActionSentence } from './operation-action-sentence';
     TableLoading,
     TableLoadingBody,
     StatusBadge,
-    StatusDot,
     AppDate,
     AppNumber,
     NgIcon,
-    HlmBadge,
     HlmButton,
     OperationRecordDetail,
     TablePaginator,

@@ -1,3 +1,4 @@
+import { StatusTone } from '../../../../shared/components/status-badge/status-badge';
 import * as Dto from '../../dtos/distributed-event.dto';
 
 export type EventView = 'outbox' | 'inbox' | 'rejections' | 'catalog';
@@ -69,8 +70,6 @@ export function canSelect(record: EventRecord): boolean {
   return canRecover(record) || canDiscard(record);
 }
 
-export type StateBadgeVariant = 'warning' | 'success' | 'destructive' | 'secondary';
-
 /** 界面状态：发件箱、收件箱的 Pending 有过尝试即显示重试中；拒收的次数是重新解码次数，不参与。 */
 export function displayState(view: EventView, status: string, attempts: number): string {
   return status === 'pending' && attempts > 0 && view !== 'rejections' ? 'retrying' : status;
@@ -81,24 +80,32 @@ export function stateLabelKey(view: EventView, state: string): string {
   return `distributedEvents.state.${view === 'outbox' && state === 'pending' ? 'pendingSend' : state}`;
 }
 
-/** 徽章变体：进行中为 secondary；拒收的待处理需要人工处理，用 warning。 */
-export function stateVariant(view: EventView, state: string): StateBadgeVariant {
+/** 状态档位：进行中为 neutral；拒收的待处理需要人工处理，用 warning；未识别的状态兜底 muted。 */
+export function stateTone(view: EventView, state: string): StatusTone {
   return state === 'pending'
     ? view === 'rejections'
       ? 'warning'
-      : 'secondary'
-    : (STATE_VARIANTS[state] ?? 'secondary');
+      : 'neutral'
+    : (STATE_TONES[state] ?? 'muted');
 }
 
-const STATE_VARIANTS: Record<string, StateBadgeVariant> = {
+const STATE_TONES: Record<string, StatusTone> = {
   retrying: 'warning',
-  sent: 'success',
-  processed: 'success',
-  deadLettered: 'destructive',
-  failed: 'destructive',
-  redecoded: 'success',
-  discarded: 'secondary',
+  sent: 'neutral',
+  processed: 'neutral',
+  deadLettered: 'warning',
+  failed: 'warning',
+  redecoded: 'neutral',
+  discarded: 'muted',
   redecodePending: 'warning',
+};
+
+/** 传输健康的档位：降级需要关注，不健康是终局异常。 */
+export const TRANSPORT_STATUS_TONES: Record<Dto.DistributedEventTransportStatus, StatusTone> = {
+  healthy: 'neutral',
+  degraded: 'warning',
+  unhealthy: 'destructive',
+  unknown: 'muted',
 };
 
 /** 运维动作的显示名与记录类型保持一致。 */

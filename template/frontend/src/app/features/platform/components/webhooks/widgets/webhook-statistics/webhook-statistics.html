@@ -127,9 +127,7 @@
       <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
         @if (kpi.id === 'disabledSubscriptions') {
           @if (statistics()!.disabledSubscriptions.value > 0) {
-            <span hlmBadge variant="warning" class="shrink-0">{{
-              t('webhooks.stats.attention')
-            }}</span>
+            <app-status-badge [label]="t('webhooks.stats.attention')" tone="warning" />
           }
         } @else if (kpi.change !== null) {
           <span

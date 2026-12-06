@@ -255,16 +255,14 @@
             }}</span>
           }
           @case ('status') {
-            <span
-              hlmBadge
-              [variant]="api.disabled ? 'destructive' : 'success'"
-              class="whitespace-nowrap"
-              >{{
+            <app-status-badge
+              [label]="
                 api.disabled
                   ? t('openApp.serviceApi.status.disabled')
                   : t('openApp.serviceApi.status.enabled')
-              }}</span
-            >
+              "
+              [tone]="api.disabled ? 'muted' : 'neutral'"
+            />
           }
         }
       </ng-template>

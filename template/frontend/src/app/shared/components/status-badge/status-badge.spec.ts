@@ -6,18 +6,21 @@ import { focusWithKeyboard } from '../../utils/keyboard-focus.testing';
 import { parkPointer } from '../../utils/pointer.testing';
 import { StatusBadge } from './status-badge';
 
+import type { StatusTone } from './status-badge';
+
 @Component({
   selector: 'app-test-status-badge-host',
   imports: [StatusBadge],
   // 上下留白：命中检测只认视口内的点，按钮要能滚到视口中间
   template: `<div class="py-40">
-      <app-status-badge [label]="label()" variant="destructive" [reason]="reason()" />
+      <app-status-badge [label]="label()" [tone]="tone()" [reason]="reason()" />
     </div>
     <p data-testid="elsewhere">Elsewhere</p>`,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 class Host {
   readonly label = signal('Failed');
+  readonly tone = signal<StatusTone>('destructive');
   readonly reason = signal<string | null>('Connection refused');
 }
 
@@ -34,6 +37,22 @@ describe('StatusBadge', () => {
       button: root.querySelector<HTMLButtonElement>('[data-testid="status-badge-reason"]'),
     };
   }
+
+  it.each([
+    ['neutral', 'secondary'],
+    ['muted', 'outline'],
+    ['warning', 'warning'],
+    ['destructive', 'destructive'],
+  ] as const)('renders the %s tone as the %s badge variant', async (tone, variant) => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.reason.set(null);
+    fixture.componentInstance.tone.set(tone);
+    await fixture.whenStable();
+    const badge = (fixture.nativeElement as HTMLElement).querySelector('[data-slot="badge"]')!;
+
+    expect(badge.getAttribute('data-variant')).toBe(variant);
+    expect(badge.hasAttribute('appStatusDot')).toBe(true);
+  });
 
   const tooltip = () => document.querySelector('[role="tooltip"]');
   const elsewhere = () => document.querySelector<HTMLElement>('[data-testid="elsewhere"]')!;

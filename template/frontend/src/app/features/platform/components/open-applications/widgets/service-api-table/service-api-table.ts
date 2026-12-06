@@ -26,6 +26,7 @@ import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef } from '@tanstack/angular-table';
 
+import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
   TableLoadingBody,
@@ -56,6 +57,7 @@ import { ServiceApiOutputDto } from '../../../../dtos/open-application.dto';
 @Component({
   selector: 'app-service-api-table',
   imports: [
+    StatusBadge,
     ...HlmEmptyImports,
     NgTemplateOutlet,
     ColumnValue,

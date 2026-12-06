@@ -507,9 +507,10 @@
                               {{ t('users.filter.emailLabel') }}
                             </dt>
                             <dd class="@2xl:hidden" data-testid="user-detail-email-status">
-                              <span hlmBadge appStatusDot variant="warning">{{
-                                t('users.status.emailUnverified')
-                              }}</span>
+                              <app-status-badge
+                                tone="warning"
+                                [label]="t('users.status.emailUnverified')"
+                              />
                             </dd>
                           }
                           <!--#endif-->
@@ -644,19 +645,15 @@
             @case ('status') {
               <div class="flex items-center gap-1.5 whitespace-nowrap">
                 @if (user.isActive) {
-                  <span hlmBadge appStatusDot variant="success">{{
-                    t('users.status.active')
-                  }}</span>
+                  <app-status-badge [label]="t('users.status.active')" />
                 } @else {
-                  <span hlmBadge appStatusDot variant="secondary">{{
-                    t('users.status.inactive')
-                  }}</span>
+                  <app-status-badge tone="muted" [label]="t('users.status.inactive')" />
                 }
                 <!--#if (LocalIdentity)-->
                 @if (user.isLockedOut) {
                   <app-status-badge
                     data-testid="user-locked"
-                    variant="destructive"
+                    tone="destructive"
                     [label]="t('users.status.locked')"
                     [reason]="
                       user.lockoutEnd
@@ -671,9 +668,13 @@
                 }
                 <!-- 邮箱只标例外：已验证是常态不占列宽，未验证才提醒；窄容器里状态列只留主状态 -->
                 @if (!user.isEmailVerified) {
-                  <span hlmBadge appStatusDot variant="warning" class="hidden @2xl:inline-flex">{{
-                    t('users.status.emailUnverified')
-                  }}</span>
+                  <!-- 组件宿主自带 inline-flex，窄容器用 max 变体隐藏才压得住 -->
+                  <app-status-badge
+                    class="@max-2xl:hidden"
+                    data-testid="user-email-unverified"
+                    tone="warning"
+                    [label]="t('users.status.emailUnverified')"
+                  />
                 }
                 <!--#endif-->
               </div>

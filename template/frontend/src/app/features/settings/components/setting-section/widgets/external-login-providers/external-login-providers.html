@@ -72,19 +72,15 @@
                 class="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
               >
                 @if (card.status?.mismatch; as mismatch) {
-                  <span
-                    hlmBadge
-                    appStatusDot
-                    variant="warning"
-                    class="shrink-0"
+                  <app-status-badge
                     data-testid="external-login-state"
-                  >
-                    {{
+                    tone="warning"
+                    [label]="
                       mismatch === 'inactive'
                         ? t('settings.externalLoginProviders.inactive')
                         : t('settings.externalLoginProviders.stillActive')
-                    }}
-                  </span>
+                    "
+                  />
                 }
                 @if (card.lead; as lead) {
                   <ng-container

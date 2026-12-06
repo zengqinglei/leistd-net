@@ -12,7 +12,6 @@ import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideLogOut, lucideMonitor, lucideSmartphone, lucideTablet } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
-import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmItemImports } from '@spartan-ng/helm/item';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
@@ -21,7 +20,7 @@ import { tap } from 'rxjs';
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
 import { AccountPreferencesService } from '../../../../core/services/account-preferences-service';
-import { StatusDot } from '../../../../shared/directives/status-dot';
+import { StatusBadge } from '../../../../shared/components/status-badge/status-badge';
 import { UserSessionOutputDto } from '../../../../shared/dtos/account-security.dto';
 import { formatAppDate } from '../../../../shared/pipes/app-date-pipe';
 //#if (!IncludeLocalization)
@@ -48,9 +47,8 @@ const OTHERS = 'others';
   selector: 'app-login-devices',
   // prettier-ignore
   imports: [
-    StatusDot,
+    StatusBadge,
     NgIcon,
-    HlmBadge,
     HlmButton,
     HlmSkeleton,
     ...HlmItemImports,

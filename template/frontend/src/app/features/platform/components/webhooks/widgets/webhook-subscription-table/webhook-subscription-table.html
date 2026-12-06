@@ -96,7 +96,7 @@
                           @case ('status') {
                             <app-status-badge
                               [label]="t(stateKeys[state(subscription)])"
-                              [variant]="stateVariants[state(subscription)]"
+                              [tone]="stateTones[state(subscription)]"
                               [reason]="disabledReason(subscription, t)"
                             />
                           }
@@ -469,9 +469,10 @@
                     "
                     (click)="viewDeliveries.emit(subscription.id)"
                   >
-                    <span hlmBadge appStatusDot [variant]="deliveryStatusVariants[last.status]">{{
-                      t(deliveryStatusKeys[last.status])
-                    }}</span>
+                    <app-status-badge
+                      [label]="t(deliveryStatusKeys[last.status])"
+                      [tone]="deliveryStatusTones[last.status]"
+                    />
                   </button>
                   <app-relative-time-label
                     class="text-muted-foreground text-xs"

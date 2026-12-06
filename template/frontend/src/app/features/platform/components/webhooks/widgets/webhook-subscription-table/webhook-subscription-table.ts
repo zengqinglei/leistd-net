@@ -44,7 +44,6 @@ import {
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
-import { StatusDot } from '../../../../../../shared/directives/status-dot';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { TruncatedTooltip } from '../../../../../../shared/directives/truncated-tooltip';
 import { AppDate, formatAppDate } from '../../../../../../shared/pipes/app-date-pipe';
@@ -72,10 +71,10 @@ import { resolveDisplayTimeZone } from '../../../../../../shared/utils/zoned-tim
 import { WebhookSubscriptionOutputDto } from '../../../../dtos/webhook.dto';
 import {
   DELIVERY_STATUS_KEYS,
-  DELIVERY_STATUS_VARIANTS,
+  DELIVERY_STATUS_TONES,
   DISABLED_REASON_KEYS,
   SUBSCRIPTION_STATE_KEYS,
-  SUBSCRIPTION_STATE_VARIANTS,
+  SUBSCRIPTION_STATE_TONES,
   subscribesAllEvents,
   subscriptionState,
 } from '../../webhook-display';
@@ -99,7 +98,6 @@ import {
     HlmBadge,
     HlmButton,
     HlmSpinner,
-    StatusDot,
     StatusBadge,
     RelativeTimeLabel,
     TablePaginator,
@@ -223,9 +221,9 @@ export class WebhookSubscriptionTable {
   };
 
   protected readonly stateKeys = SUBSCRIPTION_STATE_KEYS;
-  protected readonly stateVariants = SUBSCRIPTION_STATE_VARIANTS;
+  protected readonly stateTones = SUBSCRIPTION_STATE_TONES;
   protected readonly deliveryStatusKeys = DELIVERY_STATUS_KEYS;
-  protected readonly deliveryStatusVariants = DELIVERY_STATUS_VARIANTS;
+  protected readonly deliveryStatusTones = DELIVERY_STATUS_TONES;
   protected readonly state = subscriptionState;
   protected readonly allEvents = subscribesAllEvents;
 

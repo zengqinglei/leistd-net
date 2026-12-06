@@ -20,14 +20,11 @@
                 <h2 hlmSheetTitle class="font-mono text-base break-all">
                   {{ delivery.eventType }}
                 </h2>
-                <span
-                  hlmBadge
-                  appStatusDot
-                  class="whitespace-nowrap"
+                <app-status-badge
                   data-testid="webhook-delivery-sheet-status"
-                  [variant]="statusVariants[delivery.status]"
-                  >{{ t(statusKeys[delivery.status]) }}</span
-                >
+                  [label]="t(statusKeys[delivery.status])"
+                  [tone]="statusTones[delivery.status]"
+                />
               </div>
               <div
                 class="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-1 text-xs"
