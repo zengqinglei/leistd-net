@@ -255,6 +255,7 @@ describe('ReauthenticateDialog', () => {
     await settle();
 
     const body = document.querySelector<HTMLElement>('hlm-dialog-content [data-dialog-body]')!;
+    expect(document.querySelector('hlm-dialog-content')!.getBoundingClientRect().height).toBe(384);
     expect(reauthenticateAlternatives()).toHaveLength(3);
     expect(body.scrollHeight).toBeLessThanOrEqual(body.clientHeight);
   });
@@ -277,6 +278,7 @@ describe('ReauthenticateDialog', () => {
     expect(reauthenticateMethod()).toBe('loading');
     expect(button('reauthenticate-loading')).not.toBeNull();
     expect(button('reauthenticate-submit')!.disabled).toBe(true);
+    expect(button('reauthenticate-sign-in-again-link')).toBeNull();
   });
 
   it('signs in again to the given return url when nothing can be presented', async () => {

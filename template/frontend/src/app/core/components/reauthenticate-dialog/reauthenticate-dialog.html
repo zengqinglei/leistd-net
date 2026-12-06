@@ -273,8 +273,8 @@
           }
         </div>
         <hlm-dialog-footer>
-          @if (offerSignInAgain()) {
-            <!-- 手上的方式都用不了：重新登录（登录第二步同样要第二因子）后再回来。放页脚左侧，正文少占一行 -->
+          @if (offerSignInAgain() && !loading()) {
+            <!-- 手上的方式都用不了：重新登录（登录第二步同样要第二因子）后再回来。放页脚左侧，正文少占一行；重读方式时不出现 -->
             <button
               hlmBtn
               type="button"
