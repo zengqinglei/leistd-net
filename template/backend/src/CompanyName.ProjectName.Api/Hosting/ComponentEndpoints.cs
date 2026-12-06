@@ -17,6 +17,7 @@ using CompanyName.ProjectName.Application.Auth.AppServices;
 #endif
 #if (RemoteTokenAuth)
 using Leistd.Security.AspNetCore.StepUp;
+using Microsoft.AspNetCore.Authorization;
 #endif
 #if (IncludeOperationRecords)
 using Leistd.OperationRecords.AspNetCore.Endpoints;
@@ -61,10 +62,12 @@ public static class ComponentEndpoints
             .WithMetadataOn(SettingEndpoints.GetName, new AllowDuringTwoFactorSetupAttribute())
 #endif
 #if (RemoteTokenAuth)
-            // 写系统设置（含服务连接的机器凭据）要求近期多因素认证；本人没有第二因子时豁免（RequireFactor = false）。
-            // 只挂在写入端点：放进写入策略或分组策略会让读取算出的 canManage 为假，旧会话在提交前就看不到设置
-            .WithMetadataOn(SettingEndpoints.SetForCurrentTenantName, new RequireStepUpAttribute())
+            // 写入端点只登记了设置权限的命名策略；显式叠加「当前用户」，本服务停用的成员照常带 User:* 错误码拒绝
+            .WithMetadataOn(SettingEndpoints.SetForCurrentTenantName, new AuthorizeAttribute(ApiPolicies.CurrentUser))
 #endif
+            // 只有敏感设置（安全策略、外部连接、机密值，见 SensitiveSettings）的写入与清除要求近期验证，日常设置不要求；
+            // 看请求体里的设置名才知道，因此是写入端点上的过滤器，不是授权元数据
+            .AddEndpointFilter(SensitiveSettingVerification.InvokeAsync)
             ;
 #if (OpenIddictServer)
 

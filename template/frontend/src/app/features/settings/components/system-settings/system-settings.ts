@@ -82,7 +82,7 @@ const GROUP_ICONS: Readonly<Record<string, string>> = {
   providers: [
     SettingsPageState,
     //#if (LocalIdentity || ResourceBrowserSession)
-    // 写入要求近期验证（如这组敏感操作二次验证设置本身）时确认身份，验证后重发；本人取消即不写
+    // 写入要求近期验证（敏感设置：安全策略、外部连接与机密值）时确认身份，验证后重发；本人取消即不写
     { provide: SETTING_WRITE_GUARD, useFactory: () => inject(SystemSettings).writeGuard },
     //#endif
     provideIcons({

@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using CompanyName.ProjectName.Application.OperationRecords.Provider;
 using CompanyName.ProjectName.Application.Permissions.Provider;
+using CompanyName.ProjectName.Application.Settings.Provider;
 using CompanyName.ProjectName.Domain.Users.Entities;
 using CompanyName.ProjectName.Domain.Users.Errors;
 using CompanyName.ProjectName.Infrastructure.Persistence;
@@ -65,6 +66,14 @@ public sealed class ResourceMemberAccessTests(ProjectWebApplicationFactory facto
         await AssertRejectedAsync(session.Client, "/api/v1/auth/me", UserErrorCodes.LocalAccessDisabled);
         // 只要求"当前用户"的组件端点
         await AssertRejectedAsync(session.Client, "/api/v1/settings", UserErrorCodes.LocalAccessDisabled);
+        // 写系统设置的端点只登记了权限策略，显式叠加的"当前用户"让停用的成员同样拿到稳定错误码
+        using (var write = await session.Client.PutAsJsonAsync("/api/v1/settings/current-tenant",
+                   new { name = SettingConstant.Logging.RequestLogging, value = "false" }))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, write.StatusCode);
+            var problem = await write.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(UserErrorCodes.LocalAccessDisabled, problem.GetProperty("code").GetString());
+        }
         // 带权限点的端点照旧拒绝
         using (var users = await session.Client.GetAsync("/api/v1/users"))
             Assert.Equal(HttpStatusCode.Forbidden, users.StatusCode);
