@@ -8,6 +8,10 @@
     跑静态检查、后端还原、构建、风格检查和单元测试；有前端时另跑 lint，
     有本地身份时另查 E2E 用例登记。使用已有的 node_modules，不需要 Docker。
 
+.PARAMETER Part
+    只跑 Backend（含静态检查）、Frontend 或 Static。默认 All，包含适用的端到端。
+    用 -Part Backend -Fast 编译集成测试项目，只执行单元测试。
+
 .PARAMETER List
     输出 full 和 fast 两种模式的步骤清单，不执行。
 
@@ -21,7 +25,9 @@ param(
     [switch]$Fast,
     [switch]$List,
     [string]$ChangedBase,
-    [string[]]$ChangedPaths
+    [string[]]$ChangedPaths,
+    [ValidateSet('All', 'Backend', 'Frontend', 'Static')]
+    [string]$Part = 'All'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -72,16 +78,16 @@ function Get-Scopes([string[]]$Paths) {
 }
 
 function Get-SelectedSteps([bool]$FastMode) {
-    $withApplication = $runBackend -or $runFrontend
-    $withE2E = $hasE2E -and $withApplication -and -not $FastMode
+    $runE2E = $Part -eq 'All' -and $hasE2E -and ($runBackend -or $runFrontend)
     foreach ($step in $steps) {
         if ($FastMode -and -not $step.Fast) { continue }
-        if ($withE2E -and $step.RequiredForE2E) { $step; continue }
+        if ($runE2E -and -not $FastMode -and $step.RequiredForE2E) { $step; continue }
         switch ($step.Scope) {
-            'Static' { $step }
+            'Static' { if ($Part -ne 'Frontend') { $step } }
             'Backend' { if ($runBackend) { $step } }
             'Frontend' { if ($runFrontend) { $step } }
-            'E2E' { if ($withApplication) { $step } }
+            'E2EAdmission' { if ($runE2E -or $runFrontend) { $step } }
+            'E2E' { if ($runE2E) { $step } }
         }
     }
 }
@@ -119,8 +125,8 @@ $paths = if ($List -and $PSBoundParameters.ContainsKey('ChangedPaths')) { ,$Chan
          elseif ($ChangedBase) { Get-ChangedPaths $ChangedBase }
 $scopes = @(Get-Scopes $paths)
 $all = $null -eq $paths -or 'All' -in $scopes
-$runBackend = $all -or 'Backend' -in $scopes
-$runFrontend = $all -or 'Frontend' -in $scopes
+$runBackend = $Part -in ('All', 'Backend') -and ($all -or 'Backend' -in $scopes)
+$runFrontend = $Part -in ('All', 'Frontend') -and ($all -or 'Frontend' -in $scopes)
 $hasE2E = $false
 #if (LocalIdentity)
 $hasE2E = $true
@@ -142,26 +148,28 @@ $steps.Add((Step 'backend-restore' 'backend' 'dotnet' @('restore', 'CompanyName.
 $steps.Add((Step 'backend-build' 'backend' 'dotnet' @('build', 'CompanyName.ProjectName.sln', '-c', 'Release', '--no-restore', '-p:TreatWarningsAsErrors=true') -Fast -Scope Backend -RequiredForE2E))
 # IDE0001/IDE0002（可简化的全名）构建期不执行，只在这里用官方 dotnet format 核对
 $steps.Add((Step 'backend-format' 'backend' 'dotnet' @('format', 'style', 'CompanyName.ProjectName.sln', '--verify-no-changes', '--no-restore', '--diagnostics', 'IDE0001', 'IDE0002') -Fast -Scope Backend))
-# 单元测试先于集成测试：新增测试项目自动纳入。
-$testProjects = @(
-    Get-ChildItem -LiteralPath (Join-Path $root 'backend/tests') -Filter '*.csproj' -Recurse |
-        Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } |
-        Sort-Object @{ Expression = { $_.BaseName -notlike '*.UnitTests' } }, BaseName
-)
-if ($testProjects.Count -eq 0) { throw 'No test project found under backend/tests.' }
-foreach ($project in $testProjects) {
-    $relative = [IO.Path]::GetRelativePath((Join-Path $root 'backend'), $project.FullName).Replace('\', '/')
-    $isUnit = $project.BaseName -like '*.UnitTests'
-    $layer = if ($isUnit) { 'unit' } else { 'integration' }
-    $report = Join-Path $reportDir "$layer-$($project.BaseName).xml"
-    $arguments = @('test', $relative, '-c', 'Release', '--no-build', '--logger', "junit;LogFilePath=$report",
-        '--', 'RunConfiguration.TreatNoTestsAsError=true')
-    $steps.Add((Step "backend-test:$($project.BaseName)" 'backend' 'dotnet' $arguments -Fast:$isUnit -Scope Backend -Report $report))
+if ($Part -in ('All', 'Backend')) {
+    # 单元测试先于集成测试：新增测试项目自动纳入。
+    $testProjects = @(
+        Get-ChildItem -LiteralPath (Join-Path $root 'backend/tests') -Filter '*.csproj' -Recurse |
+            Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } |
+            Sort-Object @{ Expression = { $_.BaseName -notlike '*.UnitTests' } }, BaseName
+    )
+    if ($testProjects.Count -eq 0) { throw 'No test project found under backend/tests.' }
+    foreach ($project in $testProjects) {
+        $relative = [IO.Path]::GetRelativePath((Join-Path $root 'backend'), $project.FullName).Replace('\', '/')
+        $isUnit = $project.BaseName -like '*.UnitTests'
+        $layer = if ($isUnit) { 'unit' } else { 'integration' }
+        $report = Join-Path $reportDir "$layer-$($project.BaseName).xml"
+        $arguments = @('test', $relative, '-c', 'Release', '--no-build', '--logger', "junit;LogFilePath=$report",
+            '--', 'RunConfiguration.TreatNoTestsAsError=true')
+        $steps.Add((Step "backend-test:$($project.BaseName)" 'backend' 'dotnet' $arguments -Fast:$isUnit -Scope Backend -Report $report))
+    }
 }
 #if (SpaFrontend)
 $steps.Add((Step 'frontend-install' 'frontend' 'npm' @('ci', '--no-audit') -Scope Frontend -RequiredForE2E))
 #if (LocalIdentity)
-$steps.Add((Step 'check-e2e-admission' 'frontend' 'node' @('scripts/check-e2e-admission.mjs') -Fast -Scope E2E))
+$steps.Add((Step 'check-e2e-admission' 'frontend' 'node' @('scripts/check-e2e-admission.mjs') -Fast -Scope E2EAdmission))
 #endif
 $browserInstall = @('exec', '--', 'playwright', 'install', 'chromium')
 if ($env:VERIFY_INSTALL_BROWSER_DEPS -eq '1') { $browserInstall += '--with-deps' }
