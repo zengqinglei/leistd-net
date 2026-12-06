@@ -224,7 +224,10 @@ export class DistributedEvents {
   );
   /** 当前页签有生效的筛选或搜索：工具栏「清除筛选」与表格的筛选无匹配态共用。 */
   readonly hasActiveFilters = computed(
-    () => LIST_FILTER_KEYS.some((key) => !!this.query()[key]) || this.timeRange() !== null,
+    () =>
+      LIST_FILTER_KEYS.some((key) => key !== 'status' && !!this.query()[key]) ||
+      this.statusFilter() !== null ||
+      this.timeRange() !== null,
   );
   readonly selectedRange = computed<[Date, Date] | undefined>(() =>
     dateRangeFromQuery(this.query()['startTime'], this.query()['endTime'], this.displayTimeZone()),
@@ -265,10 +268,8 @@ export class DistributedEvents {
       this.view() !== 'catalog' &&
       (this.selected().length > 0 || this.bulkAllowed() || this.bulkDiscardAllowed()),
   );
-  /** 状态快捷切换的当前值；URL 里不属于本视图的状态视为未选。 */
-  readonly statusFilter = computed(() =>
-    this.states().includes(this.query()['status']) ? (this.query()['status'] as string) : null,
-  );
+  /** 状态分段的当前值；URL 里不属于本视图的状态按「全部」处理，分段、请求与筛选激活判断共用。 */
+  readonly statusFilter = computed(() => this.validStatus(this.query()));
   readonly catalogDetail = computed(() =>
     this.view() === 'catalog'
       ? (this.catalog().find((item) => item.eventName === this.recordId()) ?? null)
@@ -419,14 +420,20 @@ export class DistributedEvents {
       this.page(),
       this.pageSize(),
       validTimeRange(query['startTime'], query['endTime']),
-      ...LIST_FILTER_KEYS.map((key) => query[key] ?? null),
+      ...LIST_FILTER_KEYS.map(
+        (key) => (key === 'status' ? this.validStatus(query) : query[key]) ?? null,
+      ),
     ]);
+  }
+
+  private validStatus(query: Params): string | null {
+    return this.states().includes(query['status']) ? (query['status'] as string) : null;
   }
 
   listInput(query: Params = this.query()): Record<string, unknown> {
     return {
       ...validTimeRange(query['startTime'], query['endTime']),
-      status: query['status'],
+      status: this.validStatus(query) ?? undefined,
       eventName: query['eventName'],
       keyword: query['keyword'],
       errorCode: query['errorCode'],
@@ -601,7 +608,7 @@ export class DistributedEvents {
         : { ids };
     const count = mode === 'filter' ? this.totalCount() : ids.length;
     const criteria = ['status', 'eventName', 'keyword', 'errorCode', 'consumer', 'reason']
-      .filter((key) => this.query()[key])
+      .filter((key) => (key === 'status' ? this.statusFilter() : this.query()[key]))
       .map((key) => {
         const label =
           key === 'keyword'
@@ -609,7 +616,7 @@ export class DistributedEvents {
             : this.t(`distributedEvents.field.${key}`);
         const value =
           key === 'status'
-            ? this.stateText(this.query()[key])
+            ? this.stateText(this.statusFilter()!)
             : key === 'reason'
               ? this.reasonLabel(this.query()[key])
               : String(this.query()[key]);

@@ -37,6 +37,9 @@ import {
 } from '@spartan-ng/helm/input-group';
 import { HlmKbdImports } from '@spartan-ng/helm/kbd';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
+//#if (LocalIdentity)
+import { HlmToggleGroupImports } from '@spartan-ng/helm/toggle-group';
+//#endif
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { PaginationState, RowSelectionState, SortingState } from '@tanstack/angular-table';
 //#if (LocalIdentity)
@@ -116,6 +119,9 @@ const DEFAULT_USER_SORTING: SortingState = [{ id: 'creationTime', desc: true }];
     HlmInputGroupAddon,
     ...HlmKbdImports,
     ...HlmTooltipImports,
+    //#if (LocalIdentity)
+    ...HlmToggleGroupImports,
+    //#endif
     FacetedFilter,
     //#if (IncludeLocalization)
     TranslocoDirective,
@@ -210,8 +216,9 @@ export class Users {
 
   // 搜索框即时值：随 URL 回填，输入时乐观更新，防抖后写回 URL。
   readonly searchQuery = signal(this.route.snapshot.queryParamMap.get('keyword') ?? '');
-  // FacetedFilter 的取值由 URL 状态驱动。
+  // 筛选控件的取值由 URL 状态驱动；状态分段以 'all' 表示未筛选（`isActive=false` 是有效选项）。
   readonly selectedIsActive = computed(() => readBoolean(this.queryParams().get('isActive')));
+  readonly activeSegment = computed(() => serializeBoolean(this.selectedIsActive()) ?? 'all');
   //#if (LocalIdentity)
   readonly selectedIsEmailVerified = computed(() =>
     readBoolean(this.queryParams().get('isEmailVerified')),
@@ -234,12 +241,8 @@ export class Users {
     inactive: translateSignal('users.status.inactive', {}, { scope: 'users' }),
   };
   readonly activeOptions = computed(() => [
-    {
-      label: this.activeOptionsTexts.active(),
-      value: true,
-      icon: 'lucideCircleCheck',
-    },
-    { label: this.activeOptionsTexts.inactive(), value: false, icon: 'lucideBan' },
+    { label: this.activeOptionsTexts.active(), value: 'true' },
+    { label: this.activeOptionsTexts.inactive(), value: 'false' },
   ]);
 
   //#if (LocalIdentity)
@@ -262,8 +265,8 @@ export class Users {
   //#endif
   //#else
   readonly activeOptions = computed(() => [
-    { label: 'Active', value: true, icon: 'lucideCircleCheck' },
-    { label: 'Disabled', value: false, icon: 'lucideBan' },
+    { label: 'Active', value: 'true' },
+    { label: 'Disabled', value: 'false' },
   ]);
 
   //#if (LocalIdentity)
@@ -939,6 +942,7 @@ function serializeBoolean(value: boolean | null | undefined): string | null {
 
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
+  'common.all': 'All',
   'common.retry': 'Retry',
   'users.filter.searchPlaceholder': 'Search username / email / display name...',
   'users.table.colStatus': 'Status',

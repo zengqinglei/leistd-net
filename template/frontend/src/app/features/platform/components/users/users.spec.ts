@@ -11,6 +11,9 @@ import { ComponentFixture, DeferBlockState, TestBed } from '@angular/core/testin
 import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
 import { toast } from '@spartan-ng/brain/sonner';
+//#if (LocalIdentity)
+import { BrnToggleGroupItem } from '@spartan-ng/brain/toggle-group';
+//#endif
 import { PaginationState, SortingState } from '@tanstack/angular-table';
 import { of, Subject, throwError } from 'rxjs';
 
@@ -78,6 +81,22 @@ describe('Users page query round trip', () => {
 
     return query;
   }
+  //#if (LocalIdentity)
+
+  // 分段项的值是绑定的输入，不反映到 DOM 属性上，从指令实例读
+  const statusItems = () =>
+    fixture.debugElement
+      .queryAll(By.css('[data-testid="user-status-filter"] [hlmToggleGroupItem]'))
+      .map((node) => ({
+        value: node.injector.get(BrnToggleGroupItem).value(),
+        button: node.nativeElement as HTMLButtonElement,
+      }));
+  const statusItem = (value: string) => statusItems().find((item) => item.value === value)!.button;
+  const selectedStatus = () =>
+    statusItems()
+      .filter((item) => item.button.getAttribute('data-state') === 'on')
+      .map((item) => item.value);
+  //#endif
 
   /** 真实的子表实例：事件必须从它的 output 发出，才能覆盖模板里的绑定名。 */
   function table(): UserTable {
@@ -434,6 +453,10 @@ describe('Users page query round trip', () => {
     const [deferred] = await fixture.getDeferBlocks();
     await deferred.render(DeferBlockState.Complete);
     const host = fixture.nativeElement as HTMLElement;
+    //#if (LocalIdentity)
+    // isActive=false 是有效选项，选中「禁用」而不是「全部」
+    expect(selectedStatus()).toEqual(['false']);
+    //#endif
     // 搜索框里还有一次尚未写回 URL 的输入：清除后推进过防抖窗口，也不能再被写回
     vi.useFakeTimers({
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
@@ -459,7 +482,48 @@ describe('Users page query round trip', () => {
     expect(component.hasActiveFilters()).toBe(false);
     expect(host.textContent).toContain('alice');
     expect(host.querySelector('[data-testid="list-clear-filters"]')).toBeNull();
+    //#if (LocalIdentity)
+    expect(selectedStatus()).toEqual(['all']);
+    //#endif
   });
+  //#if (LocalIdentity)
+
+  // 首项「全部」；已选项再点不取消、不重复请求；点「全部」只清状态，保留其他筛选
+  it('filters the status with a segment whose All clears only the status', async () => {
+    await router.navigate(['/platform/users'], { queryParams: { roles: 'auditor', page: 2 } });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(statusItems().map((item) => item.value)).toEqual(['all', 'true', 'false']);
+    expect(selectedStatus()).toEqual(['all']);
+
+    statusItem('true').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(router.parseUrl(router.url).queryParams).toEqual({
+      roles: 'auditor',
+      isActive: 'true',
+      page: '1',
+    });
+    expect(lastQuery().isActive).toBe(true);
+    expect(selectedStatus()).toEqual(['true']);
+
+    const calls = service.getUsers.mock.calls.length;
+    statusItem('true').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(router.parseUrl(router.url).queryParams['isActive']).toBe('true');
+    expect(selectedStatus()).toEqual(['true']);
+    expect(service.getUsers).toHaveBeenCalledTimes(calls);
+
+    statusItem('all').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(router.parseUrl(router.url).queryParams).toEqual({ roles: 'auditor', page: '1' });
+    expect(lastQuery()).toEqual(expect.objectContaining({ isActive: undefined }));
+    expect(lastQuery().roles).toEqual(['auditor']);
+    expect(selectedStatus()).toEqual(['all']);
+  });
+  //#endif
 
   describe('batch operations', () => {
     function grant(...permissions: string[]): void {

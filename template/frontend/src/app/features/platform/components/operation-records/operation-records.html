@@ -27,6 +27,25 @@
             />
           </hlm-input-group>
 
+          <!-- 结果是主状态：单选描边分段，首项「全部」且不可取消选中；不随类别与动作候选的加载、失败隐藏。
+           窄屏独占一行，放不下时组内横滑。 -->
+          <div class="w-full overflow-x-auto sm:w-auto sm:overflow-visible">
+            <hlm-toggle-group
+              type="single"
+              variant="outline"
+              [nullable]="false"
+              [value]="selectedOutcome() ?? 'all'"
+              [attr.aria-label]="t('operationRecords.filter.outcome')"
+              data-testid="operation-outcome-filter"
+              (valueChange)="onOutcomeChange($event)"
+            >
+              <button hlmToggleGroupItem value="all">{{ t('common.all') }}</button>
+              @for (option of outcomeOptions(); track option.value) {
+                <button hlmToggleGroupItem [value]="option.value">{{ option.label }}</button>
+              }
+            </hlm-toggle-group>
+          </div>
+
           <!-- 选项由服务端下发并按读者可见性裁剪，不在前端硬编码动作码；app-faceted-filter 自带搜索。
            选项首次加载时骨架占住这两个筛选按钮的位置；失败在同一位置给原因和重试。 -->
           @if (filtersLoading()) {
@@ -71,16 +90,6 @@
               (valueChange)="onActionChange($event)"
             />
           }
-
-          <app-faceted-filter
-            [label]="t('operationRecords.filter.outcome')"
-            [options]="outcomeFilterOptions()"
-            [value]="selectedOutcome()"
-            [searchPlaceholder]="t('operationRecords.filter.outcome')"
-            [clearLabel]="t('common.clearFilter')"
-            [emptyLabel]="t('common.noResults')"
-            (valueChange)="onOutcomeChange($event)"
-          />
         </div>
 
         <!-- 只读页：只有时间范围、导出（按 operationRecords.export 裁剪）与刷新。ml-auto 让这组始终靠右；
