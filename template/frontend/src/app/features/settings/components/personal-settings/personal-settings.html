@@ -10,4 +10,7 @@
     [navLabel]="t('settings.navigation')"
     [openNavLabel]="t('settings.openNavigation')"
   />
+  <!--#if (LocalIdentity)-->
+  <app-reauthenticate-dialog [reauth]="reauth" />
+  <!--#endif-->
 </ng-container>

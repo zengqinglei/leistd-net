@@ -22,19 +22,10 @@ import {
 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
-//#if (ResourceBrowserSession)
-import { catchError, EMPTY, filter, map, throwError } from 'rxjs';
-//#else
 import { filter, map } from 'rxjs';
-//#endif
 
 //#if (LocalIdentity)
 import { ReauthenticateDialog } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
-import { injectReauthentication } from '../../../../core/components/reauthenticate-dialog/reauthentication';
-//#endif
-//#if (ResourceBrowserSession)
-import { API_ERROR_CODES } from '../../../../core/errors/api-error-codes';
-import { ApplicationHttpError } from '../../../../core/errors/application-http-error';
 //#endif
 import { LayoutService } from '../../../../core/services/layout-service';
 import {
@@ -45,11 +36,13 @@ import {
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
-import {
-  SETTING_WRITE_GUARD,
-  SettingWriteGuard,
-  SettingsPageState,
-} from '../../settings-page-state';
+// prettier-ignore
+import { provideSettingWriteGuard,
+  //#if (LocalIdentity)
+  SETTING_REAUTHENTICATION,
+  //#endif
+} from '../../setting-write-guard';
+import { SettingsPageState } from '../../settings-page-state';
 import { SettingsPanelLink, SettingsShell } from '../../widgets/settings-shell/settings-shell';
 
 /**
@@ -81,10 +74,8 @@ const GROUP_ICONS: Readonly<Record<string, string>> = {
   selector: 'app-system-settings',
   providers: [
     SettingsPageState,
-    //#if (LocalIdentity || ResourceBrowserSession)
     // 写入要求近期验证（敏感设置：安全策略、外部连接与机密值）时确认身份，验证后重发；本人取消即不写
-    { provide: SETTING_WRITE_GUARD, useFactory: () => inject(SystemSettings).writeGuard },
-    //#endif
+    ...provideSettingWriteGuard(),
     provideIcons({
       lucideActivity,
       lucideArchive,
@@ -122,23 +113,8 @@ export class SystemSettings {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   //#if (LocalIdentity)
-  protected readonly reauth = injectReauthentication();
-  /** 各面板的设置写入经此确认身份（见 {@link SETTING_WRITE_GUARD}）。 */
-  readonly writeGuard: SettingWriteGuard = (send) => this.reauth.execute(send);
-  //#endif
-  //#if (ResourceBrowserSession)
-  /**
-   * 二次验证由全局拦截器完成后重发；本人取消时拦截器交回原来的 `Security:StepUpRequired`，
-   * 这里按取消处理（不报错、控件回到原值）。
-   */
-  readonly writeGuard: SettingWriteGuard = (send) =>
-    send().pipe(
-      catchError((error: unknown) =>
-        error instanceof ApplicationHttpError && error.code === API_ERROR_CODES.stepUpRequired
-          ? EMPTY
-          : throwError(() => error),
-      ),
-    );
+  /** 各面板的设置写入经此确认身份（见 {@link provideSettingWriteGuard}）。 */
+  protected readonly reauth = inject(SETTING_REAUTHENTICATION);
   //#endif
   //#if (IncludeLocalization)
   /** 各分组的说明：整段取成对象，词条到达与语言切换时随之重算；未登记的分组没有说明。 */

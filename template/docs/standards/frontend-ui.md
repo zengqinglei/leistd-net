@@ -87,17 +87,17 @@
 
 ### 2.7 弹窗生命周期
 
-弹窗与抽屉（Sheet）同用本节；抽屉用 `hlmSheetHeader`/`hlmSheetFooter`，只读抽屉沿用默认的遮罩点击关闭。业务弹窗静态 `disableClose`、禁外点并隐藏内置关闭钮，由 `app-dialog-close` 的 `requestClose()` 统一处理遮罩点击、Esc、关闭与取消：无修改直接关，dirty/集合变化时确认放弃，busy 时拒绝用户退出。确认类对话框（`ConfirmService`、确认身份）要求明确作答，点遮罩不关，自写的给 `app-dialog-close` 设 `[closeOnBackdrop]="false"`。成功、父级强制关闭和销毁直接关闭；凭据不确认，关闭即清空。浏览器后退/前进视为离开页面：弹窗与抽屉随导航关闭（CDK 默认 `closeOnNavigation`），不经 `requestClose()` 确认，进行中的写请求照常完成；模板不提供路由级未保存守卫。
+弹窗与抽屉（Sheet）同用本节；抽屉用 `hlmSheetHeader`/`hlmSheetFooter`，只读抽屉沿用默认的遮罩点击关闭。业务弹窗静态 `disableClose`、禁外点并隐藏内置关闭钮，由 `app-dialog-close` 的 `requestClose()` 统一处理遮罩点击、Esc、关闭与取消：无修改直接关，dirty/集合变化时确认放弃，busy 时拒绝用户退出。确认类对话框（`ConfirmService`、确认身份）要求明确作答，点遮罩不关，自写的给 `app-dialog-close` 设 `[closeOnBackdrop]="false"`。成功、父级强制关闭和销毁直接关闭；凭据不确认，关闭即清空。浏览器后退/前进即离开页面：弹窗与抽屉随导航关闭（CDK `closeOnNavigation`），不经 `requestClose()` 确认，在途写请求照常完成；模板不提供路由级未保存守卫。
 
 | 场景 | 组件与宽度 |
 | --- | --- |
 | 查看一条记录的完整信息 | Sheet，窄屏占满、`sm:max-w-2xl` |
-| 短表单、密钥、确认身份 | Dialog `sm:max-w-md` |
+| 短表单、密钥、确认身份 | Dialog `sm:max-w-md`，确认身份 `lg` |
 | 多字段表单 | Dialog `sm:max-w-2xl`，带列表 64rem |
 
 Dialog 另加 `min-w-[min(档位,calc(100vw_-_2rem))]`；字段平铺 `gap-4`，不包框。
 
-同步内容聚焦主输入；异步先聚焦标题，`appDialogFocus` 仅在焦点仍留在标题时迁入输入。关闭后回焦业务入口，验证菜单项销毁及弹窗接力场景。正文标 `data-dialog-body`，限高、单层滚动；页脚在正文外且不收缩，服务动态打开的公共弹窗同样适用；自定义关闭按钮不占布局位置。打开后内容会变（异步加载、切换形态、增减字段）的弹窗定高、保持居中，取容纳各状态的最小档（`h-96`/`h-120`/`h-160`），加载、失败、空态按 §1 占满正文；内容固定的短弹窗自适应。
+同步内容聚焦主输入，异步先聚焦标题，`appDialogFocus` 仅在焦点仍留在标题时迁入输入。关闭后回焦业务入口，验证菜单项销毁及弹窗接力场景。正文标 `data-dialog-body`，限高、单层滚动；页脚在正文外且不收缩，服务动态打开的公共弹窗同样适用；自定义关闭按钮不占位。打开后内容会变（异步加载、切换形态、增减字段）的弹窗定高、保持居中，取容纳各状态的最小档（`h-96`/`h-120`/`h-160`），加载、失败、空态按 §1 占满正文；内容固定的短弹窗自适应。
 
 <!--#if (!IncludeLocalization)-->
 

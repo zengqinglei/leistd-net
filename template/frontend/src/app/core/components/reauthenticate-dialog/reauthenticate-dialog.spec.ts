@@ -1,6 +1,17 @@
 import { Component, provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+//#if (IncludeLocalization && Email)
+import { TranslocoService } from '@jsverse/transloco';
+import { of } from 'rxjs';
+//#endif
 
+//#if (IncludeLocalization && Email)
+import enMessages from '../../../../../public/i18n/en.json';
+import zhCNMessages from '../../../../../public/i18n/zh-CN.json';
+//#endif
+//#if (Email)
+import { expectTouchTarget, setCoarsePointer } from '../../../shared/utils/coarse-pointer.testing';
+//#endif
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../i18n/transloco.testing';
 //#endif
@@ -323,3 +334,125 @@ describe('ReauthenticateDialog', () => {
   });
   //#endif
 });
+//#if (Email)
+
+/**
+ * 桌面定高 h-96 放下四种方式的展开列表：用真实文案量（键名充当文案时长短不同，量不出真实高度）。
+ * 每项约 46px（细指针下不压到触屏的 44px 以下）。
+ */
+describe('ReauthenticateDialog method list height', () => {
+  //#if (IncludeLocalization)
+  it.each(['en', 'zh-CN'])('fits four methods in the fixed height with %s texts', async (lang) => {
+  //#else
+  it('fits four methods in the fixed height with en texts', async () => {
+  //#endif
+    TestBed.configureTestingModule({
+      imports: [HostComponent],
+      //#if (IncludeLocalization)
+      providers: [
+        provideZonelessChangeDetection(),
+        ...provideTranslocoTesting([lang], {
+          getTranslation: () => of(lang === 'en' ? enMessages : zhCNMessages),
+        }),
+      ],
+      //#else
+      providers: [provideZonelessChangeDetection()],
+      //#endif
+    });
+    //#if (IncludeLocalization)
+    await new Promise<void>((resolve) =>
+      TestBed.inject(TranslocoService).load(lang).subscribe({ complete: resolve }),
+    );
+    //#endif
+    const fixture = TestBed.createComponent(HostComponent);
+    const reauth = fixture.componentInstance.reauth;
+    const settle = async () => {
+      await fixture.whenStable();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await fixture.whenStable();
+    };
+    reauth.methods.set(['passkey', 'authenticator', 'email', 'recoveryCode']);
+    await settle();
+    document
+      .querySelector<HTMLButtonElement>('[data-testid="reauthenticate-other-methods"]')!
+      .click();
+    await settle();
+
+    const items = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-testid="two-factor-methods"] button'),
+    );
+    expect(items).toHaveLength(4);
+    // 真实文案：不是键名
+    expect(items[0].textContent).not.toContain('common.');
+    for (const item of items) {
+      const height = item.getBoundingClientRect().height;
+      expect(height).toBeGreaterThanOrEqual(44);
+      expect(height).toBeLessThanOrEqual(46);
+    }
+    expect(document.querySelector('hlm-dialog-content')!.getBoundingClientRect().height).toBe(384);
+    // 说明单行、页脚三个按钮不折行（max-w-lg），四项完整放下
+    const body = document.querySelector<HTMLElement>('hlm-dialog-content [data-dialog-body]')!;
+    expect(body.scrollHeight).toBeLessThanOrEqual(body.clientHeight);
+
+    reauth.visible.set(false);
+    await reauthenticateClosed(fixture);
+  });
+});
+
+/** 触屏下方式列表每项仍是 44px 以上的命中目标，名称与说明两行完整落在按钮内（`hlmBtn` 的触屏定高不能夹住内容）。 */
+describe('ReauthenticateDialog method list on a touch screen', () => {
+  beforeEach(() => setCoarsePointer(true));
+  afterEach(() => setCoarsePointer(false));
+
+  it('keeps every listed method a touch target that holds both lines', async () => {
+    TestBed.configureTestingModule({
+      imports: [HostComponent],
+      //#if (IncludeLocalization)
+      providers: [
+        provideZonelessChangeDetection(),
+        ...provideTranslocoTesting(['en'], { getTranslation: () => of(enMessages) }),
+      ],
+      //#else
+      providers: [provideZonelessChangeDetection()],
+      //#endif
+    });
+    //#if (IncludeLocalization)
+    await new Promise<void>((resolve) =>
+      TestBed.inject(TranslocoService).load('en').subscribe({ complete: resolve }),
+    );
+    //#endif
+    const fixture = TestBed.createComponent(HostComponent);
+    const reauth = fixture.componentInstance.reauth;
+    const settle = async () => {
+      await fixture.whenStable();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await fixture.whenStable();
+    };
+    reauth.methods.set(['passkey', 'authenticator', 'email', 'recoveryCode']);
+    await settle();
+    document
+      .querySelector<HTMLButtonElement>('[data-testid="reauthenticate-other-methods"]')!
+      .click();
+    await settle();
+
+    const items = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-testid="two-factor-methods"] button'),
+    );
+    expect(items).toHaveLength(4);
+    for (const item of items) {
+      expectTouchTarget(item);
+      // 两行内容在按钮的内容区内：定高夹住时会挤进内边距
+      const box = item.getBoundingClientRect();
+      const style = getComputedStyle(item);
+      const inner = (side: 'Top' | 'Bottom') =>
+        Number.parseFloat(style[`padding${side}`]) + Number.parseFloat(style[`border${side}Width`]);
+      const content = item.querySelector('span')!.getBoundingClientRect();
+      expect(content.top).toBeGreaterThanOrEqual(box.top + inner('Top') - 0.01);
+      expect(content.bottom).toBeLessThanOrEqual(box.bottom - inner('Bottom') + 0.01);
+    }
+
+    reauth.visible.set(false);
+    await reauthenticateClosed(fixture);
+  });
+});
+//#endif
