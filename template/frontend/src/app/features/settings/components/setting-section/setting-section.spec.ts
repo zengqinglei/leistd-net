@@ -2757,8 +2757,8 @@ describe('SettingSection extension points', () => {
     expect(hasRow(host, 'Display.FreeTextProbe')).toBe(true);
   });
 
-  // 外壳包了一层（如确认身份）而本人取消：不是失败，行回到常态，输入留在框里
-  it('keeps the draft without an error when the write guard completes without sending', async () => {
+  // 外壳包了一层（如确认身份）而本人取消：不是失败，行回到常态，框里退回已保存的值，不留未保存的输入
+  it('restores the saved value without an error when the write guard completes without sending', async () => {
     const fixture = await render([row()], {
       providers: [{ provide: SETTING_WRITE_GUARD, useValue: () => EMPTY }],
     });
@@ -2767,15 +2767,17 @@ describe('SettingSection extension points', () => {
     const field = host.querySelector<HTMLInputElement>(
       '[data-testid="setting-input-Display.FreeTextProbe"]',
     )!;
+    const saved = field.value;
 
-    field.value = 'kept';
+    field.value = 'abandoned';
     field.dispatchEvent(new Event('input'));
     field.dispatchEvent(new Event('change'));
     await vi.advanceTimersByTimeAsync(400);
     fixture.detectChanges();
 
     TestBed.inject(HttpTestingController).expectNone(settingWrite);
-    expect(field.value).toBe('kept');
+    expect(field.value).toBe(saved);
+    expect(field.value).not.toBe('abandoned');
     expect(host.querySelector('hlm-spinner')).toBeNull();
     expect(host.querySelector('[role="alert"]')).toBeNull();
     expect(host.querySelector('ng-icon[name="lucideCircleCheck"]')).toBeNull();
