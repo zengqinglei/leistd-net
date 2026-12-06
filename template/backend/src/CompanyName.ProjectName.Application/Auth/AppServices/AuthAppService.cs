@@ -404,6 +404,10 @@ internal sealed class AuthAppService(
     public Task EnsureRecentVerificationForOthersAsync(CancellationToken cancellationToken = default) =>
         reauthenticationGuard.EnsureRecentForOthersAsync(cancellationToken);
 
+    /// <inheritdoc />
+    public Task EnsureRecentVerificationAsync(CancellationToken cancellationToken = default) =>
+        reauthenticationGuard.EnsureRecentAsync(cancellationToken);
+
     private string? CurrentStepUpToken() =>
         currentUser.GetSessionId() is { } sessionId ? TwoFactorChallengeStore.StepUpToken(sessionId) : null;
 

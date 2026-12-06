@@ -193,9 +193,9 @@ public sealed class ResourceStepUpTests
         Assert.Single(queried);
     }
 
-    /// <summary>系统设置的写入端点要求近期多因素认证；读取不受影响，分组照常可管理（界面不会提前藏起设置）。</summary>
+    /// <summary>敏感设置（服务连接）的写入要求近期多因素认证；日常设置的写入与读取不受影响，分组照常可管理（界面不会提前藏起设置）。</summary>
     [Fact]
-    public async Task Writing_system_settings_requires_step_up_while_reading_them_does_not()
+    public async Task Writing_a_sensitive_setting_requires_step_up_while_everyday_writes_and_reads_do_not()
     {
         using var factory = new ProjectWebApplicationFactory();
         await using var host = WithSecondFactor(factory, true);
@@ -214,11 +214,31 @@ public sealed class ResourceStepUpTests
                 .GetProperty("canManage").GetBoolean());
         }
 
+        using (var everyday = await session.Client.PutAsJsonAsync("/api/v1/settings/current-tenant",
+                   new { name = SettingConstant.Logging.RequestLogging, value = "false" }))
+            Assert.Equal(HttpStatusCode.NoContent, everyday.StatusCode);
+
         using var response = await WriteSettingAsync(session.Client);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(SecurityErrorCodes.StepUpRequired, problem.GetProperty("code").GetString());
+    }
+
+    /// <summary>没有该分组管理权时按原规则拒绝，不先发二次验证挑战（验证完了也写不进去）。</summary>
+    [Fact]
+    public async Task Writing_a_sensitive_setting_without_its_group_permission_is_a_plain_forbidden()
+    {
+        using var factory = new ProjectWebApplicationFactory();
+        await using var host = WithSecondFactor(factory, true);
+        var subjectId = Guid.CreateVersion7();
+        await GrantAsync(host.Services, null, subjectId, PermissionConstant.Settings.Default);
+        using var session = ProjectWebApplicationFactory.CreateResourceSession(host, subjectId, tenantId: null);
+
+        using var response = await WriteSettingAsync(session.Client);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.DoesNotContain(SecurityErrorCodes.StepUpRequired, await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -251,7 +271,7 @@ public sealed class ResourceStepUpTests
         Assert.Equal(HttpStatusCode.NoContent, allowed.StatusCode);
     }
 
-    /// <summary>Identity 关闭开关后，管理他人的操作与普通系统设置写入（都是 <c>RequireFactor = false</c>）不再挑战。</summary>
+    /// <summary>Identity 关闭开关后，管理他人的操作与敏感设置写入（都是 <c>RequireFactor = false</c>）不再挑战。</summary>
     [Fact]
     public async Task Turning_the_switch_off_in_Identity_lets_managing_others_and_settings_writes_through()
     {
@@ -353,11 +373,12 @@ public sealed class ResourceStepUpTests
         client.PutAsJsonAsync("/api/v1/settings/current-tenant",
             new { name = SettingConstant.ServiceConnections.ClientId, value = "rotated-worker" });
 
-    // 宿主主体：系统设置入口与服务连接分组（侧别 Host）
+    // 宿主主体：系统设置入口、服务连接与运维分组（侧别 Host）
     private static async Task GrantSettingsAsync(IServiceProvider services, Guid subjectId)
     {
         await GrantAsync(services, null, subjectId, PermissionConstant.Settings.Default);
         await GrantAsync(services, null, subjectId, PermissionConstant.Settings.ServiceConnections);
+        await GrantAsync(services, null, subjectId, PermissionConstant.Settings.Operations);
     }
 
     private static WebApplicationFactory<Program> WithSecondFactor(WebApplicationFactory<Program> factory, bool hasSecondFactor,

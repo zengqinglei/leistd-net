@@ -72,6 +72,9 @@ public interface IAuthAppService : IAppService
 
     /// <summary>管理他人的敏感操作前的近期验证（开关关闭时放行）；供组件端点（角色授权替换）的端点过滤器调用，业务入口在各自的应用服务里判定。</summary>
     Task EnsureRecentVerificationForOthersAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>始终要求的近期验证（不受开关影响）；供组件端点（写入或清除敏感设置）的端点过滤器调用。</summary>
+    Task EnsureRecentVerificationAsync(CancellationToken cancellationToken = default);
 #if (Email)
 
     /// <summary>登录第二步：把验证码发到本人的已验证邮箱；邮箱方式此刻不能用时以 <c>Auth:TwoFactorMethodUnavailable</c> 拒绝，

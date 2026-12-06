@@ -254,9 +254,8 @@ public static class DependencyInjection
         // 口令登录、两步验证登录、再认证三条路径共用同一份失败计数与锁定
         services.TryAddTransient<IAccessFailureCounter, AccessFailureCounter>();
         services.TryAddTransient<IReauthenticationGuard, ReauthenticationGuard>();
-        // 敏感操作二次验证：策略按租户从设置读；改这组设置本身始终要求近期验证
+        // 敏感操作二次验证：策略按租户从设置读；写敏感设置（含这组设置本身）的判定在设置写入端点，见 SensitiveSettings
         services.TryAddTransient<IRecentVerificationPolicyProvider, RecentVerificationPolicyProvider>();
-        services.TryAddEnumerable(ServiceDescriptor.Transient<ISettingValueValidator, RecentVerificationSettingChangeValidator>());
 #if (IncludeNotifications)
         services.TryAddEnumerable(ServiceDescriptor.Transient<IEventHandler<SettingChangedEvent>, RecentVerificationPolicyChangedEventHandler>());
 #endif

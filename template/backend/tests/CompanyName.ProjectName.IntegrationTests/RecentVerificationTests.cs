@@ -195,6 +195,57 @@ public sealed class RecentVerificationTests(ProjectWebApplicationFactory factory
         }
     }
 
+    // 只有敏感设置（安全策略、外部连接、机密值）要求近期验证：有效期外改登录安全策略被拦下，改日常的显示设置照常写入
+    [Fact]
+    public async Task Only_sensitive_settings_ask_for_recent_verification()
+    {
+        var (host, clock) = CreateHost();
+        using var _host = host;
+        var (username, _) = await CreateUserAsync(host, "rv_sensitive", isAdmin: true);
+        using var session = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
+        clock.Advance(BeyondWindow);
+
+        using (var sensitive = await session.Client.PutAsJsonAsync(SettingsUrl,
+                   new { Name = SettingConstant.Security.RememberDeviceDays, Value = "1" }))
+            Assert.Equal("Auth:ReauthenticationRequired", await ErrorCodeAsync(sensitive));
+        using (var everyday = await session.Client.PutAsJsonAsync(SettingsUrl,
+                   new { Name = SettingConstant.Display.TimeZone, Value = "Asia/Tokyo" }))
+            Assert.True(everyday.IsSuccessStatusCode, await everyday.Content.ReadAsStringAsync());
+    }
+
+#if (Email)
+    // 清除机密覆盖值同样要求：清除后没有回落值时设置组件不调用值校验器，判定放在写入入口；被拦下时原值仍在
+    [Fact]
+    public async Task Clearing_a_stored_secret_also_asks_for_recent_verification_and_keeps_it()
+    {
+        var (host, clock) = CreateHost();
+        using var _host = host;
+        using var admin = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
+        using (var saved = await admin.Client.PutAsJsonAsync(SettingsUrl,
+                   new { Name = SettingConstant.Email.SmtpPassword, Value = "smtp-secret" }))
+            Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+        try
+        {
+            clock.Advance(BeyondWindow);
+
+            using (var clear = await admin.Client.PutAsJsonAsync(SettingsUrl,
+                       new { Name = SettingConstant.Email.SmtpPassword, Value = (string?)null }))
+                Assert.Equal("Auth:ReauthenticationRequired", await ErrorCodeAsync(clear));
+            var listed = await admin.Client.GetFromJsonAsync<JsonElement>("/api/v1/settings");
+            Assert.True(listed.EnumerateArray()
+                .Single(setting => setting.GetProperty("name").GetString() == SettingConstant.Email.SmtpPassword)
+                .GetProperty("hasSecretValue").GetBoolean());
+        }
+        finally
+        {
+            using var fresh = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
+            using var cleared = await fresh.Client.PutAsJsonAsync(SettingsUrl,
+                new { Name = SettingConstant.Email.SmtpPassword, Value = (string?)null });
+            Assert.True(cleared.IsSuccessStatusCode, await cleared.Content.ReadAsStringAsync());
+        }
+    }
+
+#endif
     // 批量操作在任何一条写入之前判定一次：被拦下时一条都没改
     [Fact]
     public async Task A_challenged_batch_writes_nothing()

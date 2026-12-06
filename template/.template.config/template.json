@@ -458,7 +458,6 @@
           "condition": "!LocalIdentity",
           "exclude": [
             "backend/tests/CompanyName.ProjectName.IntegrationTests/Fixtures/SessionCookieTickets.cs",
-            "backend/src/CompanyName.ProjectName.Application/Settings/Validators/RecentVerificationSettingChangeValidator.cs",
             "backend/src/CompanyName.ProjectName.Application/Webhooks/Provider/WebhookDefinitionProvider.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/DistributedEvents/**",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/Webhooks/UserCreatedWebhookTests.cs",
