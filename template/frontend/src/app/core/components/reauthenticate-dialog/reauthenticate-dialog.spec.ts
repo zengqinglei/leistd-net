@@ -410,7 +410,7 @@ describe('ReauthenticateDialog method list on a touch screen', () => {
       //#if (IncludeLocalization)
       providers: [
         provideZonelessChangeDetection(),
-        ...provideTranslocoTesting(['en'], { getTranslation: () => of(en) }),
+        ...provideTranslocoTesting(['en'], { getTranslation: () => of(enMessages) }),
       ],
       //#else
       providers: [provideZonelessChangeDetection()],
