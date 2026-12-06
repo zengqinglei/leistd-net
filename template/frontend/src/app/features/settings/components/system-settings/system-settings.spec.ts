@@ -416,6 +416,29 @@ describe('SystemSettings write guard on a settings panel', () => {
     expect(auth.completeStepUp).toHaveBeenCalledOnce();
     expect(reauthenticateForm()).toBeNull();
   });
+
+  // 外壳提供的包装把取消当作没写：开关拨回原值、不显示失败、不重发
+  it('treats a cancelled verification as no write and restores the switch', async () => {
+    const save = vi
+      .spyOn(TestBed.inject(SettingService), 'saveSetting')
+      .mockImplementationOnce(() => throwError(() => reauthenticationRequired()));
+    const host = harness.fixture.nativeElement as HTMLElement;
+    const control = () =>
+      host.querySelector<HTMLElement>(`[data-testid="setting-switch-${name}"] [role="switch"]`)!;
+
+    control().click();
+    // 等确认框或行上的结果，取消后等这一行退出「保存中」（含最短显示时长）再看结果
+    await expect
+      .poll(() => reauthenticateForm() ?? host.querySelector('hlm-field-error'))
+      .not.toBeNull();
+    reauthenticateCancelButton()?.click();
+    await expect.poll(() => host.querySelector('hlm-spinner')).toBeNull();
+    await harness.fixture.whenStable();
+
+    expect(host.querySelector('hlm-field-error')).toBeNull();
+    expect(save).toHaveBeenCalledOnce();
+    expect(control().getAttribute('aria-checked')).toBe('false');
+  });
 });
 //#endif
 //#if (TenantWorkspace)

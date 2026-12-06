@@ -395,7 +395,7 @@ describe('SettingSection', () => {
     http.expectOne('/api/v1/settings').flush([row()]);
     await settleSave();
 
-    // 恢复后本层与回落值一致，入口随之消失
+    // 恢复后本层没有覆盖值，入口随之消失
     expect(restoreButton()).toBeNull();
     expect(input().disabled).toBe(false);
   });
@@ -3657,8 +3657,8 @@ describe('SettingSection sections, secrets and tests', () => {
     }
   });
 
-  // A6：只在本层值偏离非空的回落值时出现，写出回落值；点了清除本层
-  it('offers to restore the default only when the value departs from a non-empty fallback', async () => {
+  // A6：本层有覆盖且回落值非空时出现（与回落值相同也给），写出回落值；点了清除本层
+  it('offers to restore the default whenever this layer overrides a non-empty fallback', async () => {
     const probe = (name: string, tenantValue: string | null, defaultValue: string | null) =>
       operations({ name, displayName: name, tenantValue, defaultValue });
     const { fixture, http, host } = await render([
@@ -3668,7 +3668,9 @@ describe('SettingSection sections, secrets and tests', () => {
       probe('Logging.Departed', '8', '5'),
     ]);
 
-    expect(restoreButton(host, 'Logging.Same')).toBeNull();
+    expect(restoreButton(host, 'Logging.Same')?.textContent?.trim()).toMatch(
+      /^(Reset to default \(5\)|settings\.restore)$/,
+    );
     expect(restoreButton(host, 'Logging.NoFallback')).toBeNull();
     expect(restoreButton(host, 'Logging.Unset')).toBeNull();
     const restore = restoreButton(host, 'Logging.Departed')!;

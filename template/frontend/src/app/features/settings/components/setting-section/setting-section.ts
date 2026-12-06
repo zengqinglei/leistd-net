@@ -1068,7 +1068,7 @@ export class SettingSection {
   }
 
   /**
-   * “恢复默认”的文案；不提供时为空串。只在本层有覆盖、回落值非空且不同于本层值时提供，带下级的一级设置与机密行不提供。
+   * “恢复默认”的文案；不提供时为空串。只要本层有覆盖且回落值非空就提供（与本层值相同也给：清掉覆盖后才随下层变化），带下级的一级设置与机密行不提供。
    * 文案统一为“恢复默认（回落值）”，系统页与个人页同一写法。语言与时区回落为空时就是跟随系统；
    * 个人页的账户偏好有覆盖时读不到组织值，回落值写“跟随组织”（外观没有组织层，写“跟随系统”）。
    *
@@ -1090,9 +1090,6 @@ export class SettingSection {
     }
 
     const fallback = this.inheritedOf(setting, scope);
-    if (fallback === own) {
-      return '';
-    }
     const value = fallback
       ? this.valueTextOf(setting, fallback)
       : isDeviceDefaulted(setting)

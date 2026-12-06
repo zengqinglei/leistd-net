@@ -24,10 +24,19 @@ import {
   lucideSlidersHorizontal,
 } from '@ng-icons/lucide';
 
+//#if (LocalIdentity)
+import { ReauthenticateDialog } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
+//#endif
 import { LayoutService } from '../../../../core/services/layout-service';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
+// prettier-ignore
+import { provideSettingWriteGuard,
+  //#if (LocalIdentity)
+  SETTING_REAUTHENTICATION,
+  //#endif
+} from '../../setting-write-guard';
 // prettier-ignore
 import { SettingsPageState,
   //#if (TenantWorkspace)
@@ -48,6 +57,7 @@ import { SettingsPanelLink, SettingsShell } from '../../widgets/settings-shell/s
     //#if (TenantWorkspace)
     { provide: SETTINGS_HOME_SCOPE, useValue: true },
     //#endif
+    ...provideSettingWriteGuard(),
     provideIcons({
       //#if (LocalIdentity)
       //#if (IncludeNotifications)
@@ -61,6 +71,9 @@ import { SettingsPanelLink, SettingsShell } from '../../widgets/settings-shell/s
   ],
   // prettier-ignore
   imports: [
+    //#if (LocalIdentity)
+    ReauthenticateDialog,
+    //#endif
     SettingsShell,
     //#if (IncludeLocalization)
     TranslocoDirective,
@@ -71,6 +84,10 @@ import { SettingsPanelLink, SettingsShell } from '../../widgets/settings-shell/s
 })
 export class PersonalSettings {
   private readonly layoutService = inject(LayoutService);
+  //#if (LocalIdentity)
+  /** 偏好与通知面板的设置写入经此确认身份（见 {@link provideSettingWriteGuard}）。 */
+  protected readonly reauth = inject(SETTING_REAUTHENTICATION);
+  //#endif
   //#if (IncludeLocalization)
   /** 各面板的标题与说明：整段取成对象，词条到达与语言切换时随之重算；未到达前是空对象。 */
   private readonly panelTexts = translateObjectSignal('settings.panels', {}, { scope: 'settings' });

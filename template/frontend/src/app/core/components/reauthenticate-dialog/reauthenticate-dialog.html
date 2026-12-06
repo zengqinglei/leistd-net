@@ -10,8 +10,8 @@
     (stateChanged)="onDialogStateChange($event)"
   >
     <!--
-      能换方式时桌面定高 h-96，容纳验证码、邮箱验证码与三种方式的展开态：切换方式、展开列表、出现错误时标题与按钮不动，
-      列满四种方式等超出时正文滚动；
+      能换方式时桌面定高 h-96，容纳验证码、邮箱验证码与四种方式的展开态：切换方式、展开列表、出现错误时标题与按钮不动，
+      宽 max-w-lg 让英文说明与页脚三个按钮各占一行；超出时正文滚动；
       窄屏页脚按钮竖排，只给最小高度，展开列表时随之增高。只有一种方式（含只给口令）时无从切换，高度随内容
     -->
     <hlm-dialog-content
@@ -20,7 +20,7 @@
       [showCloseButton]="false"
       [attr.data-switchable]="switchable() ? '' : null"
       (keydown.escape)="closeGuard.requestClose($event)"
-      class="min-w-[min(28rem,calc(100vw_-_2rem))] data-switchable:min-h-96 sm:max-w-md sm:data-switchable:h-96"
+      class="min-w-[min(32rem,calc(100vw_-_2rem))] data-switchable:min-h-96 sm:max-w-lg sm:data-switchable:h-96"
     >
       <hlm-dialog-header>
         <h2 hlmDialogTitle>{{ t('common.reauthenticate.header') }}</h2>
