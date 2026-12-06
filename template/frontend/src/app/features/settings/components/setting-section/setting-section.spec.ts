@@ -3118,7 +3118,10 @@ describe('SettingSection sections, secrets and tests', () => {
     );
   });
 
-  afterEach(() => TestBed.inject(HttpTestingController).verify());
+  afterEach(() => {
+    vi.useRealTimers();
+    TestBed.inject(HttpTestingController).verify();
+  });
 
   async function render(
     settings: SettingOutputDto[],
@@ -3761,17 +3764,17 @@ describe('SettingSection sections, secrets and tests', () => {
         defaultValue: '5',
       }),
     ]);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
 
     restoreButton(host, 'Logging.Departed')!.click();
     await fixture.whenStable();
     http
       .expectOne(settingWrite)
       .flush({ title: 'Rejected' }, { status: 400, statusText: 'Bad Request' });
+    await vi.advanceTimersByTimeAsync(400);
+    fixture.detectChanges();
 
-    await vi.waitFor(() => {
-      fixture.detectChanges();
-      expect(restoreButton(host, 'Logging.Departed')).not.toBeNull();
-    });
+    expect(restoreButton(host, 'Logging.Departed')).not.toBeNull();
     expect((byTestId(host, 'setting-input-Logging.Departed') as HTMLInputElement).value).toBe('8');
     expect(
       host.querySelector('[data-setting-name="Logging.Departed"] hlm-field-error'),
@@ -3792,17 +3795,17 @@ describe('SettingSection sections, secrets and tests', () => {
       host.querySelector<HTMLElement>(
         '[data-testid="setting-switch-Logging.SwitchProbe"] [role="switch"]',
       )!;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
 
     toggle().click();
     await fixture.whenStable();
     http
       .expectOne(settingWrite)
       .flush({ title: 'Rejected' }, { status: 400, statusText: 'Bad Request' });
+    await vi.advanceTimersByTimeAsync(400);
+    fixture.detectChanges();
 
-    await vi.waitFor(() => {
-      fixture.detectChanges();
-      expect(toggle().getAttribute('aria-checked')).toBe('false');
-    });
+    expect(toggle().getAttribute('aria-checked')).toBe('false');
   });
 
   // PUT 已成功、重取快照失败：库里已是新值，开关不能退回旧值
@@ -3820,20 +3823,19 @@ describe('SettingSection sections, secrets and tests', () => {
       host.querySelector<HTMLElement>(
         '[data-testid="setting-switch-Logging.SwitchProbe"] [role="switch"]',
       )!;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
 
     toggle().click();
     await fixture.whenStable();
     http.expectOne(settingWrite).flush(null);
-    await vi.waitFor(() =>
-      http.expectOne('/api/v1/settings').flush('boom', { status: 500, statusText: 'Server Error' }),
-    );
-    // 等失败处理走完（行内报错出现）再看开关，否则读到的是失败处理之前的乐观值
-    await vi.waitFor(() => {
-      fixture.detectChanges();
-      expect(
-        host.querySelector('[data-setting-name="Logging.SwitchProbe"] hlm-field-error'),
-      ).not.toBeNull();
-    });
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne('/api/v1/settings').flush('boom', { status: 500, statusText: 'Server Error' });
+    // 越过最短保存态让失败处理走完（行内报错出现）再看开关，否则读到的是失败处理之前的乐观值
+    await vi.advanceTimersByTimeAsync(400);
+    fixture.detectChanges();
+    expect(
+      host.querySelector('[data-setting-name="Logging.SwitchProbe"] hlm-field-error'),
+    ).not.toBeNull();
 
     expect(toggle().getAttribute('aria-checked')).toBe('true');
   });
