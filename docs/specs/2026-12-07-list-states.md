@@ -1,6 +1,6 @@
 # 列表三态共享组件与非表格列表等高
 
-- 状态：进行中
+- 状态：已完成
 - 风险档：中（新增共享组件，11 张表格与 5 处非表格列表迁移，规范改写）
 - 来源：下游运行监控反馈第 6 条（`2026-12-06-ops-monitoring-feedback.md` 的后续），用户 2026-12-07 选定「共享组件 + 等高」，有数据时表格高度维持按内容收缩
 
@@ -41,4 +41,7 @@
 
 ## 4. 结果
 
-（实施后补）
+- 新增 `app-list-empty`（`ListEmpty`）与 `common.noResultsHint`；11 张表格加 `clearFilters` 输出（分布式事件表另加 `filtered` 输入，工具栏「清除筛选」与空态共用 `hasActiveFilters()`）；Webhook 投递表列表重试接 `reload`；服务 API 不绑定筛选。
+- 5 处非表格列表定高：平台最近操作 `h-56`、工作台通知 `h-64`、通知面板 `h-66`、两个角色弹窗 `h-60`，Chromium spec 实测骨架、暂无、失败等高；通知面板已有数据时历史失败保留条目与提示。
+- 偏差：无人引用的 `tenants.staff.noMatch`、`layout.notifications.loadFailed`、`distributedEvents.retry`、`distributedEvents.loadFailed` 一并删除（通知面板首次失败改用通用「列表加载失败」）；新增 `distributedEvents.emptyTitle`、`users.rolesDialog.emptyTitle`；重试与清除的测试标识统一为 `list-retry`、`list-clear-filters`；租户人员在「有人员但搜索无匹配」时显示筛选无匹配，沿用原判定。为守读取成本上限，两篇规范压缩了几处无关措辞，两处跨篇链接改为文字引用。
+- 验证：三个工作区 prettier / lint / 类型检查 / shared、features、layout spec 通过（120 / 112 / 134 个文件）；静态闸门 52 道通过；有头（Mock）Webhook 订阅搜索无匹配显示「无匹配结果」与「清除筛选」，表体 285px 与骨架同高，点击后 URL 只剩 `page=1`、恢复 20 行。
