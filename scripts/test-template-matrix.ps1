@@ -1054,8 +1054,8 @@ try {
 '@
             [IO.File]::WriteAllText((Join-Path $projectRoot "backend/NuGet.Config"), $containerNuGetConfig)
             # 构建上下文只拷入 backend/，外层的版本覆盖进不了镜像，同样放在 backend/ 下；
-            # Dockerfile 的 dotnet publish 走隐式 restore，需要 -ImplicitRestore 让 restore 阶段也用候选版本
-            Set-CandidateVersionOverride (Join-Path $projectRoot "backend") $candidateFeed.CandidateVersion -ImplicitRestore
+            # Dockerfile 先执行独立 restore，发布阶段复用这次还原的资产。
+            Set-CandidateVersionOverride (Join-Path $projectRoot "backend") $candidateFeed.CandidateVersion
             $apiImage = "leistd-template-smoke-api:$runId"
             $migratorImage = "leistd-template-smoke-migrator:$runId"
             try {

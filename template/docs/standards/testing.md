@@ -12,35 +12,35 @@
 | 缺陷修复 | 能在修复前失败、修复后通过的回归测试 |
 | 认证、授权、输入或敏感数据 | 正向与拒绝路径的安全验证 |
 
-改共享组件、公共契约或基础设施时扩大回归范围；局部低风险改动先跑最小相关测试。
-
-注释和文档里承诺的行为（如"刷新即重新判定"），尤其是跨导航、刷新或重试才会显现的，要有覆盖它的单测或 E2E；写下承诺时补测试，行为变了一起改。
+用单测或 E2E 覆盖文档与注释承诺的行为，尤其是跨导航、刷新或重试的结果。
 
 | 层 | 默认预算 | 何时跑、证明什么 |
 | --- | --- | --- |
 | 编辑中 | ≤ 1 分钟 | 受影响用例证明当前改动 |
 | 推送前 | ≤ 3 分钟 | 相关静态检查、构建和目标回归确认可交付 |
-| 合并关卡 | 墙钟 ≤ 10 分钟 | CI 覆盖本次改动与适用的 E2E，含还原、构建和浏览器安装 |
+| 合并关卡 | 墙钟 ≤ 10 分钟 | CI 覆盖本次改动，含还原、构建和适用的浏览器验证 |
 
-单元与集成测试只设耗时预算。超预算先收窄范围，避免靠重跑过关。E2E 可先按分组跑，完整档另设必过阶段，其预算写进 `docs/project/testing.md`。分片前确认节点已缓存依赖。
+超预算先收窄范围。分组 E2E 与完整档的预算记入 `docs/project/testing.md`，分片前确认依赖缓存。
 
 ### 1.1 完整验证由谁承担
 
-`pwsh scripts/verify.ps1` 默认全量，需 Docker。MR/PR 按改动选步，纯文档只跑静态闸门。`-List` 查看步骤。JUnit 写入 `test-reports/`，各步耗时和慢用例见运行汇总，警告阈值见脚本的 `$slowTestThresholds`。单元测试目标 ≤ 100 ms。
+`pwsh scripts/verify.ps1` 默认全量，需 Docker。`-ChangedBase` 按差异选步，`-List` 列出步骤。JUnit 写入 `test-reports/`，耗时和慢用例见运行汇总。单元测试目标 ≤ 100 ms。
 
-`-Fast` 跑静态检查、后端还原、构建、风格和单元测试，无需 Docker。
+`-Fast` 跑静态检查、后端还原、构建、风格和单元测试，无需 Docker。`-Part Backend -Fast` 只验证后端及静态检查，也编译集成测试项目。
 <!--#if (SpaFrontend)-->
-`-Fast` 同时跑前端 lint，依赖缺失时先在 `frontend/` 跑 `npm ci`。
-CI 在锁文件变化、定时和手动运行时审计前端生产依赖。改依赖后在 `frontend/` 跑 `node scripts/audit-dependencies.mjs`。有修复版本的 high/critical 公告阻断，其余告警。
+`-Fast` 也跑前端 lint，缺依赖时先在 `frontend/` 跑 `npm ci`。`-Part Frontend` 跑前端安装、lint、单测和构建。
+锁文件变化、定时和手动运行触发前端生产依赖审计，阻断可修复的 high/critical 公告。改依赖后在 `frontend/` 跑 `node scripts/audit-dependencies.mjs`。
 <!--#endif-->
 后端包版本或项目文件变更、定时和手动时，CI 跑 `pwsh scripts/audit-backend-dependencies.ps1`，high/critical 须为 0；改后端依赖后本地同样运行。
 
-阶段完成默认跑受影响项目的单元与集成测试全集、相关 lint 和构建。数据库、事务、租户、HTTP 授权、协议或网络取消有变更时，尽早验证对应真实路径。项目在 `docs/project/testing.md` 登记必过 CI 的入口、范围和保护设置后，本地可用 `-Fast` 加目标集成测试。
+阶段完成跑受影响项目的单元与集成测试、lint 和构建。在 `docs/project/testing.md` 登记 CI 关卡后，本地可用 `-Fast` 加目标集成测试。
 
 <!--#if (Ci == "github")-->
 `.github/workflows/ci.yml` 推荐要求分支保持最新或用 merge queue。默认分支完整验证通过后发布镜像。若所有变更经 merge queue，且 `merge_group` 的完整 `verify` 必过并验证发布树，默认分支可只构建和发布镜像。
 <!--#elseif (Ci == "gitlab")-->
-`.gitlab-ci.yml` 默认分支完整验证通过后发布镜像。所有变更均须快进合并、关闭服务端自动 rebase、启用 Pipelines must succeed，且发布树通过关卡（适用时含完整 E2E），才可省略合入后验证。缓存默认不在受保护与非受保护分支间共享。
+`.gitlab-ci.yml` 对默认分支的 MR 按改动跑轻量验证，纯文档保留静态检查。默认分支合入后按镜像输入变化发布。项目设置须使用 Fast-forward merge，关闭 squash 和自动 rebase，启用 Pipelines must succeed，保护默认分支并禁止直接推送。
+
+`verify:full` 跑集成与适用的 E2E，使用支持特权 DinD 的 Runner。MR 默认可手动运行，允许失败。项目 CI/CD 变量 `VERIFY_FULL_REQUIRED=1` 使其在 MR 自动必过，变量须对 MR 可见。定时默认只审计，建立 Schedule 并设 `VERIFY_FULL_SCHEDULED=1` 才跑全量。网页手动启动也跑全量。
 <!--#endif-->
 
 ### 1.2 按开发场景选择范围
@@ -167,7 +167,7 @@ E2E 默认按文件并发。串行或独占 worker 旁写明改动的全局状�
 
 ## 5. 静态闸门
 
-有些错漏不让任何断言变红，只让契约或界面悄悄不对；这类判据做成脚本，跟测试一起跑（Windows 上把 `python3` 换成 `py`）；每个脚本另带 `--self-test` 检查判据本身是否还成立，判据见各脚本文件头：
+静态闸门随测试运行，判据见脚本文件头。Windows 用 `py` 代替 `python3`。
 
 ```bash
 python3 scripts/check-error-codes.py                      # 错误码形态、归属与引用
@@ -191,7 +191,7 @@ python3 scripts/check-setting-group-icons.py              # 每个系统设置�
 
 后端代码风格（日志模板、命名空间、未使用的 using 等）由 `backend/.editorconfig` 在构建期检查，以 0 警告为准（IDE0001/IDE0002 由 `verify` 的 `backend-format` 核对），确需违反用 `[SuppressMessage]` 写明理由；控制器授权、路由前缀与实体租户归属由三个 `*ConventionTests` 检查，豁免写在测试白名单里并注明理由。
 
-新增这类闸门时一并写 `--self-test`：判据自己失效后，它给出的每次"通过"都是假的。脚本之间传递判定结果用退出码、结构化字段或稳定标识，不匹配展示文字；闸门自身的输出可随时改写。
+新增闸门须写 `--self-test`。脚本以退出码、结构化字段或稳定标识传递结果。
 
 ## 6. 数据与结果
 

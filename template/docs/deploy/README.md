@@ -162,9 +162,9 @@ OIDC 端点（授权码流程、令牌）在生产配置下拒绝 HTTP 请求，
 
 前提：作业用 `GITHUB_TOKEN` 登录 GHCR，工作流已为该作业声明 `packages: write`；同名包已由其他仓库创建时，要在包设置里给本仓库写权限。
 <!--#elseif (Ci == "gitlab")-->
-默认分支的 push 流水线在 `verify` 阶段的作业（含适用的依赖审计）全部成功后，由 `publish` 阶段的 `publish-images` 作业构建并推送 `$CI_REGISTRY_IMAGE/api` 与 `$CI_REGISTRY_IMAGE/migrator`，标签为提交 SHA；两个镜像的 digest 写在作业日志里，并作为 dotenv 报告（`API_IMAGE_DIGEST`、`MIGRATOR_IMAGE_DIGEST`）留给后续作业。合并请求、定时与手动运行不发布。
+镜像输入变化后，默认分支的 push 流水线通过适用的依赖审计，由 `publish-api` 与 `publish-migrator` 并行发布 `$CI_REGISTRY_IMAGE/api` 和 `$CI_REGISTRY_IMAGE/migrator`。标签为提交 SHA，两个作业分别在日志和 dotenv 报告中记录 `API_IMAGE_DIGEST`、`MIGRATOR_IMAGE_DIGEST`。需要两个 digest 的部署作业需获取两个发布作业的报告。
 
-前提：项目已启用 Container Registry，作业用内置的 `CI_REGISTRY_*` 变量登录；Runner 要求与 `verify` 相同（见 `.gitlab-ci.yml` 文件头）。
+项目须启用 Container Registry，提供支持特权 DinD 的 Runner。作业用内置的 `CI_REGISTRY_*` 变量登录，每个目标使用 `$CI_REGISTRY_IMAGE/cache:<target>` 作为 Buildx 层缓存。合并保护与全量验证开关见[测试规范 §1.1](../standards/testing.md#11-完整验证由谁承担)。
 <!--#endif-->
 <!--#if (Ci == "github" || Ci == "gitlab")-->
 流水线传入 `APP_REVISION`（提交 SHA）；项目根有 `VERSION` 文件时以其内容作 `APP_VERSION`，否则用 Dockerfile 的默认值。本地手工构建时自行传入：

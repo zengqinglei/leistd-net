@@ -354,103 +354,25 @@ def check_deployment(output):
 
 
 def self_test_gitlab_ci():
-    """GitLab 薄壳判据：合法配置通过，语法错误与缺 DinD 变量都失败。
+    """用启用 SPA 的模板检查规则、DinD 隔离与发布阶段保护。"""
+    import yaml
 
-    在完整生成运行开头执行（该运行本就需要 PyYAML 解析产物），不放进 --self-test：
-    check-all 的静态闸门不依赖 PyYAML。
-    """
-    valid = """stages:
-  - verify
-  - publish
-verify:
-  stage: verify
-  image: mcr.microsoft.com/dotnet/sdk:10.0
-  services:
-    - name: docker:dind
-      alias: docker
-      command: ["--tls=false"]
-  variables:
-    DOCKER_HOST: "tcp://docker:2375"
-    DOCKER_TLS_CERTDIR: ""
-    NUGET_PACKAGES: "$CI_PROJECT_DIR/.nuget/packages"
-  cache:
-    - key:
-        prefix: nuget
-        files:
-          - backend/Directory.Packages.props
-      paths:
-        - .nuget/packages
-      policy: $CACHE_POLICY
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
-      when: never
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      variables:
-        CACHE_POLICY: pull
-    - if: $CI_PIPELINE_SOURCE == "web"
-      variables:
-        CACHE_POLICY: pull
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-      variables:
-        CACHE_POLICY: pull-push
-  before_script:
-    - sed -i 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources
-    - apt-get update
-  script:
-    - |
-      if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ "$CI_MERGE_REQUEST_EVENT_TYPE" = "detached" ] && [ -n "$CI_MERGE_REQUEST_DIFF_BASE_SHA" ]; then
-        pwsh -NoProfile -File scripts/verify.ps1 -ChangedBase "$CI_MERGE_REQUEST_DIFF_BASE_SHA"
-      else
-        pwsh -NoProfile -File scripts/verify.ps1
-      fi
-  artifacts:
-    when: always
-    reports:
-      junit: test-reports/*.xml
-backend-audit:
-  stage: verify
-  image: mcr.microsoft.com/dotnet/sdk:10.0
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web"
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-      changes:
-        - backend/Directory.Packages.props
-        - backend/Directory.Build.props
-        - backend/**/*.csproj
-  script:
-    - pwsh -NoProfile -File scripts/audit-backend-dependencies.ps1
-publish-images:
-  stage: publish
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-  script:
-    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
-    - |
-      if [ -f VERSION ]; then version_arg="APP_VERSION=$(cat VERSION)"; fi
-      for target in api migrator; do
-        image="$CI_REGISTRY_IMAGE/$target:$CI_COMMIT_SHA"
-        docker build --target "$target" --build-arg "APP_REVISION=$CI_COMMIT_SHA" -t "$image" .
-      done
-  artifacts:
-    reports:
-      dotenv: images.env
-"""
+    valid = (ROOT / 'template/.gitlab-ci.yml').read_text(encoding='utf-8')
+    check_gitlab_ci(valid, True)
+    cases = [
+        ('语法错误', valid.replace('  stage: verify', '  stage: [verify')),
+        ('发布用 needs 绕过阶段屏障', valid.replace('  stage: publish\n', '  stage: publish\n  needs: []\n')),
+        ('发布缺少改动范围', valid.replace('      changes: *image-inputs\n', '')),
+        ('轻量后端使用 DinD', valid.replace('backend:verify:\n', 'backend:verify:\n  services: [docker:dind]\n')),
+        ('后端审计不跟框架版本文件', valid.replace('        - backend/Directory.Build.props\n', '')),
+    ]
     failures = []
-    check_gitlab_ci(valid, False)
-    for label, text in [('语法错误', valid.replace('  stage: verify', '  stage: [verify')),
-                        ('发布与验证同阶段', valid.replace('  stage: publish', '  stage: verify')),
-                        ('发布用 needs 绕过阶段屏障', valid.replace('  stage: publish\n', '  stage: publish\n  needs: [verify]\n')),
-                        ('合并请求也发布', valid.replace('$CI_PIPELINE_SOURCE == "push" && ', '')),
-                        ('缺 DOCKER_HOST', valid.replace('    DOCKER_HOST: "tcp://docker:2375"\n', '')),
-                        ('合并请求缓存可写', valid.replace('CACHE_POLICY: pull\n', 'CACHE_POLICY: pull-push\n')),
-                        ('缓存在项目目录外', valid.replace('"$CI_PROJECT_DIR/.nuget/packages"', '"/root/.nuget/packages"')),
-                        ('后端审计不跟框架版本文件', valid.replace('        - backend/Directory.Build.props\n', '')),
-                        ('缺后端审计', valid[:valid.index('backend-audit:')] + valid[valid.index('publish-images:'):])]:
+    for label, text in cases:
         try:
-            check_gitlab_ci(text, False)
-            failures.append(f'GitLab 薄壳判据未拒绝：{label}')
-        except Exception:
-            pass
+            check_gitlab_ci(text, True)
+        except (AssertionError, yaml.YAMLError):
+            continue
+        failures.append(f'GitLab 薄壳判据未拒绝：{label}')
     return failures
 
 
@@ -599,52 +521,69 @@ def expected_fast_steps(values):
 
 
 def check_gitlab_ci(text, spa_frontend):
-    """按 YAML 实际解析 GitLab 薄壳：语法错误直接失败，再核对单一 verify 作业、DinD 与 Testcontainers 连接变量。"""
+    """核对 GitLab CI 的事件、验证入口、发布阶段和审计触发条件。"""
     try:
         import yaml
     except ImportError as error:
         raise SystemExit('需要 PyYAML 解析生成的 .gitlab-ci.yml（python -m pip install PyYAML==6.0.3）') from error
+
     document = yaml.safe_load(text)
-    audit_expected = (['frontend-audit'] if spa_frontend else []) + ['backend-audit']
-    assert isinstance(document, dict) and list(document) == ['stages', 'verify'] + audit_expected + ['publish-images'], f'GitLab CI top-level keys: {document and list(document)}'
-    assert document['stages'] == ['verify', 'publish'], f'GitLab CI stages: {document["stages"]}'
-    # 镜像发布：靠阶段屏障等 verify 阶段全部作业（含审计），不用 needs 绕过；只在默认分支的 push 上运行
-    publish = document['publish-images']
-    assert publish['stage'] == 'publish' and 'needs' not in publish and 'allow_failure' not in publish, 'GitLab CI publish job must wait for the whole verify stage'
-    assert publish['rules'] == [{'if': '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'}], f'GitLab CI publish rules: {publish["rules"]}'
-    publish_script = '\n'.join(publish['script'])
-    assert '$CI_REGISTRY_IMAGE/$target:$CI_COMMIT_SHA' in publish_script and 'for target in api migrator' in publish_script, 'GitLab CI image names and tag'
-    assert 'APP_REVISION=$CI_COMMIT_SHA' in publish_script and '-f VERSION' in publish_script and '--password-stdin "$CI_REGISTRY"' in publish_script, 'GitLab CI build identity and registry login'
-    assert publish['artifacts']['reports']['dotenv'] == 'images.env', 'GitLab CI publish digests report'
-    job = document['verify']
-    assert job['stage'] == 'verify', 'GitLab CI job stage'
-    assert str(job['image']).startswith('mcr.microsoft.com/dotnet/sdk:'), f'GitLab CI image: {job["image"]}'
-    services = [s for s in job['services'] if isinstance(s, dict) and s.get('name') == 'docker:dind']
-    assert services and services[0].get('command') == ['--tls=false'], 'GitLab CI DinD service with --tls=false'
-    variables = job['variables']
-    assert variables.get('DOCKER_HOST') == 'tcp://docker:2375' and variables.get('DOCKER_TLS_CERTDIR') == '', 'Testcontainers DinD variables'
-    assert isinstance(job.get('before_script'), list) and job['before_script'], 'GitLab CI before_script'
-    # apt 源先切到 HTTPS 再更新索引：部分 Runner 的 IPv6 出口到 Ubuntu 源的 80 端口不通
-    assert job['before_script'][:2] == ["sed -i 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources", 'apt-get update'], \
-        f'GitLab CI apt sources must switch to HTTPS before apt-get update: {job["before_script"][:2]}'
-    script = '\n'.join(job['script'])
-    assert 'CI_MERGE_REQUEST_EVENT_TYPE" = "detached"' in script, 'GitLab only selects steps in detached MR pipelines'
-    assert 'verify.ps1 -ChangedBase "$CI_MERGE_REQUEST_DIFF_BASE_SHA"' in script, 'GitLab detached MR must supply its diff base'
-    assert 'else\n  pwsh -NoProfile -File scripts/verify.ps1\nfi' in script, 'GitLab other events run the default scope'
-    assert 'playwright' not in '\n'.join(job['before_script']).lower(), 'GitLab leaves browser installation to verify'
-    assert job['artifacts']['when'] == 'always' and job['artifacts']['reports']['junit'] == 'test-reports/*.xml', 'GitLab JUnit artifacts'
-    # 缓存：NuGet 必有，npm 随前端；key 取依赖文件，只缓存下载内容；合并请求只读、默认分支读写
-    caches = {entry['key']['prefix']: entry for entry in job['cache']}
-    assert list(caches) == (['nuget', 'npm'] if spa_frontend else ['nuget']), f'GitLab CI caches: {list(caches)}'
-    assert caches['nuget']['key']['files'] == ['backend/Directory.Packages.props'] and caches['nuget']['paths'] == ['.nuget/packages'], 'GitLab CI NuGet cache'
-    assert variables.get('NUGET_PACKAGES') == '$CI_PROJECT_DIR/.nuget/packages', 'GitLab CI NuGet cache must live inside the project directory'
+    mr = '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH'
+    push = '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    schedule_or_web = '$CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web"'
+    assert document['workflow']['rules'] == [{'if': value} for value in (mr, push, schedule_or_web)], 'GitLab CI pipeline sources'
+    assert document['stages'] == ['verify', 'publish'], 'GitLab CI stages'
+
+    backend = document['backend:verify']
+    common = document[backend['extends']]
+    assert common['stage'] == 'verify' and common['image'] == 'mcr.microsoft.com/dotnet/sdk:10.0', 'GitLab CI backend environment'
+    assert 'services' not in common and 'services' not in backend, 'GitLab CI lightweight backend must not use DinD'
+    assert 'apt-get' not in '\n'.join(common['before_script']), 'GitLab CI lightweight backend must not use apt'
+    assert 'sha256sum -c' in '\n'.join(common['before_script']), 'GitLab CI Python archive integrity'
+    nuget = common['cache'][1]
+    assert nuget['key']['files'] == ['backend/Directory.Packages.props'] and nuget['paths'] == ['.nuget/packages/'], 'GitLab CI NuGet cache'
+    assert common['variables']['NUGET_PACKAGES'] == '$CI_PROJECT_DIR/.nuget/packages', 'GitLab CI NuGet cache must live inside the project'
+    assert nuget.get('policy', 'pull-push') == 'pull-push', 'GitLab CI MR refreshes the package caches'
+    assert backend['script'] == ['pwsh -NoProfile -File scripts/verify.ps1 -Part Backend -Fast'], 'GitLab CI backend verify entry'
+    assert backend['rules'] == [{'if': mr, 'changes': document['.change-sets']['backend']}], 'GitLab CI backend changes'
+    static = document['static:verify']
+    assert static['rules'] == [dict(backend['rules'][0], when='never'), {'if': mr}], 'GitLab CI static fallback'
+    assert static['script'] == ['pwsh -NoProfile -File scripts/verify.ps1 -Part Static'], 'GitLab CI static verify entry'
+
+    assert ('frontend:verify' in document) == spa_frontend, 'GitLab CI frontend verify applicability'
     if spa_frontend:
-        assert caches['npm']['key']['files'] == ['frontend/package-lock.json'] and caches['npm']['paths'] == ['.npm'], 'GitLab CI npm cache'
-        assert variables.get('npm_config_cache') == '$CI_PROJECT_DIR/.npm', 'GitLab CI npm cache must live inside the project directory'
-    assert all(entry['policy'] == '$CACHE_POLICY' for entry in caches.values()), 'GitLab CI cache policy'
-    policies = {rule['if']: rule.get('variables', {}).get('CACHE_POLICY') for rule in job['rules']}
-    assert policies == {'$CI_PIPELINE_SOURCE == "schedule"': None, '$CI_PIPELINE_SOURCE == "merge_request_event"': 'pull',
-                        '$CI_PIPELINE_SOURCE == "web"': 'pull', '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH': 'pull-push'}, f'GitLab CI cache policy by pipeline: {policies}'
+        frontend = document['frontend:verify']
+        assert frontend['image'] == 'node:24-bookworm' and 'services' not in frontend, 'GitLab CI frontend environment'
+        assert len(frontend['rules']) == 1 and frontend['rules'][0]['if'] == mr, 'GitLab CI frontend runs only for changes in the MR'
+        assert 'frontend/**/*' in frontend['rules'][0]['changes'], 'GitLab CI frontend changes'
+        assert frontend['script'] == ['pwsh -NoProfile -File scripts/verify.ps1 -Part Frontend'], 'GitLab CI frontend verify entry'
+        assert any(cache['paths'] == ['.playwright-apt/'] for cache in frontend['cache']), 'GitLab CI browser system dependency cache'
+
+    full = document['verify:full']
+    assert full['script'] == ['pwsh -NoProfile -File scripts/verify.ps1'], 'GitLab CI full verify entry'
+    assert full['services'] == [{'name': 'docker:dind', 'alias': 'docker', 'command': ['--tls=false']}], 'GitLab CI DinD service'
+    assert full['variables'].get('DOCKER_HOST') == 'tcp://docker:2375' and full['variables'].get('DOCKER_TLS_CERTDIR') == '', 'Testcontainers DinD variables'
+    assert full['rules'] == [
+        {'if': '$CI_PIPELINE_SOURCE == "merge_request_event" && $VERIFY_FULL_REQUIRED == "1"'},
+        {'if': mr, 'when': 'manual', 'allow_failure': True},
+        {'if': '$CI_PIPELINE_SOURCE == "schedule" && $VERIFY_FULL_SCHEDULED == "1"'},
+        {'if': '$CI_PIPELINE_SOURCE == "web"'},
+    ], 'GitLab CI full verify controls'
+    assert full['artifacts']['when'] == 'always' and full['artifacts']['reports']['junit'] == 'test-reports/*.xml', 'GitLab CI JUnit artifacts'
+
+    for target in ('api', 'migrator'):
+        job = document[f'publish-{target}']
+        assert job['extends'] == '.publish-image' and job['variables']['IMAGE_TARGET'] == target, 'GitLab CI independent image targets'
+    publish = document['.publish-image']
+    assert publish['stage'] == 'publish' and 'needs' not in publish, 'GitLab CI publish must wait for the verify stage'
+    assert publish['rules'] == [{'if': push, 'changes': document['.change-sets']['images']}], 'GitLab CI publish only for image inputs on default pushes'
+    assert ('frontend/**/*' in publish['rules'][0]['changes']) == spa_frontend, 'GitLab CI image input applicability'
+    assert 'backend/**/*' not in publish['rules'][0]['changes'], 'GitLab CI backend tests must not trigger publishing'
+    publish_script = '\n'.join(publish['script'])
+    assert '$CI_REGISTRY_IMAGE/$IMAGE_TARGET:$CI_COMMIT_SHA' in publish_script, 'GitLab CI publish image and tag'
+    assert all(token in publish_script for token in ('docker buildx build', '--cache-from', '--cache-to', 'mode=max', '--push',
+                                                      '$CI_REGISTRY_IMAGE/cache:$IMAGE_TARGET', 'APP_REVISION=$CI_COMMIT_SHA', '-f VERSION')), 'GitLab CI cached push and image identity'
+    assert publish['artifacts']['reports']['dotenv'] == 'images.env' and '_IMAGE_DIGEST' in publish_script, 'GitLab CI publish digests report'
     if spa_frontend:
         audit = document['frontend-audit']
         assert audit['stage'] == 'verify' and audit['script'] == ['cd frontend', 'node scripts/audit-dependencies.mjs'], 'GitLab CI audit job'
@@ -711,6 +650,13 @@ def check_verify_scopes(output, pwsh, expected, expected_fast, local_identity):
     assert_listing(with_paths('frontend/src/feature.ts'), frontend_full, frontend_fast)
     assert_listing(with_paths('docs/project/testing.md'), static, static)
     assert_listing(with_paths('scripts/verify.ps1'), expected, expected_fast)
+
+    args = ['-File', str(script), '-List', '-Part']
+    assert_listing([*args, 'Backend'], static + backend, static + backend)
+    assert_listing([*args, 'Frontend'], set(frontend) | gate, set(frontend) | gate)
+    assert_listing([*args, 'Static'], static, static)
+    assert_listing([*with_paths('frontend/src/feature.ts'), '-Part', 'Backend'], static, static)
+    assert_listing([*with_paths('backend/src/Feature.cs'), '-Part', 'Frontend'], [], [])
 
     if local_identity:
         with tempfile.TemporaryDirectory(dir=output.parent) as directory:
