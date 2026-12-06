@@ -53,6 +53,10 @@ export const SETTING_VALUE_DESCRIPTIONS: Readonly<Partial<Record<string, string>
  * 没有登记的设置没有说明。
  */
 export const SETTING_DESCRIPTIONS: Readonly<Partial<Record<string, string>>> = {
+  //#if (LocalIdentity)
+  [SETTINGS.security.lockoutMaxFailedAttempts]: 'settings.settingHints.lockoutMaxFailedAttempts',
+  [SETTINGS.security.rememberDeviceDays]: 'settings.settingHints.rememberDeviceDays',
+  //#endif
   [SETTINGS.telemetry.exportEnabled]: 'settings.settingHints.telemetryExportEnabled',
   [SETTINGS.telemetry.exportEndpoint]: 'settings.settingHints.telemetryExportEndpoint',
   [SETTINGS.telemetry.exportHeaders]: 'settings.settingHints.telemetryExportHeaders',
@@ -158,9 +162,9 @@ export const SETTING_UNITS: Readonly<Partial<Record<string, string>>> = {
   [SETTINGS.registration.emailCodeExpiryMinutes]: 'settings.units.minutes',
   [SETTINGS.registration.emailCodeSendIntervalSeconds]: 'settings.units.seconds',
   //#endif
-  [SETTINGS.security.lockoutMaxFailedAttempts]: 'settings.units.attemptsZeroNever',
+  [SETTINGS.security.lockoutMaxFailedAttempts]: 'settings.units.attempts',
   [SETTINGS.security.lockoutDurationMinutes]: 'settings.units.minutes',
-  [SETTINGS.security.rememberDeviceDays]: 'settings.units.daysZeroNever',
+  [SETTINGS.security.rememberDeviceDays]: 'settings.units.days',
   [SETTINGS.security.sessionIdleTimeoutDays]: 'settings.units.days',
   //#endif
   //#if (IncludeOperationRecords)

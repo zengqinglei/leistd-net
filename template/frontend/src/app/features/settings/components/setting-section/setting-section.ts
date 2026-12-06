@@ -1488,8 +1488,7 @@ const ENGLISH: Record<string, string> = {
   'settings.units.minutes': 'minutes',
   'settings.units.seconds': 'seconds',
   'settings.units.days': 'days',
-  'settings.units.attemptsZeroNever': 'attempts (0 = never lock)',
-  'settings.units.daysZeroNever': 'days (0 = never remember)',
+  'settings.units.attempts': 'attempts',
   //#if (LocalIdentity)
   'settings.sections.selfSignUp.title': 'Self sign-up',
   'settings.sections.lockout.title': 'Sign-in lockout',
@@ -1560,6 +1559,11 @@ const ENGLISH: Record<string, string> = {
     'Logs only errors. You may miss clues that are wrong without raising an error.',
   'settings.logLevelHints.Critical':
     'Logs only failures that stop the service from working. Almost the same as turning logging off.',
+  //#if (LocalIdentity)
+  'settings.settingHints.lockoutMaxFailedAttempts': '0 never locks the account.',
+  'settings.settingHints.rememberDeviceDays':
+    '0 never remembers; two-factor is asked at every sign-in.',
+  //#endif
   'settings.settingHints.telemetryExportEnabled':
     'Sends logs, metrics and traces over OTLP to a collector or observability platform.',
   'settings.settingHints.telemetryExportEndpoint':

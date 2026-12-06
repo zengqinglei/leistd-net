@@ -9,8 +9,7 @@
     "minutes": "minutes",
     "seconds": "seconds",
     "days": "days",
-    "attemptsZeroNever": "attempts (0 = never lock)",
-    "daysZeroNever": "days (0 = never remember)"
+    "attempts": "attempts"
   },
   "sections": {
     //#if (LocalIdentity)
@@ -122,6 +121,10 @@
     "Critical": "Logs only failures that stop the service from working. Almost the same as turning logging off."
   },
   "settingHints": {
+    //#if (LocalIdentity)
+    "lockoutMaxFailedAttempts": "0 never locks the account.",
+    "rememberDeviceDays": "0 never remembers; two-factor is asked at every sign-in.",
+    //#endif
     //#if (RemoteTokenAuth)
     "serviceClientSecret": "Write-only; only the last 4 characters are shown. When not set, the secret from the deployment configuration is used.",
     "identityBaseAddress": "Base address of Identity for machine calls, such as https://identity.example.com/. Clients created after saving use it.",
