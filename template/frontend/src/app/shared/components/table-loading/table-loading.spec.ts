@@ -4,12 +4,13 @@ import { TestBed } from '@angular/core/testing';
 //#if (IncludeLocalization)
 import { TranslocoTestingModule } from '@jsverse/transloco';
 //#endif
-import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
+import { provideIcons } from '@ng-icons/core';
+import { lucideUsers } from '@ng-icons/lucide';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { page } from 'vitest/browser';
 
 import { setCoarsePointer } from '../../utils/coarse-pointer.testing';
+import { ListEmpty } from '../list-empty/list-empty';
 import { TableLoading, TableLoadingBody } from './table-loading';
 
 @Component({
@@ -49,16 +50,10 @@ class Host {
   readonly columns = signal(3);
 }
 
-/** 与列表表格同构：Spartan 表格、骨架与跨列 Empty 占位共用同一个表体。 */
+/** 与列表表格同构：Spartan 表格、骨架与跨列共享三态占位共用同一个表体。 */
 @Component({
-  imports: [
-    NgTemplateOutlet,
-    TableLoading,
-    TableLoadingBody,
-    HlmButton,
-    ...HlmEmptyImports,
-    ...HlmTableImports,
-  ],
+  imports: [NgTemplateOutlet, TableLoading, TableLoadingBody, ListEmpty, ...HlmTableImports],
+  providers: [provideIcons({ lucideUsers })],
   template: `
     <app-table-loading
       #state="appTableLoading"
@@ -83,23 +78,13 @@ class Host {
             } @else {
               <tr hlmTr class="hover:bg-transparent">
                 <td hlmTd colspan="3" class="h-(--table-placeholder-height) !p-0 !border-0">
-                  <div hlmEmpty class="p-6">
-                    <div hlmEmptyHeader>
-                      <div hlmEmptyMedia variant="icon"></div>
-                      @if (mode() === 'error') {
-                        <p hlmEmptyTitle role="alert">Couldn't load the list</p>
-                        <p hlmEmptyDescription>Network unavailable</p>
-                      } @else {
-                        <p hlmEmptyTitle>No roles yet</p>
-                        <p hlmEmptyDescription>Create one to get started</p>
-                      }
-                    </div>
-                    @if (mode() === 'error') {
-                      <div hlmEmptyContent>
-                        <button hlmBtn variant="outline">Retry</button>
-                      </div>
-                    }
-                  </div>
+                  <app-list-empty
+                    icon="lucideUsers"
+                    title="No roles yet"
+                    description="Create one to get started"
+                    [filtered]="mode() === 'filtered'"
+                    [error]="mode() === 'error' ? 'Network unavailable' : null"
+                  />
                 </td>
               </tr>
             }
@@ -110,7 +95,7 @@ class Host {
   `,
 })
 class PlaceholderHost {
-  readonly mode = signal<'loading' | 'empty' | 'error'>('loading');
+  readonly mode = signal<'loading' | 'empty' | 'filtered' | 'error'>('loading');
 }
 
 describe('TableLoading', () => {
@@ -185,11 +170,11 @@ describe('TableLoading', () => {
   describe('placeholder height', () => {
     afterEach(() => setCoarsePointer(false));
 
-    /** 同一表体依次经历骨架、空态与首次失败，返回各状态下表体的高度。 */
+    /** 同一表体依次经历骨架、暂无、筛选无匹配与首次失败，返回各状态下表体的高度。 */
     async function bodyHeights(): Promise<Record<string, number>> {
       const fixture = TestBed.createComponent(PlaceholderHost);
       const heights: Record<string, number> = {};
-      for (const mode of ['loading', 'empty', 'error'] as const) {
+      for (const mode of ['loading', 'empty', 'filtered', 'error'] as const) {
         fixture.componentInstance.mode.set(mode);
         await fixture.whenStable();
         const body = (fixture.nativeElement as HTMLElement).querySelector('tbody')!;
@@ -199,19 +184,19 @@ describe('TableLoading', () => {
     }
 
     it('keeps the body height of skeleton, empty and failure on wide fine pointers', async () => {
-      // 单元格已给出高度，Empty 在表格里用 p-6：失败多一个重试按钮也放得下 5×49px
-      expect(await bodyHeights()).toEqual({ loading: 245, empty: 245, error: 245 });
+      // 单元格已给出高度，共享 Empty 用 p-6：失败多原因与重试、筛选无匹配多清除按钮也放得下 5×49px
+      expect(await bodyHeights()).toEqual({ loading: 245, empty: 245, filtered: 245, error: 245 });
     });
 
     it('uses the compact row height on narrow screens', async () => {
       await page.viewport(390, 844);
       onTestFinished(() => page.viewport(1280, 800));
-      expect(await bodyHeights()).toEqual({ loading: 285, empty: 285, error: 285 });
+      expect(await bodyHeights()).toEqual({ loading: 285, empty: 285, filtered: 285, error: 285 });
     });
 
     it('applies the 61px touch row floor to the skeleton and the placeholder alike', async () => {
       await setCoarsePointer(true);
-      expect(await bodyHeights()).toEqual({ loading: 305, empty: 305, error: 305 });
+      expect(await bodyHeights()).toEqual({ loading: 305, empty: 305, filtered: 305, error: 305 });
     });
   });
 });

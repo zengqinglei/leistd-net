@@ -5,24 +5,18 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideCircleAlert,
-  lucideEllipsis,
-  lucideInbox,
-  lucidePanelRight,
-  lucideRotateCw,
-} from '@ng-icons/lucide';
+import { lucideEllipsis, lucideInbox, lucidePanelRight, lucideRotateCw } from '@ng-icons/lucide';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef } from '@tanstack/angular-table';
 import { interval } from 'rxjs';
 
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import { RelativeTimeLabel } from '../../../../../../shared/components/relative-time-label/relative-time-label';
 import {
   StatusBadge,
@@ -74,7 +68,7 @@ export const EVENT_TABLE_IMPORTS = [
   HlmButton,
   HlmCheckbox,
   ...HlmDropdownMenuImports,
-  ...HlmEmptyImports,
+  ListEmpty,
   ...HlmTableImports,
   ...HlmTooltipImports,
   RelativeTimeLabel,
@@ -89,7 +83,6 @@ export const EVENT_TABLE_IMPORTS = [
   //#endif
 ];
 export const EVENT_TABLE_ICONS = provideIcons({
-  lucideCircleAlert,
   lucideEllipsis,
   lucideInbox,
   lucidePanelRight,
@@ -112,6 +105,10 @@ export abstract class DistributedEventTable {
   readonly loading = input(false);
   /** 首次加载或换条件后失败的原因；与空态一样放在表体占位格里，表头保持挂载。 */
   readonly loadError = input<string | null>(null);
+  /** 当前页签有生效的筛选或搜索：与工具栏「清除筛选」同一判定。 */
+  readonly filtered = input(false);
+  /** 筛选无匹配时的「清除筛选」：由页面清空当前页签的全部筛选与搜索。 */
+  readonly clearFilters = output<void>();
   readonly open = output<string>();
   readonly retry = output<void>();
   readonly recover = output<EventRecord>();

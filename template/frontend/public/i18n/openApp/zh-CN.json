@@ -128,9 +128,7 @@
     "secretSet": "Secret 已设置",
     "noSecret": "无 Secret",
     "emptyTitle": "暂无开放应用",
-    "emptyHint": "请创建新的开放应用",
-    "emptyFilteredTitle": "没有匹配的开放应用",
-    "emptyFilteredHint": "请调整搜索或筛选条件"
+    "emptyHint": "请创建新的开放应用"
   },
   "popover": {
     "empty": "暂无配置",
@@ -173,8 +171,6 @@
     "filterScopes": "筛选 API",
     "emptyTitle": "暂无机器客户端",
     "emptyHint": "新建内部服务或外部合作方客户端",
-    "emptyFilteredTitle": "没有匹配的机器客户端",
-    "emptyFilteredHint": "调整搜索或筛选条件",
     "dialog": {
       "createInternalHeader": "新建内部服务",
       "createPartnerHeader": "新建外部合作方",

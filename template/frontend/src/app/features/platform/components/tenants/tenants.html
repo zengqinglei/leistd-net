@@ -62,6 +62,7 @@
         [filtered]="hasActiveFilters()"
         [loadError]="loadError()"
         (retry)="reload()"
+        (clearFilters)="clearFilters()"
         [canUpdate]="canUpdate()"
         [canDelete]="canDelete()"
         <!--#if (Impersonation)-->

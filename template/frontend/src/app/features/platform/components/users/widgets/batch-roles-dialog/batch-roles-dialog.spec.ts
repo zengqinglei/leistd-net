@@ -50,7 +50,7 @@ describe('BatchRolesDialog', () => {
     await fixture.whenStable();
     const content = document.querySelector<HTMLElement>('[data-slot="dialog-content"]')!;
     const shown = () =>
-      ['app-list-loading', '[data-testid="roles-empty"]', 'p[role="status"]', 'fieldset'].map(
+      ['app-list-loading', 'app-list-empty', 'p[role="status"]', 'fieldset'].map(
         (selector) => !!content.querySelector(selector),
       );
     expect(shown()).toEqual([true, false, false, false]);
@@ -66,6 +66,29 @@ describe('BatchRolesDialog', () => {
     await fixture.whenStable();
     expect(shown()).toEqual([false, false, true, true]);
     expect(content.offsetHeight).toBe(height);
+  });
+
+  // 外层弹窗定高会掩盖差异，直接量占位区：骨架、暂无与失败（原因折两行）同高，失败也不出正文滚动
+  it('keeps the placeholder height across loading, empty and failure', async () => {
+    fixture.componentRef.setInput('availableRoles', []);
+    const placeholder = () =>
+      document.querySelector<HTMLElement>('[data-testid="roles-placeholder"]')!;
+    const body = () => document.querySelector<HTMLElement>('[data-dialog-body]')!;
+    const heights: number[] = [];
+    for (const [loading, error] of [
+      [true, null],
+      [false, null],
+      [false, 'The role options could not be loaded because the identity service timed out.'],
+    ] as const) {
+      fixture.componentRef.setInput('rolesLoading', loading);
+      fixture.componentRef.setInput('rolesError', error);
+      await fixture.whenStable();
+      heights.push(placeholder().getBoundingClientRect().height);
+      expect(body().scrollHeight).toBeLessThanOrEqual(body().clientHeight);
+    }
+    expect(heights).toEqual([240, 240, 240]);
+    const empty = placeholder().querySelector('app-list-empty')!;
+    expect(empty.scrollHeight).toBeLessThanOrEqual(empty.clientHeight);
   });
 
   it('review R1 explains the zero-selection prerequisite and does not save', async () => {
@@ -104,9 +127,14 @@ describe('BatchRolesDialog', () => {
     fixture.componentInstance.reloadRoles.subscribe(reload);
     fixture.componentRef.setInput('rolesError', 'Role options failed');
     await fixture.whenStable();
-    document.querySelector<HTMLButtonElement>('[data-testid="roles-retry"]')!.click();
+    const retry = document.querySelector<HTMLButtonElement>('[data-testid="list-retry"]')!;
+    // 在表单里：重试不能顺带提交
+    expect(retry.type).toBe('button');
+    retry.click();
     expect(reload).toHaveBeenCalledOnce();
-    expect(document.querySelector('[role="alert"]')!.textContent).toContain('Role options failed');
+    expect(document.querySelector('app-list-empty [role="alert"]')?.textContent).toContain(
+      'Role options failed',
+    );
     fixture.componentInstance.toggle('role-1');
     await fixture.componentInstance.onSave();
     expect(save).not.toHaveBeenCalled();

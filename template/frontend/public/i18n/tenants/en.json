@@ -21,7 +21,6 @@
     "remove": "Remove access",
     "removed": "Access removed",
     "removeDescription": "{{person}} will no longer be able to enter {{name}}. Their operation records in {{name}} are kept.",
-    "noMatch": "No matching staff",
     "emptyTitle": "No platform staff yet",
     "emptyDescription": "Grant access so home accounts can enter {{name}} with a linked account and the roles you choose.",
     "filterRoles": "Filter roles",
@@ -88,9 +87,7 @@
   "table": {
     "currentPageReport": "{{total}} in total",
     "emptyTitle": "No tenants yet",
-    "emptyHint": "Create a new tenant",
-    "emptyFilteredTitle": "No matching tenants",
-    "emptyFilteredHint": "Adjust the search keyword"
+    "emptyHint": "Create a new tenant"
   },
   "detailTitle": "Tenant detail",
   "copyId": "Copy tenant ID",

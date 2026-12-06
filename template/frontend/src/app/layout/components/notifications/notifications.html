@@ -74,9 +74,13 @@
             </button>
           </div>
         }
+        <!-- 骨架、暂无与失败共用定高 h-66：三行通知骨架加内边距正好占满，Empty 居中 -->
         @if (notifications().length === 0 && notificationService.loading()) {
           <!-- 首次加载：通知行骨架占住列表的位置（图标、标题、正文、时间） -->
-          <div class="flex flex-col gap-0.5 p-1" data-testid="notifications-loading">
+          <div
+            class="flex h-66 flex-col gap-0.5 overflow-hidden p-1"
+            data-testid="notifications-loading"
+          >
             <span class="sr-only" role="status">{{ t('layout.notifications.loading') }}</span>
             @for (row of [1, 2, 3]; track row) {
               <div class="flex items-start gap-4 px-3 py-3" aria-hidden="true">
@@ -90,36 +94,13 @@
             }
           </div>
         } @else if (notifications().length === 0) {
-          <div hlmEmpty class="py-10">
-            <div hlmEmptyHeader>
-              <div hlmEmptyMedia variant="icon">
-                <ng-icon
-                  [name]="notificationService.loadFailed() ? 'lucideCircleAlert' : 'lucideInbox'"
-                />
-              </div>
-              <p hlmEmptyTitle [attr.role]="notificationService.loadFailed() ? 'alert' : null">
-                {{
-                  t(
-                    notificationService.loadFailed()
-                      ? 'layout.notifications.loadFailed'
-                      : 'layout.notifications.empty'
-                  )
-                }}
-              </p>
-            </div>
-            @if (notificationService.loadFailed()) {
-              <div hlmEmptyContent>
-                <button
-                  hlmBtn
-                  variant="outline"
-                  size="sm"
-                  data-testid="notifications-retry"
-                  (click)="retryLoad()"
-                >
-                  {{ t('common.retry') }}
-                </button>
-              </div>
-            }
+          <div class="h-66" data-testid="notifications-placeholder">
+            <app-list-empty
+              icon="lucideInbox"
+              [title]="t('layout.notifications.empty')"
+              [failed]="notificationService.loadFailed()"
+              (retry)="retryLoad()"
+            />
           </div>
         } @else {
           <!-- 条目之间只留间距：本项目的虚线表示添加 -->

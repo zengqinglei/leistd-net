@@ -15,12 +15,10 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideArrowUpDown,
   lucideChevronRight,
-  lucideCircleAlert,
   lucideEllipsis,
   lucideInbox,
   lucidePencil,
   lucideRefreshCw,
-  lucideSearchX,
   lucideShield,
   lucideSortAsc,
   lucideSortDesc,
@@ -29,13 +27,13 @@ import {
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef, PaginationState, SortingState } from '@tanstack/angular-table';
 
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import {
   type ReadonlyListItem,
   ReadonlyListPopover,
@@ -87,7 +85,7 @@ type BadgeVariant = 'secondary' | 'outline';
 @Component({
   selector: 'app-open-application-table',
   imports: [
-    ...HlmEmptyImports,
+    ListEmpty,
     NgTemplateOutlet,
     ColumnValue,
     ReadonlyListPopover,
@@ -113,12 +111,10 @@ type BadgeVariant = 'secondary' | 'outline';
     provideIcons({
       lucideArrowUpDown,
       lucideChevronRight,
-      lucideCircleAlert,
       lucideEllipsis,
       lucideInbox,
       lucidePencil,
       lucideRefreshCw,
-      lucideSearchX,
       lucideShield,
       lucideSortAsc,
       lucideSortDesc,
@@ -143,6 +139,8 @@ export class OpenApplicationTable {
   readonly sorting = input<SortingState>([]);
   readonly loading = input(false);
   readonly filtered = input(false);
+  /** 筛选无匹配时的「清除筛选」：由所属页面或面板清空本列表的全部筛选与搜索。 */
+  readonly clearFilters = output<void>();
   /** 加载失败的原因：有值且没有行时显示错误态与重试，与"暂无数据"区分。 */
   readonly loadError = input<string | null>(null);
   readonly retry = output<void>();
@@ -318,8 +316,6 @@ export class OpenApplicationTable {
 
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
-  'common.loadFailed': "Couldn't load the list",
-  'common.retry': 'Retry',
   'openApp.table.colApp': 'Application',
   'openApp.table.colType': 'Type',
   'openApp.table.colPermissions': 'Capabilities',
@@ -336,8 +332,6 @@ const ENGLISH: Record<string, string> = {
   'common.edit': 'Edit',
   'openApp.action.resetSecret': 'Reset secret',
   'common.delete': 'Delete',
-  'openApp.table.emptyFilteredTitle': 'No matching open applications',
-  'openApp.table.emptyFilteredHint': 'Adjust the search or filters',
   'openApp.table.emptyTitle': 'No open applications yet',
   'openApp.table.emptyHint': 'Create a new open application',
   'openApp.table.currentPageReport': '{{total}} total',

@@ -14,7 +14,6 @@ import { TranslocoDirective } from '@jsverse/transloco';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideChevronRight,
-  lucideCircleAlert,
   lucideEllipsis,
   lucideInbox,
   lucideKeyRound,
@@ -22,20 +21,19 @@ import {
   lucidePencil,
   lucidePower,
   lucidePowerOff,
-  lucideSearchX,
   lucideSend,
   lucideTrash2,
 } from '@ng-icons/lucide';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef, PaginationState } from '@tanstack/angular-table';
 
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import { RelativeTimeLabel } from '../../../../../../shared/components/relative-time-label/relative-time-label';
 import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
@@ -86,7 +84,7 @@ import {
 @Component({
   selector: 'app-webhook-subscription-table',
   imports: [
-    ...HlmEmptyImports,
+    ListEmpty,
     NgTemplateOutlet,
     ColumnValue,
     TableFit,
@@ -112,7 +110,6 @@ import {
   providers: [
     provideIcons({
       lucideChevronRight,
-      lucideCircleAlert,
       lucideEllipsis,
       lucideInbox,
       lucideKeyRound,
@@ -120,7 +117,6 @@ import {
       lucidePencil,
       lucidePower,
       lucidePowerOff,
-      lucideSearchX,
       lucideSend,
       lucideTrash2,
     }),
@@ -145,6 +141,8 @@ export class WebhookSubscriptionTable {
   readonly pagination = input<PaginationState>({ pageIndex: 0, pageSize: 20 });
   readonly loading = input(false);
   readonly filtered = input(false);
+  /** 筛选无匹配时的「清除筛选」：由所属页面或面板清空本列表的全部筛选与搜索。 */
+  readonly clearFilters = output<void>();
   readonly loadError = input<string | null>(null);
   /** 写入口（编辑、测试、轮换、启停、删除）只在有 `App.Webhooks.Manage` 时渲染。 */
   readonly canManage = input(false);
@@ -277,13 +275,11 @@ const ENGLISH: Record<string, string> = {
   'common.delete': 'Delete',
   'common.details': 'View details',
   'common.edit': 'Edit',
-  'common.loadFailed': "Couldn't load the list",
   'common.pageOf': 'Page {{page}} of {{total}}',
   'common.pagination.first': 'First page',
   'common.pagination.last': 'Last page',
   'common.pagination.next': 'Next page',
   'common.pagination.previous': 'Previous page',
-  'common.retry': 'Retry',
   'common.rowsPerPage': 'Items per page',
   'webhooks.action.disable': 'Disable',
   'webhooks.action.enable': 'Enable',
@@ -311,8 +307,6 @@ const ENGLISH: Record<string, string> = {
   'webhooks.subscriptions.colSuccessRate': 'Success (7 days)',
   'webhooks.subscriptions.description': 'Description',
   'webhooks.subscriptions.disabledReason': 'Disabled reason',
-  'webhooks.subscriptions.emptyFilteredHint': 'Adjust the search or filters',
-  'webhooks.subscriptions.emptyFilteredTitle': 'No matching subscriptions',
   'webhooks.subscriptions.emptyHint': 'Create a subscription to push events to another system',
   'webhooks.subscriptions.emptyTitle': 'No subscriptions yet',
   'webhooks.subscriptions.headers': 'Headers',

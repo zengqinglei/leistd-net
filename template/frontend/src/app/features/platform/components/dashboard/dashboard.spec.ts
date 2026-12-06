@@ -278,6 +278,35 @@ describe('Dashboard', () => {
     expect(dashboard.recentRecords()).toEqual([]);
   });
 
+  // 骨架、暂无与失败共用定高：三态切换时面板高度不变，失败保留 role="alert" 与重试
+  it('keeps the recent operations panel height across loading, failure and empty', async () => {
+    const pending = new Subject<never>();
+    getOperationRecords.mockReturnValueOnce(pending);
+    const dashboard = await setup([
+      PERMISSIONS.dashboard.default,
+      PERMISSIONS.operationRecords.default,
+    ]);
+    const panel = () => query('dashboard-recent')!;
+    const heights: number[] = [];
+    expect(panel().querySelector('[aria-busy="true"]')).not.toBeNull();
+    heights.push(panel().getBoundingClientRect().height);
+
+    pending.error(new Error('offline'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(panel().querySelector('app-list-empty [role="alert"]')).not.toBeNull();
+    heights.push(panel().getBoundingClientRect().height);
+
+    panel().querySelector<HTMLButtonElement>('[data-testid="list-retry"]')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(dashboard.recentRecords()).toEqual([]);
+    expect(panel().querySelector('ul > li > app-list-empty')).not.toBeNull();
+    heights.push(panel().getBoundingClientRect().height);
+
+    expect(new Set(heights).size).toBe(1);
+  });
+
   it('shows the target of a recent operation and opens one record detail at a time', async () => {
     const record = (id: string, targetName?: string) => ({
       id,

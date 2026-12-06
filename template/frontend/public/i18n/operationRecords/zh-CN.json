@@ -144,8 +144,6 @@
     "impersonatedBy": "由 {{name}} 模拟操作",
     "unknownActor": "匿名",
     "emptyTitle": "暂无操作记录",
-    "emptyHint": "有受审计的操作发生后即会出现在这里",
-    "emptyFilteredTitle": "没有匹配的记录",
-    "emptyFilteredHint": "调整搜索条件试试"
+    "emptyHint": "有受审计的操作发生后即会出现在这里"
   }
 }

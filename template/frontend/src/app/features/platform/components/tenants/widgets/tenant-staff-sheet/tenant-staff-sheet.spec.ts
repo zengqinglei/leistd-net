@@ -86,7 +86,6 @@ describe('TenantStaffSheet', () => {
                   edit: 'Edit roles',
                   remove: 'Remove access',
                   grant: 'Grant access',
-                  noMatch: 'No matching staff',
                 },
               },
             }),
@@ -158,12 +157,18 @@ describe('TenantStaffSheet', () => {
     expect(content().querySelectorAll('tbody tr')).toHaveLength(1);
     fixture.componentInstance.search.set('nobody');
     fixture.detectChanges();
-    expect(content().querySelector('[data-testid="staff-no-match"]')?.textContent?.trim()).toBe(
-      'No matching staff',
+    // 有人员但搜索无匹配：筛选无匹配态只给「清除筛选」，不给授予
+    const clear = content().querySelector<HTMLButtonElement>(
+      '[data-testid="staff-placeholder"] [data-testid="list-clear-filters"]',
     );
-    expect(content().querySelector('tbody button')).toBeNull();
+    expect(clear).not.toBeNull();
+    expect(content().querySelectorAll('tbody button')).toHaveLength(1);
     // 全集条数不受搜索影响
     expect(summary.textContent?.trim()).toBe('Acme Corp · 2 granted');
+    clear!.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.search()).toBe('');
+    expect(content().querySelectorAll('tbody tr')).toHaveLength(2);
 
     query.next(convertToParamMap({}));
     TestBed.tick();
@@ -212,7 +217,7 @@ describe('TenantStaffSheet', () => {
   it('offers grant access from the empty state and retries a failed first load', async () => {
     await setup();
     await flushLoad([]);
-    const empty = content().querySelector('[data-testid="staff-empty"]')!;
+    const empty = content().querySelector('[data-testid="staff-placeholder"]')!;
     expect(empty.querySelector('[hlmEmptyTitle]')).not.toBeNull();
     expect(empty.querySelector('[hlmEmptyDescription]')).not.toBeNull();
     empty.querySelector<HTMLButtonElement>('[hlmEmptyContent] button')!.click();
@@ -229,11 +234,11 @@ describe('TenantStaffSheet', () => {
     http.expectOne('/api/v1/tenants/tenant-2/staff/roles').flush([]);
     await expect.poll(() => fixture.componentInstance.error()).not.toBeNull();
     fixture.detectChanges();
-    const error = content().querySelector('[data-testid="staff-error"]')!;
+    const error = content().querySelector('[data-testid="staff-placeholder"]')!;
     expect(error.querySelector('[role="alert"]')).not.toBeNull();
     error.querySelector<HTMLButtonElement>('[hlmEmptyContent] button')!.click();
     await flushLoad(STAFF, 'tenant-2');
-    expect(content().querySelector('[data-testid="staff-error"]')).toBeNull();
+    expect(content().querySelector('[data-testid="staff-placeholder"]')).toBeNull();
     expect(content().querySelectorAll('tbody tr').length).toBeGreaterThan(0);
   });
 

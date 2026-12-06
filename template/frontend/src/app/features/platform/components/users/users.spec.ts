@@ -396,7 +396,7 @@ describe('Users page query round trip', () => {
     await deferred.render(DeferBlockState.Complete);
 
     const host = fixture.nativeElement as HTMLElement;
-    const retry = host.querySelector<HTMLButtonElement>('[data-testid="table-retry"]');
+    const retry = host.querySelector<HTMLButtonElement>('[data-testid="list-retry"]');
     expect(retry).not.toBeNull();
     expect(host.textContent).toContain('boom');
     expect(host.textContent).not.toMatch(/No users yet|users\.table\.emptyTitle/);
@@ -409,8 +409,56 @@ describe('Users page query round trip', () => {
 
     // 重试成功且确实为空：这时才显示"暂无数据"
     expect(service.getUsers).toHaveBeenCalledTimes(requests + 1);
-    expect(host.querySelector('[data-testid="table-retry"]')).toBeNull();
+    expect(host.querySelector('[data-testid="list-retry"]')).toBeNull();
     expect(host.textContent).toMatch(/No users yet|users\.table\.emptyTitle/);
+  });
+
+  // 服务端列表：清除由页面一次导航完成，保留每页条数，由既有订阅按无筛选条件重查
+  it('clears every filter and the search from the filtered empty state and restores the results', async () => {
+    service.getUsers.mockImplementation(
+      (query: GetUsersInputDto) =>
+        (query.keyword || query.isActive !== undefined || query.roles
+          ? of({ items: [], totalCount: 0 })
+          : of({ items: [loadedRow], totalCount: 1 })) as never,
+    );
+    await router.navigate(['/platform/users'], {
+      queryParams: {
+        keyword: 'nobody',
+        isActive: 'false',
+        roles: 'auditor',
+        page: 2,
+        pageSize: 50,
+      },
+    });
+    await fixture.whenStable();
+    const [deferred] = await fixture.getDeferBlocks();
+    await deferred.render(DeferBlockState.Complete);
+    const host = fixture.nativeElement as HTMLElement;
+    // 搜索框里还有一次尚未写回 URL 的输入：清除后推进过防抖窗口，也不能再被写回
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+    });
+    try {
+      component.onSearchQueryChange('nobody-else');
+      const clear = host.querySelector<HTMLButtonElement>('[data-testid="list-clear-filters"]');
+      expect(clear).not.toBeNull();
+      clear!.click();
+      await vi.advanceTimersByTimeAsync(1000);
+    } finally {
+      vi.useRealTimers();
+    }
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const params = router.parseUrl(router.url).queryParams;
+    expect(params).toEqual({ page: '1', pageSize: '50' });
+    expect(lastQuery()).toEqual(
+      expect.objectContaining({ keyword: undefined, isActive: undefined, roles: undefined }),
+    );
+    expect(component.searchQuery()).toBe('');
+    expect(component.hasActiveFilters()).toBe(false);
+    expect(host.textContent).toContain('alice');
+    expect(host.querySelector('[data-testid="list-clear-filters"]')).toBeNull();
   });
 
   describe('batch operations', () => {

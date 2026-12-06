@@ -28,8 +28,6 @@
   "table": {
     "currentPageReport": "共 {{total}} 条",
     "emptyTitle": "暂无角色",
-    "emptyHint": "新建一个角色",
-    "emptyFilteredTitle": "没有匹配的角色",
-    "emptyFilteredHint": "请调整搜索关键字"
+    "emptyHint": "新建一个角色"
   }
 }

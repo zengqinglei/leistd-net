@@ -17,7 +17,6 @@ import {
   lucideArrowUpDown,
   lucideBan,
   lucideChevronRight,
-  lucideCircleAlert,
   lucideCircleCheck,
   lucideEllipsis,
   lucideKey,
@@ -27,7 +26,6 @@ import {
   //#if (LocalIdentity)
   lucidePencil,
   //#endif
-  lucideSearchX,
   lucideSortAsc,
   lucideSortDesc,
   lucideTrash2,
@@ -38,7 +36,6 @@ import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
@@ -56,6 +53,7 @@ import { AuthService } from '../../../../../../core/services/auth-service';
 //#if (TenantWorkspace)
 import { WorkspaceContextService } from '../../../../../../core/services/workspace-context-service';
 //#endif
+import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import {
   type ReadonlyListItem,
   ReadonlyListPopover,
@@ -103,7 +101,7 @@ type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
 @Component({
   selector: 'app-user-table',
   imports: [
-    ...HlmEmptyImports,
+    ListEmpty,
     NgTemplateOutlet,
     ColumnValue,
     ReadonlyListPopover,
@@ -132,7 +130,6 @@ type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
       lucideArrowUpDown,
       lucideBan,
       lucideChevronRight,
-      lucideCircleAlert,
       lucideCircleCheck,
       lucideEllipsis,
       lucideKey,
@@ -142,7 +139,6 @@ type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
       //#if (LocalIdentity)
       lucidePencil,
       //#endif
-      lucideSearchX,
       lucideSortAsc,
       lucideSortDesc,
       lucideTrash2,
@@ -181,6 +177,8 @@ export class UserTable {
   readonly sorting = input<SortingState>([]);
   readonly loading = input(false);
   readonly filtered = input(false);
+  /** 筛选无匹配时的「清除筛选」：由所属页面或面板清空本列表的全部筛选与搜索。 */
+  readonly clearFilters = output<void>();
   /** 加载失败的原因：有值且没有行时显示错误态与重试，与"暂无数据"区分。 */
   readonly loadError = input<string | null>(null);
   readonly retry = output<void>();
@@ -430,8 +428,6 @@ export class UserTable {
 
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
-  'common.loadFailed': "Couldn't load the list",
-  'common.retry': 'Retry',
   'users.table.colUser': 'User',
   'users.table.colEmail': 'Email',
   'users.table.colRole': 'Role',
@@ -471,8 +467,6 @@ const ENGLISH: Record<string, string> = {
   'users.tooltip.superAdminNoManage':
     'Only the built-in super administrator can do this to their own account',
   'common.delete': 'Delete',
-  'users.table.emptyFilteredTitle': 'No matching users',
-  'users.table.emptyFilteredHint': 'Adjust the search or filters',
   'users.table.emptyTitle': 'No users yet',
   'users.table.emptyHint': 'Create a new user',
   'users.table.currentPageReport': '{{total}} in total',

@@ -105,9 +105,7 @@
     "headers": "Headers",
     "description": "Description",
     "emptyTitle": "No subscriptions yet",
-    "emptyHint": "Create a subscription to push events to another system",
-    "emptyFilteredTitle": "No matching subscriptions",
-    "emptyFilteredHint": "Adjust the search or filters"
+    "emptyHint": "Create a subscription to push events to another system"
   },
   "deliveries": {
     "colEvent": "Event",
@@ -120,9 +118,7 @@
     "noResponse": "No response",
     "httpFailure": "The endpoint returned HTTP {{statusCode}}",
     "emptyTitle": "No deliveries yet",
-    "emptyHint": "Deliveries appear here once events are published",
-    "emptyFilteredTitle": "No matching deliveries",
-    "emptyFilteredHint": "Adjust the search or filters"
+    "emptyHint": "Deliveries appear here once events are published"
   },
   "table": {
     "currentPageReport": "{{total}} total"

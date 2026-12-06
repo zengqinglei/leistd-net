@@ -60,9 +60,7 @@
     "colCreatedAt": "创建时间",
     "colActions": "操作",
     "emptyTitle": "暂无用户",
-    "emptyHint": "请创建新的用户",
-    "emptyFilteredTitle": "没有匹配的用户",
-    "emptyFilteredHint": "请调整搜索或筛选条件"
+    "emptyHint": "请创建新的用户"
   },
   "popover": {
     "noRoles": "暂无角色",
@@ -122,7 +120,8 @@
   "rolesDialog": {
     "title": "角色 · {{name}}",
     "description": "用户会继承所选角色的全部权限。",
-    "saved": "角色已更新"
+    "saved": "角色已更新",
+    "emptyTitle": "暂无角色"
   },
   "batch": {
     "selectRolesHint": "请至少选择一个要追加的角色。",

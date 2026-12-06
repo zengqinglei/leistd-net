@@ -13,23 +13,16 @@ import {
 import { TranslocoDirective } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideCircleAlert,
-  lucideEllipsis,
-  lucideInbox,
-  lucidePanelRight,
-  lucideRotateCw,
-  lucideSearchX,
-} from '@ng-icons/lucide';
+import { lucideEllipsis, lucideInbox, lucidePanelRight, lucideRotateCw } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef, PaginationState } from '@tanstack/angular-table';
 
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
@@ -66,7 +59,7 @@ import { DELIVERY_STATUS_KEYS, DELIVERY_STATUS_TONES } from '../../webhook-displ
 @Component({
   selector: 'app-webhook-delivery-table',
   imports: [
-    ...HlmEmptyImports,
+    ListEmpty,
     NgTemplateOutlet,
     TableFit,
     TableLoading,
@@ -88,12 +81,10 @@ import { DELIVERY_STATUS_KEYS, DELIVERY_STATUS_TONES } from '../../webhook-displ
   ],
   providers: [
     provideIcons({
-      lucideCircleAlert,
       lucideEllipsis,
       lucideInbox,
       lucidePanelRight,
       lucideRotateCw,
-      lucideSearchX,
     }),
   ],
   templateUrl: './webhook-delivery-table.html',
@@ -113,6 +104,8 @@ export class WebhookDeliveryTable {
   readonly pagination = input<PaginationState>({ pageIndex: 0, pageSize: 20 });
   readonly loading = input(false);
   readonly filtered = input(false);
+  /** 筛选无匹配时的「清除筛选」：由所属页面或面板清空本列表的全部筛选与搜索。 */
+  readonly clearFilters = output<void>();
   readonly loadError = input<string | null>(null);
   readonly canManage = input(false);
   /** 抽屉里打开的投递：该行高亮。 */
@@ -251,13 +244,11 @@ export class WebhookDeliveryTable {
 const ENGLISH: Record<string, string> = {
   'common.actions': 'Actions',
   'common.details': 'View details',
-  'common.loadFailed': "Couldn't load the list",
   'common.pageOf': 'Page {{page}} of {{total}}',
   'common.pagination.first': 'First page',
   'common.pagination.last': 'Last page',
   'common.pagination.next': 'Next page',
   'common.pagination.previous': 'Previous page',
-  'common.retry': 'Retry',
   'common.rowsPerPage': 'Items per page',
   'webhooks.action.retry': 'Resend',
   'webhooks.action.retryPending': 'Still retrying; next attempt at {{time}}',
@@ -268,8 +259,6 @@ const ENGLISH: Record<string, string> = {
   'webhooks.deliveries.colOccurredAt': 'Occurred at',
   'webhooks.deliveries.colStatus': 'Status',
   'webhooks.deliveries.colSubscription': 'Subscription',
-  'webhooks.deliveries.emptyFilteredHint': 'Adjust the search or filters',
-  'webhooks.deliveries.emptyFilteredTitle': 'No matching deliveries',
   'webhooks.deliveries.emptyHint': 'Deliveries appear here once events are published',
   'webhooks.deliveries.emptyTitle': 'No deliveries yet',
   'webhooks.deliveries.httpFailure': 'The endpoint returned HTTP {{statusCode}}',

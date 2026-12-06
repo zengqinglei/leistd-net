@@ -13,11 +13,10 @@ import { Router } from '@angular/router';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideBell, lucideCircleAlert, lucideInbox } from '@ng-icons/lucide';
+import { lucideBell, lucideInbox } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmPopoverImports } from '@spartan-ng/helm/popover';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
@@ -36,6 +35,7 @@ import {
 //#if (TenantWorkspace)
 import { WorkspaceContextService } from '../../../core/services/workspace-context-service';
 //#endif
+import { ListEmpty } from '../../../shared/components/list-empty/list-empty';
 import { NotificationItem } from '../../../shared/components/notification-item/notification-item';
 import { RelativeTimeLabel } from '../../../shared/components/relative-time-label/relative-time-label';
 import { PopoverAria } from '../../../shared/directives/popover-aria';
@@ -52,7 +52,7 @@ import { resolveDisplayTimeZone } from '../../../shared/utils/zoned-time';
   host: { class: 'inline-flex' },
   // prettier-ignore
   imports: [
-    ...HlmEmptyImports,
+    ListEmpty,
     NgIcon,
     HlmButton,
     HlmBadge,
@@ -70,7 +70,6 @@ import { resolveDisplayTimeZone } from '../../../shared/utils/zoned-time';
     provideIcons({
       ...NOTIFICATION_ICONS,
       lucideBell,
-      lucideCircleAlert,
       lucideInbox,
     }),
   ],
@@ -258,7 +257,6 @@ const ENGLISH: Record<string, string> = {
   'layout.notifications.markAllRead': 'Mark all as read',
   'layout.notifications.empty': 'No notifications',
   'layout.notifications.loading': 'Loading notifications…',
-  'layout.notifications.loadFailed': "Couldn't load notifications.",
   'layout.notifications.historyStale': "Couldn't refresh earlier notifications.",
   'common.retry': 'Retry',
   'layout.notifications.clearAll': 'Clear all',

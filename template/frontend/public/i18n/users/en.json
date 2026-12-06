@@ -60,9 +60,7 @@
     "colCreatedAt": "Created at",
     "colActions": "Actions",
     "emptyTitle": "No users yet",
-    "emptyHint": "Create a new user",
-    "emptyFilteredTitle": "No matching users",
-    "emptyFilteredHint": "Adjust the search or filters"
+    "emptyHint": "Create a new user"
   },
   "popover": {
     "noRoles": "No roles",
@@ -122,7 +120,8 @@
   "rolesDialog": {
     "title": "Roles · {{name}}",
     "description": "The user inherits every permission granted to the selected roles.",
-    "saved": "Roles updated"
+    "saved": "Roles updated",
+    "emptyTitle": "No roles yet"
   },
   "batch": {
     "selectRolesHint": "Select at least one role to add.",

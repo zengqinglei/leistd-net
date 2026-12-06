@@ -24,29 +24,19 @@
       </hlm-dialog-header>
       <form #selectionFormRoot novalidate (submit)="$event.preventDefault(); onSave()">
         <div data-dialog-body class="flex flex-col">
-          @if (rolesLoading()) {
-            <app-list-loading class="py-2" [rows]="4" [lines]="1" checkbox />
-          } @else if (rolesError(); as error) {
-            <div hlmEmpty>
-              <div hlmEmptyHeader role="alert">
-                <p hlmEmptyTitle>{{ t('common.loadFailed') }}</p>
-                <p hlmEmptyDescription>{{ error }}</p>
-              </div>
-              <div hlmEmptyContent>
-                <button
-                  hlmBtn
-                  variant="outline"
-                  type="button"
-                  data-testid="roles-retry"
-                  (click)="reloadRoles.emit()"
-                >
-                  {{ t('common.retry') }}
-                </button>
-              </div>
-            </div>
-          } @else if (availableRoles().length === 0) {
-            <div hlmEmpty data-testid="roles-empty">
-              <p hlmEmptyDescription>{{ t('common.noData') }}</p>
+          <!-- 加载、失败与暂无共用定高 h-60：放得下失败态（原因折两行）加重试，骨架补足六行 -->
+          @if (rolesLoading() || rolesError() || availableRoles().length === 0) {
+            <div class="h-60" data-testid="roles-placeholder">
+              @if (rolesLoading()) {
+                <app-list-loading class="py-2" [rows]="6" [lines]="1" checkbox />
+              } @else {
+                <app-list-empty
+                  icon="lucideShieldCheck"
+                  [title]="t('users.rolesDialog.emptyTitle')"
+                  [error]="rolesError()"
+                  (retry)="reloadRoles.emit()"
+                />
+              }
             </div>
           } @else {
             <div class="flex flex-col gap-1 py-2">

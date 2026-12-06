@@ -351,6 +351,21 @@ export class OperationRecords {
     //#endif
   }
 
+  /** 空态「清除筛选」：一次导航清空筛选与搜索并回到第一页，保留排序与每页条数；待写回的搜索一并作废。 */
+  clearFilters(): void {
+    this.searchQuery.set('');
+    this.searchSubject.next('');
+    this.updateQuery({
+      keyword: null,
+      startTime: null,
+      endTime: null,
+      category: null,
+      action: null,
+      outcome: null,
+      page: 1,
+    });
+  }
+
   onSearchQueryChange(value: string) {
     this.searchQuery.set(value);
     this.searchSubject.next(value);

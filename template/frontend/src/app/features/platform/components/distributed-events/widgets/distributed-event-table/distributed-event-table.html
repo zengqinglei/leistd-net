@@ -371,29 +371,16 @@
                   [attr.colspan]="table.getVisibleLeafColumns().length"
                   class="h-(--table-placeholder-height) !p-0 !border-0"
                 >
-                  @if (loadError(); as error) {
-                    <!-- 首次加载失败与"没有匹配"分开表达：说出原因并给重试 -->
-                    <div hlmEmpty class="p-6" data-testid="event-load-error">
-                      <div hlmEmptyHeader>
-                        <div hlmEmptyMedia variant="icon"><ng-icon name="lucideCircleAlert" /></div>
-                        <h3 hlmEmptyTitle role="alert">{{ t('distributedEvents.loadFailed') }}</h3>
-                        <p hlmEmptyDescription>{{ error }}</p>
-                      </div>
-                      <div hlmEmptyContent>
-                        <button hlmBtn variant="outline" (click)="retry.emit()">
-                          {{ t('distributedEvents.retry') }}
-                        </button>
-                      </div>
-                    </div>
-                  } @else {
-                    <div hlmEmpty class="p-6" data-testid="event-empty">
-                      <div hlmEmptyHeader>
-                        <div hlmEmptyMedia variant="icon"><ng-icon name="lucideInbox" /></div>
-                        <h3 hlmEmptyTitle>{{ t('distributedEvents.noResults') }}</h3>
-                        <p hlmEmptyDescription>{{ t('distributedEvents.emptyHelp') }}</p>
-                      </div>
-                    </div>
-                  }
+                  <app-list-empty
+                    icon="lucideInbox"
+                    [attr.data-testid]="loadError() ? 'event-load-error' : 'event-empty'"
+                    [title]="t('distributedEvents.emptyTitle')"
+                    [description]="t('distributedEvents.emptyHelp')"
+                    [filtered]="filtered()"
+                    [error]="loadError()"
+                    (retry)="retry.emit()"
+                    (clearFilters)="clearFilters.emit()"
+                  />
                 </td>
               </tr>
             }

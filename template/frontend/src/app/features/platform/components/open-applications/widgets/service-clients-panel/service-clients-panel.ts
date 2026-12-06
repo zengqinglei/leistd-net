@@ -206,6 +206,13 @@ export class ServiceClientsPanel {
       });
   }
 
+  /** 空态「清除筛选」：清空类型与搜索并回写 URL，结果由已加载的数据本地恢复；待写回的搜索一并作废。 */
+  clearFilters(): void {
+    this.searchQuery.set('');
+    this.searchSubject.next('');
+    this.updateQuery({ keyword: null, kind: null });
+  }
+
   onSearchQueryChange(value: string): void {
     this.searchQuery.set(value);
     this.searchSubject.next(value);
