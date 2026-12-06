@@ -390,15 +390,6 @@ body {
   [data-slot='table-cell']:has([role='checkbox']) + [data-slot='table-cell'] {
     padding-inline-start: calc(var(--spacing) * 2.5 + 1px);
   }
-
-  /* 骨架同样容纳 44px 行内按钮，加两侧 8px 单元格内边距与 1px 行边框。 */
-  app-table-loading [data-slot='table-row'][aria-hidden='true'] {
-    height: max(
-      var(--table-row-height),
-      var(--table-compact-row-height),
-      calc(var(--spacing) * 15 + 1px)
-    );
-  }
 }
 
 /*

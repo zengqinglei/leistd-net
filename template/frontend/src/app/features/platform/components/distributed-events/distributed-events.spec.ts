@@ -562,17 +562,31 @@ describe('DistributedEvents page', () => {
     }
   });
 
-  it('shows a retryable empty state only when the first load fails', async () => {
+  it('shows a retryable failure inside the mounted table body only when the first load fails', async () => {
     const failing = mockService();
     failing.getOutboxList.mockReturnValueOnce(throwError(() => new Error('offline')));
     await setup(true, null, {}, failing);
     const error = host().querySelector('[data-testid=event-load-error]')!;
     expect(error.getAttribute('data-slot')).toBe('empty');
-    expect(host().querySelector('[data-testid=event-table]')).toBeNull();
+    // 表头保持挂载，失败占位在表体的跨列单元格里，与骨架同处一个表体
+    const table = host().querySelector('[data-testid=event-table]')!;
+    expect(table.querySelector('thead th')).not.toBeNull();
+    expect(error.closest('tbody td[colspan]')?.closest('[data-testid=event-table]')).toBe(table);
+    expect(error.querySelector('[role=alert]')).not.toBeNull();
     (error.querySelector('button') as HTMLButtonElement).click();
     await settle();
     expect(host().querySelector('[data-testid=event-load-error]')).toBeNull();
     expect(host().querySelector(`[data-record-id="${OUTBOX.id}"]`)).not.toBeNull();
+  });
+
+  it('shows no results inside the mounted table body', async () => {
+    await setup(true, null, { view: 'inbox' });
+    const table = host().querySelector('[data-testid=event-table]')!;
+    const empty = host().querySelector('[data-testid=event-empty]')!;
+    expect(empty.getAttribute('data-slot')).toBe('empty');
+    expect(table.querySelector('thead th')).not.toBeNull();
+    expect(empty.closest('tbody td[colspan]')?.closest('[data-testid=event-table]')).toBe(table);
+    expect(host().querySelector('[data-testid=event-load-error]')).toBeNull();
   });
 
   it('hides the time range on the event catalog', async () => {

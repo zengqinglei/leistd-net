@@ -30,7 +30,18 @@ import { englishText } from '../../utils/english-text';
     TranslocoDirective,
     //#endif
   ],
-  host: { class: 'block' },
+  /*
+   * 由两档输入派生唯一的实际行高 --table-row-height：宽屏取常规行高，窄屏取紧凑行高，粗指针再取 61px 下限
+   * （44px 行内按钮加两侧 8px 内边距与 1px 行边框）。粗指针规则在窄屏规则之后生成，同时成立时取下限。
+   * 骨架行与空态、失败占位（--table-placeholder-height）都从它取高度，状态切换时表体等高。
+   */
+  host: {
+    class:
+      'block [--table-row-height:var(--table-wide-row-height)] max-sm:[--table-row-height:var(--table-compact-row-height)] pointer-coarse:[--table-row-height:max(var(--table-wide-row-height),var(--table-compact-row-height),calc(var(--spacing)*15+1px))]',
+    '[style.--table-wide-row-height.px]': 'rowHeight()',
+    '[style.--table-compact-row-height.px]': 'compactRowHeight() ?? rowHeight()',
+    '[style.--table-placeholder-height]': 'placeholderHeight',
+  },
   templateUrl: './table-loading.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -46,6 +57,7 @@ export class TableLoading {
   readonly reloading = computed(() => this.loading() && this.hasRows());
   readonly skeleton = viewChild<TemplateRef<unknown>>('skeleton');
   protected readonly skeletonRows = [0, 1, 2, 3, 4];
+  protected readonly placeholderHeight = `calc(var(--table-row-height) * ${this.skeletonRows.length})`;
   protected readonly skeletonColumns = computed(() => Array.from({ length: this.columns() }));
   //#if (!IncludeLocalization)
   protected readonly t = englishText(ENGLISH);

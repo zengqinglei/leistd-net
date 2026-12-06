@@ -20,7 +20,7 @@
 - 抽屉示例：Webhook 投递日志的投递详情。
 <!--#endif-->
 - 可排序列（`column.getCanSort()`）在表头放官方排序按钮 `hlmBtn variant="ghost" size="sm"`，文字与列对齐；`[attr.aria-sort]` 用 `tableSortAria`，只给排序列，spec 用 `expectAriaSortOnSortedHeaderOnly` 测无排序、排序与换列。
-- 骨架用 `app-table-loading`，传实际行高。表头（含吸附列）用 `bg-muted`，正文跟随行的常态与悬停；保留 Spartan 表头 `px-2`、正文格 `p-2`，只加首列 `first:ps-4`。时间列用 `appDate` 的 `short`，把 `full` 放入可聚焦 Tooltip；审计表格按秒对时，用 `full`。
+- 骨架用 `app-table-loading`，传实际行高；空态与失败放其内跨列格，高 `h-(--table-placeholder-height)`，内放 `p-6` Empty。表头（含吸附列）用 `bg-muted`，正文跟随行的常态与悬停；保留 Spartan 表头 `px-2`、正文格 `p-2`，只加首列 `first:ps-4`。时间列用 `appDate` 的 `short`，把 `full` 放入可聚焦 Tooltip；审计表格按秒对时，用 `full`。
 - 操作常用在前；桌面 ≤3 项平铺图标按钮，>3 留两项，余进「…」，`<sm` 全收。破坏性项（删除、停用、重置凭据、移除访问）用 `destructive`，菜单里放分隔线后（前无项不画）。
 - 只读溢出用 `readonly-list-popover`；摘要全可点、数量完整，浮层可聚焦并按视口限高。仅此处条目单行截断可免键盘与触屏全文入口。
 - 禁用原因跟随控件，以 `aria-describedby` 关联，挂在不弹提示的元素上；置灰按钮的 Tooltip 挂外层，菜单说明放该项下方（`text-xs text-muted-foreground`）。原因不进数据格；身份列保留两行，姓名截断、「你」徽章 `shrink-0`。

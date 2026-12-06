@@ -5,11 +5,18 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideEllipsis, lucidePanelRight, lucideRotateCw } from '@ng-icons/lucide';
+import {
+  lucideCircleAlert,
+  lucideEllipsis,
+  lucideInbox,
+  lucidePanelRight,
+  lucideRotateCw,
+} from '@ng-icons/lucide';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
+import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef } from '@tanstack/angular-table';
@@ -65,6 +72,7 @@ export const EVENT_TABLE_IMPORTS = [
   HlmButton,
   HlmCheckbox,
   ...HlmDropdownMenuImports,
+  ...HlmEmptyImports,
   ...HlmTableImports,
   ...HlmTooltipImports,
   RelativeTimeLabel,
@@ -78,7 +86,13 @@ export const EVENT_TABLE_IMPORTS = [
   TranslocoDirective,
   //#endif
 ];
-export const EVENT_TABLE_ICONS = provideIcons({ lucideEllipsis, lucidePanelRight, lucideRotateCw });
+export const EVENT_TABLE_ICONS = provideIcons({
+  lucideCircleAlert,
+  lucideEllipsis,
+  lucideInbox,
+  lucidePanelRight,
+  lucideRotateCw,
+});
 
 /** 四张表共用的呈现与选择行为；视图由具体表固定，分页与 URL 由页面编排。 */
 @Directive()
@@ -94,7 +108,10 @@ export abstract class DistributedEventTable {
   readonly recordId = input<string | null>(null);
   readonly busy = input(false);
   readonly loading = input(false);
+  /** 首次加载或换条件后失败的原因；与空态一样放在表体占位格里，表头保持挂载。 */
+  readonly loadError = input<string | null>(null);
   readonly open = output<string>();
+  readonly retry = output<void>();
   readonly recover = output<EventRecord>();
   readonly selectionChange = output<string[]>();
   readonly pageChange = output<number>();

@@ -364,29 +364,64 @@
                   </td>
                 }
               </tr>
+            } @empty {
+              <tr hlmTr class="hover:bg-transparent">
+                <td
+                  hlmTd
+                  [attr.colspan]="table.getVisibleLeafColumns().length"
+                  class="h-(--table-placeholder-height) !p-0 !border-0"
+                >
+                  @if (loadError(); as error) {
+                    <!-- 首次加载失败与"没有匹配"分开表达：说出原因并给重试 -->
+                    <div hlmEmpty class="p-6" data-testid="event-load-error">
+                      <div hlmEmptyHeader>
+                        <div hlmEmptyMedia variant="icon"><ng-icon name="lucideCircleAlert" /></div>
+                        <h3 hlmEmptyTitle role="alert">{{ t('distributedEvents.loadFailed') }}</h3>
+                        <p hlmEmptyDescription>{{ error }}</p>
+                      </div>
+                      <div hlmEmptyContent>
+                        <button hlmBtn variant="outline" (click)="retry.emit()">
+                          {{ t('distributedEvents.retry') }}
+                        </button>
+                      </div>
+                    </div>
+                  } @else {
+                    <div hlmEmpty class="p-6" data-testid="event-empty">
+                      <div hlmEmptyHeader>
+                        <div hlmEmptyMedia variant="icon"><ng-icon name="lucideInbox" /></div>
+                        <h3 hlmEmptyTitle>{{ t('distributedEvents.noResults') }}</h3>
+                        <p hlmEmptyDescription>{{ t('distributedEvents.emptyHelp') }}</p>
+                      </div>
+                    </div>
+                  }
+                </td>
+              </tr>
             }
           }
         </tbody>
       </table>
     </div>
   </app-table-loading>
-  <app-table-paginator
-    [rows]="pageSize()"
-    [canPrev]="page() > 0"
-    [canNext]="page() < lastPage()"
-    [labels]="{
-      currentPageReport: t('distributedEvents.results', { count: totalCount() }),
-      rowsPerPage: t('distributedEvents.rowsPerPage'),
-      page: t('distributedEvents.page', { page: page() + 1, total: lastPage() + 1 }),
-      first: t('distributedEvents.first'),
-      previous: t('distributedEvents.previous'),
-      next: t('distributedEvents.next'),
-      last: t('distributedEvents.last'),
-    }"
-    (firstPage)="changePage(0)"
-    (prevPage)="changePage(page() - 1)"
-    (nextPage)="changePage(page() + 1)"
-    (lastPage)="changePage(lastPage())"
-    (rowsChange)="pageSizeChange.emit($event)"
-  />
+  <!-- 空态与失败已在表体占位格里说明，不再显示分页栏。 -->
+  @if (loading() || rows().length) {
+    <app-table-paginator
+      [rows]="pageSize()"
+      [canPrev]="page() > 0"
+      [canNext]="page() < lastPage()"
+      [labels]="{
+        currentPageReport: t('distributedEvents.results', { count: totalCount() }),
+        rowsPerPage: t('distributedEvents.rowsPerPage'),
+        page: t('distributedEvents.page', { page: page() + 1, total: lastPage() + 1 }),
+        first: t('distributedEvents.first'),
+        previous: t('distributedEvents.previous'),
+        next: t('distributedEvents.next'),
+        last: t('distributedEvents.last'),
+      }"
+      (firstPage)="changePage(0)"
+      (prevPage)="changePage(page() - 1)"
+      (nextPage)="changePage(page() + 1)"
+      (lastPage)="changePage(lastPage())"
+      (rowsChange)="pageSizeChange.emit($event)"
+    />
+  }
 </ng-container>
