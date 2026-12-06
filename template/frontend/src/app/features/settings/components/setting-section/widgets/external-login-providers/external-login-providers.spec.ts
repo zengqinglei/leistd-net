@@ -120,10 +120,14 @@ describe('partitionExternalLoginSettings', () => {
     <ng-template #lead let-setting let-labelledBy="labelledBy">
       <span data-testid="lead" [attr.aria-labelledby]="labelledBy">{{ setting.name }}</span>
     </ng-template>
+    <ng-template #leadState let-setting>
+      <span data-testid="lead-state">{{ setting.name }}</span>
+    </ng-template>
     <app-external-login-providers
       [providers]="providers()"
       [rowTemplate]="row"
       [leadTemplate]="lead"
+      [leadStateTemplate]="leadState"
       [isOn]="isOn"
       [revision]="revision()"
     />
@@ -259,6 +263,17 @@ describe('ExternalLoginProviders', () => {
     expect(rowsOf('github')).toEqual(['ExternalLogin.Github.ClientId']);
     expect(leadOf('google')?.textContent?.trim()).toBe('ExternalLogin.Google.Enabled');
     expect(rowsOf('google')).toEqual([]);
+  });
+
+  // 开关的写入状态接在渠道名后面（与设置行的状态接在名称后面同一位置），不在右端控件旁
+  it('places the switch state right after the provider name, not beside the switch', async () => {
+    await render({ providers: [] });
+
+    const state = cardOf('github').querySelector<HTMLElement>('[data-testid="lead-state"]');
+    expect(state?.textContent?.trim()).toBe('ExternalLogin.Github.Enabled');
+    const nameColumn = cardOf('github').querySelector('h4')?.parentElement;
+    expect(nameColumn?.contains(state!)).toBe(true);
+    expect(nameColumn?.contains(leadOf('github')!)).toBe(false);
   });
 
   // 开关关着：只剩标题行（节名、开关），凭据、行与回调地址都不渲染；关着也没生效，与开关一致，不标状态
