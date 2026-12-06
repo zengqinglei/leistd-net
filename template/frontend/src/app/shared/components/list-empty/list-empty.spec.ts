@@ -157,7 +157,9 @@ describe('ListEmpty', () => {
     host.filtered.set(true);
     host.error.set('Network unavailable');
     await fixture.whenStable();
-    expect(empty.querySelector('[role="alert"]')?.textContent?.trim()).toBe(TEXT.loadFailed);
+    const alert = empty.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain(TEXT.loadFailed);
+    expect(alert?.textContent).toContain('Network unavailable');
     expect(text('description')).toBe('Network unavailable');
     expect(button('list-retry')).not.toBeNull();
 

@@ -434,13 +434,19 @@ describe('Users page query round trip', () => {
     const [deferred] = await fixture.getDeferBlocks();
     await deferred.render(DeferBlockState.Complete);
     const host = fixture.nativeElement as HTMLElement;
-    // 搜索框里还有一次尚未写回 URL 的输入：清除后不能再被防抖写回
-    component.onSearchQueryChange('nobody-else');
-    const clear = host.querySelector<HTMLButtonElement>('[data-testid="list-clear-filters"]');
-    expect(clear).not.toBeNull();
-
-    clear!.click();
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    // 搜索框里还有一次尚未写回 URL 的输入：清除后推进过防抖窗口，也不能再被写回
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+    });
+    try {
+      component.onSearchQueryChange('nobody-else');
+      const clear = host.querySelector<HTMLButtonElement>('[data-testid="list-clear-filters"]');
+      expect(clear).not.toBeNull();
+      clear!.click();
+      await vi.advanceTimersByTimeAsync(1000);
+    } finally {
+      vi.useRealTimers();
+    }
     await fixture.whenStable();
     fixture.detectChanges();
 

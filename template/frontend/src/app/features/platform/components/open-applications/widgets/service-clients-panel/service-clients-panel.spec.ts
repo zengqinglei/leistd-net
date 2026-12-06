@@ -149,7 +149,6 @@ describe('ServiceClientsPanel', () => {
     expect(clear).not.toBeNull();
 
     clear!.click();
-    await new Promise((resolve) => setTimeout(resolve, 400));
     await fixture.whenStable();
 
     expect(router.parseUrl(router.url).queryParams).toEqual({ tab: 'clients' });

@@ -132,8 +132,9 @@ describe('BatchRolesDialog', () => {
     expect(retry.type).toBe('button');
     retry.click();
     expect(reload).toHaveBeenCalledOnce();
-    expect(document.querySelector('app-list-empty [role="alert"]')).not.toBeNull();
-    expect(document.querySelector('app-list-empty')!.textContent).toContain('Role options failed');
+    expect(document.querySelector('app-list-empty [role="alert"]')?.textContent).toContain(
+      'Role options failed',
+    );
     fixture.componentInstance.toggle('role-1');
     await fixture.componentInstance.onSave();
     expect(save).not.toHaveBeenCalled();
