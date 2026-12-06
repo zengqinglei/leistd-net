@@ -280,7 +280,9 @@ export class DistributedEvents {
       ? ['pending', 'sent', 'deadLettered']
       : this.view() === 'inbox'
         ? ['pending', 'processed', 'failed']
-        : ['pending', 'redecoded', 'discarded', 'redecodePending'],
+        : this.view() === 'rejections'
+          ? ['pending', 'redecoded', 'discarded', 'redecodePending']
+          : [],
   );
   readonly facetKeys = computed(() =>
     this.view() === 'catalog'

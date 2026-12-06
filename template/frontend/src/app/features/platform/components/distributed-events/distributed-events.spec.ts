@@ -737,6 +737,13 @@ describe('DistributedEvents page', () => {
     expect(selectedStatus()).toEqual(['processed']);
     expect(service.getInboxList.mock.calls.at(-1)?.[0]?.status).toBe('processed');
     expect(component.hasActiveFilters()).toBe(true);
+
+    // 目录页没有状态分段：带状态参数也不算生效的筛选
+    await router.navigate(['/platform/distributed-events'], {
+      queryParams: { view: 'catalog', status: 'pending' },
+    });
+    await settle();
+    expect(component.hasActiveFilters()).toBe(false);
   });
 
   it('shows the transport name with one health badge and relative report times', async () => {
