@@ -1561,7 +1561,8 @@ const ENGLISH: Record<string, string> = {
     'Logs only failures that stop the service from working. Almost the same as turning logging off.',
   //#if (LocalIdentity)
   'settings.settingHints.lockoutMaxFailedAttempts': '0 never locks the account.',
-  'settings.settingHints.rememberDeviceDays': '0 never remembers; two-factor is asked at every sign-in.',
+  'settings.settingHints.rememberDeviceDays':
+    '0 never remembers; two-factor is asked at every sign-in.',
   //#endif
   'settings.settingHints.telemetryExportEnabled':
     'Sends logs, metrics and traces over OTLP to a collector or observability platform.',
