@@ -35,7 +35,7 @@
 
 ### 2.3 有限语义色板
 
-状态用 `app-status-badge`（自带圆点），`tone` 定档：`neutral`（`secondary`）正常、进行中、启用；`muted`（`outline`）停用、丢弃、未知；`warning` 待人处理（待审核、重试中、可人工恢复的失败）；`destructive` 终局异常（被拒、锁定、不健康）。颜色只提示待处理，状态不用 `success`（留给属性与趋势）。分类用 `secondary` 无圆点，计数加 `min-w-5 px-1` 成圆，页签内用 `secondary`。
+`hlmBadge` 不用 `ghost`、`link`。状态用 `app-status-badge`，`tone` 定档：`neutral` 正常、进行中、启用；`muted` 停用、丢弃、未知；`warning` 待人处理（待审核、重试中、可重试的失败）；`destructive` 终局异常（被拒、锁定、不健康）。颜色只提示待处理，状态不用 `success`（留给属性与趋势）。分类用 `secondary` 无圆点，计数加 `min-w-5 px-1` 成圆，页签内用 `secondary`。
 
 状态列完整单行。有原因的失败、拒绝、受限传 `reason`，悬停、聚焦或点按查看；进行中不提示，不设原因列。完整原因放详情正文 `hlmAlert`，页头徽章不带。
 

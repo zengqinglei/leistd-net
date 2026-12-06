@@ -1,6 +1,6 @@
 # 状态徽章收敛为三档
 
-- 状态：进行中
+- 状态：已完成
 - 风险档：中（规范改写 + 约 20 个模板文件，跨 6 个参数条件块）
 - 来源：下游运行监控反馈第 5 条（`2026-12-06-ops-monitoring-feedback.md`），用户 2026-12-06 确认同步、单独 PR，并经对比页裁决取舍
 
@@ -45,4 +45,7 @@
 
 ## 4. 结果
 
-（实施后补）
+- `app-status-badge` 改为 `tone` 输入；分布式事件（`STATE_TONES`、`stateTone`、`TRANSPORT_STATUS_TONES`）与 Webhook（`DELIVERY_STATUS_TONES`、`SUBSCRIPTION_STATE_TONES`）各一张表，旧变体映射与类型删除；29 处状态徽章与 5 处无圆点状态徽章改用组件，档位与 §1 一致。
+- 用户表「邮箱未验证」窄容器隐藏改用 `@max-2xl:hidden`（组件宿主自带 `inline-flex`，与无前缀 `hidden` 冲突）。
+- 规范：`frontend-ui.md` §2.3 改为三档调用契约并保留 `hlmBadge` 不用 `ghost`、`link` 的变体范围；为不超读取成本上限，同篇几处与相邻条目重复的措辞压缩（不改语义）。`frontend-spartan.md` 徽章条目、`StatusDot` 注释同步。
+- 验证：`identity-all-features`、`identity`、`identity-workspace` prettier / lint / 类型检查 / status-badge 与 features spec 通过（69 / 65 / 82 个文件）；静态闸门 52 道通过；有头（Mock）Webhook 订阅「启用」灰、「需要关注」琥珀，投递日志「成功」灰、「重试中」「失败」琥珀，用户「启用」灰。
