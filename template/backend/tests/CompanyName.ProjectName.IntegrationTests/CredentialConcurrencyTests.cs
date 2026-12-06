@@ -156,6 +156,15 @@ public sealed class CredentialConcurrencyTests(ProjectWebApplicationFactory fact
             await inner.RecordSucceededAsync(action, target, authorizationBasis, cancellationToken);
         }
 
+        public async Task RecordSucceededAsync(
+            string action, OperationTarget target, OperationActor actor, string authorizationBasis,
+            CancellationToken cancellationToken = default)
+        {
+            if (action == OperationRecordActions.AuthLoginSucceeded)
+                await gate.PassAsync();
+            await inner.RecordSucceededAsync(action, target, actor, authorizationBasis, cancellationToken);
+        }
+
         public Task RecordFailedAsync(
             string action, OperationTarget target, string authorizationBasis, OperationFailure failure = default)
             => inner.RecordFailedAsync(action, target, authorizationBasis, failure);

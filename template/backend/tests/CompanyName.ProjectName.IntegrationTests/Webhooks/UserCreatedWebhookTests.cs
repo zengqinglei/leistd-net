@@ -144,6 +144,16 @@ public sealed class UserCreatedWebhookTests : IDisposable
                 ? throw new InvalidOperationException("Injected failure after the webhook was published.")
                 : inner.RecordSucceededAsync(action, target, authorizationBasis, cancellationToken);
 
+        public Task RecordSucceededAsync(
+            string action,
+            OperationTarget target,
+            OperationActor actor,
+            string authorizationBasis,
+            CancellationToken cancellationToken = default)
+            => failRecording.Enabled && action == OperationRecordActions.UserCreated
+                ? throw new InvalidOperationException("Injected failure after the webhook was published.")
+                : inner.RecordSucceededAsync(action, target, actor, authorizationBasis, cancellationToken);
+
         public Task RecordFailedAsync(
             string action,
             OperationTarget target,

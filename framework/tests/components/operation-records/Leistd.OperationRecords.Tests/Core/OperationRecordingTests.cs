@@ -280,6 +280,103 @@ public sealed class OperationRecordingTests
         Assert.Equal((UserId.ToString(), "Grace Hopper"), (written.ActorId, written.ActorName));
     }
 
+    private static readonly Claim[] Impersonated =
+    [
+        new Claim(CustomClaimTypes.ImpersonatorUserId, "host-admin-1"),
+        new Claim(CustomClaimTypes.ImpersonatorUserName, "Host Admin")
+    ];
+
+    /// <summary>匿名请求里显式署名（如待完成登录时登记新因子）：目标保留为因子，操作人取传入值。</summary>
+    [Fact]
+    public async Task An_explicit_actor_signs_an_anonymous_success()
+    {
+        var (recorder, store, _) = Create(anonymous: true);
+        var actorTenant = Guid.NewGuid();
+
+        await recorder.RecordSucceededAsync("identity.totp.enrolled", OperationTarget.For("factor-1", "Authenticator"),
+            new OperationActor("u-9", " Bob ", actorTenant), "PendingSignIn");
+
+        var written = Assert.Single(store.Written);
+        Assert.Equal(("factor-1", "Authenticator"), (written.TargetId, written.TargetName));
+        Assert.Equal(("u-9", "Bob", (Guid?)actorTenant), (written.ActorId, written.ActorName, written.ActorTenantId));
+        Assert.Null(written.ImpersonatorId);
+        Assert.Null(written.ImpersonatorName);
+    }
+
+    /// <summary>已认证请求里显式指定另一个人：操作人取传入值，请求主体的模拟信息不挂到别人名下。</summary>
+    [Fact]
+    public async Task An_explicit_actor_other_than_the_principal_drops_the_impersonation()
+    {
+        var (recorder, store, _) = Create(claims: Impersonated);
+
+        await recorder.RecordSucceededAsync("identity.user.created", OperationTarget.For("u-1"),
+            new OperationActor("u-9", "Bob", null), "App.Users.Create");
+
+        var written = Assert.Single(store.Written);
+        Assert.Equal(("u-9", "Bob", (Guid?)null), (written.ActorId, written.ActorName, written.ActorTenantId));
+        Assert.Null(written.ImpersonatorId);
+        Assert.Null(written.ImpersonatorName);
+    }
+
+    /// <summary>显式传入的就是请求主体本人（标识与所属租户都相同）：模拟信息仍取自主体。</summary>
+    [Fact]
+    public async Task An_explicit_actor_matching_the_principal_keeps_the_impersonation()
+    {
+        var (recorder, store, _) = Create(claims: Impersonated);
+
+        await recorder.RecordSucceededAsync("identity.user.created", OperationTarget.For("u-1"),
+            new OperationActor(UserId.ToString(), "Grace", TenantId), "App.Users.Create");
+
+        var written = Assert.Single(store.Written);
+        Assert.Equal((UserId.ToString(), "Grace", (Guid?)TenantId), (written.ActorId, written.ActorName, written.ActorTenantId));
+        Assert.Equal(("host-admin-1", "Host Admin"), (written.ImpersonatorId, written.ImpersonatorName));
+    }
+
+    /// <summary>标识相同但所属租户不同：是另一租户里的另一个人，不挂模拟信息。</summary>
+    [Fact]
+    public async Task An_explicit_actor_with_the_same_id_in_another_tenant_drops_the_impersonation()
+    {
+        var (recorder, store, _) = Create(claims: Impersonated);
+
+        await recorder.RecordSucceededAsync("identity.user.created", OperationTarget.For("u-1"),
+            new OperationActor(UserId.ToString(), "Grace", null), "App.Users.Create");
+
+        var written = Assert.Single(store.Written);
+        Assert.Equal((UserId.ToString(), (Guid?)null), (written.ActorId, written.ActorTenantId));
+        Assert.Null(written.ImpersonatorId);
+        Assert.Null(written.ImpersonatorName);
+    }
+
+    /// <summary>自证类动作同时显式署名：调用方的明确意图优先于定义上的推断。</summary>
+    [Fact]
+    public async Task An_explicit_actor_takes_precedence_over_a_self_proving_target()
+    {
+        var (recorder, store, _) = Create(anonymous: true, definitions: SelfProving);
+
+        await recorder.RecordSucceededAsync("auth.login.succeeded", OperationTarget.For("u-9", "Bob"),
+            new OperationActor("u-7", "Carol", null), "CredentialsPresented");
+
+        var written = Assert.Single(store.Written);
+        Assert.Equal(("u-7", "Carol", (Guid?)null), (written.ActorId, written.ActorName, written.ActorTenantId));
+    }
+
+    /// <summary>默认值与空白标识在写入前被拒绝。</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task A_default_or_blank_explicit_actor_is_rejected(string? actorId)
+    {
+        var (recorder, store, _) = Create();
+        var actor = actorId is null ? default : new OperationActor(actorId, "Bob", null);
+
+        var error = await Assert.ThrowsAnyAsync<ArgumentException>(() => recorder.RecordSucceededAsync(
+            "identity.user.created", OperationTarget.For("u-1"), actor, "App.Users.Create"));
+
+        Assert.Equal("actor", error.ParamName);
+        Assert.Empty(store.Written);
+    }
+
     [Fact]
     public async Task A_rejected_operation_is_recorded_as_failed()
     {

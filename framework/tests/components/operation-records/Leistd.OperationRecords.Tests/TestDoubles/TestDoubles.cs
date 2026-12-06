@@ -126,6 +126,10 @@ internal sealed class PassThroughRecorder(IOperationRecordWriter store, Recorded
     public Task RecordSucceededAsync(string action, OperationTarget target, string basis, CancellationToken ct = default)
         => throw new NotSupportedException();
 
+    public Task RecordSucceededAsync(
+        string action, OperationTarget target, OperationActor actor, string basis, CancellationToken ct = default)
+        => throw new NotSupportedException();
+
     public async Task RecordFailedAsync(
         string action,
         OperationTarget target,
