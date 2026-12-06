@@ -10,15 +10,16 @@
     (stateChanged)="onDialogStateChange($event)"
   >
     <!--
-      桌面定高，容纳列满四种方式的展开态：切换方式、展开列表、出现错误时标题与按钮不动，正文超出时滚动；
-      窄屏页脚按钮竖排，只给最小高度，展开列表时随之增高
+      能换方式时桌面定高，容纳列满四种方式的展开态：切换方式、展开列表、出现错误时标题与按钮不动，正文超出时滚动；
+      窄屏页脚按钮竖排，只给最小高度，展开列表时随之增高。只有一种方式（含只给口令）时无从切换，高度随内容
     -->
     <hlm-dialog-content
       appImeGuard
       *hlmDialogPortal
       [showCloseButton]="false"
+      [attr.data-switchable]="switchable() ? '' : null"
       (keydown.escape)="closeGuard.requestClose($event)"
-      class="min-h-96 min-w-[min(28rem,calc(100vw_-_2rem))] sm:h-125 sm:max-w-md"
+      class="min-w-[min(28rem,calc(100vw_-_2rem))] data-switchable:min-h-96 sm:max-w-md sm:data-switchable:h-125"
     >
       <hlm-dialog-header>
         <h2 hlmDialogTitle>{{ t('common.reauthenticate.header') }}</h2>

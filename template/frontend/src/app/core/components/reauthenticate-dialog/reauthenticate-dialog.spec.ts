@@ -231,6 +231,21 @@ describe('ReauthenticateDialog', () => {
     expect(reauth.confirm).toHaveBeenCalledExactlyOnceWith({ password: 'secret' });
   });
 
+  // 定高只为换方式时标题与按钮不动；只有一种方式时高度随内容，正文下方不留空白
+  it('fits a single method to its content and keeps the reserved height only when methods can be switched', async () => {
+    // 正文区会撑满定高，量弹窗本身：可换方式时至少 min-h-96（384px）
+    const height = () =>
+      document.querySelector<HTMLElement>('hlm-dialog-content')!.getBoundingClientRect().height;
+
+    reauth.methods.set(['password']);
+    await settle();
+    expect(height()).toBeLessThan(384);
+
+    reauth.methods.set(['passkey', 'authenticator']);
+    await settle();
+    expect(height()).toBeGreaterThanOrEqual(384);
+  });
+
   it('keeps a rejected code in the dialog, clears the input and suggests waiting', async () => {
     await confirmWithCode(fixture, '000000');
     reauth.error.set('Wait for the next code.');
