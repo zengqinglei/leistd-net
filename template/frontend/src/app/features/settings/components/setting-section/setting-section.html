@@ -33,6 +33,7 @@
             [providers]="group.externalLoginProviders"
             [rowTemplate]="settingRow"
             [leadTemplate]="leadControl"
+            [leadStateTemplate]="leadState"
             [isOn]="isLeadOn"
             [revision]="externalLoginRevision()"
           />
@@ -135,15 +136,20 @@
         [headingId]="headingId"
         [category]="section.category ? t('settings.sections.' + section.key + '.category') : ''"
       >
-        <!-- 一级设置的说明跟在节名后面，同一段文字以隐藏描述关联到一级控件。投影到具名槽的内容要有单一根元素 -->
-        @if (section.lead && hintKeyOf(section.lead.setting, scope()); as hint) {
-          <span appSectionStatus class="inline-flex items-center">
-            <app-info-hint
-              data-testid="setting-hint"
-              [text]="t(hint)"
-              [label]="t('settings.hintLabel', { name: title })"
-            />
-            <span class="sr-only" [id]="hintIdOf(section.lead.setting)">{{ t(hint) }}</span>
+        <!-- 一级设置的说明与写入状态跟在节名后面，与设置行的状态接在名称后面同一位置；说明以隐藏描述关联到一级控件。
+           投影到具名槽的内容要有单一根元素 -->
+        @if (section.lead; as lead) {
+          @let hint = hintKeyOf(lead.setting, scope());
+          <span appSectionStatus class="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            @if (hint) {
+              <app-info-hint
+                data-testid="setting-hint"
+                [text]="t(hint)"
+                [label]="t('settings.hintLabel', { name: title })"
+              />
+              <span class="sr-only" [id]="hintIdOf(lead.setting)">{{ t(hint) }}</span>
+            }
+            <ng-container *ngTemplateOutlet="leadState; context: { $implicit: lead.setting }" />
           </span>
         }
         @if (testOf(section, scope()); as test) {
@@ -194,10 +200,9 @@
     </section>
   </ng-template>
 
-  <!-- 一级控件（节标题行右侧）：开关或模式下拉，可访问名取节名；关闭开关、切换模式先确认。
-     写入状态接在控件左边（与设置行的状态同一写法，失败带原因并保留），控件经 aria-describedby 读到它。
-     外部登录的渠道节经输入复用同一份。 -->
-  <ng-template #leadControl let-setting let-labelledBy="labelledBy" let-name="name">
+  <!-- 一级控件的写入状态：放在节名后面（与设置行的状态接在名称后面同一位置），失败带原因并保留；
+     控件经 aria-describedby 读到它。外部登录的渠道节经输入复用同一份。 -->
+  <ng-template #leadState let-setting>
     @if (stateOf(setting, scope()); as state) {
       <span
         class="inline-flex max-w-56 min-w-0 items-center gap-1 text-xs leading-4"
@@ -229,6 +234,11 @@
         }
       </span>
     }
+  </ng-template>
+
+  <!-- 一级控件（节标题行右侧）：开关或模式下拉，可访问名取节名；关闭开关、切换模式先确认。
+     外部登录的渠道节经输入复用同一份。 -->
+  <ng-template #leadControl let-setting let-labelledBy="labelledBy" let-name="name">
     @if (isBoolean(setting)) {
       <hlm-switch
         #leadSwitch

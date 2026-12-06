@@ -3228,6 +3228,26 @@ describe('SettingSection sections, secrets and tests', () => {
     await fixture.whenStable();
   });
 
+  // 一级开关的写入状态接在节名后面（与设置行的状态接在名称后面同一位置），不在右端开关旁
+  it('shows the section switch state right after the section name', async () => {
+    const { fixture, http, host } = await render([exportSwitch('false'), endpoint()]);
+    const telemetry = section(host, 'telemetryExport')!;
+    telemetry.querySelector<HTMLElement>('button[role="switch"]')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const state = byTestId(telemetry, 'setting-lead-state')!;
+    expect(state).not.toBeNull();
+    const nameColumn = telemetry.querySelector('h4')!.parentElement!;
+    expect(nameColumn.contains(state)).toBe(true);
+    expect(nameColumn.contains(telemetry.querySelector('button[role="switch"]'))).toBe(false);
+
+    http.expectOne(settingWrite).flush(null);
+    await fixture.whenStable();
+    http.expectOne('/api/v1/settings').flush([exportSwitch('true'), endpoint()]);
+    await fixture.whenStable();
+  });
+
   // 关闭一级开关先确认；取消时开关回到原位、不写入，下级照常显示
   it('asks before turning a section off and puts the switch back when cancelled', async () => {
     confirmOpen.mockImplementation(async () => false);

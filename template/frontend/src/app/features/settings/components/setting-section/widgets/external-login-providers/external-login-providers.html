@@ -65,22 +65,32 @@
           [attr.aria-labelledby]="headingId"
         >
           <app-setting-section-heading [heading]="card.label" [headingId]="headingId">
-            @if (card.status?.mismatch; as mismatch) {
-              <!-- 投影到具名槽的内容要有单一根元素 -->
-              <span appSectionStatus class="inline-flex items-center">
-                <span
-                  hlmBadge
-                  appStatusDot
-                  variant="warning"
-                  class="shrink-0"
-                  data-testid="external-login-state"
-                >
-                  {{
-                    mismatch === 'inactive'
-                      ? t('settings.externalLoginProviders.inactive')
-                      : t('settings.externalLoginProviders.stillActive')
-                  }}
-                </span>
+            @if (card.status?.mismatch || card.lead) {
+              <!-- 生效徽章与开关的写入状态都接在渠道名后面。投影到具名槽的内容要有单一根元素 -->
+              <span
+                appSectionStatus
+                class="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
+              >
+                @if (card.status?.mismatch; as mismatch) {
+                  <span
+                    hlmBadge
+                    appStatusDot
+                    variant="warning"
+                    class="shrink-0"
+                    data-testid="external-login-state"
+                  >
+                    {{
+                      mismatch === 'inactive'
+                        ? t('settings.externalLoginProviders.inactive')
+                        : t('settings.externalLoginProviders.stillActive')
+                    }}
+                  </span>
+                }
+                @if (card.lead; as lead) {
+                  <ng-container
+                    *ngTemplateOutlet="leadStateTemplate(); context: { $implicit: lead }"
+                  />
+                }
               </span>
             }
             @if (card.lead; as lead) {
