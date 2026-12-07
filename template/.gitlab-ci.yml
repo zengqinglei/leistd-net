@@ -35,15 +35,19 @@ stages:
   image: mcr.microsoft.com/dotnet/sdk:10.0
   variables:
     NUGET_PACKAGES: "$CI_PROJECT_DIR/.nuget/packages"
+    # 依赖缓存默认只拉取；规则命中缓存键输入（锁文件、包版本、本文件里的固定键）时才回写。
+    CACHE_POLICY: pull
   cache:
     - &python-cache
       key: "python-3.12.16-20261124"
       paths: [.python/]
+      policy: $CACHE_POLICY
     - &nuget-cache
       key:
         prefix: nuget
         files: [backend/Directory.Packages.props]
       paths: [.nuget/packages/]
+      policy: $CACHE_POLICY
   # SDK 镜像自带 git 和 pwsh。Python 使用固定版本和校验和，缓存命中直接复用。
   before_script:
     - &dotnet-python |
@@ -66,6 +70,12 @@ stages:
 backend:verify:
   extends: .backend-verify
   rules:
+    - if: *default-mr
+      changes:
+        - backend/Directory.Packages.props
+        - .gitlab-ci.yml
+      variables:
+        CACHE_POLICY: pull-push
     - if: *default-mr
       changes: *backend-inputs
   script:
@@ -91,16 +101,19 @@ static:verify:
 #if (SpaFrontend)
 frontend:verify:
   stage: verify
+  # 与 Dockerfile 构建同 Node 主版本；Playwright 官方镜像的 Node 版本随 Playwright 走（1.65.1 为 Node 26），不用。
   image: node:24-bookworm
   variables:
     npm_config_cache: "$CI_PROJECT_DIR/.npm"
     VERIFY_INSTALL_BROWSER_DEPS: "1"
+    CACHE_POLICY: pull
   cache:
     - &npm-cache
       key:
         prefix: npm
         files: [frontend/package-lock.json]
       paths: [.npm/]
+      policy: $CACHE_POLICY
     - key: "pwsh-7.6.5"
       paths: [.pwsh/]
     - key:
@@ -108,6 +121,12 @@ frontend:verify:
         files: [frontend/package-lock.json]
       paths: [.playwright-apt/]
   rules:
+    - if: *default-mr
+      changes:
+        - frontend/package-lock.json
+        - .gitlab-ci.yml
+      variables:
+        CACHE_POLICY: pull-push
     - if: *default-mr
       changes:
         - frontend/**/*
@@ -170,7 +189,10 @@ verify:full:
       when: manual
       allow_failure: true
     - if: '$CI_PIPELINE_SOURCE == "schedule" && $VERIFY_FULL_SCHEDULED == "1"'
+    # 手动运行回写缓存，用于键输入未变时补首次填充。
     - if: '$CI_PIPELINE_SOURCE == "web"'
+      variables:
+        CACHE_POLICY: pull-push
 #if (SpaFrontend)
   before_script:
     - *dotnet-python
@@ -189,7 +211,7 @@ verify:full:
 #endif
 #if (SpaFrontend)
 
-# 前端生产依赖审计：不在 scripts/verify.ps1 里，只在锁文件变化、定时（需在项目里建 Schedule）和手动时运行。
+# 前端生产依赖审计：不在 scripts/verify.ps1 里，只在锁文件、审计脚本或本文件变化、定时（需在项目里建 Schedule）和手动时运行。
 # 有修复版本的 high/critical 阻断，暂无修复版本的输出警告。
 frontend-audit:
   stage: verify
@@ -200,13 +222,15 @@ frontend-audit:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       changes:
         - frontend/package-lock.json
+        - frontend/scripts/audit-dependencies.mjs
+        - .gitlab-ci.yml
   script:
     - cd frontend
     - node scripts/audit-dependencies.mjs
 #endif
 
 # 后端 NuGet 依赖审计：构建里公告只告警（backend/Directory.Build.props），这里按 high/critical 把关。
-# 定时（需在项目里建 Schedule）、手动，以及包版本、框架版本（Directory.Build.props）或项目文件变化时运行。
+# 定时（需在项目里建 Schedule）、手动，以及包版本、框架版本（Directory.Build.props）、项目文件、审计脚本或本文件变化时运行。
 backend-audit:
   stage: verify
   image: mcr.microsoft.com/dotnet/sdk:10.0
@@ -218,6 +242,8 @@ backend-audit:
         - backend/Directory.Packages.props
         - backend/Directory.Build.props
         - backend/**/*.csproj
+        - scripts/audit-backend-dependencies.ps1
+        - .gitlab-ci.yml
   script:
     - pwsh -NoProfile -File scripts/audit-backend-dependencies.ps1
 
