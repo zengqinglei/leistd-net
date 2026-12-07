@@ -1,10 +1,12 @@
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { page, userEvent } from 'vitest/browser';
 
+import { TruncatedTooltip } from '../../directives/truncated-tooltip';
 import { focusWithKeyboard } from '../../utils/keyboard-focus.testing';
 import { parkPointer } from '../../utils/pointer.testing';
-import { StatusBadge } from './status-badge';
+import { STATUS_TONE_VARIANTS, StatusBadge } from './status-badge';
 
 import type { StatusTone } from './status-badge';
 
@@ -23,6 +25,84 @@ class Host {
   readonly tone = signal<StatusTone>('destructive');
   readonly reason = signal<string | null>('Connection refused');
 }
+
+@Component({
+  selector: 'app-test-narrow-status-badge-host',
+  imports: [StatusBadge],
+  template: `<div class="py-40">
+      <div data-testid="cell" class="flex w-24">
+        <app-status-badge truncate [label]="label()" tone="warning" [reason]="reason()" />
+      </div>
+    </div>
+    <p data-testid="elsewhere">Elsewhere</p>`,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class NarrowHost {
+  readonly label = signal('Waiting for manual review');
+  readonly reason = signal<string | null>(null);
+}
+
+/** 窄列截断：单行、不撑破容器，完整文字经提示与可访问名称可得。 */
+describe('StatusBadge truncate', () => {
+  afterEach(async () => {
+    await userEvent.keyboard('{Escape}');
+  });
+
+  async function render(reason: string | null, label = 'Waiting for manual review') {
+    const fixture = TestBed.createComponent(NarrowHost);
+    fixture.componentInstance.reason.set(reason);
+    fixture.componentInstance.label.set(label);
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    const cell = root.querySelector<HTMLElement>('[data-testid="cell"]')!;
+    const badge = root.querySelector<HTMLElement>('[data-slot="badge"]')!;
+    const text = badge.querySelector<HTMLElement>('span')!;
+    return { fixture, root, cell, badge, text };
+  }
+
+  const tooltip = () => document.querySelector('[role="tooltip"]');
+
+  it.each([null, 'Rule engine timeout'])(
+    'stays on one line inside the cell and offers the full label (%s)',
+    async (reason) => {
+      const { root, cell, badge, text } = await render(reason);
+
+      expect(badge.getBoundingClientRect().right).toBeLessThanOrEqual(
+        cell.getBoundingClientRect().right + 0.5,
+      );
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      // 省略号单独成一个矩形，按行顶去重数行
+      expect(new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size).toBe(1);
+      expect(getComputedStyle(text).textOverflow).toBe('ellipsis');
+      expect(text.scrollWidth).toBeGreaterThan(text.clientWidth);
+      expect(text.textContent?.trim()).toBe('Waiting for manual review');
+
+      const trigger =
+        root.querySelector<HTMLElement>('[data-testid="status-badge-reason"]') ?? badge;
+      await vi.waitFor(() => expect(trigger.tabIndex).toBe(0));
+      await userEvent.hover(trigger);
+      await vi.waitFor(() => expect(tooltip()?.textContent).toContain('Waiting for manual review'));
+      if (reason) {
+        // 先给完整状态，再给原因
+        const content = tooltip()!.textContent!;
+        expect(content.indexOf('Waiting for manual review')).toBeLessThan(content.indexOf(reason));
+      }
+    },
+  );
+
+  // 无原因分支：放得下时提示被截断指令禁用、不加 Tab 停靠点（有原因时触发按钮照常可聚焦）
+  it('does not offer a tooltip or a tab stop when the label fits', async () => {
+    const { fixture, badge, text } = await render(null, 'Idle');
+    const tip = fixture.debugElement
+      .query(By.directive(TruncatedTooltip))
+      .injector.get(TruncatedTooltip);
+
+    expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+    await vi.waitFor(() => expect(tip.truncated()).toBe(false));
+    expect(badge.hasAttribute('tabindex')).toBe(false);
+  });
+});
 
 /** 有原因时整枚徽章可聚焦、带 i 图标，悬停或聚焦显示原因，原因并进可访问名称；没有原因时是普通徽章。 */
 describe('StatusBadge', () => {
@@ -51,6 +131,7 @@ describe('StatusBadge', () => {
     const badge = (fixture.nativeElement as HTMLElement).querySelector('[data-slot="badge"]')!;
 
     expect(badge.getAttribute('data-variant')).toBe(variant);
+    expect(STATUS_TONE_VARIANTS[tone]).toBe(variant);
     expect(badge.hasAttribute('appStatusDot')).toBe(true);
   });
 
@@ -122,7 +203,7 @@ describe('StatusBadge', () => {
       const { root } = await render(reason, label);
       const badge = root.querySelector<HTMLElement>('[data-slot="badge"]')!;
       const range = document.createRange();
-      range.selectNode(badge.firstChild!);
+      range.selectNodeContents(badge.querySelector('span') ?? badge);
 
       expect(badge.textContent?.trim()).toBe(label);
       expect(range.getClientRects()).toHaveLength(1);
