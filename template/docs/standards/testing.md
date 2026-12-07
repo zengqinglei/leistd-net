@@ -40,7 +40,7 @@
 <!--#elseif (Ci == "gitlab")-->
 `.gitlab-ci.yml` 对默认分支的 MR 按改动跑轻量验证，纯文档保留静态检查。默认分支合入后按镜像输入变化发布。项目设置须使用 Fast-forward merge，关闭 squash 和自动 rebase，启用 Pipelines must succeed，保护默认分支并禁止直接推送。
 
-`verify:full` 跑集成与适用的 E2E，使用支持特权 DinD 的 Runner。MR 默认可手动运行，允许失败。项目 CI/CD 变量 `VERIFY_FULL_REQUIRED=1` 使其在 MR 自动必过，变量须对 MR 可见。定时默认只审计，建立 Schedule 并设 `VERIFY_FULL_SCHEDULED=1` 才跑全量。网页手动启动也跑全量。
+`verify:full` 跑集成与适用的 E2E，需支持特权 DinD 的 Runner。MR 中默认手动、允许失败；项目变量 `VERIFY_FULL_REQUIRED=1`（须对 MR 可见）使其自动必过。定时只审计，Schedule 设 `VERIFY_FULL_SCHEDULED=1` 才跑全量；网页启动也跑。远端缓存先实测存取耗时，依赖缓存净亏可删。
 <!--#endif-->
 
 ### 1.2 按开发场景选择范围

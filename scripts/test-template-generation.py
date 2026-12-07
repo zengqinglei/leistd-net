@@ -365,6 +365,8 @@ def self_test_gitlab_ci():
         ('发布缺少改动范围', valid.replace('      changes: *image-inputs\n', '')),
         ('轻量后端使用 DinD', valid.replace('backend:verify:\n', 'backend:verify:\n  services: [docker:dind]\n')),
         ('后端审计不跟框架版本文件', valid.replace('        - backend/Directory.Build.props\n', '')),
+        ('缓存每次回写', valid.replace('    CACHE_POLICY: pull\n', '    CACHE_POLICY: pull-push\n', 1)),
+        ('pwsh 缓存默认只拉取', valid.replace('      paths: [.pwsh/]\n', '      paths: [.pwsh/]\n      policy: $CACHE_POLICY\n')),
     ]
     failures = []
     for label, text in cases:
@@ -543,19 +545,28 @@ def check_gitlab_ci(text, spa_frontend):
     nuget = common['cache'][1]
     assert nuget['key']['files'] == ['backend/Directory.Packages.props'] and nuget['paths'] == ['.nuget/packages/'], 'GitLab CI NuGet cache'
     assert common['variables']['NUGET_PACKAGES'] == '$CI_PROJECT_DIR/.nuget/packages', 'GitLab CI NuGet cache must live inside the project'
-    assert nuget.get('policy', 'pull-push') == 'pull-push', 'GitLab CI MR refreshes the package caches'
+    # 缓存默认只拉取，规则命中缓存键输入时回写；回写规则是运行规则改动范围的子集，不改变作业是否运行
+    push_back = {'CACHE_POLICY': 'pull-push'}
+    assert all(cache['policy'] == '$CACHE_POLICY' for cache in common['cache']), 'GitLab CI backend caches follow CACHE_POLICY'
+    assert common['variables']['CACHE_POLICY'] == 'pull', 'GitLab CI caches default to pull'
     assert backend['script'] == ['pwsh -NoProfile -File scripts/verify.ps1 -Part Backend -Fast'], 'GitLab CI backend verify entry'
-    assert backend['rules'] == [{'if': mr, 'changes': document['.change-sets']['backend']}], 'GitLab CI backend changes'
+    assert backend['rules'] == [{'if': mr, 'changes': ['backend/Directory.Packages.props', '.gitlab-ci.yml'], 'variables': push_back},
+                                {'if': mr, 'changes': document['.change-sets']['backend']}], 'GitLab CI backend changes'
     static = document['static:verify']
-    assert static['rules'] == [dict(backend['rules'][0], when='never'), {'if': mr}], 'GitLab CI static fallback'
+    assert static['rules'] == [dict(backend['rules'][1], when='never'), {'if': mr}], 'GitLab CI static fallback'
     assert static['script'] == ['pwsh -NoProfile -File scripts/verify.ps1 -Part Static'], 'GitLab CI static verify entry'
 
     assert ('frontend:verify' in document) == spa_frontend, 'GitLab CI frontend verify applicability'
     if spa_frontend:
         frontend = document['frontend:verify']
         assert frontend['image'] == 'node:24-bookworm' and 'services' not in frontend, 'GitLab CI frontend environment'
-        assert len(frontend['rules']) == 1 and frontend['rules'][0]['if'] == mr, 'GitLab CI frontend runs only for changes in the MR'
-        assert 'frontend/**/*' in frontend['rules'][0]['changes'], 'GitLab CI frontend changes'
+        assert [rule['if'] for rule in frontend['rules']] == [mr, mr], 'GitLab CI frontend runs only for changes in the MR'
+        assert frontend['rules'][0] == {'if': mr, 'changes': ['frontend/package-lock.json', '.gitlab-ci.yml'], 'variables': push_back}, 'GitLab CI frontend cache refresh'
+        assert 'frontend/**/*' in frontend['rules'][1]['changes'], 'GitLab CI frontend changes'
+        # pwsh 与浏览器系统包缓存保留默认 pull-push：下游实测净省，且网页全量不经过它们无法补填
+        assert frontend['variables']['CACHE_POLICY'] == 'pull' and all(
+            cache.get('policy') == (None if cache['paths'] in (['.pwsh/'], ['.playwright-apt/']) else '$CACHE_POLICY')
+            for cache in frontend['cache']), 'GitLab CI frontend cache policies'
         assert frontend['script'] == ['pwsh -NoProfile -File scripts/verify.ps1 -Part Frontend'], 'GitLab CI frontend verify entry'
         assert any(cache['paths'] == ['.playwright-apt/'] for cache in frontend['cache']), 'GitLab CI browser system dependency cache'
 
@@ -567,7 +578,7 @@ def check_gitlab_ci(text, spa_frontend):
         {'if': '$CI_PIPELINE_SOURCE == "merge_request_event" && $VERIFY_FULL_REQUIRED == "1"'},
         {'if': mr, 'when': 'manual', 'allow_failure': True},
         {'if': '$CI_PIPELINE_SOURCE == "schedule" && $VERIFY_FULL_SCHEDULED == "1"'},
-        {'if': '$CI_PIPELINE_SOURCE == "web"'},
+        {'if': '$CI_PIPELINE_SOURCE == "web"', 'variables': push_back},
     ], 'GitLab CI full verify controls'
     assert full['artifacts']['when'] == 'always' and full['artifacts']['reports']['junit'] == 'test-reports/*.xml', 'GitLab CI JUnit artifacts'
 
@@ -588,13 +599,14 @@ def check_gitlab_ci(text, spa_frontend):
         audit = document['frontend-audit']
         assert audit['stage'] == 'verify' and audit['script'] == ['cd frontend', 'node scripts/audit-dependencies.mjs'], 'GitLab CI audit job'
         changes = [rule for rule in audit['rules'] if 'changes' in rule]
-        assert len(changes) == 1 and changes[0]['changes'] == ['frontend/package-lock.json'], 'GitLab CI audit must follow the lock file'
+        assert len(changes) == 1 and changes[0]['changes'] == ['frontend/package-lock.json', 'frontend/scripts/audit-dependencies.mjs', '.gitlab-ci.yml'], 'GitLab CI audit must follow the lock file and itself'
         assert any('"schedule"' in rule['if'] and '"web"' in rule['if'] for rule in audit['rules']), 'GitLab CI audit schedule and manual runs'
     # 后端依赖审计所有形态都有：构建里 NuGet 公告只告警，由它按 high/critical 把关
     backend_audit = document['backend-audit']
     assert backend_audit['stage'] == 'verify' and 'scripts/audit-backend-dependencies.ps1' in '\n'.join(backend_audit['script']), 'GitLab CI backend audit job'
     changes = [rule for rule in backend_audit['rules'] if 'changes' in rule]
-    assert len(changes) == 1 and changes[0]['changes'] == ['backend/Directory.Packages.props', 'backend/Directory.Build.props', 'backend/**/*.csproj'], f'GitLab CI backend audit must follow package files: {changes}'
+    assert len(changes) == 1 and changes[0]['changes'] == ['backend/Directory.Packages.props', 'backend/Directory.Build.props', 'backend/**/*.csproj',
+                                                       'scripts/audit-backend-dependencies.ps1', '.gitlab-ci.yml'], f'GitLab CI backend audit must follow package files: {changes}'
     assert any('"schedule"' in rule['if'] and '"web"' in rule['if'] for rule in backend_audit['rules']), 'GitLab CI backend audit schedule and manual runs'
 
 
@@ -1084,7 +1096,7 @@ def main():
     parser.add_argument('--output', type=Path)
     parser.add_argument('--shard', choices=[*map(str, range(SHAPE_SHARDS)), 'control'],
                         help=f'0..{SHAPE_SHARDS - 1}：按序号取模的形态片；control：输入映射、角色等价、Ci 变体与 verify 检查')
-    parser.add_argument('--self-test', action='store_true', help='只运行部署资产判据的夹具自检')
+    parser.add_argument('--self-test', action='store_true', help='只运行 GitLab CI 与部署资产判据的夹具自检')
     parser.add_argument('--compose-file', action='append', type=Path, default=[], help='只校验指定生成 compose 的结构，可重复传入')
     args = parser.parse_args()
     if args.compose_file:
@@ -1096,6 +1108,11 @@ def main():
         print(f'PASS: compose structure ({len(args.compose_file)} files)')
         return
     if args.self_test:
+        gitlab_failures = self_test_gitlab_ci()
+        if gitlab_failures:
+            print('FAIL: ' + '\n'.join(gitlab_failures))
+            raise SystemExit(1)
+        print('PASS: GitLab CI self-test')
         raise SystemExit(self_test())
     if args.shard is None:
         parser.error('--shard is required (' + ', '.join(model.generation_shard_names()) + ')')
