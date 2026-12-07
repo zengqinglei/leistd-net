@@ -334,7 +334,8 @@ public static class SettingConstant
     /// <remarks>
     /// 类别即通知的 <c>Type</c>，渠道即 <c>INotificationChannel.Name</c>：通知偏好组件按这两者拼出设置名，
     /// 读<b>收件人</b>的生效值；没有对应设置的组合一律投递——新加一个类别不会因为忘了定义偏好而收不到。
-    /// 安全提醒的站内通知是必达组合（见 Program 里的 <c>AddNotificationPreferences</c>），因此没有 <c>Notifications.Security.InApp</c>。
+    /// 安全提醒的站内通知是必达组合（见 <c>AddMyProjectNotifications</c> 里的 <c>AddNotificationPreferences</c>）：
+    /// <c>Notifications.Security.InApp</c> 由框架定义为只读设置并锁定开启，这里不再定义。
     /// </remarks>
     public static class Notifications
     {

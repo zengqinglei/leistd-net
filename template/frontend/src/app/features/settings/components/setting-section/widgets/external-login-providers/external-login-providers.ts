@@ -186,8 +186,9 @@ export class ExternalLoginProviders {
   /** 设置区块的一级控件模板：渠道开关放在标题行，写入与关闭前的确认都在设置区块。 */
   readonly leadTemplate = input.required<TemplateRef<SettingLeadContext>>();
 
-  /** 一级控件的写入状态模板：接在渠道名后面，与设置行的状态同一位置。 */
-  readonly leadStateTemplate = input.required<TemplateRef<{ $implicit: SettingOutputDto }>>();
+  /** 一级控件的说明与写入状态模板：接在渠道名后面，与普通节标题同一份；`name` 给说明图标的可访问名。 */
+  readonly leadStateTemplate =
+    input.required<TemplateRef<{ $implicit: SettingOutputDto; name: string }>>();
 
   /** 渠道开关此刻是否开着（含未落定的写入），由设置区块按自己的草稿判断。 */
   readonly isOn = input.required<(setting: SettingOutputDto) => boolean>();

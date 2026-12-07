@@ -98,6 +98,13 @@ internal sealed class SettingManagementService(
             ? hostValues.GetValueOrDefault(definition.Name)
             : definition.Scopes.HasFlag(SettingScopes.Tenant) ? tenantValues.GetValueOrDefault(definition.Name) : null;
 
+        // 只读设置的生效值恒为默认值，库中留存的旧覆盖值不下发
+        if (definition.IsReadOnly)
+        {
+            userValue = null;
+            tenantValue = null;
+        }
+
         var group = string.IsNullOrWhiteSpace(definition.Group) ? options.Value.DefaultGroup : definition.Group;
         var secret = definition.IsEncrypted;
         var storedSecret = secret ? tenantValue ?? userValue : null;
@@ -123,7 +130,8 @@ internal sealed class SettingManagementService(
             // 开启尾号的定义不允许用户层（定义阶段已校验），尾号只来自租户层或进程级的值
             SecretSuffix = definition.IsSecretSuffixVisible && tenantValue is not null
                 ? SecretSuffixOf(definition.Name, tenantValue)
-                : null
+                : null,
+            IsReadOnly = definition.IsReadOnly
         };
     }
 

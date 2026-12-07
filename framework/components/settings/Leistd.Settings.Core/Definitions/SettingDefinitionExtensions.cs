@@ -58,4 +58,13 @@ public static class SettingDefinitionExtensions
         definition.IsSecretSuffixVisible = true;
         return definition;
     }
+
+    /// <summary>声明为只读设置，见 <see cref="ISettingDefinition.IsReadOnly"/>。</summary>
+    /// <param name="definition">设置定义。</param>
+    public static ISettingDefinition AsReadOnly(this ISettingDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        definition.IsReadOnly = true;
+        return definition;
+    }
 }

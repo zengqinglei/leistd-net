@@ -27,6 +27,9 @@ public static class SettingErrorCodes
     /// <summary>设置不存在或不对客户端开放。占位：<c>Name</c>。</summary>
     public const string NotAvailable = "Setting:NotAvailable";
 
+    /// <summary>只读设置不能写入或清除。占位：<c>Name</c>。</summary>
+    public const string ReadOnly = "Setting:ReadOnly";
+
     /// <summary>进程级设置只能在宿主上下文修改。占位：<c>Name</c>。</summary>
     public const string HostOnly = "Setting:HostOnly";
 

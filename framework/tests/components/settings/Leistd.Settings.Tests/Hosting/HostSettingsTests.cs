@@ -61,6 +61,19 @@ public sealed class HostSettingsTests : IDisposable
         Assert.Equal("Warning", _host.Services.GetRequiredService<ISettingDefinitionManager>().GetOrNull("Demo.Level")!.DefaultValue);
     }
 
+    // 设置改为只读之前留下的旧行不再遮住部署配置：有没有旧行，生效的都是部署配置
+    [Fact]
+    public async Task A_stale_row_of_a_read_only_setting_leaves_the_deployment_configuration_in_effect()
+    {
+        _store.Host["Demo.Level"] = "Debug";
+        using var host = Build(attach: true, readOnlyLevel: true);
+        await using var scope = host.Services.CreateAsyncScope();
+
+        await scope.ServiceProvider.GetRequiredService<HostSettingApplier>().ApplyAsync();
+
+        Assert.Equal("warning", host.Services.GetRequiredService<IOptionsMonitor<DemoOptions>>().CurrentValue.Level);
+    }
+
     [Fact]
     public async Task Clearing_the_setting_returns_to_the_deployment_configuration()
     {
@@ -251,7 +264,7 @@ public sealed class HostSettingsTests : IDisposable
         await scope.ServiceProvider.GetRequiredService<IEventHandler<SettingChangedEvent>>().HandleAsync(@event);
     }
 
-    private IHost Build(bool attach, string? extraBinding = null)
+    private IHost Build(bool attach, string? extraBinding = null, bool readOnlyLevel = false)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -284,6 +297,11 @@ public sealed class HostSettingsTests : IDisposable
                     bindings.Bind(extraBinding, ["Demo:Layered"]);
                 }
             });
+        if (readOnlyLevel)
+        {
+            builder.Services.AddSingleton<ISettingDefinitionProvider, ReadOnlyLevel>();
+        }
+
         builder.Services.AddOptions<DemoOptions>()
             .BindConfiguration("Demo")
             .Validate(options => options.Days >= 30, "Days must be at least 30.");
@@ -301,6 +319,15 @@ public sealed class HostSettingsTests : IDisposable
         public int Days { get; set; } = 365;
 
         public string? Password { get; set; }
+    }
+
+    private sealed class ReadOnlyLevel : ISettingDefinitionProvider
+    {
+        public void Define(ISettingDefinitionContext context)
+        {
+        }
+
+        public void PostDefine(ISettingDefinitionContext context) => context.GetOrNull("Demo.Level")!.AsReadOnly();
     }
 
     private sealed class Definitions : ISettingDefinitionProvider

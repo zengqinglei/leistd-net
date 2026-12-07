@@ -102,6 +102,7 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
             new Dictionary<string, string?>
             {
                 ["Display.Language"] = null,
+                ["Security.AuditTrail"] = "true",
                 ["Security.StepUp.Enabled"] = "true",
                 ["Security.StepUp.WindowMinutes"] = "30",
             },
@@ -121,6 +122,17 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
 
         Assert.Equal("false", body!.Values["Security.StepUp.Enabled"]);
         Assert.Equal([null], _store.ReadTenants);
+    }
+
+    /// <summary>只读设置与读取器一致：库中留存的旧租户值不下发，只给代码默认值。</summary>
+    [Fact]
+    public async Task A_read_only_shared_setting_ignores_a_stale_tenant_value()
+    {
+        _store.Rows[TenantA] = new() { ["Security.AuditTrail"] = "false" };
+
+        var body = await _client.GetFromJsonAsync<SharedSettingsDto>($"/api/v1/internal/shared-settings/{TenantA}");
+
+        Assert.Equal("true", body!.Values["Security.AuditTrail"]);
     }
 
     /// <summary>强 ETag：同一组值同一个标签，<c>If-None-Match</c> 命中时 304 不带响应体；值变了标签跟着变。</summary>
@@ -185,6 +197,7 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
             // 组织给默认、个人可覆盖：共享的是租户层，不含个人覆盖
             context.Add("Display.Language", scopes: SettingScopes.All).IsShared = true;
             context.Add("Export.MaxRowsPerFile", "50000");
+            context.Add("Security.AuditTrail", "true").AsBoolean().AsReadOnly().IsShared = true;
         }
     }
 

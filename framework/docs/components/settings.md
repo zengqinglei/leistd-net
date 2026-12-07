@@ -262,6 +262,7 @@ if (window.Source == SharedSettingSource.Fallback) { /* 读不到，用的是兜
 | `ISettingDefinition` | `Name`、`DisplayName`、`DefaultValue`、`Scopes`、`Group`、`IsVisibleToClients`、`IsEncrypted`，值元数据 `ValueType`、`Minimum`、`Maximum`、`AllowedValues`；`DisplayName` 与 `Group` 都原样返回不翻译 |
 | `AsBoolean()` / `AsInteger(min, max)` / `WithAllowedValues(...)` | 声明值元数据的链式写法 |
 | `WithSecretSuffix()` | 设置页下发机密值的尾 4 位（`ISettingDefinition.IsSecretSuffixVisible`）；只能用于 `IsEncrypted` 且不允许用户层的设置，否则首次访问定义时抛 `InvalidOperationException` |
+| `AsReadOnly()` | 只读设置（`ISettingDefinition.IsReadOnly`）：任何层级的写入与清除都返回 `Setting:ReadOnly`（先于层级与取值校验），读取器、设置页与共享端点忽略库中旧覆盖值，生效值恒为代码默认值；不能加密、默认值不能为空，否则首次访问定义时抛 `InvalidOperationException` |
 | `ISettingValueValidator.ValidateAsync(context, ct)` | 业务取值校验，写入前调用；清除时以清除后会生效的值调用 |
 | `SettingChangedEvent` | 写入或清除后发布：`Name`、`Scope`、`UserId`、`IsCleared`，不带值 |
 | `SettingScopes` | `Tenant`、`User`、`All`、`Host`、`None`；代码默认值不在其中 |
@@ -335,6 +336,7 @@ if (window.Source == SharedSettingSource.Fallback) { /* 读不到，用的是兜
   写入它返回 403（`Setting:HostOnly`）；进程级设置的值放在 `TenantValue`；机密设置不下发任何值，只给 `HasSecretValue`。
   定义开启 `WithSecretSuffix()` 时另给 `SecretSuffix`：租户层（宿主上下文下为进程级）的值解密后的尾 4 位；该层没有值、明文不足 12 个字符或解不开（解密处记 4201）时为 `null`，读取照常成功。
   只对机器生成的高熵密钥开启（如 OAuth client secret），人设口令不要开启：尾 4 位会缩小猜测空间。
+  只读设置给 `IsReadOnly = true`，`UserValue` 与 `TenantValue` 恒为 `null`；层级标记与 `CanManage` 照旧决定显示位置与可见范围，界面据 `IsReadOnly` 显示默认值、不给写入与恢复默认。
 - 管理授权由端点判定：`CanManage = 定义允许租户或进程级 && TenantWritePolicy 通过 && (分组未登记策略 || 分组策略通过)`，一次请求内按分组复用授权结果。
   `PUT /current-tenant` 按同一判据。策略经官方策略评估器评估：策略自带的认证方案照常生效，资源与端点授权一样是当前 `HttpContext`；
   分组策略不满足时按该策略的方案质询（401）或拒绝（403）。未定义或不可见的设置先按 404 处理，不因所在分组的策略变成 403。`GET /` 只下发能管理的设置与允许用户覆盖的设置：`IsVisibleToClients` 是进入设置页的必要条件，

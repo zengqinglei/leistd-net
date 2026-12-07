@@ -21,6 +21,7 @@ public sealed class SettingDefinitionManager(IEnumerable<ISettingDefinitionProvi
 
         ValidateShared(context.GetAll());
         ValidateSecretSuffix(context.GetAll());
+        ValidateReadOnly(context.GetAll());
         return context;
     }, LazyThreadSafetyMode.ExecutionAndPublication);
 
@@ -58,6 +59,23 @@ public sealed class SettingDefinitionManager(IEnumerable<ISettingDefinitionProvi
         {
             throw new InvalidOperationException(
                 "A secret suffix requires an encrypted setting without the user scope: " + string.Join(", ", invalid) + ".");
+        }
+    }
+
+    // 只读设置的生效值恒为代码默认值：默认值为空就没有可展示的值，机密默认值又不加密、也不下发
+    private static void ValidateReadOnly(IReadOnlyList<ISettingDefinition> definitions)
+    {
+        var invalid = definitions
+            .Where(definition => definition.IsReadOnly)
+            .Select(definition => definition.IsEncrypted ? $"'{definition.Name}' is encrypted"
+                : string.IsNullOrEmpty(definition.DefaultValue) ? $"'{definition.Name}' has no default value"
+                : null)
+            .OfType<string>()
+            .ToList();
+        if (invalid.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "A read-only setting requires a non-encrypted definition with a default value: " + string.Join(", ", invalid) + ".");
         }
     }
 

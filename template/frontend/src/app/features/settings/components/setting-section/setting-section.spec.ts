@@ -26,7 +26,7 @@ import { EMPTY, firstValueFrom, ignoreElements,
   of,
   //#endif
   Subject, throwError, timer } from 'rxjs';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 
 import { ApplicationHttpError } from '../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
@@ -50,6 +50,7 @@ import {
   setCoarsePointer,
   tapAt,
 } from '../../../../shared/utils/coarse-pointer.testing';
+import { focusWithKeyboard } from '../../../../shared/utils/keyboard-focus.testing';
 // prettier-ignore
 import {
   ACCOUNT_PREFERENCE_SETTINGS,
@@ -857,7 +858,8 @@ describe('SettingSection groups', () => {
 });
 
 /**
- * 进程级设置的生效范围：整组都是时由外壳在面板标题旁说明，分区里不再重复；混有其他层级时在那几行的标签旁标注。
+ * 进程级设置的生效范围：整组都是时由外壳在面板标题旁说明，分区里不再重复；混有其他层级时并入那几行名称旁的信息图标
+ * （说明 → 生效范围 → 末行默认），一行只一个图标。
  */
 describe('SettingSection host scope hint', () => {
   const hostRow = (name: string, group: string) =>
@@ -888,8 +890,16 @@ describe('SettingSection host scope hint', () => {
     host.querySelector<HTMLElement>(
       `[data-testid="settings-group-section"][data-group="${group}"]`,
     )!;
-  const rowHints = (section: HTMLElement) =>
-    section.querySelectorAll('[data-testid="setting-host-scope-hint"]').length;
+  const hostScopeLine = /^(settings\.hostScope\.hint|One value for the whole system.*)$/;
+  const hostScopeHints = (section: HTMLElement) =>
+    [...section.querySelectorAll('hlm-field[data-setting-name]')].filter((field) =>
+      (
+        field.querySelector(`[id="${field.getAttribute('data-setting-name')}-hint"]`)
+          ?.textContent ?? ''
+      )
+        .split('\n')
+        .some((line) => hostScopeLine.test(line.trim())),
+    ).length;
 
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 
@@ -900,19 +910,43 @@ describe('SettingSection host scope hint', () => {
       row({ name: 'Display.Probe', group: 'Display', groupDisplayName: 'Display' }),
     ]);
 
-    expect(rowHints(sectionOf(host, 'Operations'))).toBe(0);
-    expect(rowHints(sectionOf(host, 'Display'))).toBe(0);
+    expect(hostScopeHints(sectionOf(host, 'Operations'))).toBe(0);
+    expect(hostScopeHints(sectionOf(host, 'Display'))).toBe(0);
     expect(host.querySelector('[hlmBadge]')).toBeNull();
   });
 
-  it('marks each process-wide row when the group mixes scopes', async () => {
+  it('folds the scope of each process-wide row into its single info icon when the group mixes scopes', async () => {
     const host = await render([
-      hostRow('Logging.ProbeA', 'Operations'),
+      { ...hostRow('Logging.ProbeA', 'Operations'), defaultValue: 'deploy-a' },
       row({ name: 'Logging.TenantProbe', group: 'Operations', groupDisplayName: 'Operations' }),
-      hostRow('Logging.ProbeB', 'Operations'),
+      { ...hostRow('Logging.ProbeB', 'Operations'), defaultValue: 'deploy-b' },
     ]);
+    const section = sectionOf(host, 'Operations');
 
-    expect(rowHints(sectionOf(host, 'Operations'))).toBe(2);
+    expect(hostScopeHints(section)).toBe(2);
+    const probe = section.querySelector<HTMLElement>(
+      'hlm-field[data-setting-name="Logging.ProbeA"]',
+    )!;
+    expect(probe.querySelectorAll('[data-testid="info-hint"]')).toHaveLength(1);
+    // 弹层与隐藏描述同一段：生效范围在前，末行是默认值
+    probe.querySelector<HTMLElement>('[data-testid="info-hint"]')!.click();
+    const popover = await vi.waitFor(() => {
+      const element = document.querySelector<HTMLElement>('[data-testid="info-hint-popover"]');
+      expect(element).not.toBeNull();
+      return element!;
+    });
+    const lines = (popover.textContent ?? '')
+      .trim()
+      .split('\n')
+      .map((line) => line.trim());
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatch(hostScopeLine);
+    expect(lines[1]).toMatch(/^(settings\.defaultValue|Default: deploy-a)$/);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const tenant = section.querySelector<HTMLElement>(
+      'hlm-field[data-setting-name="Logging.TenantProbe"]',
+    )!;
+    expect(tenant.querySelectorAll('[data-testid="info-hint"]')).toHaveLength(1);
   });
 
   // 延迟只在刚改完时有意义：进程级的行保存成功时说明多久在所有服务器生效，其他层级只说已保存
@@ -973,6 +1007,69 @@ describe('SettingSection host scope hint', () => {
  * 系统页继承到的是"部署默认"，用设备探测值时是"跟随系统"）。拼进一个占位时固定宽度放不下，
  * 被省略的正是值。系统页不显示管理员自己这台设备的探测值。
  */
+/**
+ * 只读设置（如系统必达的通知）：布尔为按默认值勾选的禁用开关，其他类型写默认值；不给恢复默认，
+ * 信息图标写“此设置无法修改”（登记了说明词条的用词条），不写默认行。
+ */
+describe('SettingSection read-only settings', () => {
+  async function render(settings: SettingOutputDto[], scope: 'system' | 'account') {
+    TestBed.configureTestingModule({ imports: [SettingSection], providers: [...pageProviders()] });
+    const fixture = TestBed.createComponent(SettingSection);
+    fixture.componentRef.setInput('scope', scope);
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/settings').flush(settings);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+  it('shows a locked switch at its default without restore', async () => {
+    const host = await render(
+      [
+        row({
+          name: 'Notifications.Probe.InApp',
+          group: 'Notifications',
+          groupDisplayName: 'Notifications',
+          isBoolean: true,
+          isReadOnly: true,
+          defaultValue: 'true',
+          allowsTenantScope: false,
+          canManage: false,
+        }),
+      ],
+      'account',
+    );
+    const field = host.querySelector('hlm-field[data-setting-name="Notifications.Probe.InApp"]')!;
+    const toggle = field.querySelector<HTMLButtonElement>('[role="switch"]')!;
+
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(toggle.disabled).toBe(true);
+    expect(field.querySelector('[data-testid^="setting-restore"]')).toBeNull();
+    expect(field.querySelectorAll('[data-testid="info-hint"]')).toHaveLength(1);
+    expect(document.getElementById('Notifications.Probe.InApp-hint')?.textContent?.trim()).toMatch(
+      /^(settings\.readOnly|This setting can't be changed)$/,
+    );
+  });
+
+  it('writes the default of a read-only value instead of an input', async () => {
+    const host = await render(
+      [row({ name: 'Display.LockedProbe', isReadOnly: true, defaultValue: 'fixed' })],
+      'system',
+    );
+    const field = host.querySelector('hlm-field[data-setting-name="Display.LockedProbe"]')!;
+
+    expect(
+      field
+        .querySelector('[data-testid="setting-readonly-Display.LockedProbe"]')
+        ?.textContent?.trim(),
+    ).toBe('fixed');
+    expect(field.querySelector('input')).toBeNull();
+    expect(field.querySelector('[data-testid^="setting-restore"]')).toBeNull();
+  });
+});
+
 describe('SettingSection display placeholders', () => {
   const timeZone = (overrides: Partial<SettingOutputDto>) =>
     row({
@@ -1412,7 +1509,8 @@ describe('SettingSection switches', () => {
       };
       expect(Math.abs(middle(label.parentElement!) - middle(control))).toBeLessThan(1);
 
-      const description = host.querySelector(`[id="${control.getAttribute('aria-describedby')}"]`);
+      const [describedBy] = (control.getAttribute('aria-describedby') ?? '').split(' ');
+      const description = host.querySelector(`[id="${describedBy}"]`);
       expect(description?.getAttribute('data-slot')).toBe('field-description');
       expect(description?.closest('[data-slot="field"]')).toBe(field);
     }
@@ -1646,7 +1744,7 @@ describe('SettingSection switch children', () => {
     expect(renderedRows(host)).toEqual(['Registration.Enabled', ...children]);
     // 新出现的子项同样关联本行反馈
     expect(document.getElementById(children[1])!.getAttribute('aria-describedby')).toBe(
-      `${children[1]}-description`,
+      `${children[1]}-description ${children[1]}-hint`,
     );
     // 带下级的开关不给恢复默认
     expect(host.querySelector('[data-testid="setting-restore-Registration.Enabled"]')).toBeNull();
@@ -1759,13 +1857,17 @@ describe('SettingSection logging', () => {
     return fixture.nativeElement as HTMLElement;
   }
 
-  /** 名称后信息图标里的说明（日志级别说明或登记的固定说明），同一段文字是关联到控件的隐藏描述。 */
+  /**
+   * 名称后信息图标里的说明（日志级别说明或登记的固定说明），同一段文字是关联到控件的隐藏描述。
+   * 只取说明那几行：末行“默认：回落值”另有用例断言。
+   */
   function hintOf(host: HTMLElement, name: string): string | undefined {
     const field = host.querySelector(`[data-setting-name="${name}"]`);
     if (!field?.querySelector('[data-testid="setting-hint"]')) {
       return undefined;
     }
-    return field.querySelector(`[id="${name}-hint"]`)?.textContent?.trim();
+    const lines = field.querySelector(`[id="${name}-hint"]`)?.textContent?.trim().split('\n') ?? [];
+    return lines.filter((line) => !/^(settings\.defaultValue|Default: )/.test(line)).join('\n');
   }
 
   function expectHint(host: HTMLElement, name: string, key: string): void {
@@ -1794,7 +1896,7 @@ describe('SettingSection logging', () => {
         ?.getAttribute('aria-checked'),
     ).toBe('true');
     expect(host.querySelector('[data-testid="setting-select-Logging.RequestLogging"]')).toBeNull();
-    expect(hintOf(host, 'Logging.RequestLogging')).toBeUndefined();
+    expect(hintOf(host, 'Logging.RequestLogging')).toBe('');
   });
 
   it('describes the selected minimum level by its LogLevel name', async () => {
@@ -1829,7 +1931,7 @@ describe('SettingSection logging', () => {
     ]);
 
     expectHint(host, 'Logging.MinimumLevel', 'settings.logLevelHints.Warning');
-    expect(hintOf(host, 'Probe.Mode')).toBeUndefined();
+    expect(hintOf(host, 'Probe.Mode')).toBe('');
   });
 
   // 候选项只认后端下发的 allowedValues：不另抄一份值域，次序也照后端
@@ -1921,6 +2023,9 @@ describe('SettingSection external login', () => {
       ...overrides,
     });
 
+  // 只读用例把 GitHub 开关标为只读
+  let readOnlyGithub = false;
+
   // 本层值都偏离默认值（开关除外），行上才有“恢复默认”可点
   const settings = () => [
     hostRow('ExternalLogin.Github.ClientId', 'ExternalLogin', { tenantValue: 'own-id' }),
@@ -1932,6 +2037,7 @@ describe('SettingSection external login', () => {
       isBoolean: true,
       defaultValue: 'false',
       tenantValue: 'true',
+      ...(readOnlyGithub ? { isReadOnly: true, tenantValue: null } : {}),
     }),
     // 不符合 `ExternalLogin.{提供方}.{字段}` 约定：不进渠道节，归入「其他」，不能从界面上消失
     hostRow('ExternalLogin.CallbackPath', 'ExternalLogin', { tenantValue: 'own-path' }),
@@ -2012,6 +2118,34 @@ describe('SettingSection external login', () => {
     )!;
     expect(other.querySelector('[data-setting-name="ExternalLogin.CallbackPath"]')).not.toBeNull();
     expect(other.closest('[data-testid="external-login-provider"]')).toBeNull();
+  });
+
+  // 只读的渠道开关与普通节标题同一套说明：图标说明锁定原因，开关的隐藏描述 id 指向存在的元素
+  it('explains a read-only provider switch in the card heading', async () => {
+    readOnlyGithub = true;
+    try {
+      const host = await render('system');
+      http.expectOne(statusUrl).flush({ providers: [] });
+
+      const heading = card(host, 'github').querySelector(
+        '[data-testid="setting-section-heading"]',
+      )!;
+      const toggle = heading.querySelector<HTMLButtonElement>(
+        '[data-testid="setting-switch-ExternalLogin.Github.Enabled"] [role="switch"]',
+      )!;
+      expect(toggle.disabled).toBe(true);
+      expect(heading.querySelectorAll('[data-testid="setting-hint"]')).toHaveLength(1);
+      const ids = (toggle.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
+      expect(ids).toContain('ExternalLogin.Github.Enabled-hint');
+      for (const id of ids) {
+        expect(document.getElementById(id)).not.toBeNull();
+      }
+      expect(
+        document.getElementById('ExternalLogin.Github.Enabled-hint')?.textContent?.trim(),
+      ).toMatch(/^(settings\.readOnly|This setting can't be changed)$/);
+    } finally {
+      readOnlyGithub = false;
+    }
   });
 
   // 渠道开关关着：节里只剩标题行，凭据行不渲染（值不变）
@@ -2097,7 +2231,7 @@ describe('SettingSection language', () => {
     const http = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
     // 可选语言变多后，语言服务按浏览器语言激活时会让设置再取一次；这里只关心文案
-    // 本层有值、偏离回落值：行上有“恢复默认（值）”
+    // 本层有值、偏离回落值：行上有“恢复默认”，可访问名带回落值
     const own = row({ userValue: 'own-value' });
     http.match('/api/v1/settings').forEach((request) => request.flush([own]));
     await fixture.whenStable();
@@ -2105,7 +2239,10 @@ describe('SettingSection language', () => {
     fixture.detectChanges();
 
     const transloco = TestBed.inject(TranslocoService);
-    transloco.setTranslation({ settings: { restore: '恢复默认（{{value}}）' } }, 'zh-CN');
+    transloco.setTranslation(
+      { settings: { restore: '恢复默认', restoreTo: '恢复默认：{{value}}' } },
+      'zh-CN',
+    );
     const restore = () =>
       (fixture.nativeElement as HTMLElement).querySelector(
         '[data-testid="setting-restore-Display.FreeTextProbe"]',
@@ -2122,7 +2259,8 @@ describe('SettingSection language', () => {
 
     await switchTo('zh-CN');
 
-    expect(restore().textContent?.trim()).toBe('恢复默认（probe-default）');
+    expect(restore().textContent?.trim()).toBe('恢复默认');
+    expect(restore().getAttribute('aria-label')).toBe('恢复默认：probe-default');
   });
 });
 //#endif
@@ -2251,6 +2389,7 @@ describe('SettingSection dependent row feedback', () => {
       expect(control.getAttribute('aria-invalid')).toBe('true');
       expect(control.getAttribute('aria-describedby')?.split(' ')).toEqual([
         `${child.name}-description`,
+        `${child.name}-hint`,
         `${child.name}-error`,
       ]);
       expect(document.getElementById(`${child.name}-error`)?.textContent?.trim()).toBe('Rejected');
@@ -2877,7 +3016,9 @@ describe('SettingSection extension points', () => {
     expect(control.id).toBe('Probe.Multi');
     expect(host.querySelector('label[for="Probe.Multi"]')).not.toBeNull();
     expect(control.dataset['inherited']).toBe('["a"]');
-    expect(control.getAttribute('aria-describedby')).toBe('Probe.Multi-description');
+    expect(control.getAttribute('aria-describedby')).toBe(
+      'Probe.Multi-description Probe.Multi-hint',
+    );
     expect(hasRow(host, 'Probe.Multi')).toBe(true);
 
     control.click();
@@ -2974,7 +3115,9 @@ describe('SettingSection sections, secrets and tests', () => {
         common: { ok: 'OK' },
         settings: {
           hintLabel: 'About {{name}}',
-          restore: 'Reset to default ({{value}})',
+          restore: 'Reset to default',
+          restoreTo: 'Reset to default: {{value}}',
+          defaultValue: 'Default: {{value}}',
           booleanValue: { on: 'On', off: 'Off' },
           units: { attempts: 'attempts', minutes: 'minutes' },
           sections: {
@@ -3657,7 +3800,7 @@ describe('SettingSection sections, secrets and tests', () => {
     }
   });
 
-  // A6：本层有覆盖且回落值非空时出现（与回落值相同也给），写出回落值；点了清除本层
+  // A6：本层有覆盖且回落值非空时出现（与回落值相同也给），按钮只写“恢复默认”，可访问名带回落值；点了清除本层
   it('offers to restore the default whenever this layer overrides a non-empty fallback', async () => {
     const probe = (name: string, tenantValue: string | null, defaultValue: string | null) =>
       operations({ name, displayName: name, tenantValue, defaultValue });
@@ -3669,12 +3812,15 @@ describe('SettingSection sections, secrets and tests', () => {
     ]);
 
     expect(restoreButton(host, 'Logging.Same')?.textContent?.trim()).toMatch(
-      /^(Reset to default \(5\)|settings\.restore)$/,
+      /^(Reset to default|settings\.restore)$/,
+    );
+    expect(restoreButton(host, 'Logging.Same')?.getAttribute('aria-label')).toMatch(
+      /^(Reset to default: 5|settings\.restoreTo)$/,
     );
     expect(restoreButton(host, 'Logging.NoFallback')).toBeNull();
     expect(restoreButton(host, 'Logging.Unset')).toBeNull();
     const restore = restoreButton(host, 'Logging.Departed')!;
-    expect(restore.textContent?.trim()).toMatch(/^(Reset to default \(5\)|settings\.restore)$/);
+    expect(restore.textContent?.trim()).toMatch(/^(Reset to default|settings\.restore)$/);
     // 文字按钮在输入框左侧
     const input = byTestId(host, 'setting-input-Logging.Departed')!;
     expect(restore.getBoundingClientRect().right).toBeLessThanOrEqual(
@@ -3691,10 +3837,47 @@ describe('SettingSection sections, secrets and tests', () => {
     await fixture.whenStable();
   });
 
-  // 回落值可能很长（地址、客户端标识）：恢复按钮限宽、折行写全（触屏点之前也看得到），窄列在名称行右端也不越出本行
-  // 触屏下 hlmBtn 默认 44px 定高，折行的按钮要随内容长高，否则文字越出按钮
+  // 连续长值（没有空格与标点可断）在窄视口里：恢复按钮与信息图标的 Tooltip 都限宽折行，整段落在视口内
+  it('keeps both tooltips of a long unbroken fallback inside a narrow viewport', async () => {
+    await page.viewport(320, 800);
+    onTestFinished(() => page.viewport(1280, 800));
+    const long = `client${'a1b2c3d4e5'.repeat(12)}`;
+    const { host } = await render([
+      operations({
+        name: 'Logging.ClientId',
+        displayName: 'Client',
+        tenantValue: 'x',
+        defaultValue: long,
+      }),
+    ]);
+    const row = host.querySelector<HTMLElement>('[data-setting-name="Logging.ClientId"]')!;
+    const expectTooltipInside = async (trigger: HTMLElement) => {
+      await focusWithKeyboard(trigger);
+      const tooltip = await vi.waitFor(() => {
+        const element = document.querySelector<HTMLElement>('[role="tooltip"]');
+        expect(element?.textContent ?? '').toContain(long);
+        return element!;
+      });
+      const rect = tooltip.getBoundingClientRect();
+      expect(rect.left).toBeGreaterThanOrEqual(0);
+      expect(rect.right).toBeLessThanOrEqual(window.innerWidth);
+      expect(tooltip.scrollWidth).toBeLessThanOrEqual(tooltip.clientWidth + 1);
+      trigger.blur();
+      await vi.waitFor(() => expect(document.querySelector('[role="tooltip"]')).toBeNull());
+    };
+
+    const restore = [
+      byTestId(row, 'setting-restore-inline-Logging.ClientId'),
+      byTestId(row, 'setting-restore-Logging.ClientId'),
+    ].find((button) => button?.checkVisibility())!;
+    expect(restore.textContent?.trim()).toMatch(/^(Reset to default|settings\.restore)$/);
+    await expectTooltipInside(restore);
+    await expectTooltipInside(byTestId(row, 'info-hint')!);
+  });
+
+  // 回落值可能很长（地址、客户端标识）：按钮只写“恢复默认”、单行，回落值在可访问名里；窄列在名称行右端也不越出本行
   it.each([false, true])(
-    'wraps a long restore label within its width (coarse pointer: %s)',
+    'keeps the restore button on one line with the fallback in its name (coarse pointer: %s)',
     async (coarse) => {
       if (coarse) {
         await setCoarsePointer(true);
@@ -3709,14 +3892,24 @@ describe('SettingSection sections, secrets and tests', () => {
           defaultValue: long,
         }),
       ]);
+      /** 按钮文字占几行：数文字节点的行盒，盒子高度证不了折行。 */
+      const textLines = (button: HTMLElement) => {
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+      };
+      const expectSingleLine = (button: HTMLElement) => {
+        expect(button.checkVisibility()).toBe(true);
+        expect(button.textContent?.trim()).toMatch(/^(Reset to default|settings\.restore)$/);
+        expect(button.getAttribute('aria-label') ?? '').toMatch(
+          new RegExp(`^(Reset to default: ${long}|settings\\.restoreTo)$`),
+        );
+        expect(textLines(button)).toBe(1);
+        expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
+      };
       const row = host.querySelector<HTMLElement>('[data-setting-name="Logging.Endpoint"]')!;
       const wide = byTestId(row, 'setting-restore-Logging.Endpoint')!;
-      expect(wide.checkVisibility()).toBe(true);
-      expect(wide.getBoundingClientRect().width).toBeLessThanOrEqual(160);
-      // 写全：内容不溢出按钮（横向与纵向），文字折成多行
-      expect(wide.scrollWidth).toBeLessThanOrEqual(wide.clientWidth);
-      expect(wide.scrollHeight).toBeLessThanOrEqual(wide.clientHeight);
-      expect(wide.getBoundingClientRect().height).toBeGreaterThan(coarse ? 44 : 20);
+      expectSingleLine(wide);
 
       host.style.display = 'block';
       host.style.width = '360px';
@@ -3724,15 +3917,60 @@ describe('SettingSection sections, secrets and tests', () => {
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const inline = byTestId(row, 'setting-restore-inline-Logging.Endpoint')!;
       expect(wide.checkVisibility()).toBe(false);
-      expect(inline.checkVisibility()).toBe(true);
+      expectSingleLine(inline);
       expect(inline.getBoundingClientRect().right).toBeLessThanOrEqual(
         row.getBoundingClientRect().right,
       );
-      expect(inline.scrollWidth).toBeLessThanOrEqual(inline.clientWidth);
-      expect(inline.scrollHeight).toBeLessThanOrEqual(inline.clientHeight);
-      expect(inline.textContent?.trim()).toContain(long);
     },
   );
+
+  // 信息图标末行写“默认：回落值”，常在（没有覆盖、没有恢复按钮也给）；无说明只有回落值的行也给图标，
+  // 回落值为空的行与机密行不因此出图标
+  it('adds the fallback to the info icon and gives one to rows with only a fallback', async () => {
+    const { host } = await render([
+      exportSwitch('true'),
+      endpoint({ defaultValue: 'http://fallback:4318' }),
+      operations({ name: 'Logging.Plain', displayName: 'Plain', defaultValue: '5' }),
+      operations({ name: 'Logging.Empty', displayName: 'Empty', tenantValue: 'x' }),
+      operations({
+        name: 'Logging.Secret',
+        displayName: 'API key',
+        isSecret: true,
+        hasSecretValue: true,
+        defaultValue: 'hidden',
+      }),
+    ]);
+    const field = (name: string) => host.querySelector(`hlm-field[data-setting-name="${name}"]`)!;
+    const defaultLine = /(Default: 5|settings\.defaultValue)$/;
+
+    const plain = field('Logging.Plain');
+    expect(plain.querySelectorAll('[data-testid="info-hint"]')).toHaveLength(1);
+    expect(restoreButton(host, 'Logging.Plain')).toBeNull();
+    expect(document.getElementById('Logging.Plain-hint')?.textContent?.trim()).toMatch(
+      /^(Default: 5|settings\.defaultValue)$/,
+    );
+    const input = byTestId(plain, 'setting-input-Logging.Plain')!;
+    expect((input.getAttribute('aria-describedby') ?? '').split(' ')).toContain(
+      'Logging.Plain-hint',
+    );
+    // 点开弹层：说明之外只有默认行
+    byTestId(plain, 'info-hint')!.click();
+    const popover = await vi.waitFor(() => {
+      const element = document.querySelector<HTMLElement>('[data-testid="info-hint-popover"]');
+      expect(element).not.toBeNull();
+      return element!;
+    });
+    expect(popover.textContent?.trim()).toMatch(defaultLine);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+    // 有说明的行：说明后接默认行
+    const withHint = document.getElementById('Telemetry.Export.Endpoint-hint')!.textContent ?? '';
+    expect(withHint).toMatch(/(Default: http:\/\/fallback:4318|settings\.defaultValue)$/);
+
+    expect(byTestId(field('Logging.Empty'), 'setting-hint')).toBeNull();
+    expect(byTestId(field('Logging.Secret'), 'setting-hint')).toBeNull();
+    expect(document.getElementById('Logging.Secret-hint')).toBeNull();
+  });
 
   // 机密行没有输入框：行描述（写入状态、所在分区给的状态）显式关联到只读组，读屏进组时读到；
   // 组内按钮带 Tooltip，Brain 会改写按钮的 aria-describedby，所以描述不挂在按钮上
@@ -3842,7 +4080,7 @@ describe('SettingSection sections, secrets and tests', () => {
     expect(toggle().getAttribute('aria-checked')).toBe('true');
   });
 
-  // 带下级的一级设置不给恢复默认；个人页同样写“恢复默认（值）”，回落值是组织值，开关写开或关
+  // 带下级的一级设置不给恢复默认；个人页同样只写“恢复默认”，可访问名带组织值，开关写开或关
   it('labels the account restore by the organization value and skips switches with children', async () => {
     const account = await render(
       [
@@ -3851,11 +4089,11 @@ describe('SettingSection sections, secrets and tests', () => {
       ],
       'account',
     );
-    expect(restoreButton(account.host, 'Logging.Probe')?.textContent?.trim()).toMatch(
-      /^(Reset to default \(theirs\)|settings\.restore)$/,
+    expect(restoreButton(account.host, 'Logging.Probe')?.getAttribute('aria-label')).toMatch(
+      /^(Reset to default: theirs|settings\.restoreTo)$/,
     );
-    expect(restoreButton(account.host, 'Logging.Flag')?.textContent?.trim()).toMatch(
-      /^(Reset to default \(Off\)|settings\.restore)$/,
+    expect(restoreButton(account.host, 'Logging.Flag')?.getAttribute('aria-label')).toMatch(
+      /^(Reset to default: Off|settings\.restoreTo)$/,
     );
     TestBed.resetTestingModule();
 

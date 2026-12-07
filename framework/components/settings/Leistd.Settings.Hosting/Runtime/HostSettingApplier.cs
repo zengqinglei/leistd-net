@@ -19,6 +19,7 @@ internal sealed class HostSettingApplier(
     HostSettingsConfigurationProvider configuration,
     ISettingStore settingStore,
     ISettingProvider settingProvider,
+    ISettingDefinitionManager definitions,
     IOptions<HostSettingBindingCollection> bindings,
     IServiceProvider services,
     ILogger<HostSettingApplier> logger)
@@ -39,7 +40,10 @@ internal sealed class HostSettingApplier(
 
         var stored = await settingStore.GetAllAsync(SettingScopes.Host, userId: null, cancellationToken);
         var values = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-        foreach (var binding in bindings.Value.Bindings.Where(binding => stored.ContainsKey(binding.SettingName)))
+        // 只读设置的旧行不再覆盖：部署配置照常生效，与没有旧行时一致
+        foreach (var binding in bindings.Value.Bindings.Where(binding =>
+                     stored.ContainsKey(binding.SettingName)
+                     && definitions.GetOrNull(binding.SettingName)?.IsReadOnly != true))
         {
             string? value;
             try

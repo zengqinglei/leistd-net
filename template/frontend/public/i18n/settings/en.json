@@ -1,6 +1,9 @@
 {
   "hintLabel": "About {{name}}",
-  "restore": "Reset to default ({{value}})",
+  "restore": "Reset to default",
+  "restoreTo": "Reset to default: {{value}}",
+  "defaultValue": "Default: {{value}}",
+  "readOnly": "This setting can't be changed",
   "booleanValue": {
     "on": "On",
     "off": "Off"
@@ -124,6 +127,9 @@
     //#if (LocalIdentity)
     "lockoutMaxFailedAttempts": "0 never locks the account.",
     "rememberDeviceDays": "0 never remembers; two-factor is asked at every sign-in.",
+    //#endif
+    //#if (IncludeNotifications && LocalIdentity)
+    "mandatoryDelivery": "Required by the system; can't be turned off",
     //#endif
     //#if (RemoteTokenAuth)
     "serviceClientSecret": "Write-only; only the last 4 characters are shown. When not set, the secret from the deployment configuration is used.",

@@ -119,7 +119,8 @@ public static class SharedSettingEndpoints
         var values = new SortedDictionary<string, string?>(StringComparer.Ordinal);
         foreach (var definition in definitions.GetAll().Where(definition => definition.IsShared))
         {
-            values[definition.Name] = stored.TryGetValue(definition.Name, out var value) ? value : definition.DefaultValue;
+            // 只读设置忽略库中留存的旧覆盖值，与读取器一致
+            values[definition.Name] = !definition.IsReadOnly && stored.TryGetValue(definition.Name, out var value) ? value : definition.DefaultValue;
         }
 
         return JsonSerializer.SerializeToUtf8Bytes(new SharedSettingsDto(values), SerializerOptions);

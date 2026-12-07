@@ -46,6 +46,11 @@ public record SettingOutputDto(
     /// <remarks>定义未开启 <see cref="Definitions.ISettingDefinition.IsSecretSuffixVisible"/>、该层没有值、明文不足 12 个字符或解不开时为
     /// <see langword="null"/>。放在记录体内而不是主构造参数，保留原有构造与解构签名。</remarks>
     public string? SecretSuffix { get; init; }
+
+    /// <summary>只读设置（<see cref="Definitions.ISettingDefinition.IsReadOnly"/>）：任何层级都不可写，生效值恒为 <see cref="DefaultValue"/>，
+    /// 此时 <see cref="UserValue"/> 与 <see cref="TenantValue"/> 恒为 <see langword="null"/>。</summary>
+    /// <remarks>层级标记与 <see cref="CanManage"/> 照旧决定该项显示在哪一页、谁能看到；只读只表示不可写，也没有恢复默认等附属动作。</remarks>
+    public bool IsReadOnly { get; init; }
 }
 
 /// <summary>写入一项设置。</summary>
