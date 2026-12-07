@@ -34,6 +34,7 @@ CODE_SHAPE = re.compile(r'^[A-Z][A-Za-z0-9]*:[A-Z][A-Za-z0-9]*$')
 LITERAL_BUSINESS_CODE = re.compile(
     r'\bnew\s+(?:[\w.]+\.)?BusinessException\s*\(\s*(?:code\s*:\s*)?(?:\$@|@\$|\$|@)?"')
 STRING_LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+MEMBER_ACCESS = re.compile(r'(?<![\w.])([A-Za-z_]\w*)\s*\.\s*([A-Za-z_]\w*)\b')
 
 
 def source_files(directory):
@@ -107,9 +108,14 @@ def check_project(root):
                 if literal in codes:
                     errors.append(f'{name(path)}:{number}: literal error code "{literal}" must reference its constant')
 
+    # 一次扫描建「类.成员」引用索引，避免按码数×文件数逐个正则扫描。
+    references = collections.defaultdict(set)
+    for path in files:
+        for owner_cls, owner_member in MEMBER_ACCESS.findall(texts[path]):
+            references[(owner_cls, owner_member)].add(path)
+
     for path, cls, member, code in declared:
-        reference = re.compile(r'(?<![\w.])' + re.escape(cls) + r'\s*\.\s*' + re.escape(member) + r'\b')
-        users = [other for other in files if other != path and reference.search(texts[other])]
+        users = [other for other in references[(cls, member)] if other != path]
         if not users:
             errors.append(f'{name(path)}: error code {code} is never referenced')
         elif all(is_mapping(other) for other in users):
