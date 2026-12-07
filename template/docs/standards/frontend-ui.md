@@ -25,7 +25,7 @@
 
 ### 2.2 样式方案
 
-- 布局与微调**必须**优先用 Tailwind CSS v4 原子类；自定义样式沿用 Spartan 主题 CSS 变量与 `.dark` class。
+- 布局与微调优先用 Tailwind CSS v4 原子类；自定义样式沿用 Spartan 主题 CSS 变量与 `.dark` class。
 - 页面只用语义令牌，不写 `blue-*`、hex 等色值。换品牌改 `frontend/src/styles.css`：亮暗同色相、中性略带品牌彩度；`--input` 控件边界比装饰线 `--border` 深，聚焦由 `--ring` 强调。
   - 例外只有三类：图像遮罩及其上文字（`bg-black/25 text-white`）、二维码底色（`bg-white`，扫码需浅底）、第三方品牌标识 SVG 的官方色值
 - 居中或带 `text-balance` 的标题与导语加 `break-keep wrap-anywhere`，正文段落不加
@@ -35,9 +35,9 @@
 
 ### 2.3 有限语义色板
 
-`hlmBadge` 不用 `ghost`、`link`。状态用 `app-status-badge`，`tone` 定档：`neutral` 正常、进行中、启用；`muted` 停用、丢弃、未知；`warning` 待人处理（待审核、重试中、可重试的失败）；`destructive` 终局异常（被拒、锁定、不健康）。颜色只提示待处理，状态不用 `success`（留给属性与趋势）。分类用 `secondary` 无圆点，计数加 `min-w-5 px-1` 成圆，页签内用 `secondary`。
+`hlmBadge` 不用 `ghost`、`link`。状态用 `app-status-badge`，`tone` 定档：`neutral` 正常、进行中、启用；`muted` 停用、丢弃、未知；`warning` 待人处理（待审核、重试中、可重试的失败）；`destructive` 终局异常（被拒、锁定、不健康）。颜色只提示待处理，状态不用 `success`（留给属性与趋势）。分类与页签内计数用 `secondary` 无圆点，计数加 `min-w-5 px-1` 成圆。
 
-状态列完整单行。有原因的失败、拒绝、受限传 `reason`，悬停、聚焦或点按查看；进行中不提示，不设原因列。完整原因放详情正文 `hlmAlert`，页头徽章不带。
+状态列完整单行，窄列例外：加 `truncate`，截断时可聚焦看全文；变体对照用 `STATUS_TONE_VARIANTS`。有原因的失败、拒绝、受限传 `reason`，悬停、聚焦或点按查看；进行中不提示，不设原因列。完整原因放详情正文 `hlmAlert`，页头徽章不带。
 
 ### 2.4 组件设计
 
@@ -66,7 +66,7 @@
 | 30px | 仪表盘与指标卡的大数字 | `text-3xl` + `tabular-nums` |
 
 - 营销页（着陆页、认证页品牌面板）可用 `text-4xl` 到 `text-6xl` 的展示字号、光晕、同心细环与渐变字，仍不用任意值。应用内仅工作台欢迎区例外：问候与搜索背后可有顶部居中主色淡光晕（约12%），数据区用普通表面。
-- 字重只用 400 / 500 / 600，不用 `font-bold` / `font-extrabold`。
+- 字重只用 400 / 500 / 600。
 - 输入框的 `text-base md:text-sm` 不要改：iOS Safari 聚焦小于 16px 的输入框会放大页面。
 
 圆角按角色分三档：
@@ -77,7 +77,7 @@
 | `rounded-md` | 控件（按钮、输入框，组件已是）；嵌在卡片或对话框里的块、代码框、行项、图标块 |
 | `rounded-full` | 徽章、头像 |
 
-嵌套块默认用 `md`。内卡距 `xl` 外框仅 4px 时，内卡用 `lg`（外圆角减 4px，保持同心）。菜单项、清除按钮跟随组件。
+嵌套块默认用 `md`。内卡距 `xl` 外框仅 4px 时，内卡用 `lg`（保持同心）。菜单项、清除按钮跟随组件。
 
 - **当前项用中性色，不用品牌色**：侧栏菜单沿用 Spartan 的 `data-active` 样式（`sidebar-accent` 底），细描边由 `styles.css` 统一补；顶栏导航沿用 navigation-menu 的默认当前态；抽屉与设置面板里的 ghost 按钮挂 `aria-[current=page]:bg-muted`。品牌色留给主操作、焦点环与链接。
 - **页头一行同高32px**：照 shadcn 官方页头，页头及着陆页、认证页工具条的按钮用 `sm` / `icon-sm`，与默认头像、Logo、侧栏触发器同高，头像触发器按钮与头像同大；项间 `gap-3`。默认36px档留给表单与内容区。

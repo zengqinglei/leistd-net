@@ -1,6 +1,13 @@
 import { BreakpointObserver } from '@angular/cdk/layout';
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import {
+  booleanAttribute,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideInfo } from '@ng-icons/lucide';
@@ -11,6 +18,7 @@ import { map } from 'rxjs';
 
 import { PopoverAria } from '../../directives/popover-aria';
 import { StatusDot } from '../../directives/status-dot';
+import { TruncatedTooltip } from '../../directives/truncated-tooltip';
 
 import type { BadgeVariants } from '@spartan-ng/helm/badge';
 
@@ -19,7 +27,8 @@ const COARSE_POINTER = '(pointer: coarse)';
 /** 状态档位（界面规范 §2.3）：颜色只提示需要处理的情况，不用 success。 */
 export type StatusTone = 'neutral' | 'muted' | 'warning' | 'destructive';
 
-const TONE_VARIANTS: Record<StatusTone, BadgeVariants['variant']> = {
+/** 档位到徽章变体的对照；不用本组件的地方（如自绘状态）按它取色。 */
+export const STATUS_TONE_VARIANTS: Record<StatusTone, BadgeVariants['variant']> = {
   neutral: 'secondary',
   muted: 'outline',
   warning: 'warning',
@@ -31,6 +40,7 @@ let nextReasonId = 0;
 /**
  * 状态徽章，带状态圆点；`tone` 给档位，组件换算成徽章变体。非正常状态有记录原因时传 `reason`：整枚徽章变成可聚焦按钮，尾部带 i 图标，
  * 悬停或聚焦显示 Tooltip（原因并进按钮的可访问名称），触屏点按打开 Popover（经 `aria-describedby` 关联）；读屏都读得到同一段文字。
+ * 窄列加 `truncate`：徽章随容器收窄、文字单行省略，截断时可聚焦并经 Tooltip 显示全文（有原因时全文并进原因提示）。
  */
 @Component({
   selector: 'app-status-badge',
@@ -42,10 +52,16 @@ let nextReasonId = 0;
     PopoverAria,
     NgTemplateOutlet,
     NgIcon,
+    TruncatedTooltip,
   ],
   providers: [provideIcons({ lucideInfo })],
   templateUrl: './status-badge.html',
-  host: { class: 'inline-flex shrink-0 align-middle' },
+  host: {
+    class: 'inline-flex align-middle',
+    '[class.shrink-0]': '!truncate()',
+    '[class.min-w-0]': 'truncate()',
+    '[class.max-w-full]': 'truncate()',
+  },
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class StatusBadge {
@@ -53,12 +69,14 @@ export class StatusBadge {
   readonly tone = input<StatusTone>('neutral');
   /** 非正常状态的原因；为空时就是普通徽章。 */
   readonly reason = input<string | null>();
+  /** 窄列单行截断，截断时提示全文。 */
+  readonly truncate = input(false, { transform: booleanAttribute });
   protected readonly coarsePointer = toSignal(
     inject(BreakpointObserver)
       .observe(COARSE_POINTER)
       .pipe(map(({ breakpoints }) => breakpoints[COARSE_POINTER] === true)),
     { initialValue: false },
   );
-  protected readonly variant = computed(() => TONE_VARIANTS[this.tone()]);
+  protected readonly variant = computed(() => STATUS_TONE_VARIANTS[this.tone()]);
   protected readonly reasonId = `status-badge-reason-${nextReasonId++}`;
 }
