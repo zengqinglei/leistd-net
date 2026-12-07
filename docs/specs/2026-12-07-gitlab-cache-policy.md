@@ -19,7 +19,7 @@
 2. `backend:verify`、`frontend:verify` 在原规则前插入同条件、改动范围为键输入的规则并设 `pull-push`（rules 首条匹配即停，子集保证判定不变）。`static:verify` 只用 python 缓存，与 `backend:verify` 同键，后者负责回写。网页手动 `verify:full` 补填只对与读者同一缓存保护域（GitLab 默认按受保护/非受保护分支隔离）、同一可访问该缓存的 Runner 的作业生效；保持默认保护隔离，不加作业、定时或变量。
 3. `frontend:verify` 镜像注释：与 Dockerfile 同 Node 24；Playwright 官方镜像 Node 版本随 Playwright 走（1.65.1 为 Node 26）。
 4. 审计 `changes` 补自身脚本与 `.gitlab-ci.yml`。
-5. 生成项目 `docs/standards/testing.md §1.1`（GitLab 分支）补「远端缓存先实测存取耗时，NuGet/npm 净亏可删」；同段压缩措辞抵消读取成本（fullstack-crud 恰在上限）。
+5. 生成项目 `docs/standards/testing.md §1.1`（GitLab 分支）补「远端缓存先实测存取耗时，依赖缓存净亏可删（不写 npm，纯 API 形态的文档不应提前端工具）」；同段压缩措辞抵消读取成本（fullstack-crud 恰在上限）。
 6. `scripts/test-template-generation.py` 的 GitLab 判据同步（含 pwsh/playwright-apt 不引用 `$CACHE_POLICY`），加「缓存每次回写」「pwsh 缓存默认只拉取」变异用例；`self_test_gitlab_ci()` 原先只在生成分片入口调用，现接入 `--self-test`。
 
 ## 3. 结果
