@@ -80,15 +80,35 @@ def symbol_values(config: dict, arguments: dict[str, object]) -> dict[str, objec
         if symbol.get("datatype") == "bool":
             default = str(default).lower() == "true"
         values[name] = arguments.get(name, default)
-    # computed 可以引用其他 computed，按声明顺序求值直到稳定
+    # computed 可以引用其他 computed，按声明顺序求值直到稳定：一整轮没有变化即已稳定，
+    # 再迭代结果也相同；上限仍为符号数
     for _ in range(len(symbols)):
+        changed = False
         for name, symbol in symbols.items():
             if symbol.get("type") == "computed":
-                values[name] = evaluate(symbol["value"], values)
+                value = evaluate(symbol["value"], values)
+                if name not in values or values[name] != value:
+                    changed = True
+                values[name] = value
+        if not changed:
+            break
     return values
 
 
+_combinations_cache: list[tuple[dict, list[dict[str, object]]]] = []
+
+
 def all_combinations(config: dict) -> list[dict[str, object]]:
+    """全部原始参数组合（含 computed）。同一 config 对象只构建一次，调用方只读不改。"""
+    for cached_config, combinations in _combinations_cache:
+        if cached_config is config:
+            return combinations
+    combinations = _build_combinations(config)
+    _combinations_cache.append((config, combinations))
+    return combinations
+
+
+def _build_combinations(config: dict) -> list[dict[str, object]]:
     choices: list[tuple[str, list[object]]] = []
     for name, symbol in config["symbols"].items():
         if symbol.get("type") != "parameter":
@@ -311,15 +331,26 @@ def coverage_problems(
 
     problems: list[str] = []
     checked = 0
+    # 大量条件行共享同一上下文（来源条件、文件级排除、条件帧），判定结果只取决于上下文
+    producers_cache: dict[tuple, set[str]] = {}
+    reachable_cache: dict[tuple, bool] = {}
     for relative, path, source_condition, modifiers in iter_sources(config, sorted(files)):
         excludes = file_conditions(relative, modifiers)
         for lineno, frames in line_contexts(files[path]):
             if not frames and not excludes and not source_condition:
                 continue
             checked += 1
-            producers = {name for name, values in scenario_values.items() if generated(values, frames, source_condition, excludes)}
+            context = (frames, source_condition, tuple(excludes))
+            producers = producers_cache.get(context)
+            if producers is None:
+                producers = producers_cache[context] = {
+                    name for name, values in scenario_values.items()
+                    if generated(values, frames, source_condition, excludes)}
             if not producers:
-                if any(generated(values, frames, source_condition, excludes) for values in combinations):
+                if context not in reachable_cache:
+                    reachable_cache[context] = any(
+                        generated(values, frames, source_condition, excludes) for values in combinations)
+                if reachable_cache[context]:
                     problems.append(f"{path}:{lineno} 有参数组合会生成这一行，但没有任何登记场景生成它")
             elif not producers & tier_scenarios:
                 problems.append(

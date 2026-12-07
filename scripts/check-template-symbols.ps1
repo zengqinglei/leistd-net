@@ -84,6 +84,10 @@ $files = Get-ChildItem -LiteralPath $TemplateRoot -Recurse -File |
     Where-Object { $parts = $_.FullName -split '[\\/]'; -not ($parts | Where-Object { $skipDirectories -contains $_ }) }
 
 foreach ($file in $files) {
+    # 下面每条判据都要求行内出现 #if/#elif/#else/#endif（注释判据不区分大小写）；
+    # 整文件不含就不逐行，省掉绝大多数文件的解释器循环
+    $text = try { [IO.File]::ReadAllText($file.FullName, [Text.Encoding]::UTF8) } catch { continue }
+    if ($text -notmatch '#(if|elif|else|endif)') { continue }
     $lines = try { Get-Content -LiteralPath $file.FullName -Encoding UTF8 } catch { continue }
     $relative = $file.FullName.Substring($TemplateRoot.Length).TrimStart('/', '\')
     $stack = New-Object System.Collections.ArrayList
