@@ -7,6 +7,7 @@
     "Setting:IdentityCannotOperate": "The current identity cannot change personal settings.",
     "Setting:IntegerRequired": "'{Name}' must be a whole number.",
     "Setting:NotAvailable": "Setting '{Name}' is not available.",
+    "Setting:ReadOnly": "'{Name}' is fixed by the system and cannot be changed.",
     "Setting:ScopeNotAllowed": "'{Name}' cannot be changed at this level.",
     "Setting:Undefined": "Setting '{Name}' does not exist.",
     "Setting:ValueNotAllowed": "'{Value}' is not an allowed value. Allowed: {Allowed}.",

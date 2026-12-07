@@ -38,6 +38,8 @@ internal sealed class SettingDefinition : ISettingDefinition
 
     public bool IsSecretSuffixVisible { get; set; }
 
+    public bool IsReadOnly { get; set; }
+
     public SettingValueType ValueType { get; set; }
 
     public int? Minimum { get; set; }

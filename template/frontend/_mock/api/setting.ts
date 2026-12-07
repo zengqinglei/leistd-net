@@ -171,6 +171,16 @@ function assertScopeAllowed(definition: MockSettingDefinition, scope: 'tenant' |
   }
 }
 
+// 与后端一致：只读设置在任何层级都不能写入或清除，先于层级与值域校验
+function assertWritable(definition: MockSettingDefinition): void {
+  if (definition.isReadOnly) {
+    throw new MockException(400, {
+      code: 'Setting:ReadOnly',
+      message: `'${definition.displayName}' is fixed by the system and cannot be changed.`,
+    });
+  }
+}
+
 // 值域与后端保持一致：Mock 放行了真实后端会拒的值，只会把问题推迟到联调时才发现。
 function assertValidValue(definition: MockSettingDefinition, value: string | null): void {
   const name = definition.name;
@@ -383,13 +393,15 @@ export const SETTING_API = {
         group: definition.group,
         groupDisplayName: SETTING_GROUP_NAMES[definition.group] ?? definition.group,
         //#endif
-        // 机密设置与真实后端一致：一个值都不下发，只报告是否设过
-        userValue: definition.isSecret
-          ? null
-          : (USER_SETTING_VALUES.get(`${tenantKey}:${subjectId}:${definition.name}`) ?? null),
-        tenantValue: definition.isSecret
-          ? null
-          : (TENANT_SETTING_VALUES.get(`${tenantKey}:${definition.name}`) ?? null),
+        // 机密设置与真实后端一致：一个值都不下发，只报告是否设过；只读设置忽略留存的旧覆盖值
+        userValue:
+          definition.isSecret || definition.isReadOnly
+            ? null
+            : (USER_SETTING_VALUES.get(`${tenantKey}:${subjectId}:${definition.name}`) ?? null),
+        tenantValue:
+          definition.isSecret || definition.isReadOnly
+            ? null
+            : (TENANT_SETTING_VALUES.get(`${tenantKey}:${definition.name}`) ?? null),
         defaultValue: definition.isSecret ? null : definition.defaultValue,
         allowsTenantScope: definition.allowsTenantScope,
         allowsUserScope: definition.allowsUserScope,
@@ -405,6 +417,7 @@ export const SETTING_API = {
         hasSecretValue:
           !!definition.isSecret && TENANT_SETTING_VALUES.has(`${tenantKey}:${definition.name}`),
         ...secretSuffixOf(definition, tenantKey),
+        ...(definition.isReadOnly ? { isReadOnly: true } : {}),
         canManage: manageable,
       }));
   },
@@ -413,6 +426,7 @@ export const SETTING_API = {
     const subjectId = requireSubjectId();
     const { name, value } = readBody(req);
     const definition = requireDefinition(name);
+    assertWritable(definition);
     assertScopeAllowed(definition, 'user');
     assertValidValue(definition, value);
     return write(USER_SETTING_VALUES, `${getMockSessionTenantKey()}:${subjectId}:${name}`, value);
@@ -424,6 +438,7 @@ export const SETTING_API = {
     const { name, value } = readBody(req);
     const definition = requireDefinition(name);
     requireManage(definition);
+    assertWritable(definition);
     assertScopeAllowed(definition, 'tenant');
     const tenantKey = getMockSessionTenantKey();
     // 进程级设置只有宿主那一行：租户写不进去，否则会存成该租户自己的覆盖

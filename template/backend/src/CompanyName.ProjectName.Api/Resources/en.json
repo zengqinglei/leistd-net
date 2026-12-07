@@ -303,6 +303,9 @@
     "Setting:Telemetry.Export.Headers": "OTLP headers",
     "Setting:Notifications.ReadRetentionDays": "Read notification retention",
     "Setting:Notifications.RetentionEnabled": "Clean up expired notifications",
+//#if (LocalIdentity)
+    "Setting:Notifications.Security.InApp": "Security alerts in the app",
+//#endif
     "Setting:Notifications.Security.Email": "Security alerts by email",
     "Setting:Notifications.System.Email": "System notifications by email",
     "Setting:Notifications.System.InApp": "System notifications in the app",

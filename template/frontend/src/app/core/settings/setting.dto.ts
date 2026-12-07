@@ -44,6 +44,11 @@ export interface SettingOutputDto {
    */
   allowedValues?: readonly string[] | null;
   /**
+   * 只读设置：任何层级都不可写，生效值恒为 `defaultValue`，各层值为 `null`；设置页显示默认值，不给恢复默认与测试。
+   * 旧响应不带这个字段，按可写处理。
+   */
+  isReadOnly?: boolean;
+  /**
    * 当前用户能否管理（写入）这一项的租户级或进程级值，由服务端按分组权限算出。
    * 不能管理、又不允许用户覆盖的设置服务端不下发。
    */

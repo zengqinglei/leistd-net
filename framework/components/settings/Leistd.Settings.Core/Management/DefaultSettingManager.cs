@@ -22,7 +22,8 @@ namespace Leistd.Settings.Management;
 
 /// <summary>写入前对照定义校验设置名、层级与取值，按租户串行地在独立事务里完成校验与写入，提交后分发 <see cref="SettingChangedEvent"/>。</summary>
 /// <remarks>
-/// <para>取值校验依次是：空串拒绝、<see cref="ISettingDefinition.ValueType"/> 与区间、
+/// <para>只读设置（<see cref="ISettingDefinition.IsReadOnly"/>）在查到定义后即拒绝，不做后续校验，也不取锁。
+/// 取值校验依次是：空串拒绝、<see cref="ISettingDefinition.ValueType"/> 与区间、
 /// <see cref="ISettingDefinition.AllowedValues"/>、宿主注册的 <see cref="ISettingValueValidator"/>。
 /// 清除（值为 <see langword="null"/>）不做值元数据校验，但以清除后会生效的值（下一层或代码默认值）经过业务校验器，
 /// 跨设置的约束因此不会被一次清除绕过；清除后没有任何值时不调用校验器。</para>
@@ -78,6 +79,14 @@ public sealed class DefaultSettingManager(
         CancellationToken cancellationToken = default)
     {
         var definition = definitionManager.GetOrNull(name) ?? throw new UndefinedSettingException(name);
+
+        // 只读设置在任何层级都不可写：先于层级与取值校验，调用方拿到的始终是同一个错误码
+        if (definition.IsReadOnly)
+        {
+            var displayName = DisplayName(definition);
+            throw new BusinessException(SettingErrorCodes.ReadOnly, $"Setting '{displayName}' is read-only.")
+                .WithData("Name", displayName);
+        }
 
         // 只有这三个能落到某一行：None 不是层级，All 是定义侧的“两层都允许”。
         if (scope is not (SettingScopes.Tenant or SettingScopes.User or SettingScopes.Host)

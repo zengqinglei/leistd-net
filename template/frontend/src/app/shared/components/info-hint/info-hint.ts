@@ -31,7 +31,7 @@ import { PopoverAria } from '../../directives/popover-aria';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class InfoHint {
-  /** 说明文字。 */
+  /** 说明文字；换行处分行显示。 */
   readonly text = input.required<string>();
   /** 按钮与弹出框的可访问名（如“说明：锁定时长”）；不给时用说明文字本身。 */
   readonly label = input<string>();

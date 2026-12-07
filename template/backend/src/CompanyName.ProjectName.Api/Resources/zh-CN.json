@@ -303,6 +303,9 @@
     "Setting:Telemetry.Export.Headers": "OTLP 认证头",
     "Setting:Notifications.ReadRetentionDays": "已读通知保留天数",
     "Setting:Notifications.RetentionEnabled": "清理到期通知",
+//#if (LocalIdentity)
+    "Setting:Notifications.Security.InApp": "在站内接收安全提醒",
+//#endif
     "Setting:Notifications.Security.Email": "安全提醒同时发邮件",
     "Setting:Notifications.System.Email": "系统通知同时发邮件",
     "Setting:Notifications.System.InApp": "在站内接收系统通知",

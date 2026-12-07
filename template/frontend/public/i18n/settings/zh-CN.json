@@ -1,6 +1,9 @@
 {
   "hintLabel": "说明：{{name}}",
-  "restore": "恢复默认（{{value}}）",
+  "restore": "恢复默认",
+  "restoreTo": "恢复默认：{{value}}",
+  "defaultValue": "默认：{{value}}",
+  "readOnly": "此设置无法修改",
   "booleanValue": {
     "on": "开启",
     "off": "关闭"
@@ -124,6 +127,9 @@
     //#if (LocalIdentity)
     "lockoutMaxFailedAttempts": "填 0 不锁定。",
     "rememberDeviceDays": "填 0 不记住，每次登录都要两步验证。",
+    //#endif
+    //#if (IncludeNotifications && LocalIdentity)
+    "mandatoryDelivery": "系统必达，不能关闭",
     //#endif
     //#if (RemoteTokenAuth)
     "serviceClientSecret": "只写，只显示尾 4 位；未设置时使用部署配置里的密钥。",

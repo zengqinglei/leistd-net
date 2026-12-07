@@ -56,6 +56,20 @@ public interface ISettingDefinition
         set => throw new NotSupportedException($"Setting '{Name}' does not support exposing a secret suffix.");
     }
 
+    /// <summary>是否为只读设置，默认 <see langword="false"/>：任何层级都不能写入或清除，生效值恒为 <see cref="DefaultValue"/>。</summary>
+    /// <remarks>
+    /// <para>用于由代码固定、只展示给用户的设置（如系统必达的通知）。写入与清除抛出错误码 <c>Setting:ReadOnly</c> 的业务异常，
+    /// 先于层级与取值校验；读取器与共享端点忽略库中留存的旧覆盖值。</para>
+    /// <para>只读设置不能是机密设置，默认值不能为空，否则首次访问定义时抛出 <see cref="InvalidOperationException"/>。</para>
+    /// <para>接口默认实现恒为 <see langword="false"/>，赋值抛出 <see cref="NotSupportedException"/>；
+    /// <see cref="ISettingDefinitionContext.Add"/> 返回的定义支持赋值。</para>
+    /// </remarks>
+    bool IsReadOnly
+    {
+        get => false;
+        set => throw new NotSupportedException($"Setting '{Name}' does not support being read-only.");
+    }
+
     /// <summary>值的类型，写入时据此校验。</summary>
     /// <remarks>默认 <see cref="SettingValueType.Text"/>；界面也据此渲染控件。</remarks>
     SettingValueType ValueType { get; set; }

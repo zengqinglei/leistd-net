@@ -29,6 +29,12 @@ export const SETTINGS = {
     unreadDays: 'Notifications.UnreadRetentionDays',
   },
   //#endif
+  //#if (IncludeNotifications && LocalIdentity)
+  /** 通知偏好里由框架定义并锁定开启的必达组合（安全提醒的站内通知）。 */
+  notifications: {
+    securityInApp: 'Notifications.Security.InApp',
+  },
+  //#endif
   //#if (LocalIdentity)
   registration: {
     enabled: 'Registration.Enabled',

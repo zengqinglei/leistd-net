@@ -110,6 +110,24 @@ public class SettingDefinitionTests
         Assert.DoesNotContain("Captcha.SecretKey", error.Message, StringComparison.Ordinal);
     }
 
+    // 只读设置的生效值恒为代码默认值：没有默认值就无值可显示，机密默认值又不加密
+    [Fact]
+    public void Only_plain_settings_with_a_default_can_be_read_only()
+    {
+        var manager = Build(new DelegateProvider(c =>
+        {
+            c.Add("Security.InApp", "true", SettingScopes.User).AsReadOnly();
+            c.Add("Security.Empty", scopes: SettingScopes.User).AsReadOnly();
+            c.Add("Security.Secret", "s", SettingScopes.Tenant).AsReadOnly().IsEncrypted = true;
+        }));
+
+        var error = Assert.Throws<InvalidOperationException>(() => manager.GetAll());
+
+        Assert.Contains("'Security.Empty' has no default value", error.Message, StringComparison.Ordinal);
+        Assert.Contains("'Security.Secret' is encrypted", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Security.InApp", error.Message, StringComparison.Ordinal);
+    }
+
     // 重名会让后注册的那份定义静默失效，读取时表现为"默认值不对"，所以就地失败。
     // 定义是惰性汇总的，容器不会主动实例化管理器，因此这个失败发生在第一次访问定义时，
     // 而不是宿主启动时——测试也只能这样触发它。

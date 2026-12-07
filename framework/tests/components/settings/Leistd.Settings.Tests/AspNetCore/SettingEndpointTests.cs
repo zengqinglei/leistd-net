@@ -293,6 +293,22 @@ public sealed class SettingEndpointTests : IAsyncLifetime
         Assert.Empty(_store.Writes);
     }
 
+    // 已授权的请求也写不进只读设置：两条路由的写入与清除都报同一个码，存储不变
+    [Theory]
+    [InlineData("/current-user", "false")]
+    [InlineData("/current-user", null)]
+    [InlineData("/current-tenant", "false")]
+    [InlineData("/current-tenant", null)]
+    public async Task A_read_only_setting_is_a_coded_bad_request_on_both_routes(string path, string? value)
+    {
+        var response = await SendAsync(
+            HttpMethod.Put, path, UserId.ToString(), new SetSettingInputDto("Notifications.Security.InApp", value), TenantWritePolicy);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(SettingErrorCodes.ReadOnly, response.Headers.GetValues("X-Error-Code").Single());
+        Assert.Empty(_store.Writes);
+    }
+
     private Task<HttpResponseMessage> SendAsync(
         HttpMethod method,
         string path,
@@ -345,6 +361,7 @@ public sealed class SettingEndpointTests : IAsyncLifetime
             context.Add("Resource.Flag", group: "Resource").IsVisibleToClients = true;
             context.Add("Feature.Flag", group: "Feature").IsVisibleToClients = true;
             context.Add("Security.Hidden", group: "Security");
+            context.Add("Notifications.Security.InApp", "true", SettingScopes.User).AsBoolean().AsReadOnly().IsVisibleToClients = true;
         }
     }
 

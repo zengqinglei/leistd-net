@@ -464,8 +464,8 @@ export class SettingSection {
     });
   });
 
-  /** 该行是否单独挂"全实例生效"徽章：进程级设置，且所在分组没有在顶部统一说明。 */
-  protected showsRowHostScope(setting: SettingOutputDto): boolean {
+  /** 该行的说明是否带生效范围：进程级设置，且所在分组没有在顶部统一说明。 */
+  private showsRowHostScope(setting: SettingOutputDto): boolean {
     return setting.allowsHostScope && !this.hostScopeOnceGroups().has(setting.group);
   }
 
@@ -598,7 +598,7 @@ export class SettingSection {
   protected switchDescribedByOf(setting: SettingOutputDto, scope: SettingScope): string {
     return [
       this.descriptionIdOf(setting),
-      this.hintKeyOf(setting, scope) ? this.hintIdOf(setting) : '',
+      this.hintTextOf(setting, scope) ? this.hintIdOf(setting) : '',
       this.fieldErrorOf(setting, scope) ? `${setting.name}-error` : '',
     ]
       .filter(Boolean)
@@ -609,7 +609,7 @@ export class SettingSection {
   protected leadDescribedByOf(setting: SettingOutputDto, scope: SettingScope): string | null {
     const ids = [
       this.stateOf(setting, scope) ? this.descriptionIdOf(setting) : '',
-      this.hintKeyOf(setting, scope) ? this.hintIdOf(setting) : '',
+      this.hintTextOf(setting, scope) ? this.hintIdOf(setting) : '',
     ].filter(Boolean);
     return ids.length > 0 ? ids.join(' ') : null;
   }
@@ -643,7 +643,7 @@ export class SettingSection {
     return SETTING_UNITS[setting.name] ?? '';
   }
 
-  /** 名称后信息图标里的说明，同一段文字以隐藏描述关联到控件。 */
+  /** 名称后信息图标里的文字（见 {@link hintTextOf}），同一段文字以隐藏描述关联到控件。 */
   protected hintIdOf(setting: SettingOutputDto): string {
     return `${setting.name}-hint`;
   }
@@ -1061,44 +1061,66 @@ export class SettingSection {
     const shown = (nodes: readonly SettingRowNode[]): boolean =>
       nodes.some(
         (node) =>
-          (node.setting.name === test.setting && node.setting.canManage) ||
+          (node.setting.name === test.setting &&
+            node.setting.canManage &&
+            !node.setting.isReadOnly) ||
           shown(this.childrenOf(node, scope)),
       );
     return shown(this.sectionBodyOf(section, scope)) ? test : undefined;
   }
 
   /**
-   * “恢复默认”的文案；不提供时为空串。只要本层有覆盖且回落值非空就提供（与本层值相同也给：清掉覆盖后才随下层变化），带下级的一级设置与机密行不提供。
-   * 文案统一为“恢复默认（回落值）”，系统页与个人页同一写法。语言与时区回落为空时就是跟随系统；
-   * 个人页的账户偏好有覆盖时读不到组织值，回落值写“跟随组织”（外观没有组织层，写“跟随系统”）。
-   *
-   * @param labels 文案，由模板按当前语言传入。
+   * 回落值的展示文案：清掉本层覆盖后生效的值，为空串表示没有可写的回落值（机密行恒为空）。
+   * 语言与时区回落为空时就是跟随系统；个人页的账户偏好读不到组织值，写“跟随组织”（外观没有组织层，写“跟随系统”）。
    */
-  protected restoreLabelOf(
-    setting: SettingOutputDto,
-    scope: SettingScope,
-    labels: InheritedSourceLabels,
-  ): string {
-    const own = this.draftOf(setting, scope);
-    if (!own || setting.isSecret || this.leadNames().has(setting.name)) {
+  protected fallbackTextOf(setting: SettingOutputDto, scope: SettingScope): string {
+    if (setting.isSecret) {
       return '';
     }
     if (scope === 'account' && setting.name in this.preferenceFields) {
-      return this.text('settings.restore', {
-        value: isDeviceDefaulted(setting) ? labels.followOrganization : labels.followSystem,
-      });
+      return this.text(
+        isDeviceDefaulted(setting) ? 'settings.followOrganization' : 'settings.followSystem',
+      );
     }
 
     const fallback = this.inheritedOf(setting, scope);
-    const value = fallback
-      ? this.valueTextOf(setting, fallback)
-      : isDeviceDefaulted(setting)
-        ? labels.followSystem
-        : '';
-    if (!value) {
+    if (fallback) {
+      return this.valueTextOf(setting, fallback);
+    }
+    return isDeviceDefaulted(setting) ? this.text('settings.followSystem') : '';
+  }
+
+  /**
+   * “恢复默认”要回到的值；不提供按钮时为空串。只要本层有覆盖且回落值非空就提供（与本层值相同也给：清掉覆盖后才随下层变化），
+   * 带下级的一级设置与机密行不提供。按钮只写“恢复默认”，回落值进 Tooltip 与可访问名。
+   */
+  protected restoreValueOf(setting: SettingOutputDto, scope: SettingScope): string {
+    if (setting.isReadOnly || !this.draftOf(setting, scope) || this.leadNames().has(setting.name)) {
       return '';
     }
-    return this.text('settings.restore', { value });
+    return this.fallbackTextOf(setting, scope);
+  }
+
+  /**
+   * 名称后信息图标的文字，一行只这一个图标：说明（有时）→ 生效范围（混合分组里的进程级行）→ 末行“默认：回落值”
+   * （回落值非空时，常在）；都没有返回空串，不出图标。同一段文字以隐藏描述关联到控件。
+   * 只读行的说明没有登记词条时写“此设置无法修改”，值固定，不写默认行。
+   */
+  protected hintTextOf(setting: SettingOutputDto, scope: SettingScope): string {
+    const key = this.hintKeyOf(setting, scope) || (setting.isReadOnly ? 'settings.readOnly' : '');
+    const fallback = setting.isReadOnly ? '' : this.fallbackTextOf(setting, scope);
+    return [
+      key ? this.text(key) : '',
+      this.showsRowHostScope(setting) ? this.text('settings.hostScope.hint') : '',
+      fallback ? this.text('settings.defaultValue', { value: fallback }) : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  /** 只读行显示的值：生效值恒为默认值，按取值标签格式化。 */
+  protected readOnlyTextOf(setting: SettingOutputDto): string {
+    return setting.defaultValue ? this.valueTextOf(setting, setting.defaultValue) : '';
   }
 
   /** 一个取值的展示文案：开关写开或关，其余见 {@link labelOf}。 */
@@ -1492,7 +1514,10 @@ const ENGLISH: Record<string, string> = {
   'settings.timeZoneEmpty': 'No matching time zone',
   'settings.browserTimeZone': 'browser',
   'settings.hintLabel': 'About {{name}}',
-  'settings.restore': 'Reset to default ({{value}})',
+  'settings.restore': 'Reset to default',
+  'settings.restoreTo': 'Reset to default: {{value}}',
+  'settings.defaultValue': 'Default: {{value}}',
+  'settings.readOnly': "This setting can't be changed",
   'settings.booleanValue.on': 'On',
   'settings.booleanValue.off': 'Off',
   'settings.units.minutes': 'minutes',
@@ -1573,6 +1598,9 @@ const ENGLISH: Record<string, string> = {
   'settings.settingHints.lockoutMaxFailedAttempts': '0 never locks the account.',
   'settings.settingHints.rememberDeviceDays':
     '0 never remembers; two-factor is asked at every sign-in.',
+  //#endif
+  //#if (IncludeNotifications && LocalIdentity)
+  'settings.settingHints.mandatoryDelivery': "Required by the system; can't be turned off",
   //#endif
   'settings.settingHints.telemetryExportEnabled':
     'Sends logs, metrics and traces over OTLP to a collector or observability platform.',

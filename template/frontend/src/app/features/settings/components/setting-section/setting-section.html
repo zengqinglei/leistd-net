@@ -139,17 +139,10 @@
         <!-- 一级设置的说明与写入状态跟在节名后面，与设置行的状态接在名称后面同一位置；说明以隐藏描述关联到一级控件。
            投影到具名槽的内容要有单一根元素 -->
         @if (section.lead; as lead) {
-          @let hint = hintKeyOf(lead.setting, scope());
           <span appSectionStatus class="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            @if (hint) {
-              <app-info-hint
-                data-testid="setting-hint"
-                [text]="t(hint)"
-                [label]="t('settings.hintLabel', { name: title })"
-              />
-              <span class="sr-only" [id]="hintIdOf(lead.setting)">{{ t(hint) }}</span>
-            }
-            <ng-container *ngTemplateOutlet="leadState; context: { $implicit: lead.setting }" />
+            <ng-container
+              *ngTemplateOutlet="leadState; context: { $implicit: lead.setting, name: title }"
+            />
           </span>
         }
         @if (testOf(section, scope()); as test) {
@@ -200,9 +193,18 @@
     </section>
   </ng-template>
 
-  <!-- 一级控件的写入状态：放在节名后面（与设置行的状态接在名称后面同一位置），失败带原因并保留；
-     控件经 aria-describedby 读到它。外部登录的渠道节经输入复用同一份。 -->
-  <ng-template #leadState let-setting>
+  <!-- 一级控件的说明与写入状态：放在节名后面（与设置行的状态接在名称后面同一位置），失败带原因并保留；
+     说明以隐藏描述、状态以稳定 id 经 aria-describedby 关联到控件。外部登录的渠道节经输入复用同一份。 -->
+  <ng-template #leadState let-setting let-name="name">
+    @let hint = hintTextOf(setting, scope());
+    @if (hint) {
+      <app-info-hint
+        data-testid="setting-hint"
+        [text]="hint"
+        [label]="t('settings.hintLabel', { name: name })"
+      />
+      <span class="sr-only" [id]="hintIdOf(setting)">{{ hint }}</span>
+    }
     @if (stateOf(setting, scope()); as state) {
       <span
         class="inline-flex max-w-56 min-w-0 items-center gap-1 text-xs leading-4"
@@ -239,7 +241,25 @@
   <!-- 一级控件（节标题行右侧）：开关或模式下拉，可访问名取节名；关闭开关、切换模式先确认。
      外部登录的渠道节经输入复用同一份。 -->
   <ng-template #leadControl let-setting let-labelledBy="labelledBy" let-name="name">
-    @if (isBoolean(setting)) {
+    @if (setting.isReadOnly) {
+      <!-- 只读一级设置：与设置行同一套写法，不给写入入口 -->
+      @if (isBoolean(setting)) {
+        <hlm-switch
+          disabled
+          [inputId]="setting.name"
+          [checked]="isChecked(setting, scope())"
+          [aria-labelledby]="labelledBy"
+          [aria-describedby]="leadDescribedByOf(setting, scope())"
+          [attr.data-testid]="'setting-switch-' + setting.name"
+        />
+      } @else {
+        <span
+          class="text-muted-foreground text-sm"
+          [attr.data-testid]="'setting-readonly-' + setting.name"
+          >{{ readOnlyTextOf(setting) }}</span
+        >
+      }
+    } @else if (isBoolean(setting)) {
       <hlm-switch
         #leadSwitch
         [forceInvalid]="isInvalid(setting, scope())"
@@ -309,9 +329,9 @@
               : '@md/field-group:min-h-9 @md/field-group:pointer-coarse:min-h-11'
           "
         >
-          <!-- 名称单行，放不下时省略，悬停或聚焦（截断时名称可聚焦）显示全名；说明收进名称后的信息图标，
-             不另起一行。机密行没有输入框，名称经 id 给只读值组命名。 -->
-          @let hint = hintKeyOf(setting, scope());
+          <!-- 名称单行，放不下时省略，悬停或聚焦（截断时名称可聚焦）显示全名；说明、生效范围（混合分组里的进程级行）
+             与“默认：回落值”收进名称后同一个信息图标，不另起一行。机密行没有输入框，名称经 id 给只读值组命名。 -->
+          @let hint = hintTextOf(setting, scope());
           <span class="flex max-w-full min-w-0 items-center gap-1">
             <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events -- 只取消标签把点击转给控件，键盘在名称上本不触发控件 -->
             <label
@@ -330,16 +350,8 @@
               <app-info-hint
                 class="shrink-0"
                 data-testid="setting-hint"
-                [text]="t(hint)"
+                [text]="hint"
                 [label]="t('settings.hintLabel', { name: setting.displayName })"
-              />
-            }
-            @if (showsRowHostScope(setting)) {
-              <!-- 混有其他层级的分组里，进程级的那几项在标签旁说明生效范围与延迟 -->
-              <app-info-hint
-                class="shrink-0"
-                data-testid="setting-host-scope-hint"
-                [text]="t('settings.hostScope.hint')"
               />
             }
           </span>
@@ -395,25 +407,33 @@
           }
           @if (!isBoolean(setting)) {
             <!-- 窄列里输入框落到名称下方并占满整行：恢复默认改在名称行右端，不挤占输入框；宽列用控件左侧那一个。
-               回落值可能很长（地址、客户端标识）：限宽内折行写全，触屏点之前也看得到会回到哪个值 -->
-            @if (restoreLabelOf(setting, scope(), sourceLabels); as restoreLabel) {
+               按钮只写“恢复默认”，回落值进 Tooltip 与可访问名（也常在名称后的信息图标里） -->
+            @if (restoreValueOf(setting, scope()); as restoreValue) {
+              @let restoreLabel = t('settings.restoreTo', { value: restoreValue });
               <button
                 hlmBtn
                 type="button"
                 variant="link"
-                class="ms-auto h-auto max-w-1/2 min-w-0 p-0 text-end text-xs whitespace-normal wrap-anywhere pointer-coarse:h-auto pointer-coarse:min-h-11 @md/field-group:hidden"
+                class="ms-auto h-auto shrink-0 p-0 text-xs pointer-coarse:h-auto pointer-coarse:min-h-11 @md/field-group:hidden"
                 [attr.data-testid]="'setting-restore-inline-' + setting.name"
+                [attr.aria-label]="restoreLabel"
+                [hlmTooltip]="restoreTip"
                 (click)="restore(setting, scope())"
               >
-                {{ restoreLabel }}
+                {{ t('settings.restore') }}
               </button>
+              <ng-template #restoreTip>
+                <span class="block max-w-[min(18rem,calc(100vw-2rem))] wrap-anywhere">{{
+                  restoreLabel
+                }}</span>
+              </ng-template>
             }
           }
         </div>
         <!-- 说明与单位以隐藏描述留在 Field 里，经 Field 自动关联到控件（开关显式关联）：读屏不打开图标也能读到 -->
-        @if (hintKeyOf(setting, scope()); as hint) {
+        @if (hintTextOf(setting, scope()); as hint) {
           <hlm-field-description class="sr-only" [id]="hintIdOf(setting)">{{
-            t(hint)
+            hint
           }}</hlm-field-description>
         }
         @if (unitKeyOf(setting); as unit) {
@@ -433,22 +453,48 @@
         [class]="isBoolean(setting) ? 'self-center' : '@md/field-group:self-center'"
       >
         <div class="flex items-center justify-end gap-3">
-          <!-- 恢复默认：只在偏离回落值时出现，放在控件左侧、不预留位置，控件位置不变；文案写出回落值，
-             限宽内折行写全。输入类控件在窄列里落到名称下方，这一个隐藏，改用名称行右端那一个 -->
-          @if (restoreLabelOf(setting, scope(), sourceLabels); as restoreLabel) {
+          <!-- 恢复默认：本层有覆盖时出现，放在控件左侧、不预留位置，控件位置不变；按钮只写“恢复默认”，
+             回落值进 Tooltip 与可访问名。输入类控件在窄列里落到名称下方，这一个隐藏，改用名称行右端那一个 -->
+          @if (restoreValueOf(setting, scope()); as restoreValue) {
+            @let restoreLabel = t('settings.restoreTo', { value: restoreValue });
             <button
               hlmBtn
               type="button"
               variant="link"
-              class="h-auto max-w-40 min-w-0 shrink-0 p-0 text-end text-xs whitespace-normal wrap-anywhere pointer-coarse:h-auto pointer-coarse:min-h-11"
+              class="h-auto shrink-0 p-0 text-xs pointer-coarse:h-auto pointer-coarse:min-h-11"
               [class]="isBoolean(setting) ? '' : 'hidden @md/field-group:inline-flex'"
               [attr.data-testid]="'setting-restore-' + setting.name"
+              [attr.aria-label]="restoreLabel"
+              [hlmTooltip]="restoreTip"
               (click)="restore(setting, scope())"
             >
-              {{ restoreLabel }}
+              {{ t('settings.restore') }}
             </button>
+            <!-- 回落值可能是连续长值：Tooltip 限宽并允许任意处折行，按钮本身仍单行 -->
+            <ng-template #restoreTip>
+              <span class="block max-w-[min(18rem,calc(100vw-2rem))] wrap-anywhere">{{
+                restoreLabel
+              }}</span>
+            </ng-template>
           }
-          @if (customControlOf(setting); as control) {
+          @if (setting.isReadOnly) {
+            <!-- 只读：布尔为按默认值勾选的禁用开关，其他类型写格式化后的默认值；先于项目控件，不给写入入口 -->
+            @if (isBoolean(setting)) {
+              <hlm-switch
+                disabled
+                [inputId]="setting.name"
+                [checked]="isChecked(setting, scope())"
+                [aria-describedby]="switchDescribedByOf(setting, scope())"
+                [attr.data-testid]="'setting-switch-' + setting.name"
+              />
+            } @else {
+              <span
+                class="text-muted-foreground min-w-0 text-sm wrap-anywhere"
+                [attr.data-testid]="'setting-readonly-' + setting.name"
+                >{{ readOnlyTextOf(setting) }}</span
+              >
+            }
+          } @else if (customControlOf(setting); as control) {
             <!-- 项目自己的控件：只渲染控件本身，宽度与输入类控件一致 -->
             <div class="min-w-0 flex-1 @md/field-group:w-64 @md/field-group:flex-none">
               <ng-container

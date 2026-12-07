@@ -57,6 +57,9 @@ export const SETTING_DESCRIPTIONS: Readonly<Partial<Record<string, string>>> = {
   [SETTINGS.security.lockoutMaxFailedAttempts]: 'settings.settingHints.lockoutMaxFailedAttempts',
   [SETTINGS.security.rememberDeviceDays]: 'settings.settingHints.rememberDeviceDays',
   //#endif
+  //#if (IncludeNotifications && LocalIdentity)
+  [SETTINGS.notifications.securityInApp]: 'settings.settingHints.mandatoryDelivery',
+  //#endif
   [SETTINGS.telemetry.exportEnabled]: 'settings.settingHints.telemetryExportEnabled',
   [SETTINGS.telemetry.exportEndpoint]: 'settings.settingHints.telemetryExportEndpoint',
   [SETTINGS.telemetry.exportHeaders]: 'settings.settingHints.telemetryExportHeaders',

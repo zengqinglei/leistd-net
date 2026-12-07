@@ -84,7 +84,10 @@
                 }
                 @if (card.lead; as lead) {
                   <ng-container
-                    *ngTemplateOutlet="leadStateTemplate(); context: { $implicit: lead }"
+                    *ngTemplateOutlet="
+                      leadStateTemplate();
+                      context: { $implicit: lead, name: card.label }
+                    "
                   />
                 }
               </span>

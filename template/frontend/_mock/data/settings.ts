@@ -30,6 +30,8 @@ export interface MockSettingDefinition {
   secretSuffix?: boolean;
   /** 候选值（与后端定义的 `WithAllowedValues` 一致）：界面据此渲染下拉，写入不在其中的值被拒绝。 */
   allowedValues?: readonly string[];
+  /** 只读设置（与后端定义的 `AsReadOnly()` 一致）：生效值恒为默认值，写入与清除都被拒绝。 */
+  isReadOnly?: boolean;
 }
 
 /** 日志级别，与后端 `SettingConstant.Logging.Levels` 一致（.NET `LogLevel` 名称，不含 `None`）。 */
@@ -490,6 +492,19 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
     isBoolean: true,
   },
   //#endif
+  //#if (IncludeNotifications && LocalIdentity)
+  // 必达组合：后端由通知偏好组件定义为只读设置，显示为锁定开启
+  {
+    name: 'Notifications.Security.InApp',
+    displayName: 'Security alerts in the app',
+    group: 'Notifications',
+    defaultValue: 'true',
+    allowsTenantScope: false,
+    allowsUserScope: true,
+    isBoolean: true,
+    isReadOnly: true,
+  },
+  //#endif
   //#if (IncludeNotifications)
   {
     name: 'Notifications.System.InApp',
@@ -634,6 +649,9 @@ export const SETTING_TEXTS_ZH_CN: Readonly<Record<string, string>> = {
   //#endif
   //#if (LocalIdentity)
   'Setting:Notifications.Security.Email': '安全提醒同时发邮件',
+  //#endif
+  //#if (IncludeNotifications && LocalIdentity)
+  'Setting:Notifications.Security.InApp': '在站内接收安全提醒',
   //#endif
   //#if (IncludeNotifications)
   'Setting:Notifications.System.InApp': '在站内接收系统通知',

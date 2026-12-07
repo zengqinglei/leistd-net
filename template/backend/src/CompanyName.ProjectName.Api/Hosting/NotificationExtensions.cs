@@ -3,6 +3,7 @@
 using CompanyName.ProjectName.Api.Notifications;
 using CompanyName.ProjectName.Application.Auth.SecurityAlerts;
 using CompanyName.ProjectName.Application.Notifications.Constants;
+using CompanyName.ProjectName.Application.Settings.Provider;
 #endif
 #if (Email)
 using CompanyName.ProjectName.Application.Notifications.Provider;
@@ -39,9 +40,12 @@ public static class NotificationExtensions
 
         // 通知偏好（收件人自己的用户级设置）决定哪类通知经哪个渠道收
 #if (LocalIdentity)
-        // 安全提醒的站内通知必达，不受偏好影响
+        // 安全提醒的站内通知必达，不受偏好影响；框架把它定义成通知分组里的只读设置，设置页显示为锁定开启
         services.AddNotificationPreferences(options =>
-            options.MandatoryDeliveries.Add(new NotificationDelivery(AppNotificationTypes.Security, AppNotificationChannels.InApp)));
+        {
+            options.SettingGroup = SettingConstant.Groups.Notifications;
+            options.MandatoryDeliveries.Add(new NotificationDelivery(AppNotificationTypes.Security, AppNotificationChannels.InApp));
+        });
 #else
         services.AddNotificationPreferences();
 #endif
