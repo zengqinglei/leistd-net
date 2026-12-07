@@ -4,7 +4,7 @@
 
 ## 1 需求与验收
 
-来源：下游 CRM 反馈 R74（恢复默认）、R75 第 2 条（必达组合）。R75 第 1 条（个人页语言候选）核对后模板无缺陷：模板页头与个人页同取 `LANG_OPTIONS`，不一致来自下游自加的组织启用语言过滤，不改。
+来源：下游项目反馈 R74（恢复默认）、R75 第 2 条（必达组合）。R75 第 1 条（个人页语言候选）核对后模板无缺陷：模板页头与个人页同取 `LANG_OPTIONS`，不一致来自下游自加的组织启用语言过滤，不改。
 
 ### 1.1 恢复默认（已实施，见工作区改动）
 
@@ -44,4 +44,4 @@
 2. 通知偏好：定义提供者、Options、注册与测试（每组合一条只读定义、重复注册不重定义、宿主同名报错）；随包文档 notifications.md、settings 组件文档。
 3. 模板后端与词条、Mock；前端渲染与 spec；settings.md。
 4. 验证：框架设置与通知测试项目（含旧覆盖值读取、两条 HTTP 路由与直接 Host 写入被拒、存储无变化、未配置分组时兼容旧用例）；模板 identity-all-features、standalone、resource-notifications（不出该行）、identity-notifications（无本地化时名称与说明可读）生成后跑 setting-section spec 与后端设置/通知测试；推前 `-Tier full -GenerateOnly` 逐形态检查。
-5. 送 Codex 审查，开 PR，CI 绿合并；框架 beta 上 nuget.org 全齐后通知 CRM。
+5. 送 Codex 审查，开 PR，CI 绿合并；框架 beta 上 nuget.org 全齐后通知下游。
