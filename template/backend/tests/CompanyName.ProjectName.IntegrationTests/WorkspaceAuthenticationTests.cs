@@ -137,7 +137,7 @@ public sealed class WorkspaceAuthenticationTests(ProjectWebApplicationFactory fa
         using var body = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
         var tenantId = body.RootElement.GetProperty("id").GetGuid();
         using var tenantClient = ProjectWebApplicationFactory.CreateProjectClient(factory);
-        tenantClient.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenantId.ToString());
+        tenantClient.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenantId.ToString());
         using var login = await tenantClient.PostAsJsonAsync("/api/v1/auth/session-login", new { UsernameOrEmail = "admin", Password = "Tenant@123456" });
         login.EnsureSuccessStatusCode();
         tenantClient.DefaultRequestHeaders.Add("Cookie", string.Join("; ", login.Headers.GetValues("Set-Cookie").Select(value => value.Split(';', 2)[0])));

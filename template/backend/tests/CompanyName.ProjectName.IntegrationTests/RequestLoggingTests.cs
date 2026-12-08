@@ -139,7 +139,7 @@ public sealed class RequestLoggingTests(ProjectWebApplicationFactory factory) : 
         var tenantId = body.RootElement.GetProperty("id").GetGuid();
 
         var client = ProjectWebApplicationFactory.CreateProjectClient(host);
-        client.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenantId.ToString());
+        client.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenantId.ToString());
         return (client, tenantId);
     }
 #elif (IncludeMultiTenancy)

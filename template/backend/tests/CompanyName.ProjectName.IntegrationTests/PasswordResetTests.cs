@@ -333,7 +333,7 @@ public sealed partial class PasswordResetTests(ProjectWebApplicationFactory fact
         var tenant = await CreateTenantAsync(host, $"pr-{Guid.NewGuid():N}"[..20]);
         using var hostClient = ProjectWebApplicationFactory.CreateProjectClient(host);
         using var tenantClient = ProjectWebApplicationFactory.CreateProjectClient(host);
-        tenantClient.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenant.ToString());
+        tenantClient.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenant.ToString());
         var user = await CreateUserAsync(host, "pr_scope");
         var challenge = await RequestCodeAsync(host, hostClient, user.Email);
 

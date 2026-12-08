@@ -135,7 +135,7 @@ public sealed class TenantStaffTests(ProjectWebApplicationFactory factory) : ICl
         { HomeUserId = homeId, RoleIds = [roles.Single(role => role.Name == "Admin").Id] })).EnsureSuccessStatusCode();
         var member = Assert.Single((await host.Client.GetFromJsonAsync<List<TenantStaffOutputDto>>(url))!);
         using var tenant = ProjectWebApplicationFactory.CreateProjectClient(factory);
-        tenant.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenantId.ToString());
+        tenant.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenantId.ToString());
         using var login = await tenant.PostAsJsonAsync("/api/v1/auth/session-login", new
         { UsernameOrEmail = "admin", Password = "Tenant@123456" });
         login.EnsureSuccessStatusCode();
@@ -160,7 +160,7 @@ public sealed class TenantStaffTests(ProjectWebApplicationFactory factory) : ICl
         using var accepted = await Change(ordinaryId);
         Assert.True(accepted.IsSuccessStatusCode, await accepted.Content.ReadAsStringAsync());
         using var anonymous = ProjectWebApplicationFactory.CreateProjectClient(factory);
-        anonymous.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenantId.ToString());
+        anonymous.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenantId.ToString());
         using var linkedLogin = await anonymous.PostAsJsonAsync("/api/v1/auth/session-login", new { UsernameOrEmail = "platform.admin", Password = "Updated!Passw0rd" });
         using var missingLogin = await anonymous.PostAsJsonAsync("/api/v1/auth/session-login", new { UsernameOrEmail = "platform.missing", Password = "Updated!Passw0rd" });
         Assert.Equal(missingLogin.StatusCode, linkedLogin.StatusCode);

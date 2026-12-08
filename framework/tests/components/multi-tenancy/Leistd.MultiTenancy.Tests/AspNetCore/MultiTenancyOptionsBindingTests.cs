@@ -19,7 +19,7 @@ public class MultiTenancyOptionsBindingTests
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Leistd:MultiTenancy:HeaderName"] = "X-Org",
+                ["Leistd:MultiTenancy:DomainFormat"] = "{0}.example.com",
                 ["Leistd:MultiTenancy:ValidateResolvedTenant"] = "true"
             })
             .Build();
@@ -31,7 +31,7 @@ public class MultiTenancyOptionsBindingTests
 
         var options = provider.GetRequiredService<IOptions<MultiTenancyOptions>>().Value;
 
-        Assert.Equal("X-Org", options.HeaderName);
+        Assert.Equal("{0}.example.com", options.DomainFormat);
         Assert.False(options.ValidateResolvedTenant);
     }
 }

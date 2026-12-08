@@ -146,7 +146,7 @@ var lockKey = currentTenant.ScopeKey($"catalog:category:{id:N}");
 | 通道 | 键 | 可信性 |
 | --- | --- | --- |
 | 身份 claim | `ClaimTypeOptions.TenantId`（默认 `tenant_id`） | 已认证，定案 |
-| 匿名请求提示 | `MultiTenancyOptions.HeaderName`（默认 `X-Tenant`）、`QueryStringParameterName`（默认 `tenant`） | 不可信，只对匿名请求生效，启用校验时须指向存在且启用的租户 |
+| 匿名请求提示 | 请求头 `X-Tenant`（`MultiTenancyOptions.TenantHeader`）、查询参数 `tenant`（`TenantQueryParameter`），协议常量，不可配置 | 不可信，只对匿名请求生效，启用校验时须指向存在且启用的租户 |
 | Token Exchange | Token Exchange JWT 的租户 claim | 身份服务确认用户所属租户，资源端从同一主体解析 |
 
 `ICurrentTenant.Change` 在切换租户的同时打开日志作用域，键为 `TenantLogKeys.TenantId`（`leistd.tenantId`），切回宿主时值为 `null`：HTTP 解析、Hub 与后台任务的环境上下文、逐库作业等所有切换入口的日志都能按同一个键过滤。日志提供程序打开 `IncludeScopes` 后按键值采集（JSON 控制台、OpenTelemetry 为结构化属性）；内置 Simple 控制台格式打印为 `leistd.tenantId:租户 Id`，宿主为 `leistd.tenantId:`。
@@ -451,8 +451,6 @@ public sealed class IdentityControlDbContext : DbContext;
 
 | 属性 | 默认值 | 说明 |
 | --- | --- | --- |
-| `HeaderName` | `X-Tenant`（`DefaultHeaderName`） | 匿名请求的租户提示头名 |
-| `QueryStringParameterName` | `tenant` | 匿名请求的租户提示查询参数名 |
 | `ValidateResolvedTenant` | `true` | 是否查租户注册表校验存在且启用 |
 | `DomainFormat` | `null` | 子域名解析格式，如 `{0}.example.com` |
 

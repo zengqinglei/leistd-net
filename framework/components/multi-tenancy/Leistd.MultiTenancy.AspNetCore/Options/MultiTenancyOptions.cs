@@ -7,18 +7,16 @@ public class MultiTenancyOptions
     /// <summary>获取配置节名称 <c>Leistd:MultiTenancy</c>。</summary>
     public const string SectionName = "Leistd:MultiTenancy";
 
-    /// <summary>默认的租户线索请求头名称 <c>X-Tenant</c>。</summary>
-    public const string DefaultHeaderName = "X-Tenant";
-
-    /// <summary>承载租户线索的请求头名称，默认 <see cref="DefaultHeaderName"/>。</summary>
+    /// <summary>承载租户线索的请求头名称 <c>X-Tenant</c>。</summary>
     /// <remarks>
     /// 匿名请求的提示通道：值可以是租户 Id 或名称，是否采信由校验决定。
     /// 已认证请求的租户由验证后的主体声明确定，此提示不能改写它。
+    /// 前端与服务端共用的协议常量，不提供配置。
     /// </remarks>
-    public string HeaderName { get; set; } = DefaultHeaderName;
+    public const string TenantHeader = "X-Tenant";
 
-    /// <summary>承载租户线索的查询参数名称，默认 <c>tenant</c>。</summary>
-    public string QueryStringParameterName { get; set; } = "tenant";
+    /// <summary>承载租户线索的查询参数名称 <c>tenant</c>；协议常量，不提供配置。</summary>
+    public const string TenantQueryParameter = "tenant";
 
     /// <summary>是否校验解析出的租户存在且启用，默认 <see langword="true"/>。</summary>
     /// <remarks>

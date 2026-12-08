@@ -37,10 +37,8 @@ public static class OpenIddictServerExtensions
             options.Cookie.SecurePolicy = isDevelopmentEnvironment ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
         });
         builder.Services.TryAddSingleton<ConnectInteractionProtector>();
-        // 多因素的 acr 值与资源服务读同一配置节（Leistd:Security:StepUp:Acr），两边须配置成同一个值
-        builder.Services.AddOptions<StepUpOptions>().BindConfiguration(StepUpOptions.SectionName)
-            .Validate(options => !string.IsNullOrWhiteSpace(options.Acr), $"{StepUpOptions.SectionName}:Acr is required.")
-            .ValidateOnStart();
+        // 多因素的 acr 值：签发方与资源服务都用框架默认 acr（StepUpOptions.Acr），不经配置
+        builder.Services.AddOptions<StepUpOptions>();
 
         // 组合期读取并校验：下面 AddServer 的回调要到首次解析 OpenIddict 选项时才执行，那时才报错已经晚了。
         // 默认必须显式提供证书：开发证书生成在运行用户的证书存储里、每台机器各一份，多副本互不认，

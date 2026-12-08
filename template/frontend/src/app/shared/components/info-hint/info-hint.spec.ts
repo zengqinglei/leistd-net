@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { userEvent } from 'vitest/browser';
+import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
+import { page, userEvent } from 'vitest/browser';
 
 import { expectTouchTarget, setCoarsePointer, tapAt } from '../../utils/coarse-pointer.testing';
 import { focusWithKeyboard } from '../../utils/keyboard-focus.testing';
@@ -42,6 +43,44 @@ class TitleRow {}
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 class Paragraph {}
+
+// 弹层打开时页面上还有另一个带 Tooltip 的元素
+@Component({
+  selector: 'app-test-info-hint-neighbor',
+  imports: [InfoHint, HlmTooltipImports],
+  template: `<div class="flex gap-8 py-40">
+    <app-info-hint text="Applies everywhere" />
+    <button type="button" data-testid="neighbor" hlmTooltip="Neighbor tip">Neighbor</button>
+  </div>`,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class Neighbor {}
+
+// 贴视口左缘或右缘、上方没有留白的图标，说明是没有断点的长值（地址、客户端标识）
+const LONG_HINT = `client${'a1b2c3d4e5'.repeat(12)}`;
+
+@Component({
+  selector: 'app-test-info-hint-edge',
+  imports: [InfoHint],
+  template: `<div
+      class="flex"
+      [class.justify-end]="end"
+      [class.h-svh]="middle"
+      [class.items-center]="middle"
+    >
+      <app-info-hint [text]="text" />
+    </div>
+    @if (tall) {
+      <div class="h-[200vh]"></div>
+    }`,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class Edge {
+  end = false;
+  middle = false;
+  tall = false;
+  readonly text = LONG_HINT;
+}
 
 /**
  * 说明对鼠标与键盘走 Tooltip：悬停或聚焦时紧贴图标显示，Escape 收起；点按（含触屏，Tooltip 不响应触摸）打开同文的
@@ -169,6 +208,174 @@ describe('InfoHint', () => {
 
     await tapAt(button, 0, 0);
     await vi.waitFor(() => expect(popover()).not.toBeNull());
+    await userEvent.keyboard('{Escape}');
+    await vi.waitFor(() => expect(popover()).toBeNull());
+  });
+
+  // 鼠标点开的弹层焦点留在图标上（不自动聚焦），Escape 同样要收起并把焦点留在图标（WAI-ARIA 对话框模式）
+  it('closes the clicked popover on Escape and keeps focus on the icon', async () => {
+    await parkPointer();
+    const button = await render();
+
+    // 真实鼠标先悬停出 Tooltip 再点开
+    await userEvent.hover(button);
+    await vi.waitFor(() => expect(tooltip()).not.toBeNull());
+    await userEvent.click(button);
+    await vi.waitFor(() => expect(popover()).not.toBeNull());
+    await userEvent.keyboard('{Escape}');
+
+    await vi.waitFor(() => expect(popover()).toBeNull());
+    expect(document.activeElement).toBe(button);
+    await parkPointer();
+  });
+
+  // 打开方式与 Tooltip 并存的几种顺序，连续执行不等待：Escape 都收起弹层并把焦点留在图标
+  it.each(['hover then click', 'keyboard focus then Enter', 'keyboard focus then Space'])(
+    'closes the popover on Escape right after opening it (%s)',
+    async (sequence) => {
+      await parkPointer();
+      const button = await render();
+
+      if (sequence === 'hover then click') {
+        await userEvent.hover(button);
+        await userEvent.click(button);
+      } else {
+        await focusWithKeyboard(button);
+        await userEvent.keyboard(sequence.endsWith('Enter') ? '{Enter}' : ' ');
+      }
+      // 弹层确已打开（不等待，保持触发后直接按 Escape 的时序）
+      expect(button.getAttribute('aria-expanded')).toBe('true');
+      await userEvent.keyboard('{Escape}');
+
+      await vi.waitFor(() => expect(popover()).toBeNull());
+      expect(document.activeElement).toBe(button);
+      await parkPointer();
+    },
+  );
+
+  it('closes the popover on Escape while another tooltip is showing', async () => {
+    await parkPointer();
+    const fixture = TestBed.createComponent(Neighbor);
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    const button = root.querySelector<HTMLButtonElement>('[data-testid="info-hint"]')!;
+
+    await userEvent.click(button);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    await userEvent.hover(root.querySelector<HTMLElement>('[data-testid="neighbor"]')!);
+    await vi.waitFor(() => expect(tooltip()?.textContent).toContain('Neighbor tip'));
+    expect(popover()).not.toBeNull();
+    await userEvent.keyboard('{Escape}');
+
+    await vi.waitFor(() => expect(popover()).toBeNull());
+    expect(document.activeElement).toBe(button);
+    await parkPointer();
+  });
+
+  // 窄视口里图标贴左缘或右缘、上方无留白时，Tooltip 与弹层都在视口内，四边至少留 8px
+  it.each([
+    [320, false],
+    [320, true],
+    [360, false],
+    [360, true],
+  ])(
+    'keeps tooltip and popover inside a %ipx viewport (icon at the end: %s)',
+    async (width, end) => {
+      await parkPointer();
+      await page.viewport(width, 640);
+      onTestFinished(() => page.viewport(1280, 800));
+      const fixture = TestBed.createComponent(Edge);
+      fixture.componentInstance.end = end;
+      await fixture.whenStable();
+      const button = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+        '[data-testid="info-hint"]',
+      )!;
+      // 图标真正贴边：上方没有留白，左或右紧贴视口
+      const icon = button.getBoundingClientRect();
+      expect(icon.top).toBeLessThan(8);
+      expect(end ? width - icon.right : icon.left).toBeLessThan(1);
+      const expectInside = (element: Element) => {
+        const rect = element.closest('.cdk-overlay-pane')!.getBoundingClientRect();
+        expect(rect.left).toBeGreaterThanOrEqual(8);
+        expect(rect.top).toBeGreaterThanOrEqual(8);
+        expect(rect.right).toBeLessThanOrEqual(window.innerWidth - 8);
+        expect(rect.bottom).toBeLessThanOrEqual(window.innerHeight - 8);
+      };
+
+      await focusWithKeyboard(button);
+      await vi.waitFor(() => expect(tooltip()?.textContent).toContain(LONG_HINT));
+      expectInside(tooltip()!);
+      button.blur();
+      await vi.waitFor(() => expect(tooltip()).toBeNull());
+
+      await userEvent.click(button);
+      await vi.waitFor(() => expect(popover()?.textContent).toContain(LONG_HINT));
+      expectInside(popover()!);
+      await userEvent.keyboard('{Escape}');
+      await vi.waitFor(() => expect(popover()).toBeNull());
+      await parkPointer();
+    },
+  );
+
+  // 右缘、垂直居中的图标：长 Tooltip 上下放不下而侧向回落到左边时，按最终渲染位置（含侧向偏移）仍留 8px
+  it('keeps a long tooltip that falls back to the left side 8px inside the viewport', async () => {
+    await parkPointer();
+    await page.viewport(320, 640);
+    onTestFinished(() => page.viewport(1280, 800));
+    const fixture = TestBed.createComponent(Edge);
+    Object.assign(fixture.componentInstance, { end: true, middle: true });
+    await fixture.whenStable();
+    const button = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+      '[data-testid="info-hint"]',
+    )!;
+    const icon = button.getBoundingClientRect();
+    expect(320 - icon.right).toBeLessThan(1);
+    expect(Math.abs(icon.top + icon.height / 2 - 320)).toBeLessThan(2);
+
+    await focusWithKeyboard(button);
+    await vi.waitFor(() => expect(tooltip()?.textContent).toContain(LONG_HINT));
+    const pane = tooltip()!.closest('.cdk-overlay-pane')!;
+    expect(pane.querySelector('[data-side]')?.getAttribute('data-side')).toBe('left');
+    const rect = pane.getBoundingClientRect();
+    expect(rect.left).toBeGreaterThanOrEqual(8);
+    expect(rect.top).toBeGreaterThanOrEqual(8);
+    expect(rect.right).toBeLessThanOrEqual(window.innerWidth - 8);
+    expect(rect.bottom).toBeLessThanOrEqual(window.innerHeight - 8);
+    button.blur();
+    await vi.waitFor(() => expect(tooltip()).toBeNull());
+  });
+
+  // 打开后滚动页面：面板沿用首次的边距修正、随图标移动，图标滚出顶部时面板跟着出去，不被夹在视口里
+  it('moves the popover together with the icon when the page scrolls', async () => {
+    await parkPointer();
+    await page.viewport(320, 640);
+    onTestFinished(() => page.viewport(1280, 800));
+    const fixture = TestBed.createComponent(Edge);
+    Object.assign(fixture.componentInstance, { tall: true });
+    await fixture.whenStable();
+    onTestFinished(() => window.scrollTo(0, 0));
+    const button = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+      '[data-testid="info-hint"]',
+    )!;
+    const offset = () => {
+      const pane = popover()!.closest('.cdk-overlay-pane')!.getBoundingClientRect();
+      const icon = button.getBoundingClientRect();
+      return { x: pane.left - icon.left, y: pane.top - icon.top, top: pane.top };
+    };
+
+    await userEvent.click(button);
+    await vi.waitFor(() => expect(popover()?.textContent).toContain(LONG_HINT));
+    const before = offset();
+    // 贴左缘的图标让面板经过了修正
+    expect(popover()!.closest<HTMLElement>('.cdk-overlay-pane')!.style.translate).not.toBe('');
+
+    window.scrollBy(0, 300);
+    await vi.waitFor(() => {
+      const after = offset();
+      expect(after.x).toBeCloseTo(before.x, 0);
+      expect(after.y).toBeCloseTo(before.y, 0);
+      expect(after.top).toBeLessThan(0);
+    });
     await userEvent.keyboard('{Escape}');
     await vi.waitFor(() => expect(popover()).toBeNull());
   });

@@ -1746,8 +1746,10 @@ describe('SettingSection switch children', () => {
     expect(document.getElementById(children[1])!.getAttribute('aria-describedby')).toBe(
       `${children[1]}-description ${children[1]}-hint`,
     );
-    // 带下级的开关不给恢复默认
-    expect(host.querySelector('[data-testid="setting-restore-Registration.Enabled"]')).toBeNull();
+    // 带下级的开关有覆盖时同样给恢复默认（在节标题行，见“一级开关的恢复默认”用例）
+    expect(
+      host.querySelector('[data-testid="setting-restore-Registration.Enabled"]'),
+    ).not.toBeNull();
 
     // 关掉（确认后）：子项随即收起
     switchOf(host, 'Registration.Enabled').click();
@@ -2118,6 +2120,26 @@ describe('SettingSection external login', () => {
     )!;
     expect(other.querySelector('[data-setting-name="ExternalLogin.CallbackPath"]')).not.toBeNull();
     expect(other.closest('[data-testid="external-login-provider"]')).toBeNull();
+  });
+
+  // 渠道开关有覆盖时，恢复默认同样在标题行开关左侧
+  it('offers restore next to an overridden provider switch in the card heading', async () => {
+    const host = await render('system');
+    http.expectOne(statusUrl).flush({ providers: [] });
+
+    const heading = card(host, 'github').querySelector('[data-testid="setting-section-heading"]')!;
+    const restore = heading.querySelector<HTMLElement>(
+      '[data-testid="setting-restore-ExternalLogin.Github.Enabled"]',
+    )!;
+    const toggle = heading.querySelector<HTMLElement>('[role="switch"]')!;
+    expect(restore.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(restore.getAttribute('aria-label')).toMatch(
+      /^(Reset to default: Off|settings\.restoreTo)$/,
+    );
+    // 未覆盖的渠道开关不给
+    expect(
+      host.querySelector('[data-testid="setting-restore-ExternalLogin.Google.Enabled"]'),
+    ).toBeNull();
   });
 
   // 只读的渠道开关与普通节标题同一套说明：图标说明锁定原因，开关的隐藏描述 id 指向存在的元素
@@ -3463,6 +3485,50 @@ describe('SettingSection sections, secrets and tests', () => {
     expect(rowNames(section(host, 'telemetryExport')!)).toEqual([]);
   });
 
+  // 一级开关有覆盖时也给恢复默认：在标题行开关左侧，与设置行同样式；恢复后变成关闭，走关闭开关的确认
+  it('restores a section switch from the heading after the same confirmation as turning it off', async () => {
+    const { fixture, http, host } = await render([exportSwitch('true'), endpoint()]);
+    const heading = byTestId(section(host, 'telemetryExport')!, 'setting-section-heading')!;
+    const restore = restoreButton(host, 'Telemetry.Export.Enabled')!;
+    const toggle = heading.querySelector<HTMLElement>('button[role="switch"]')!;
+
+    expect(heading.contains(restore)).toBe(true);
+    expect(restore.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(restore.textContent?.trim()).toMatch(/^(Reset to default|settings\.restore)$/);
+    expect(restore.getAttribute('aria-label')).toMatch(
+      /^(Reset to default: Off|settings\.restoreTo)$/,
+    );
+
+    restore.click();
+    await vi.waitFor(() => expect(confirmOpen).toHaveBeenCalledOnce());
+    expect(confirmOpen.mock.calls[0]).toEqual([
+      expect.objectContaining({
+        header: expect.stringMatching(/Turn off Telemetry export\?|settings\.confirm\.offTitle/),
+      }),
+    ]);
+    await fixture.whenStable();
+    const put = http.expectOne(settingWrite);
+    expect(put.request.body).toEqual({ name: 'Telemetry.Export.Enabled', value: null });
+    put.flush(null);
+    await fixture.whenStable();
+    http.expectOne('/api/v1/settings').flush([exportSwitch(null), endpoint()]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(restoreButton(host, 'Telemetry.Export.Enabled')).toBeNull();
+  });
+
+  it('keeps the section switch overridden when restoring it is cancelled', async () => {
+    confirmOpen.mockImplementation(async () => false);
+    const { fixture, host } = await render([exportSwitch('true'), endpoint()]);
+
+    restoreButton(host, 'Telemetry.Export.Enabled')!.click();
+    await vi.waitFor(() => expect(confirmOpen).toHaveBeenCalledOnce());
+    await fixture.whenStable();
+
+    expect(rowNames(section(host, 'telemetryExport')!)).toEqual(['Telemetry.Export.Endpoint']);
+  });
+
   // 登记为关键项的普通行：任何改动都先确认，取消时不写
   it('confirms a registered critical setting before writing it', async () => {
     restoreDeclarations.push(
@@ -3837,43 +3903,52 @@ describe('SettingSection sections, secrets and tests', () => {
     await fixture.whenStable();
   });
 
-  // 连续长值（没有空格与标点可断）在窄视口里：恢复按钮与信息图标的 Tooltip 都限宽折行，整段落在视口内
-  it('keeps both tooltips of a long unbroken fallback inside a narrow viewport', async () => {
-    await page.viewport(320, 800);
-    onTestFinished(() => page.viewport(1280, 800));
-    const long = `client${'a1b2c3d4e5'.repeat(12)}`;
-    const { host } = await render([
-      operations({
-        name: 'Logging.ClientId',
-        displayName: 'Client',
-        tenantValue: 'x',
-        defaultValue: long,
-      }),
-    ]);
-    const row = host.querySelector<HTMLElement>('[data-setting-name="Logging.ClientId"]')!;
-    const expectTooltipInside = async (trigger: HTMLElement) => {
-      await focusWithKeyboard(trigger);
-      const tooltip = await vi.waitFor(() => {
-        const element = document.querySelector<HTMLElement>('[role="tooltip"]');
-        expect(element?.textContent ?? '').toContain(long);
-        return element!;
-      });
-      const rect = tooltip.getBoundingClientRect();
-      expect(rect.left).toBeGreaterThanOrEqual(0);
-      expect(rect.right).toBeLessThanOrEqual(window.innerWidth);
-      expect(tooltip.scrollWidth).toBeLessThanOrEqual(tooltip.clientWidth + 1);
-      trigger.blur();
-      await vi.waitFor(() => expect(document.querySelector('[role="tooltip"]')).toBeNull());
-    };
+  // 连续长值（没有空格与标点可断）在窄视口里：恢复按钮与信息图标的 Tooltip 都限宽折行，
+  // 设置区贴着视口左上角时整段仍在视口内，四边至少留 8px
+  it.each([320, 360])(
+    'keeps both tooltips of a long unbroken fallback inside a %ipx viewport',
+    async (width) => {
+      await page.viewport(width, 800);
+      onTestFinished(() => page.viewport(1280, 800));
+      const long = `client${'a1b2c3d4e5'.repeat(12)}`;
+      const { host } = await render([
+        operations({
+          name: 'Logging.ClientId',
+          displayName: 'Client',
+          tenantValue: 'x',
+          defaultValue: long,
+        }),
+      ]);
+      Object.assign(host.style, { position: 'fixed', top: '0', left: '0', width: '100vw' });
+      const row = host.querySelector<HTMLElement>('[data-setting-name="Logging.ClientId"]')!;
+      const expectTooltipInside = async (trigger: HTMLElement) => {
+        await focusWithKeyboard(trigger);
+        const tooltip = await vi.waitFor(() => {
+          const element = document.querySelector<HTMLElement>('[role="tooltip"]');
+          expect(element?.textContent ?? '').toContain(long);
+          return element!;
+        });
+        const rect = tooltip.closest('.cdk-overlay-pane')!.getBoundingClientRect();
+        expect(rect.left).toBeGreaterThanOrEqual(8);
+        expect(rect.top).toBeGreaterThanOrEqual(8);
+        expect(rect.right).toBeLessThanOrEqual(window.innerWidth - 8);
+        expect(rect.bottom).toBeLessThanOrEqual(window.innerHeight - 8);
+        expect(tooltip.scrollWidth).toBeLessThanOrEqual(tooltip.clientWidth + 1);
+        trigger.blur();
+        await vi.waitFor(() => expect(document.querySelector('[role="tooltip"]')).toBeNull());
+      };
 
-    const restore = [
-      byTestId(row, 'setting-restore-inline-Logging.ClientId'),
-      byTestId(row, 'setting-restore-Logging.ClientId'),
-    ].find((button) => button?.checkVisibility())!;
-    expect(restore.textContent?.trim()).toMatch(/^(Reset to default|settings\.restore)$/);
-    await expectTooltipInside(restore);
-    await expectTooltipInside(byTestId(row, 'info-hint')!);
-  });
+      const restore = [
+        byTestId(row, 'setting-restore-inline-Logging.ClientId'),
+        byTestId(row, 'setting-restore-Logging.ClientId'),
+      ].find((button) => button?.checkVisibility())!;
+      expect(restore.textContent?.trim()).toMatch(/^(Reset to default|settings\.restore)$/);
+      // 触发器贴近视口上缘：上方放不下，Tooltip 要换边或推入
+      expect(restore.getBoundingClientRect().top).toBeLessThan(40);
+      await expectTooltipInside(restore);
+      await expectTooltipInside(byTestId(row, 'info-hint')!);
+    },
+  );
 
   // 回落值可能很长（地址、客户端标识）：按钮只写“恢复默认”、单行，回落值在可访问名里；窄列在名称行右端也不越出本行
   it.each([false, true])(
@@ -3970,6 +4045,22 @@ describe('SettingSection sections, secrets and tests', () => {
     expect(byTestId(field('Logging.Empty'), 'setting-hint')).toBeNull();
     expect(byTestId(field('Logging.Secret'), 'setting-hint')).toBeNull();
     expect(document.getElementById('Logging.Secret-hint')).toBeNull();
+  });
+
+  // 设置行里点开的说明弹层按 Escape 收起，焦点留在图标上（WAI-ARIA）
+  it('closes the hint popover of a row on Escape and keeps focus on the icon', async () => {
+    const { host } = await render([
+      operations({ name: 'Logging.Plain', displayName: 'Plain', defaultValue: '5' }),
+    ]);
+    const icon = byTestId(host.querySelector('[data-setting-name="Logging.Plain"]')!, 'info-hint')!;
+    const popover = () => document.querySelector('[data-testid="info-hint-popover"]');
+
+    await userEvent.click(icon);
+    await vi.waitFor(() => expect(popover()).not.toBeNull());
+    await userEvent.keyboard('{Escape}');
+
+    await vi.waitFor(() => expect(popover()).toBeNull());
+    expect(document.activeElement).toBe(icon);
   });
 
   // 机密行没有输入框：行描述（写入状态、所在分区给的状态）显式关联到只读组，读屏进组时读到；
@@ -4080,8 +4171,8 @@ describe('SettingSection sections, secrets and tests', () => {
     expect(toggle().getAttribute('aria-checked')).toBe('true');
   });
 
-  // 带下级的一级设置不给恢复默认；个人页同样只写“恢复默认”，可访问名带组织值，开关写开或关
-  it('labels the account restore by the organization value and skips switches with children', async () => {
+  // 个人页同样只写“恢复默认”，可访问名带组织值，开关写开或关
+  it('labels the account restore by the organization value', async () => {
     const account = await render(
       [
         row({ name: 'Logging.Probe', userValue: 'mine', tenantValue: 'theirs' }),
@@ -4095,10 +4186,6 @@ describe('SettingSection sections, secrets and tests', () => {
     expect(restoreButton(account.host, 'Logging.Flag')?.getAttribute('aria-label')).toMatch(
       /^(Reset to default: Off|settings\.restoreTo)$/,
     );
-    TestBed.resetTestingModule();
-
-    const lead = await render([exportSwitch('true', 'false'), endpoint()]);
-    expect(restoreButton(lead.host, 'Telemetry.Export.Enabled')).toBeNull();
   });
 
   // A9：说明收进名称后的信息图标；同一段文字以隐藏描述关联到控件，读屏不打开也能读到

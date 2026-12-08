@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
@@ -133,10 +134,34 @@ public sealed class StepUpTests
         => Assert.Equal(TimeSpan.FromSeconds(1), new StepUpPolicy(true, TimeSpan.FromMilliseconds(500)).MaxAge);
 
     [Fact]
-    public async Task An_empty_acr_fails_at_startup_with_the_configuration_key()
+    public async Task An_empty_acr_fails_at_startup_with_the_option_name()
     {
         var error = await Assert.ThrowsAsync<OptionsValidationException>(() => StartAsync(configure: options => options.Acr = " "));
-        Assert.Contains("Leistd:Security:StepUp:Acr is required.", error.Failures);
+        Assert.Contains("StepUpOptions.Acr is required.", error.Failures);
+    }
+
+    [Fact]
+    public async Task A_non_positive_max_age_fails_at_startup()
+    {
+        var error = await Assert.ThrowsAsync<OptionsValidationException>(() => StartAsync(configure: options => options.MaxAge = TimeSpan.Zero));
+        Assert.Contains("StepUpOptions.MaxAge must be positive.", error.Failures);
+    }
+
+    [Fact]
+    public void A_configuration_section_is_ignored_and_only_the_delegate_applies()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Leistd:Security:StepUp:Acr"] = "from-config" })
+            .Build();
+        StepUpOptions Resolve(Action<StepUpOptions>? configure)
+        {
+            using var provider = new ServiceCollection().AddSingleton<IConfiguration>(configuration)
+                .AddStepUp(configure).BuildServiceProvider();
+            return provider.GetRequiredService<IOptions<StepUpOptions>>().Value;
+        }
+
+        Assert.Equal("mfa", Resolve(null).Acr);
+        Assert.Equal("loa2", Resolve(options => options.Acr = "loa2").Acr);
     }
 
     private static async Task<WebApplication> StartAsync(

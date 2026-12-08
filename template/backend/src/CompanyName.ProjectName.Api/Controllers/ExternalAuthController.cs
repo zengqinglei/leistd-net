@@ -39,7 +39,6 @@ public sealed class ExternalAuthController(
     RememberedDeviceCookie rememberedDeviceCookie,
 #if (IncludeMultiTenancy)
     ITenantStore tenantStore,
-    IOptions<MultiTenancyOptions> multiTenancyOptions,
 #endif
     IClock clock) : BaseController
 {
@@ -125,7 +124,7 @@ public sealed class ExternalAuthController(
 #if (IncludeMultiTenancy)
         if (tenantId is { } tenant &&
             await tenantStore.FindAsync(tenant, cancellationToken) is not { IsActive: true }) throw InvalidIntent();
-        if (Request.Headers.ContainsKey(multiTenancyOptions.Value.HeaderName) && tenantId != currentTenant.Id) throw InvalidIntent();
+        if (Request.Headers.ContainsKey(MultiTenancyOptions.TenantHeader) && tenantId != currentTenant.Id) throw InvalidIntent();
 #else
         if (Read("external.tenant") is not null) throw InvalidIntent();
 #endif

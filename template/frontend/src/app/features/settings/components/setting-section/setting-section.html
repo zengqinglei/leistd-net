@@ -239,8 +239,29 @@
   </ng-template>
 
   <!-- 一级控件（节标题行右侧）：开关或模式下拉，可访问名取节名；关闭开关、切换模式先确认。
+     有覆盖时控件左侧给“恢复默认”（与设置行同样式），恢复后关闭或改变模式同样先确认。
      外部登录的渠道节经输入复用同一份。 -->
   <ng-template #leadControl let-setting let-labelledBy="labelledBy" let-name="name">
+    @if (restoreValueOf(setting, scope()); as restoreValue) {
+      @let restoreLabel = t('settings.restoreTo', { value: restoreValue });
+      <button
+        hlmBtn
+        type="button"
+        variant="link"
+        class="h-auto shrink-0 p-0 text-xs pointer-coarse:h-auto pointer-coarse:min-h-11"
+        [attr.data-testid]="'setting-restore-' + setting.name"
+        [attr.aria-label]="restoreLabel"
+        [hlmTooltip]="restoreTip"
+        (click)="restore(setting, scope(), name)"
+      >
+        {{ t('settings.restore') }}
+      </button>
+      <ng-template #restoreTip>
+        <span class="block max-w-[min(18rem,calc(100vw-3.5rem))] wrap-anywhere">{{
+          restoreLabel
+        }}</span>
+      </ng-template>
+    }
     @if (setting.isReadOnly) {
       <!-- 只读一级设置：与设置行同一套写法，不给写入入口 -->
       @if (isBoolean(setting)) {
@@ -423,7 +444,7 @@
                 {{ t('settings.restore') }}
               </button>
               <ng-template #restoreTip>
-                <span class="block max-w-[min(18rem,calc(100vw-2rem))] wrap-anywhere">{{
+                <span class="block max-w-[min(18rem,calc(100vw-3.5rem))] wrap-anywhere">{{
                   restoreLabel
                 }}</span>
               </ng-template>
@@ -472,7 +493,7 @@
             </button>
             <!-- 回落值可能是连续长值：Tooltip 限宽并允许任意处折行，按钮本身仍单行 -->
             <ng-template #restoreTip>
-              <span class="block max-w-[min(18rem,calc(100vw-2rem))] wrap-anywhere">{{
+              <span class="block max-w-[min(18rem,calc(100vw-3.5rem))] wrap-anywhere">{{
                 restoreLabel
               }}</span>
             </ng-template>

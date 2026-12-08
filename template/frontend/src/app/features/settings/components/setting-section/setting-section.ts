@@ -388,7 +388,7 @@ export class SettingSection {
   );
 
   /**
-   * 带下级的一级设置（树上有子项的行，外部登录各渠道的开关同样算）：不给“恢复默认”，关闭或切换前先确认。
+   * 带下级的一级设置（树上有子项的行，外部登录各渠道的开关同样算）：关闭或切换前先确认，恢复默认同样先确认。
    */
   private readonly leadNames = computed(() => {
     const names = new Set<string>();
@@ -1092,10 +1092,10 @@ export class SettingSection {
 
   /**
    * “恢复默认”要回到的值；不提供按钮时为空串。只要本层有覆盖且回落值非空就提供（与本层值相同也给：清掉覆盖后才随下层变化），
-   * 带下级的一级设置与机密行不提供。按钮只写“恢复默认”，回落值进 Tooltip 与可访问名。
+   * 机密行不提供。按钮只写“恢复默认”，回落值进 Tooltip 与可访问名。
    */
   protected restoreValueOf(setting: SettingOutputDto, scope: SettingScope): string {
-    if (setting.isReadOnly || !this.draftOf(setting, scope) || this.leadNames().has(setting.name)) {
+    if (setting.isReadOnly || !this.draftOf(setting, scope)) {
       return '';
     }
     return this.fallbackTextOf(setting, scope);
@@ -1135,9 +1135,17 @@ export class SettingSection {
     return this.inheritedOf(setting, scope) || this.systemDefaultOf(setting, scope);
   }
 
-  /** 清除本层级的值，读取回落到下一层；关键项同样先确认。 */
-  protected restore(setting: SettingOutputDto, scope: SettingScope): void {
-    void this.confirmAndWrite(setting, null, scope, setting.displayName);
+  /**
+   * 清除本层级的值，读取回落到下一层；关键项与一级设置（关闭、切换模式）同样先确认。
+   *
+   * @param name 确认弹窗里的名称；一级控件传节名。
+   */
+  protected restore(
+    setting: SettingOutputDto,
+    scope: SettingScope,
+    name = setting.displayName,
+  ): void {
+    void this.confirmAndWrite(setting, null, scope, name);
   }
 
   /**

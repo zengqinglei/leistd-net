@@ -68,7 +68,7 @@ public sealed class ImpersonationTests(ProjectWebApplicationFactory factory)
     {
         var client = ProjectWebApplicationFactory.CreateProjectClient(factory);
         _disposables.Add(client);
-        client.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenantId.ToString());
+        client.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenantId.ToString());
 
         var response = await client.PostAsJsonAsync(
             "/api/v1/auth/session-login",

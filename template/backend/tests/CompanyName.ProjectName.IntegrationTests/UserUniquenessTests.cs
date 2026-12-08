@@ -192,7 +192,7 @@ public sealed class UserUniquenessTests(ProjectWebApplicationFactory factory)
     private async Task<HttpClient> LoginTenantAdminAsync(Guid tenantId)
     {
         var client = ProjectWebApplicationFactory.CreateProjectClient(factory);
-        client.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenantId.ToString());
+        client.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenantId.ToString());
         using var response = await client.PostAsJsonAsync(
             "/api/v1/auth/session-login",
             new { UsernameOrEmail = "admin", Password = TenantAdminPassword });
