@@ -26,6 +26,7 @@
 | `dialog`（`hlm-dialog-content`）、`sidebar`（`hlm-sidebar-trigger`）、`utils`（新增 `hlm-a11y-labels.token.ts` 并从 `utils` 入口导出） | 弹窗内边距 `--dialog-padding` 同供滚动正文；关闭按钮与侧栏开关的读屏名改读 `injectHlmA11yLabels()`；`hlm-dialog-content` 的 `closeLabel`、`hlm-sidebar-trigger` 的 `srOnlyText` 未传时取令牌 | 上游缺省英文；共享令牌统一缺省译文，显式输入仍可覆盖。多语言项目用 `provideHlmA11yLabels` 接上随语言切换的词条，升级时保留 |
 | `command`（`hlm-command`、`hlm-command-input`） | 根捕获阶段忽略 isComposing/keyCode 229 的 Enter；内部 input 转发 ariaLabel，缺省使用 placeholder | Brain 根回车未判断组字；命令输入须有稳定可访问名 |
 | `combobox`（`hlm-combobox-trigger.ts`）、`select`（`hlm-select-trigger.ts`）、`date-picker`（`hlm-date-picker-trigger.ts`） | 宿主加 `class: 'contents'`；宿主上不写 display 类，会盖过它 | class 转交内部按钮，静态 `class` 却仍留在行内宿主上，底色、内边距画两遍；同上游 checkbox/switch。[spartan#1900](https://github.com/spartan-ng/spartan/issues/1900) 修复后撤除 |
+| `popover`、`tooltip`（`utils` 新增 `hlm-viewport-fit.ts` 并导出） | 定位策略经 `fitInsideViewport` 留 8px 视口边距、推入、关闭弹性尺寸，按最终渲染矩形补足不足 8px 的一侧；弹层只在打开后首次定位时计算，滚动沿用 | 上游弹层关闭推入且无边距，Tooltip 的弹性尺寸让边距失效，窄视口贴边或越界且无输入可调；[spartan#1959](https://github.com/spartan-ng/spartan/issues/1959) 提供选项后撤除 |
 
 登记有上游差异的组件及其全部改动；无差异不登记。升级、评审须逐项核对源码。
 
