@@ -44,7 +44,7 @@ public sealed class DefaultTenantTests(ProjectWebApplicationFactory factory) : I
         Assert.Equal("default-private", tenant.GetProperty("name").GetString());
         var tenantId = tenant.GetProperty("id").GetGuid();
         using var client = ProjectWebApplicationFactory.CreateProjectClient(configured);
-        client.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenantId.ToString());
+        client.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenantId.ToString());
         using var login = await client.PostAsJsonAsync("/api/v1/auth/session-login", new { UsernameOrEmail = "admin", Password = ProjectWebApplicationFactory.TestAdminPassword });
         login.EnsureSuccessStatusCode();
         client.DefaultRequestHeaders.Add("Cookie", string.Join("; ", login.Headers.GetValues("Set-Cookie").Select(value => value.Split(';', 2)[0])));

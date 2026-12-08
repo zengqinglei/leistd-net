@@ -1,10 +1,11 @@
-import { Directive } from '@angular/core';
+import { OverlayPositionBuilder } from '@angular/cdk/overlay';
+import { Directive, inject } from '@angular/core';
 import {
   BrnTooltip,
   BrnTooltipPosition,
   provideBrnTooltipDefaultOptions,
 } from '@spartan-ng/brain/tooltip';
-import { hlm } from '@spartan-ng/helm/utils';
+import { fitInsideViewport, hlm } from '@spartan-ng/helm/utils';
 import { cva } from 'class-variance-authority';
 
 export const DEFAULT_TOOLTIP_SVG_CLASS =
@@ -29,6 +30,18 @@ export const tooltipPositionVariants = cva('absolute', {
   selector: '[hlmTooltip]',
   exportAs: 'hlmTooltip',
   providers: [
+    // 项目补充（Spartan #1959 的绕过）：Brain 已设 8px 视口边距，但弹性尺寸与 CDK 的起始侧判断让它失效；
+    // 经共享的定位构建器统一改为四边留白并推入，见 fitInsideViewport
+    {
+      provide: OverlayPositionBuilder,
+      useFactory: () => {
+        const builder = inject(OverlayPositionBuilder, { skipSelf: true });
+        const fitted = Object.create(builder) as OverlayPositionBuilder;
+        fitted.flexibleConnectedTo = (origin) =>
+          fitInsideViewport(builder.flexibleConnectedTo(origin));
+        return fitted;
+      },
+    },
     provideBrnTooltipDefaultOptions({
       svgClasses: DEFAULT_TOOLTIP_SVG_CLASS,
       tooltipContentClasses: DEFAULT_TOOLTIP_CONTENT_CLASSES,

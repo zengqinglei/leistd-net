@@ -183,11 +183,11 @@ app.MapPost("/transfers", TransferAsync).RequireStepUp(requireFactor: true);
 3. `RequireFactor=false`、且 `ISecondFactorStatus` 说本人没有第二因子时放行（无因子豁免）。
 4. 否则要求保持未满足，请求在业务代码执行之前被拒，前端可以安全地重发。
 
-`StepUpOptions` 默认绑定 `Leistd:Security:StepUp`，支持配置委托和 `configSectionPath`；先绑定后应用委托，启动校验：
+`StepUpOptions` 不绑定配置节，只经 `AddStepUp(configure)` 委托设置，不要在 appsettings 写 `Leistd:Security:StepUp`；启动校验：
 
 | 属性 | 默认 | 契约 |
 | --- | --- | --- |
-| Acr | `mfa` | 认证中心为多因素认证签发的 `acr` 值，须与认证中心一致；不能为空 |
+| Acr | `mfa` | 认证中心为多因素认证签发的 `acr` 值，是两端的协议常量：签发方与资源服务都用默认值，只在对接取值不同的非 Leistd 认证中心时在代码里覆盖；不能为空 |
 | MaxAge | 15 分钟 | 多因素认证保持新鲜的时长；须为正 |
 | Enabled | true | 为 false 时 `RequireFactor=false` 的端点只要求已登录；`RequireFactor=true` 的端点不受影响 |
 
@@ -195,7 +195,7 @@ app.MapPost("/transfers", TransferAsync).RequireStepUp(requireFactor: true);
 
 | 端口 | 默认 | 何时替换 |
 | --- | --- | --- |
-| `IStepUpPolicyProvider` | 读 `StepUpOptions` | 窗口或开关要按租户取值，例如读认证中心的共享设置 |
+| `IStepUpPolicyProvider` | 读 `StepUpOptions` | 窗口或开关要按租户或运行时取值，例如读认证中心的共享设置 |
 | `ISecondFactorStatus` | 一律视为已有第二因子（不豁免） | 需要无因子豁免时，按认证中心的实时状态查询；查询失败应抛出，不当作豁免 |
 
 `StepUpPolicy` 构造时把窗口向上取到整秒；资源侧判定、OIDC 挑战的 `max_age` 与下面的 RFC 9470 挑战头都只用这一个值。

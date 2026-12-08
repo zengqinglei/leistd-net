@@ -408,7 +408,7 @@ public sealed class ExternalAuthenticationTests
         }
 
         using var externalClient = ProjectWebApplicationFactory.CreateProjectClient(host);
-        externalClient.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenant.Id.ToString());
+        externalClient.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenant.Id.ToString());
         var challenge = await ExternalOAuthBackchannel.StartAsync(externalClient);
         externalClient.DefaultRequestHeaders.Add("Cookie", challenge.Cookie);
         var callback = await externalClient.PostAsJsonAsync(

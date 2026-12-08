@@ -55,11 +55,11 @@
 
 ### 资源服务的二次验证
 
-高风险端点标注 `[RequireStepUp]`（Minimal API 用 `.RequireStepUp()`），要求近期完成过多因素认证；模板覆盖角色增删改与授权替换、成员启停、换角色与批量分配。判定在授权阶段、业务代码执行之前：访问令牌的 `acr` 等于 `Leistd:Security:StepUp:Acr`（默认 `mfa`，须与 Identity 一致）且 `auth_time` 在有效期内即放行。
+高风险端点标注 `[RequireStepUp]`（Minimal API 用 `.RequireStepUp()`），要求近期完成过多因素认证；模板覆盖角色增删改与授权替换、成员启停、换角色与批量分配。判定在授权阶段、业务代码执行之前：访问令牌的 `acr` 等于框架默认 acr（`StepUpOptions.Acr`，即 `mfa`，签发方与资源服务都用默认值）且 `auth_time` 在有效期内即放行。
 
 - 不满足时由 `ApiAuthorizationResultHandler` 按调用方式回应：带 Authorization 头回 RFC 9470 的 401（`WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values=..., max_age=...`），否则回 403 ProblemDetails，`code` 为 `Security:StepUpRequired`。同时缺权限、成员被拒或未登录时按原规则回应，不发二次验证挑战。
 - 无因子豁免：默认 `RequireFactor = false`，本人在 Identity 没有可用的第二因子时放行（经机器客户端查询 `GET /api/v1/internal/users/{tenant}/{userId}/second-factor`，工作区主体按 `home_sub` 的宿主账号查询）；查询失败不豁免，照常要求二次验证（服务连接改错后仍可经新标签页验证改回）。资金类操作用 `RequireFactor = true`，不豁免。
-- 开关与有效期复用 Identity 的「敏感操作二次验证」设置，本服务不另设：`SharedStepUpPolicyProvider` 经共享设置（`ISharedSettingReader`，读 Identity 的 `/api/v1/internal/shared-settings/{tenant}`，机器身份与地址沿用 `Leistd:ServiceClients:Identity`）按当前租户读取，工作区请求取工作区租户、宿主请求取 `host`。Identity 改了，新鲜期（`FreshFor`，默认 1 分钟）过后生效；Identity 暂不可达时用缓存的旧值（最长 `MaxStaleness`，默认 1 小时），没有可用旧值时按开启、5 分钟。`Leistd:Security:StepUp` 只取 `Acr`。开关关闭只放行 `RequireFactor = false` 的端点。
+- 开关与有效期复用 Identity 的「敏感操作二次验证」设置，本服务不另设：`SharedStepUpPolicyProvider` 经共享设置（`ISharedSettingReader`，读 Identity 的 `/api/v1/internal/shared-settings/{tenant}`，机器身份与地址沿用 `Leistd:ServiceClients:Identity`）按当前租户读取，工作区请求取工作区租户、宿主请求取 `host`。Identity 改了，新鲜期（`FreshFor`，默认 1 分钟）过后生效；Identity 暂不可达时用缓存的旧值（最长 `MaxStaleness`，默认 1 小时），没有可用旧值时按开启、5 分钟。acr 不做部署配置。开关关闭只放行 `RequireFactor = false` 的端点。
 - 写入或清除敏感设置（见[设置规范](./settings.md#2-定义与分组)）同样要求，由写入端点的过滤器按设置名判定、回应同上；日常设置不要求。与本地身份形态的差异：这里没有第二因子的本人直接放行、开关关闭时放行，本地形态始终要求且要求有效期内登录过。
 <!--#if (ResourceBrowserSession)-->
 - 浏览器：HTTP 错误拦截器把 `Security:StepUpRequired` 交给 `StepUpService`，弹出「确认是你本人」；点「验证」在同一次点击里以命名新标签页打开 `GET /api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete`，回调页经 `BroadcastChannel` 通知发起页后自行关闭（关不掉时提示本人关闭），原请求各自重发一次，页面与表单状态不丢。并发请求共用一次验证；重发仍被拒时错误交回调用方，取消时原错误照常抛出。新标签页被拦截时整页跳转，回到当前页，原操作由本人重做。
@@ -226,7 +226,7 @@
 
 请求要求重新认证（`prompt=login`，或 `max_age` 已超过）时，跳转登录页的回跳地址带一份受保护的证明：绑定这一个 `request_uri`，只有证明签发之后才开始的会话或待完成登录（即一次新的口令或外部登录）能兑现它，签发前就已存在的都不行，更早的待完成登录连同临时 Cookie 作废。判据是会话开始时间与挑战签发时间（完整精度），不是只到秒的 `auth_time` 或 Cookie 签发时间。证明只抵消 `prompt=login` 与 `max_age=0` 的"每次都要认证"；正数 `max_age` 在回跳时仍按当前认证年龄判断。登录、第二步验证与外部登录都回到同一地址；没有新认证就回跳会再次要求登录，证明挪给别的请求无效。
 
-**多因素（`acr_values`）**：会话经过多因素认证时（完成登录第二步、通行密钥登录、二次验证通过、在设置页启用身份验证器或登记通行密钥；记住设备跳过第二步的不算），会话主体带 `amr=mfa`。上面的无会话与重新认证分支不变，之后对有效会话：请求的 `acr_values`（按空格分隔）含 `Leistd:Security:StepUp:Acr`（默认 `mfa`，资源服务配同一个值）时，会话须是多因素且满足 `max_age` 才签发，否则按登录第二步的方式解析器分流——有因子的去 `/auth/step-up`，没有任何因子的去设置页 `/auth/two-factor-setup`，`returnUrl` 都是同一个缓存请求；静默请求回 `interaction_required`。这类请求的正数 `max_age` 超期只要第二因子，不要求重新登录。
+**多因素（`acr_values`）**：会话经过多因素认证时（完成登录第二步、通行密钥登录、二次验证通过、在设置页启用身份验证器或登记通行密钥；记住设备跳过第二步的不算），会话主体带 `amr=mfa`。上面的无会话与重新认证分支不变，之后对有效会话：请求的 `acr_values`（按空格分隔）含框架默认 acr（`StepUpOptions.Acr`，即 `mfa`，资源服务用同一个默认值）时，会话须是多因素且满足 `max_age` 才签发，否则按登录第二步的方式解析器分流——有因子的去 `/auth/step-up`，没有任何因子的去设置页 `/auth/two-factor-setup`，`returnUrl` 都是同一个缓存请求；静默请求回 `interaction_required`。这类请求的正数 `max_age` 超期只要第二因子，不要求重新登录。
 
 - 二次验证页复用登录第二步的组件，端点 `GET /api/v1/auth/step-up`（可用方式，开着第二步却一种都用不了时按登录的原因拒绝）、`POST .../step-up/passkey-options`、`POST .../step-up/email-code`、`POST /api/v1/auth/step-up`；只收第二因子，输错计入登录失败与锁定。通过后当前会话就地升为多因素、`auth_time` 取此刻（改写服务端票据，Cookie 与会话期限不变），整页回到授权请求。设置页的登记只把会话升为多因素，不改 `auth_time`。
 - 签发：授权码、刷新、令牌交换与工作区令牌统一按源凭据（会话或被换的令牌）写 `auth_time`（整数秒）、`amr`（字符串数组）与 `acr`（源带 `amr=mfa` 时为配置的多因素值），进访问令牌与 id_token；刷新与交换保留源凭据的认证时刻，不因换令牌而显得刚认证过（`AuthenticationContextClaims`）。

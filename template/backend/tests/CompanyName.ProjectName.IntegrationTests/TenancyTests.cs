@@ -125,7 +125,7 @@ public sealed class TenancyTests : IClassFixture<ProjectWebApplicationFactory>, 
         var hostAdmin = await LoginHostAdminAsync();
         var tenantId = await CreateTenantAsync(hostAdmin, $"current-user-{Guid.NewGuid():N}");
         var client = await LoginTenantAdminAsync(tenantId);
-        client.DefaultRequestHeaders.Remove(MultiTenancyOptions.DefaultHeaderName);
+        client.DefaultRequestHeaders.Remove(MultiTenancyOptions.TenantHeader);
 
         using (var current = JsonDocument.Parse(await client.GetStringAsync("/api/v1/auth/me")))
         {
@@ -134,7 +134,7 @@ public sealed class TenancyTests : IClassFixture<ProjectWebApplicationFactory>, 
             Assert.Equal(tenantId, actual.GetGuid());
         }
 
-        client.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, Guid.NewGuid().ToString());
+        client.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, Guid.NewGuid().ToString());
         using (var current = JsonDocument.Parse(await client.GetStringAsync("/api/v1/auth/me")))
         {
             Assert.Equal(tenantId, current.RootElement.GetProperty("tenantId").GetGuid());
@@ -151,7 +151,7 @@ public sealed class TenancyTests : IClassFixture<ProjectWebApplicationFactory>, 
     {
         var client = ProjectWebApplicationFactory.CreateProjectClient(host);
         _disposables.Add(client);
-        client.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenantId.ToString());
+        client.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenantId.ToString());
 
         var response = await client.PostAsJsonAsync(
             "/api/v1/auth/session-login",
@@ -173,7 +173,7 @@ public sealed class TenancyTests : IClassFixture<ProjectWebApplicationFactory>, 
         WebApplicationFactory<Program> host, Guid tenantId)
     {
         using var client = ProjectWebApplicationFactory.CreateProjectClient(host);
-        client.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenantId.ToString());
+        client.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenantId.ToString());
 
         var response = await client.PostAsJsonAsync("/api/v1/auth/register", new
         {
@@ -397,7 +397,7 @@ public sealed class TenancyTests : IClassFixture<ProjectWebApplicationFactory>, 
         // 已认证会话携带伪造租户头：claim 定案为宿主，头无法把会话挪进租户
         using var forged = _factory.CreateProjectClient();
         forged.DefaultRequestHeaders.Add("Cookie", hostAdmin.Cookie);
-        forged.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenantId.ToString());
+        forged.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenantId.ToString());
         var forgedUsernames = await GetUsernamesAsync(forged);
         Assert.Equal(hostUsernames.Order(), forgedUsernames.Order());
     }
@@ -503,7 +503,7 @@ public sealed class TenancyTests : IClassFixture<ProjectWebApplicationFactory>, 
         Assert.Equal(HttpStatusCode.Redirect, navResponse.StatusCode);
 
         using var relogin = _factory.CreateProjectClient();
-        relogin.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenantId.ToString());
+        relogin.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenantId.ToString());
         var loginResponse = await relogin.PostAsJsonAsync(
             "/api/v1/auth/session-login",
             new { UsernameOrEmail = "admin", Password = "Tenant@123456" });
@@ -811,9 +811,9 @@ public sealed class TenancyTests : IClassFixture<ProjectWebApplicationFactory>, 
         }
 
         using var unknownClient = _factory.CreateProjectClient();
-        unknownClient.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, Guid.NewGuid().ToString());
+        unknownClient.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, Guid.NewGuid().ToString());
         using var inactiveClient = _factory.CreateProjectClient();
-        inactiveClient.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, inactiveId.ToString());
+        inactiveClient.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, inactiveId.ToString());
 
         var unknown = await unknownClient.GetAsync("/api/v1/auth/security-config");
         var inactive = await inactiveClient.GetAsync("/api/v1/auth/security-config");
@@ -839,9 +839,9 @@ public sealed class TenancyTests : IClassFixture<ProjectWebApplicationFactory>, 
         await CreateTenantAsync(hostAdmin, "present");
 
         using var existingClient = _factory.CreateProjectClient();
-        existingClient.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, "present");
+        existingClient.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, "present");
         using var unknownClient = _factory.CreateProjectClient();
-        unknownClient.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, "no-such-tenant");
+        unknownClient.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, "no-such-tenant");
 
         var existing = await existingClient.PostAsJsonAsync(
             "/api/v1/auth/session-login",
@@ -1577,7 +1577,7 @@ public sealed class TenancyTests : IClassFixture<ProjectWebApplicationFactory>, 
         Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
 
         using var stale = _factory.CreateProjectClient();
-        stale.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenantId.ToString());
+        stale.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenantId.ToString());
         var staleRequest = await stale.GetAsync("/api/v1/auth/security-config");
         Assert.Equal(HttpStatusCode.NotFound, staleRequest.StatusCode);
 

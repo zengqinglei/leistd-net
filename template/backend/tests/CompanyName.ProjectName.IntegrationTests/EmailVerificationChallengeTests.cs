@@ -439,7 +439,7 @@ public sealed partial class EmailVerificationChallengeTests(ProjectWebApplicatio
     private static HttpClient CreateTenantClient(WebApplicationFactory<Program> host, Guid tenantId)
     {
         var client = ProjectWebApplicationFactory.CreateProjectClient(host);
-        client.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenantId.ToString());
+        client.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenantId.ToString());
         return client;
     }
 

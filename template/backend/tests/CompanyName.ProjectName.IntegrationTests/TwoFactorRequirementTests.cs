@@ -383,7 +383,7 @@ public sealed class TwoFactorRequirementTests(ProjectWebApplicationFactory facto
     private static async Task<HttpClient> LoginTenantAdminAsync(WebApplicationFactory<Program> host, Guid tenantId)
     {
         var client = ProjectWebApplicationFactory.CreateProjectClient(host);
-        client.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenantId.ToString());
+        client.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenantId.ToString());
         using var response = await client.PostAsJsonAsync(
             "/api/v1/auth/session-login", new { UsernameOrEmail = "admin", Password });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);

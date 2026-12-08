@@ -168,7 +168,7 @@ export class AccountPreferencesService {
         // 号先过期，再应用：在途的旧 /me 回来时不会盖掉这次写入的结果
         this.revision++;
         if (known) {
-          await this.apply(known, true);
+          await this.apply(known, true, field === 'theme' && value === null);
         }
         return { status: 'saved' };
       } catch (error: unknown) {
@@ -229,10 +229,14 @@ export class AccountPreferencesService {
     return Promise.resolve();
   }
 
-  /** @param animate 本人刚改的外观带过渡切换；读取 `/me` 得到的值直接生效。 */
-  private apply(known: KnownPreferences, animate: boolean): Promise<void> {
+  /**
+   * @param animate 本人刚改的外观带过渡切换；读取 `/me` 得到的值直接生效。
+   * @param themeCleared 本人清除了外观覆盖（恢复默认：跟随系统）：空外观切回跟随系统，而不是沿用本设备。
+   *   与主题一起在同步阶段应用，之后等待词条期间到来的较新外观不会被它覆盖。
+   */
+  private apply(known: KnownPreferences, animate: boolean, themeCleared = false): Promise<void> {
     this.state.set(known);
-    this.applyTheme(known, animate);
+    this.applyTheme(known, animate, themeCleared);
     //#if (IncludeLocalization)
     const language = known.preferences.language;
     if (language && (SUPPORTED_LANGS as readonly string[]).includes(language)) {
@@ -242,9 +246,13 @@ export class AccountPreferencesService {
     return Promise.resolve();
   }
 
-  private applyTheme(known: KnownPreferences, animate: boolean): void {
+  private applyTheme(known: KnownPreferences, animate: boolean, themeCleared = false): void {
     const theme = known.preferences.theme;
-    if (theme === null) return;
+    if (theme === null) {
+      // 读取到的空外观沿用本设备；本人清除覆盖是明确选择，当场切回跟随系统（不走过渡，免得延后的回调盖掉随后读到的外观）
+      if (themeCleared) this.themeService.applyAccountMode('system');
+      return;
+    }
     if (animate && theme !== this.themeService.mode()) {
       this.themeService.transitionTo(theme);
     } else {

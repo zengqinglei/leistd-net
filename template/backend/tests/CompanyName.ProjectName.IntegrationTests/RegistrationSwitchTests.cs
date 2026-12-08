@@ -78,7 +78,7 @@ public sealed class RegistrationSwitchTests(ProjectWebApplicationFactory factory
         }
 
         using var tenantVisitor = ProjectWebApplicationFactory.CreateProjectClient(factory);
-        tenantVisitor.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenantId.ToString());
+        tenantVisitor.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenantId.ToString());
         using var hostVisitor = ProjectWebApplicationFactory.CreateProjectClient(factory);
 
         await SetAsync(admin.Client, "false");

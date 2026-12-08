@@ -356,7 +356,7 @@ public sealed class ExternalLoginSettingsTests
         }
 
         using var tenantAdmin = ProjectWebApplicationFactory.CreateProjectClient(factory);
-        tenantAdmin.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenantId.ToString());
+        tenantAdmin.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenantId.ToString());
         using (var login = await tenantAdmin.PostAsJsonAsync(
                    "/api/v1/auth/session-login",
                    new { UsernameOrEmail = "admin", Password = TenantAdminPassword }))

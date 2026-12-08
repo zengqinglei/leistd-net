@@ -11,7 +11,7 @@ namespace CompanyName.ProjectName.Api.Auth.OpenIddict;
 /// <remarks>
 /// <para>来源是这次签发所凭的凭据：授权端点是会话 Cookie 主体，令牌端点是授权码、刷新令牌或被交换的令牌主体。
 /// 刷新与交换因此保留源凭据的认证时刻与方式，不会因为换了一枚令牌就显得刚认证过，也不会丢掉多因素。</para>
-/// <para>令牌来源带 <c>acr</c> 时原样保留；会话来源带 <c>amr=mfa</c> 时签 <c>acr</c> 为配置的多因素值（<c>Leistd:Security:StepUp:Acr</c>，资源服务按同一个值判定）。
+/// <para>令牌来源带 <c>acr</c> 时原样保留；会话来源带 <c>amr=mfa</c> 时签 <c>acr</c> 为多因素值（签发方与资源服务都用框架默认 acr，即 <c>StepUpOptions.Acr</c>）。
 /// 三者都进访问令牌与 id_token：<c>amr</c> 签成字符串数组，<c>auth_time</c> 签成整数秒。</para>
 /// </remarks>
 internal static class AuthenticationContextClaims

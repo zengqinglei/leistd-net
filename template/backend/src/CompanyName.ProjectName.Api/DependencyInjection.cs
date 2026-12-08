@@ -51,7 +51,7 @@ public static class DependencyInjection
         // 重复调用不得重复登记：授权会枚举全部处理器，登记两次就判两次、Hub 调用里查两次库
         services.TryAddScoped<LocalMemberAccessSnapshot>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IAuthorizationHandler, LocalMemberAccessHandler>());
-        // 二次验证（[RequireStepUp]）：acr 读 Leistd:Security:StepUp；开关与有效期复用 Identity 的「敏感操作二次验证」设置
+        // 二次验证（[RequireStepUp]）：签发方与资源服务都用框架默认 acr；开关与有效期复用 Identity 的「敏感操作二次验证」设置
         // （共享设置，按当前租户读，见 SharedStepUpPolicyProvider）；无因子豁免按 Identity 的实时状态
         services.AddStepUp();
         services.Replace(ServiceDescriptor.Scoped<IStepUpPolicyProvider, SharedStepUpPolicyProvider>());
