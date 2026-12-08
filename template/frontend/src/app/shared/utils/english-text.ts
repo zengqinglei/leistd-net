@@ -40,4 +40,7 @@ const ENGLISH_VALIDATION: Record<string, string> = {
     'Use 2–100 lowercase letters, digits, dots, underscores or hyphens, starting with a letter or digit.',
   'validation.clientIdReserved': 'The -service suffix is reserved for internal services.',
   'validation.slashNotAllowed': 'Must not contain a slash (/).',
+  'validation.tenantDomainPattern':
+    'Enter a domain such as example.com, without a port, path or wildcard.',
+  'validation.tenantChoiceRequired': 'Choose the tenant to sign in to.',
 };

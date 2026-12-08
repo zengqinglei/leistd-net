@@ -187,7 +187,9 @@
     "credentialRejected": "未通过验证，请检查后重试。",
     "clientIdPattern": "使用 2–100 位小写字母、数字、点、下划线或连字符，以字母或数字开头。",
     "clientIdReserved": "-service 后缀保留给内部服务。",
-    "slashNotAllowed": "不能包含斜杠（/）。"
+    "slashNotAllowed": "不能包含斜杠（/）。",
+    "tenantDomainPattern": "请输入域名，如 example.com，不含端口、路径或通配符。",
+    "tenantChoiceRequired": "请选择要登录的租户。"
   },
   "menu": {
     "platformManagement": "平台管理",

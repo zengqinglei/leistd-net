@@ -178,6 +178,8 @@ public sealed class ProjectWebApplicationFactory : WebApplicationFactory<Program
                 // 通行密钥的依赖方：软件认证器按它造响应（SoftwareAuthenticator.Origin）
                 ["Passkeys:RelyingPartyId"] = "localhost",
                 ["Passkeys:Origins:0"] = "https://localhost",
+                // 测试客户端默认经 http://localhost 访问；可用性按当前请求来源判断，它也要在允许来源里
+                ["Passkeys:Origins:1"] = "http://localhost",
 #endif
 #if (Email)
                 // 固定值即可：测试要的是确定性，不是保密性

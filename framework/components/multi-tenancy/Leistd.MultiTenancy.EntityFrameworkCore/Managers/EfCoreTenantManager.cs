@@ -110,6 +110,10 @@ public class EfCoreTenantManager<TDbContext>(
         record.DeletionTime = clock.Normalize(clock.Now);
         record.Version++;
 
+        // 域名行与软删除同一次保存删除，站点域名随即可登记给其他租户
+        var domains = dbContext.Set<TenantDomainRecord>();
+        domains.RemoveRange(await domains.Where(d => d.TenantId == id).ToListAsync(cancellationToken));
+
         await SaveTenantAsync(dbContext, id, dbContext.Entry(record), normalizedName: null, cancellationToken);
     }
 

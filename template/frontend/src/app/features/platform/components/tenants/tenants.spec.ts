@@ -44,6 +44,8 @@ describe('Tenants page query and write flow', () => {
     displayName: 'Acme Inc.',
     isActive: true,
     creationTime: '2026-08-14T00:00:00Z',
+    siteHosts: [],
+    loginEmailDomains: [],
   };
 
   function lastQuery(): GetTenantsInputDto {

@@ -9,6 +9,10 @@ export const API_ERROR_CODES = {
   /** 工作区或访问资格不可用。 */
   workspaceUnavailable: 'Workspace:Unavailable',
   //#endif
+  //#if (IncludeMultiTenancy && LocalIdentity)
+  /** 站点域名已被其他租户登记：错误挂在租户对话框的站点域名字段下。 */
+  tenantSiteHostTaken: 'Tenant:SiteHostTaken',
+  //#endif
   /** 保存权限授予时版本已过期（他人抢先保存）：重新加载，不静默覆盖。 */
   permissionConcurrencyConflict: 'Permission:ConcurrencyConflict',
   //#if (ResourceBrowserSession)

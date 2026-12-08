@@ -173,6 +173,9 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
 <!--#endif-->
 <!--#if (LocalIdentity)-->
 - 通行密钥的依赖方在 `Passkeys`：`RelyingPartyId` 是站点的可注册域名（不含协议与端口），`Origins` 列出浏览器页面的来源（协议 + 域名 + 端口，须落在 RP ID 之下，除环回地址外只收 https）；compose 的 `PASSKEY_RP_ID`、`PASSKEY_ORIGIN`。两项都不填时通行密钥不可用、照常启动；填了却不合法即启动失败并指出键名。登记过的通行密钥绑定 RP ID，部署后改它会让已登记的全部失效；多租户按子域名部署时 RP ID 取共同的父域；配置 `Leistd:MultiTenancy:DomainFormat` 后，每次仪式在静态 `Origins` 上加入当前租户的来源，协议与端口取各配置来源。仅当前租户的子域有效，不接受通配域；多项静态来源可用 `Passkeys__Origins__N` 配置。
+<!--#if (IncludeMultiTenancy)-->
+- 宿主给租户登记的站点域名不会自动加入通行密钥来源：浏览器只在 RP ID 之下的来源完成仪式，不相干的自定义域名用不了同一组通行密钥。经不在允许来源里的主机名访问时，登录页不显示通行密钥登录，口令之后的第二步也不列通行密钥；只用通行密钥作第二步的用户在该入口按"无可用第二步"处理。启用自定义站点域名前，让这些用户保留受支持的登录入口（`DomainFormat` 子域或配置的来源），或预置其他验证方式。
+<!--#endif-->
 <!--#endif-->
 
 ## 生产边界

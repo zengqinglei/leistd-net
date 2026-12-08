@@ -630,6 +630,7 @@
             "frontend/public/i18n/tenants/**",
             "frontend/src/app/features/platform/dtos/tenant.dto.ts",
             "frontend/src/app/features/account/dtos/tenant-by-host.dto.ts",
+            "frontend/src/app/features/account/dtos/tenant-by-email-domain.dto.ts",
             "backend/src/CompanyName.ProjectName.Api/Hosting/ExceptionMappings/TenantExceptionMappings.cs"
           ]
         },
@@ -1061,6 +1062,7 @@
             "frontend/public/i18n/tenants/**",
             "frontend/src/app/features/platform/dtos/tenant.dto.ts",
             "frontend/src/app/features/account/dtos/tenant-by-host.dto.ts",
+            "frontend/src/app/features/account/dtos/tenant-by-email-domain.dto.ts",
             "backend/src/CompanyName.ProjectName.Api/Hosting/ExceptionMappings/TenantExceptionMappings.cs"
           ]
         },

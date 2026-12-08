@@ -25,12 +25,20 @@ internal sealed class Fido2PasskeyProtocol(
     ICurrentTenant currentTenant,
     IConfiguration configuration,
 #endif
-    IOptions<PasskeyOptions> options) : IPasskeyProtocol
+    IOptions<PasskeyOptions> options,
+    // 只有 HTTP 宿主注册；迁移作业等不处理请求的宿主没有它，可用性按配置判断
+    IPasskeyRequestOrigin? requestOrigin = null) : IPasskeyProtocol
 {
     // 登记响应不在 Fido2 的源生成上下文里，按它自带的 JSON 特性反射读取；用独立的默认选项，不受宿主全局选项影响
     private static readonly JsonSerializerOptions AttestationJson = new(JsonSerializerDefaults.General);
 
-    public bool IsAvailable => options.Value.IsConfigured;
+    /// <remarks>
+    /// 浏览器只在允许来源上完成仪式：经未列入的主机名访问（如未配置为来源的租户站点域名）时视为不可用，
+    /// 登录页不给出注定失败的入口、第二步也不列它。
+    /// </remarks>
+    public bool IsAvailable =>
+        options.Value.IsConfigured
+        && (requestOrigin?.Current is not { } current || AllowedOrigins().Contains(Normalize(current)));
 
     public PasskeyCeremony BeginRegistration(PasskeyAccount account, IEnumerable<PasskeyDescriptor> existing)
     {
@@ -145,7 +153,18 @@ internal sealed class Fido2PasskeyProtocol(
         if (!configured.IsConfigured)
             throw new InvalidOperationException($"{PasskeyOptions.SectionName} is not configured; check IsAvailable first.");
 
-        var origins = new HashSet<string>(configured.ConfiguredOrigins, StringComparer.OrdinalIgnoreCase);
+        return new Fido2(new Fido2Configuration
+        {
+            RPID = configured.RelyingPartyId!.Trim(),
+            RPName = configured.RelyingPartyName,
+            Origins = AllowedOrigins()
+        });
+    }
+
+    private HashSet<string> AllowedOrigins()
+    {
+        var configured = options.Value;
+        var origins = new HashSet<string>(configured.ConfiguredOrigins.Select(Normalize), StringComparer.OrdinalIgnoreCase);
 #if (IncludeMultiTenancy)
         // 只加入服务端定案的当前租户，不按请求 Origin 放行；协议与端口沿用部署已允许的来源。
         if (currentTenant.Name is { Length: > 0 } tenantName &&
@@ -158,13 +177,12 @@ internal sealed class Fido2PasskeyProtocol(
             }
         }
 #endif
-        return new Fido2(new Fido2Configuration
-        {
-            RPID = configured.RelyingPartyId!.Trim(),
-            RPName = configured.RelyingPartyName,
-            Origins = origins
-        });
+        return origins;
     }
+
+    // 来源统一成 scheme://host[:非默认端口]：去掉末尾斜杠与默认端口，配置写法不同也能比对
+    private static string Normalize(string origin) =>
+        Uri.TryCreate(origin, UriKind.Absolute, out var uri) ? uri.GetLeftPart(UriPartial.Authority) : origin;
 
     private static T Read<T>(Func<T?> read, string what)
     {

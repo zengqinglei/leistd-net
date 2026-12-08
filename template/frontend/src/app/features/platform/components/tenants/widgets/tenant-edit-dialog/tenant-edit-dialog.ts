@@ -29,6 +29,8 @@ import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { firstValueFrom, Observable } from 'rxjs';
 
 import { DialogClose } from '../../../../../../core/components/dialog-close/dialog-close';
+import { API_ERROR_CODES } from '../../../../../../core/errors/api-error-codes';
+import { ApplicationHttpError } from '../../../../../../core/errors/application-http-error';
 import { injectFormSubmission } from '../../../../../../core/validation/form-submission';
 import {
   PASSWORD_MAX_LENGTH,
@@ -49,6 +51,7 @@ import {
   TenantOutputDto,
   UpdateTenantInputDto,
 } from '../../../../dtos/tenant.dto';
+import { TenantDomainList } from '../tenant-domain-list/tenant-domain-list';
 
 interface TenantEditFormModel {
   name: string;
@@ -57,10 +60,13 @@ interface TenantEditFormModel {
   adminEmail: string;
   adminPassword: string;
   connectionString: string;
+  loginEmailDomains: string[];
+  siteHosts: string[];
 }
 
 /**
- * 租户新建 / 编辑对话框。新建时提供初始管理员的邮箱与密码，编辑只改名称、显示名与描述。
+ * 租户新建 / 编辑对话框。新建时提供初始管理员的邮箱与密码，编辑改名称、显示名与描述。
+ * 登录邮箱域名与站点域名两组新建、编辑都有，随租户一起整组保存。
  *
  * 分库只在新建时定案：填了连接串就登记到默认名下，后端在播种前完成登记；建好后再分库会被
  * 409 拒绝。详情里的连接列表用于给已分库的租户补登或换连接串。
@@ -79,6 +85,7 @@ interface TenantEditFormModel {
     HlmInput,
     ...HlmDialogImports,
     ...HlmFieldImports,
+    TenantDomainList,
     TranslocoDirective,
   ],
   //#else
@@ -91,6 +98,7 @@ interface TenantEditFormModel {
     HlmInput,
     ...HlmDialogImports,
     ...HlmFieldImports,
+    TenantDomainList,
   ],
   //#endif
   templateUrl: './tenant-edit-dialog.html',
@@ -122,6 +130,8 @@ export class TenantEditDialog {
     adminEmail: '',
     adminPassword: '',
     connectionString: '',
+    loginEmailDomains: [],
+    siteHosts: [],
   });
 
   readonly tenantForm = form(this.formModel, (path) => {
@@ -171,6 +181,8 @@ export class TenantEditDialog {
         adminPassword: '',
         // 连接串不留在内存里等下一次打开：它和口令同级
         connectionString: '',
+        loginEmailDomains: [...(tenant?.loginEmailDomains ?? [])],
+        siteHosts: [...(tenant?.siteHosts ?? [])],
       });
     });
   }
@@ -190,39 +202,49 @@ export class TenantEditDialog {
         const model = this.formModel();
         const displayName = model.displayName.trim() || undefined;
         const description = model.description.trim();
-
-        if (this.isEdit()) {
-          await firstValueFrom(
-            this.saveAction()({
+        // 两组域名都整组提交：编辑时即按当前清单替换，空数组清空
+        const { loginEmailDomains, siteHosts } = model;
+        const dto = this.isEdit()
+          ? ({
               name: this.isUnchangedName(model.name) ? model.name : model.name.trim(),
               displayName,
               description: description || null,
-            } satisfies UpdateTenantInputDto),
-            { defaultValue: undefined },
-          );
-          return;
-        }
+              loginEmailDomains,
+              siteHosts,
+            } satisfies UpdateTenantInputDto)
+          : ({
+              name: model.name.trim(),
+              displayName,
+              description: description || undefined,
+              adminEmail: model.adminEmail.trim(),
+              adminPassword: model.adminPassword,
+              // 留空即不分库：传空数组而不是空串条目。界面只收默认库一条，
+              // 契约本身支持多条命名连接（多服务部署时一次登记 default、billing……）
+              connections: model.connectionString.trim()
+                ? [
+                    {
+                      name: TENANT_DEFAULT_CONNECTION_NAME,
+                      connectionString: model.connectionString,
+                    },
+                  ]
+                : [],
+              loginEmailDomains,
+              siteHosts,
+            } satisfies CreateTenantInputDto);
 
-        await firstValueFrom(
-          this.saveAction()({
-            name: model.name.trim(),
-            displayName,
-            description: description || undefined,
-            adminEmail: model.adminEmail.trim(),
-            adminPassword: model.adminPassword,
-            // 留空即不分库：传空数组而不是空串条目。界面只收默认库一条，
-            // 契约本身支持多条命名连接（多服务部署时一次登记 default、billing……）
-            connections: model.connectionString.trim()
-              ? [
-                  {
-                    name: TENANT_DEFAULT_CONNECTION_NAME,
-                    connectionString: model.connectionString,
-                  },
-                ]
-              : [],
-          } satisfies CreateTenantInputDto),
-          { defaultValue: undefined },
-        );
+        try {
+          await firstValueFrom(this.saveAction()(dto), { defaultValue: undefined });
+        } catch (error) {
+          // 站点域名全平台唯一：被别的租户占用时错误挂在这一组下，而不是只弹一条通用提示
+          if (
+            error instanceof ApplicationHttpError &&
+            error.code === API_ERROR_CODES.tenantSiteHostTaken
+          ) {
+            return { kind: 'server', message: error.message, fieldTree: this.tenantForm.siteHosts };
+          }
+          throw error;
+        }
+        return undefined;
       },
       undefined,
       { 'connections[0].connectionString': this.tenantForm.connectionString },
@@ -245,6 +267,18 @@ const ENGLISH: Record<string, string> = {
   'tenants.fieldConnectionString': 'Connection string',
   'tenants.createConnectionHint':
     'Optional. Leave empty to keep this tenant in the database each service is already configured with. Sharding can only be decided here: the database must already exist and be migrated, and it cannot be changed afterwards without migrating the data.',
+  'tenants.fieldLoginEmailDomains': 'Login email domains',
+  'tenants.loginEmailDomainsHint':
+    'Can be shared by several tenants; used to suggest the tenant on the sign-in page.',
+  'tenants.loginEmailDomainPlaceholder': 'e.g. example.com',
+  'tenants.fieldSiteHosts': 'Site hosts',
+  'tenants.siteHostsHint':
+    'Unique across the platform; the host name a request arrives at selects the tenant. Operations must set up the entry point and certificate.',
+  'tenants.siteHostPlaceholder': 'e.g. portal.example.com',
+  'tenants.addDomain': 'Add',
+  'tenants.removeDomain': 'Remove',
+  'validation.tenantDomainPattern':
+    'Enter a domain such as example.com, without a port, path or wildcard.',
   'common.cancel': 'Cancel',
   'common.save': 'Save',
 };

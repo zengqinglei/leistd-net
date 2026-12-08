@@ -1,7 +1,10 @@
 using Leistd.Data.Paging;
 using Leistd.MultiTenancy.Context;
 using Leistd.MultiTenancy.Management;
+using Leistd.MultiTenancy.AspNetCore.Middlewares;
 using Leistd.MultiTenancy.Resolution;
+using Leistd.MultiTenancy.Stores;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -17,13 +20,15 @@ public static class TenantManagementEndpoints
 
     /// <summary>
     /// 映射租户管理：<c>GET /</c>、<c>GET /{id}</c>、<c>POST /</c>、<c>PUT /{id}</c>、<c>PUT /{id}/activation</c>、
-    /// <c>DELETE /{id}</c>，以及匿名的 <c>GET /by-host</c>。
+    /// <c>DELETE /{id}</c>，以及匿名的 <c>GET /by-host</c> 与 <c>POST /by-email-domain</c>。
     /// </summary>
     /// <remarks>
     /// <para>创建请求体按 <typeparamref name="TCreateInput"/> 绑定：宿主派生 <see cref="CreateTenantInputDto"/>
     /// 携带开通需要的更多信息，开通器从上下文里取回。</para>
-    /// <para>匿名端点只有 <c>by-host</c>：按宿主配置的解析链回答“这个请求会落在哪个租户”，只回租户名；
-    /// 不提供按名称或账号查租户的匿名端点，避免暴露租户存在性、启用状态与账号归属。登录页拿租户名直接发登录请求即可。</para>
+    /// <para>匿名端点有两条。<c>by-host</c> 复用中间件对本请求的解析结论，回答“这个请求会落在哪个租户”，只回租户名。
+    /// <c>by-email-domain</c> 按请求体里的邮箱域名段返回登记了它的启用租户（名称与显示名，按名称排序）；域名不合法或未登记一律返回空列表，
+    /// 不查用户表，可用 <see cref="TenantManagementEndpointOptions.MapEmailDomainDiscovery"/> 关闭。
+    /// 不提供按租户名或账号查租户的匿名端点，避免暴露启用状态与账号归属。</para>
     /// </remarks>
     /// <example>
     /// <code>
@@ -101,10 +106,12 @@ public static class TenantManagementEndpoints
             .WithName(NamePrefix + "DeleteTenant")
             .RequireAuthorization(options.DeletePolicy);
 
-        group.MapGet("by-host", async (ITenantResolver resolver, ICurrentTenant currentTenant) =>
+        group.MapGet("by-host", async (HttpContext httpContext, ITenantResolver resolver, ICurrentTenant currentTenant) =>
             {
-                // 跑宿主配置的解析链而不是另起域名贡献者：宿主定制解析方式时，探测与真实请求必须给出同一个答案。
-                var resolved = await resolver.ResolveAsync();
+                // 取中间件本请求的结论而不是另起域名贡献者：宿主定制解析方式时，探测与真实请求必须给出同一个答案。
+                // 未挂中间件时才自己跑一次链。
+                var resolved = httpContext.Items[MultiTenancyMiddleware.ResolveResultKey] as TenantResolveResult
+                               ?? await resolver.ResolveAsync();
 
                 if (resolved.TenantIdOrName is { Length: > 0 } tenantIdOrName)
                 {
@@ -124,6 +131,28 @@ public static class TenantManagementEndpoints
             })
             .WithName(NamePrefix + "FindTenantByHost")
             .AllowAnonymous();
+
+        if (options.MapEmailDomainDiscovery)
+        {
+            // POST：域名是用户输入，不进 URL 与访问日志
+            group.MapPost("by-email-domain", async (
+                    TenantsByEmailDomainInputDto input,
+                    IServiceProvider services,
+                    CancellationToken cancellationToken) =>
+                {
+                    var store = services.GetService<ITenantDomainStore>();
+                    var tenants = store is not null && TenantDomainNames.Normalize(input.Domain) is { } domain
+                        ? await store.FindTenantsByLoginEmailDomainAsync(domain, cancellationToken)
+                        : [];
+
+                    return new TenantsByEmailDomainOutputDto
+                    {
+                        Tenants = [.. tenants.Select(tenant => new DiscoveredTenantOutputDto { Name = tenant.Name, DisplayName = tenant.DisplayName })]
+                    };
+                })
+                .WithName(NamePrefix + "FindTenantsByEmailDomain")
+                .AllowAnonymous();
+        }
 
         return group;
     }

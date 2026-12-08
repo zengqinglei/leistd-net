@@ -1,4 +1,6 @@
+import { TenantsByEmailDomainOutputDto } from '../../src/app/features/account/dtos/tenant-by-email-domain.dto';
 import { TenantByHostOutputDto } from '../../src/app/features/account/dtos/tenant-by-host.dto';
+import { normalizeTenantDomain } from '../../src/app/features/platform/dtos/tenant.dto';
 //#if (Impersonation)
 import { PERMISSIONS } from '../../src/app/shared/constants/permission.constants';
 //#endif
@@ -77,6 +79,68 @@ export function getTenantById(id: string) {
 /** 按主机名探测租户（匿名）。Mock 没有子域名配置，恒回"域名不表态"，与真实后端在 localhost 下一致。 */
 export function getTenantByHost(): TenantByHostOutputDto {
   return { decision: 'undecided' };
+}
+
+/**
+ * 按登录邮箱域名查租户（匿名）：只返回启用的租户名称与显示名，按名称排序；域名不合规或没人登记都是空列表。
+ */
+export function findTenantsByEmailDomain(body: any): TenantsByEmailDomainOutputDto {
+  const domain = normalizeTenantDomain(String(body?.domain ?? ''));
+  const tenants = domain
+    ? TENANTS.filter((tenant) => tenant.isActive && tenant.loginEmailDomains.includes(domain))
+    : [];
+  return {
+    tenants: tenants
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((tenant) => ({ name: tenant.name, displayName: tenant.displayName ?? null })),
+  };
+}
+
+/** 每租户每类域名的上限，与后端一致。 */
+const MAX_DOMAINS_PER_KIND = 20;
+
+/**
+ * 复刻后端对一组域名的处理：`undefined`/`null` 表示保留（返回 `undefined`），否则逐个规范化、去重；
+ * 不合规 400，超过上限 400，站点域名被其他租户登记 409。
+ */
+function normalizeDomains(
+  raw: unknown,
+  kind: 'siteHosts' | 'loginEmailDomains',
+  tenantId: string | null,
+): string[] | undefined {
+  if (raw === undefined || raw === null) {
+    return undefined;
+  }
+  // 与后端入口一致：非数组绑定不上、原始条数超限即 400，都在规范化去重之前
+  if (!Array.isArray(raw) || raw.length > MAX_DOMAINS_PER_KIND) {
+    throw new MockException(400, {
+      errors: [{ field: kind, detail: `At most ${MAX_DOMAINS_PER_KIND} domains are allowed.` }],
+    });
+  }
+  const names: string[] = [];
+  for (const entry of raw) {
+    const name = normalizeTenantDomain(String(entry ?? ''));
+    if (!name) {
+      throw new MockException(400, {
+        code: kind === 'siteHosts' ? 'Tenant:SiteHostInvalid' : 'Tenant:LoginEmailDomainInvalid',
+        message: `'${String(entry)}' is not a valid domain.`,
+      });
+    }
+    if (!names.includes(name)) names.push(name);
+  }
+  if (kind === 'siteHosts') {
+    const taken = names.find((name) =>
+      TENANTS.some((tenant) => tenant.id !== tenantId && tenant.siteHosts.includes(name)),
+    );
+    if (taken) {
+      throw new MockException(409, {
+        code: 'Tenant:SiteHostTaken',
+        message: `The site host '${taken}' is already registered to another tenant.`,
+        data: { Host: taken },
+      });
+    }
+  }
+  return names;
 }
 
 function findTenantOrThrow(tenantId: string): MockTenant {
@@ -184,6 +248,9 @@ export function createTenant(value: any) {
   }
   // 复刻后端租户播种路径的口令策略（主体措辞与后端一致）。
   ensureAcceptablePassword(value.adminPassword, 'Tenant admin password');
+  const siteHosts = normalizeDomains(value.siteHosts, 'siteHosts', null) ?? [];
+  const loginEmailDomains =
+    normalizeDomains(value.loginEmailDomains, 'loginEmailDomains', null) ?? [];
 
   const newTenant = {
     id: crypto.randomUUID(),
@@ -195,6 +262,8 @@ export function createTenant(value: any) {
     // 分库在建租户这一步定案：连接与租户一起落库（后端是同一个事务），之后不能再补。
     // 名字与重名的校验复刻后端，否则 Mock 下能过、换真实后端才 400。
     connections: normalizeCreateConnections(value.connections),
+    siteHosts,
+    loginEmailDomains,
   } satisfies MockTenant;
   TENANTS.push(newTenant);
   return toTenantOutput(newTenant);
@@ -243,11 +312,17 @@ export function updateTenant(id: string, value: any) {
       message: 'Tenant name already exists',
     });
   }
+  // 先校验完两组域名再写任何字段：冲突时整体不保存，与后端事务一致
+  const siteHosts = normalizeDomains(value.siteHosts, 'siteHosts', id);
+  const loginEmailDomains = normalizeDomains(value.loginEmailDomains, 'loginEmailDomains', id);
 
   tenant.name = name;
   tenant.displayName = value.displayName?.trim() || undefined;
   // 整体覆盖，与后端一致：省略与显式 null 都清空描述，没有"不传即保留"这一档。
   tenant.description = value.description?.trim() || undefined;
+  // 两组域名：省略或 null 保留原值，[] 清空，有值整组替换
+  tenant.siteHosts = siteHosts ?? tenant.siteHosts;
+  tenant.loginEmailDomains = loginEmailDomains ?? tenant.loginEmailDomains;
   return toTenantOutput(tenant);
 }
 
@@ -323,6 +398,7 @@ export const TENANT_API = {
   'GET /api/v1/tenants': (req: MockRequest) => getTenants(req.queryParams),
   // by-host 必须排在 :id 之前，否则会被当成一个 id 走到按 id 查询那条上。
   'GET /api/v1/tenants/by-host': () => getTenantByHost(),
+  'POST /api/v1/tenants/by-email-domain': (req: MockRequest) => findTenantsByEmailDomain(req.body),
   'GET /api/v1/tenants/:id': (req: MockRequest) => getTenantById(req.params.id),
   'POST /api/v1/tenants': (req: MockRequest) => createTenant(req.body),
   'PUT /api/v1/tenants/:id/activation': (req: MockRequest) =>

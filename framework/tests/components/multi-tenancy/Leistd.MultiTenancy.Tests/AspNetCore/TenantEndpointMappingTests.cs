@@ -38,10 +38,25 @@ public sealed class TenantEndpointMappingTests
         });
 
         var routes = endpoints.Routes();
-        // 按名字查租户的匿名端点已移除（租户存在性 oracle），只剩按主机名探测这一个匿名端点
-        Assert.Equal(7, routes.Count);
-        Assert.Equal("/by-host", Assert.Single(routes, r => r.Anonymous).Pattern);
-        Assert.All(routes.Where(r => r.Pattern != "/by-host"), r => Assert.False(r.Anonymous));
+        // 不提供按租户名查租户的匿名端点；登录前的匿名端点只有按主机名探测与按邮箱域名发现
+        Assert.Equal(8, routes.Count);
+        Assert.Equal(["/by-email-domain", "/by-host"], routes.Where(r => r.Anonymous).Select(r => r.Pattern).Order());
+    }
+
+    [Fact]
+    public void Email_domain_discovery_can_be_turned_off()
+    {
+        var endpoints = new FakeEndpoints();
+        endpoints.MapTenantManagement(options =>
+        {
+            options.ReadPolicy = "App.Tenants";
+            options.CreatePolicy = "App.Tenants.Create";
+            options.UpdatePolicy = "App.Tenants.Update";
+            options.DeletePolicy = "App.Tenants.Delete";
+            options.MapEmailDomainDiscovery = false;
+        });
+
+        Assert.DoesNotContain(endpoints.Routes(), r => r.Pattern == "/by-email-domain");
     }
 
     // 管理端点同理：组上一句无参 RequireAuthorization 会把宿主默认策略叠上去，

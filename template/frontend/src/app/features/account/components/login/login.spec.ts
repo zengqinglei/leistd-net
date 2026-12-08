@@ -14,6 +14,9 @@ import {
   //#if (IncludeMultiTenancy || ExternalLogin)
   Observable,
   //#endif
+  //#if (IncludeMultiTenancy)
+  Subject,
+  //#endif
 } from 'rxjs';
 
 import { ApplicationHttpError } from '../../../../core/errors/application-http-error';
@@ -50,6 +53,7 @@ import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
 import { ExternalLoginProvidersOutputDto } from '../../dtos/account.dto';
 //#endif
 //#if (IncludeMultiTenancy)
+import { TenantsByEmailDomainOutputDto } from '../../dtos/tenant-by-email-domain.dto';
 import { TenantByHostOutputDto } from '../../dtos/tenant-by-host.dto';
 //#endif
 import { AccountService } from '../../services/account-service';
@@ -1147,6 +1151,269 @@ describe('Login', () => {
       component.tenantName.set('  ');
       await component.applyTenantInput();
       expect(tenantContext.current()).toBeNull();
+    });
+  });
+
+  /** 按登录邮箱域名推荐租户：只是推荐，命中 1 个自动选中，多个让本人选，0 个或失败不动当前租户。 */
+  describe('tenant suggestion by email domain', () => {
+    let findTenants: Mock;
+    let lookups: Map<string, Subject<TenantsByEmailDomainOutputDto>>;
+
+    async function setUpLookup(): Promise<void> {
+      await setUp();
+      lookups = new Map();
+      findTenants = vi
+        .spyOn(TestBed.inject(AccountService), 'findTenantsByEmailDomain')
+        .mockImplementation((domain: string) => {
+          const subject = new Subject<TenantsByEmailDomainOutputDto>();
+          lookups.set(domain, subject);
+          return subject;
+        }) as unknown as Mock;
+      fixture.detectChanges();
+    }
+
+    async function answer(domain: string, tenants: string[]): Promise<void> {
+      const subject = lookups.get(domain)!;
+      subject.next({
+        tenants: tenants.map((name) => ({ name, displayName: name.toUpperCase() })),
+      });
+      subject.complete();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+
+    const host = () => fixture.nativeElement as HTMLElement;
+    const username = () => host().querySelector<HTMLInputElement>('#usernameOrEmail')!;
+    const tenantRow = () => host().querySelector('[data-testid="tenant-row"]')!.textContent!;
+    const picker = () => host().querySelector('[data-testid="tenant-choice"]');
+
+    /** 在用户名框里输入后离开它（真实的焦点移动触发失焦）。 */
+    async function typeUsernameAndLeave(value: string): Promise<void> {
+      const input = username();
+      input.focus();
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      host().querySelector<HTMLInputElement>('#password')!.focus();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+
+    function typePassword(): void {
+      const input = host().querySelector<HTMLInputElement>('#password')!;
+      input.value = 'Admin@123456';
+      input.dispatchEvent(new Event('input'));
+    }
+
+    it('selects the only tenant using that email domain once the username is left', async () => {
+      await setUpLookup();
+
+      await typeUsernameAndLeave('alice@Corp.Example');
+      expect(findTenants).toHaveBeenCalledWith('corp.example');
+      await answer('corp.example', ['acme']);
+
+      expect(TestBed.inject(TenantContextService).current()?.key).toBe('acme');
+      expect(tenantRow()).toContain('acme');
+      // 仍可手工切换
+      expect(host().querySelector('[data-testid="tenant-switch"]')).not.toBeNull();
+      expect(picker()).toBeNull();
+      // 推荐只在内存里：凭据被接受前不记住
+      expect(localStorage.getItem('app.tenant')).toBeNull();
+    });
+
+    it('lists several tenants without a preselection and blocks sign-in until one is chosen', async () => {
+      await setUpLookup();
+      await typeUsernameAndLeave('alice@group.example');
+      await answer('group.example', ['acme', 'initech']);
+      typePassword();
+
+      expect(picker()).not.toBeNull();
+      expect(TestBed.inject(TenantContextService).current()).toBeNull();
+
+      await renderSubmission(fixture, () => component.onSubmit());
+
+      expect(authService.login).not.toHaveBeenCalled();
+      expect(picker()!.querySelector('hlm-field-error')!.textContent!.trim()).not.toBe('');
+      expect(document.activeElement?.id).toBe('tenantChoice');
+
+      host().querySelector<HTMLElement>('#tenantChoice')!.click();
+      await fixture.whenStable();
+      const option = await vi.waitFor(() => {
+        const found = Array.from(document.querySelectorAll<HTMLElement>('hlm-select-item')).find(
+          (item) => item.textContent!.includes('INITECH'),
+        );
+        expect(found).toBeDefined();
+        return found!;
+      });
+      option.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(TestBed.inject(TenantContextService).current()?.key).toBe('initech');
+      expect(tenantRow()).toContain('initech');
+
+      await component.onSubmit();
+
+      expect(authService.login).toHaveBeenCalledTimes(1);
+    });
+
+    // 先单命中切到某租户，再改成多命中的域名：租户行不能还显示上一个租户
+    it('shows the tenant row as pending instead of the previous suggestion when several tenants match', async () => {
+      await setUpLookup();
+      await typeUsernameAndLeave('alice@corp.example');
+      await answer('corp.example', ['acme']);
+      expect(tenantRow()).toContain('acme');
+
+      await typeUsernameAndLeave('alice@group.example');
+      await answer('group.example', ['acme', 'initech']);
+
+      expect(picker()).not.toBeNull();
+      expect(host().querySelector('[data-testid=tenant-pending]')).not.toBeNull();
+      expect(tenantRow()).not.toContain('acme');
+    });
+
+    // 直接回车（或自动填充后点登录）没有失焦：提交先等同一次查询落定，再按结果的租户发请求
+    it('waits for the lookup when submitting straight away and signs in under the suggested tenant', async () => {
+      await setUpLookup();
+      const input = username();
+      input.value = 'alice@corp.example';
+      input.dispatchEvent(new Event('input'));
+      typePassword();
+      let tenantAtLogin: string | undefined;
+      authService.login.mockImplementation(() => {
+        tenantAtLogin = TestBed.inject(TenantContextService).current()?.key;
+        return of(undefined) as never;
+      });
+
+      const submitted = component.onSubmit();
+      await vi.waitFor(() => expect(findTenants).toHaveBeenCalledWith('corp.example'));
+      expect(authService.login).not.toHaveBeenCalled();
+
+      await answer('corp.example', ['acme']);
+      await submitted;
+
+      expect(findTenants).toHaveBeenCalledTimes(1);
+      expect(tenantAtLogin).toBe('acme');
+    });
+
+    // 等查询期间用户改了用户名：这次提交作废，不能把新用户名发到旧查询选出的租户
+    it('abandons the submission when the username changes while the lookup is pending', async () => {
+      await setUpLookup();
+      const input = username();
+      input.value = 'alice@corp.example';
+      input.dispatchEvent(new Event('input'));
+      typePassword();
+
+      const submitted = component.onSubmit();
+      await vi.waitFor(() => expect(findTenants).toHaveBeenCalledWith('corp.example'));
+      input.value = 'alice@other.example';
+      input.dispatchEvent(new Event('input'));
+      await answer('corp.example', ['acme']);
+      await submitted;
+
+      expect(authService.login).not.toHaveBeenCalled();
+      // 迟到的旧结果也不能改写租户
+      expect(TestBed.inject(TenantContextService).current()).toBeNull();
+    });
+
+    it('drops the submission when the page is left while the lookup is pending', async () => {
+      await setUpLookup();
+      const input = username();
+      input.value = 'alice@corp.example';
+      input.dispatchEvent(new Event('input'));
+      typePassword();
+
+      const submitted = component.onSubmit();
+      await vi.waitFor(() => expect(findTenants).toHaveBeenCalledWith('corp.example'));
+      fixture.destroy();
+      const subject = lookups.get('corp.example')!;
+      subject.next({ tenants: [{ name: 'acme', displayName: 'ACME' }] });
+      subject.complete();
+      await submitted;
+
+      expect(authService.login).not.toHaveBeenCalled();
+    });
+
+    // 查询还没回来就手填了租户：迟到的结果不能覆盖手动选择，同一域名提交也不再查
+    it('keeps a tenant entered by hand while the lookup is still pending', async () => {
+      await setUpLookup();
+      await typeUsernameAndLeave('alice@corp.example');
+      typePassword();
+
+      component.tenantName.set('globex');
+      await component.applyTenantInput();
+      await answer('corp.example', ['acme']);
+
+      expect(TestBed.inject(TenantContextService).current()?.key).toBe('globex');
+      expect(picker()).toBeNull();
+      await component.onSubmit();
+      expect(findTenants).toHaveBeenCalledTimes(1);
+      expect(authService.login).toHaveBeenCalledTimes(1);
+      expect(TestBed.inject(TenantContextService).current()?.key).toBe('globex');
+    });
+
+    // 手填租户以手动为准：收起候选，租户行、下拉与请求只剩一份选定状态
+    it('leaves the candidates when a tenant is entered by hand', async () => {
+      await setUpLookup();
+      await typeUsernameAndLeave('alice@group.example');
+      await answer('group.example', ['acme', 'initech']);
+      typePassword();
+      expect(picker()).not.toBeNull();
+
+      host().querySelector<HTMLElement>('[data-testid="tenant-switch"]')!.click();
+      fixture.detectChanges();
+      component.tenantName.set('globex');
+      await component.applyTenantInput();
+      fixture.detectChanges();
+
+      expect(picker()).toBeNull();
+      expect(TestBed.inject(TenantContextService).current()?.key).toBe('globex');
+      await component.onSubmit();
+      expect(authService.login).toHaveBeenCalledTimes(1);
+      // 同一域名不再查询、也不再弹回候选
+      expect(findTenants).toHaveBeenCalledTimes(1);
+      expect(picker()).toBeNull();
+    });
+
+    it('keeps the current tenant when nobody uses the domain or the lookup fails', async () => {
+      await setUpLookup();
+      TestBed.inject(TenantContextService).set('remembered');
+
+      await typeUsernameAndLeave('alice@nobody.example');
+      await answer('nobody.example', []);
+      expect(TestBed.inject(TenantContextService).current()?.key).toBe('remembered');
+
+      await typeUsernameAndLeave('alice@broken.example');
+      lookups.get('broken.example')!.error(new Error('offline'));
+      await fixture.whenStable();
+      expect(TestBed.inject(TenantContextService).current()?.key).toBe('remembered');
+
+      // 不是邮箱不查
+      await typeUsernameAndLeave('alice');
+      expect(findTenants).toHaveBeenCalledTimes(2);
+    });
+
+    it('drops the previous candidates when the email domain changes', async () => {
+      await setUpLookup();
+      await typeUsernameAndLeave('alice@group.example');
+      await answer('group.example', ['acme', 'initech']);
+      expect(picker()).not.toBeNull();
+
+      await typeUsernameAndLeave('alice@other.example');
+
+      expect(picker()).toBeNull();
+      expect(component.tenantCandidates()).toEqual([]);
+    });
+
+    it('does not look up the email domain when the host name has decided the tenant', async () => {
+      byHost = of({ decision: 'tenant' as const, tenant: { name: 'acme' } });
+      await setUpLookup();
+
+      await typeUsernameAndLeave('alice@group.example');
+      typePassword();
+      await component.onSubmit();
+
+      expect(findTenants).not.toHaveBeenCalled();
+      expect(authService.login).toHaveBeenCalled();
     });
   });
   //#endif

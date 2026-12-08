@@ -16,6 +16,9 @@ public sealed class TenantManagementEndpointOptions
     /// <summary>删除租户所需的策略名。</summary>
     public string DeletePolicy { get; set; } = string.Empty;
 
+    /// <summary>是否映射匿名的 <c>POST by-email-domain</c>（按登录邮箱域名发现租户），默认 <see langword="true"/>。</summary>
+    public bool MapEmailDomainDiscovery { get; set; } = true;
+
     // 缺必填项抛 ArgumentException，ParamName 即属性名
     internal void Validate()
     {

@@ -1,3 +1,4 @@
+using Leistd.MultiTenancy.Stores;
 using Microsoft.Extensions.Options;
 
 namespace Leistd.MultiTenancy.AspNetCore.Options;
@@ -70,21 +71,9 @@ internal sealed class MultiTenancyOptionsValidator(string sectionPath = MultiTen
 
         foreach (var label in labels)
         {
-            if (label.Length is 0 or > 63)
+            if (TenantDomainNames.LabelFailure(label) is { } failure)
             {
-                yield return $"label '{label}' is empty or exceeds 63 characters.";
-                continue;
-            }
-
-            if (!char.IsAsciiLetterOrDigit(label[0]) || !char.IsAsciiLetterOrDigit(label[^1]))
-            {
-                yield return $"label '{label}' must start and end with a letter or digit.";
-                continue;
-            }
-
-            if (label.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-'))
-            {
-                yield return $"label '{label}' may contain only letters, digits and hyphens.";
+                yield return failure;
             }
         }
     }

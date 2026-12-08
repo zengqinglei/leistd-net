@@ -8,6 +8,7 @@ using Leistd.MultiTenancy.Errors;
 using Leistd.MultiTenancy.Exceptions;
 using Leistd.MultiTenancy.Stores;
 using Leistd.UnitOfWork;
+using Leistd.UnitOfWork.Options;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Leistd.MultiTenancy.Management.Dtos;
@@ -26,8 +27,13 @@ internal sealed class TenantManagementService(
     IEnumerable<ITenantActivationGuard> activationGuards,
     ILogger<TenantManagementService> logger,
     ITenantProvisioner? provisioner = null,
-    ILocalEventBus? eventBus = null) : ITenantManagementService
+    ILocalEventBus? eventBus = null,
+    ITenantDomainStore? domainStore = null,
+    ITenantDomainManager? domainManager = null) : ITenantManagementService
 {
+    // 控制库写入显式开事务，不依赖宿主的工作单元默认值：租户与域名任何一项冲突都整体回滚
+    private static readonly UnitOfWorkOptions TransactionalOptions = new() { IsTransactional = true };
+
     public async Task<PagedResult<TenantOutputDto>> GetPagedAsync(
         GetTenantPagedInputDto input,
         CancellationToken cancellationToken = default)
@@ -36,11 +42,14 @@ internal sealed class TenantManagementService(
         Validator.ValidateObject(input, new ValidationContext(input), validateAllProperties: true);
 
         var page = await tenantManager.GetPagedAsync(input.Keyword, input.IsActive, input, cancellationToken);
-        return new PagedResult<TenantOutputDto>(page.TotalCount, page.Items.Select(ToOutput));
+        var domains = await GetDomainsAsync([.. page.Items.Select(tenant => tenant.Id)], cancellationToken);
+        return new PagedResult<TenantOutputDto>(page.TotalCount, page.Items.Select(tenant => ToOutput(tenant, domains)));
     }
 
     public async Task<TenantOutputDto> GetAsync(Guid id, CancellationToken cancellationToken = default)
-        => ToOutput(await tenantManager.FindAsync(id, cancellationToken) ?? throw new TenantNotFoundException(id.ToString()));
+        => await ToOutputAsync(
+            await tenantManager.FindAsync(id, cancellationToken) ?? throw new TenantNotFoundException(id.ToString()),
+            cancellationToken);
 
     public async Task<TenantOutputDto> CreateAsync(
         CreateTenantInputDto input,
@@ -51,11 +60,12 @@ internal sealed class TenantManagementService(
 
         // 整批校验排在任何库操作之前，避免先建租户再靠补偿撤销
         var connections = NormalizeConnections(input.Connections);
+        EnsureDomainsSupported(input.SiteHosts, input.LoginEmailDomains);
 
         // 登记版本仅用于补偿时删除；返回值必须接住，删除是带版本的乐观并发接口
         List<(string Name, long Version)> registered = [];
         TenantConfiguration tenant;
-        using (var controlUnitOfWork = unitOfWorkManager.Begin(requiresNew: true))
+        using (var controlUnitOfWork = unitOfWorkManager.Begin(TransactionalOptions, requiresNew: true))
         {
             tenant = await tenantManager.CreateAsync(
                 input.Name, input.DisplayName, isActive: false, input.Description, cancellationToken);
@@ -72,6 +82,7 @@ internal sealed class TenantManagementService(
                 registered.Add((name, connection.Version));
             }
 
+            await ReplaceDomainsAsync(tenant.Id, input.SiteHosts, input.LoginEmailDomains, cancellationToken);
             await controlUnitOfWork.CompleteAsync(cancellationToken);
         }
 
@@ -108,7 +119,7 @@ internal sealed class TenantManagementService(
 
         logger.LogInformation("Tenant {TenantName} ({TenantId}) created and initialized", tenant.Name, tenant.Id);
         await PublishAsync(activated, TenantChangeKind.Created, cancellationToken);
-        return ToOutput(activated);
+        return await ToOutputAsync(activated, cancellationToken);
     }
 
     public async Task<TenantOutputDto> UpdateAsync(Guid id, UpdateTenantInputDto input, CancellationToken cancellationToken = default)
@@ -116,9 +127,18 @@ internal sealed class TenantManagementService(
         ArgumentNullException.ThrowIfNull(input);
         Validator.ValidateObject(input, new ValidationContext(input), validateAllProperties: true);
 
-        var tenant = await tenantManager.UpdateAsync(id, input.Name, input.DisplayName, input.Description, cancellationToken);
+        EnsureDomainsSupported(input.SiteHosts, input.LoginEmailDomains);
+
+        TenantConfiguration tenant;
+        using (var unitOfWork = unitOfWorkManager.Begin(TransactionalOptions, requiresNew: true))
+        {
+            tenant = await tenantManager.UpdateAsync(id, input.Name, input.DisplayName, input.Description, cancellationToken);
+            await ReplaceDomainsAsync(id, input.SiteHosts, input.LoginEmailDomains, cancellationToken);
+            await unitOfWork.CompleteAsync(cancellationToken);
+        }
+
         await PublishAsync(tenant, TenantChangeKind.Updated, cancellationToken);
-        return ToOutput(tenant);
+        return await ToOutputAsync(tenant, cancellationToken);
     }
 
     public async Task<TenantOutputDto> SetActivationAsync(
@@ -144,7 +164,7 @@ internal sealed class TenantManagementService(
 
         var tenant = await tenantManager.SetActiveAsync(id, isActive, cancellationToken);
         await PublishAsync(tenant, TenantChangeKind.ActivationChanged, cancellationToken);
-        return ToOutput(tenant);
+        return await ToOutputAsync(tenant, cancellationToken);
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
@@ -273,13 +293,49 @@ internal sealed class TenantManagementService(
     }
 
 
-    private static TenantOutputDto ToOutput(TenantConfiguration tenant) => new()
+    // 未注册域名能力时，提交域名是调用方以为它已生效，必须拒绝；null 即未提交
+    private void EnsureDomainsSupported(IReadOnlyList<string>? siteHosts, IReadOnlyList<string>? loginEmailDomains)
+    {
+        if (domainManager is null && (siteHosts is not null || loginEmailDomains is not null))
+        {
+            throw new BusinessException(MultiTenancyErrorCodes.DomainsNotSupported, "Tenant domains are not supported by this service.");
+        }
+    }
+
+    private async Task ReplaceDomainsAsync(
+        Guid tenantId,
+        IReadOnlyList<string>? siteHosts,
+        IReadOnlyList<string>? loginEmailDomains,
+        CancellationToken cancellationToken)
+    {
+        if (siteHosts is not null)
+        {
+            await domainManager!.ReplaceAsync(tenantId, TenantDomainKind.SiteHost, siteHosts, cancellationToken);
+        }
+
+        if (loginEmailDomains is not null)
+        {
+            await domainManager!.ReplaceAsync(tenantId, TenantDomainKind.LoginEmailDomain, loginEmailDomains, cancellationToken);
+        }
+    }
+
+    private async Task<ILookup<Guid, TenantDomain>> GetDomainsAsync(IReadOnlyCollection<Guid> tenantIds, CancellationToken cancellationToken)
+        => domainStore is null || tenantIds.Count == 0
+            ? Array.Empty<TenantDomain>().ToLookup(domain => domain.TenantId)
+            : (await domainStore.GetListAsync(tenantIds, cancellationToken)).ToLookup(domain => domain.TenantId);
+
+    private async Task<TenantOutputDto> ToOutputAsync(TenantConfiguration tenant, CancellationToken cancellationToken)
+        => ToOutput(tenant, await GetDomainsAsync([tenant.Id], cancellationToken));
+
+    private static TenantOutputDto ToOutput(TenantConfiguration tenant, ILookup<Guid, TenantDomain> domains) => new()
     {
         Id = tenant.Id,
         Name = tenant.Name,
         DisplayName = tenant.DisplayName,
         Description = tenant.Description,
         IsActive = tenant.IsActive,
-        CreationTime = tenant.CreationTime
+        CreationTime = tenant.CreationTime,
+        SiteHosts = [.. domains[tenant.Id].Where(domain => domain.Kind == TenantDomainKind.SiteHost).Select(domain => domain.Name)],
+        LoginEmailDomains = [.. domains[tenant.Id].Where(domain => domain.Kind == TenantDomainKind.LoginEmailDomain).Select(domain => domain.Name)]
     };
 }

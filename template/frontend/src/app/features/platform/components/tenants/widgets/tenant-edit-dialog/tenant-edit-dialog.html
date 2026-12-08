@@ -76,6 +76,30 @@
             }
           </hlm-field>
 
+          <app-tenant-domain-list
+            inputId="tenant-login-email-domain"
+            data-testid="tenant-login-email-domains"
+            [formField]="tenantForm.loginEmailDomains"
+            [label]="t('tenants.fieldLoginEmailDomains')"
+            [hint]="t('tenants.loginEmailDomainsHint')"
+            [placeholder]="t('tenants.loginEmailDomainPlaceholder')"
+            [addLabel]="t('tenants.addDomain')"
+            [removeLabel]="t('tenants.removeDomain')"
+            [invalidText]="t('validation.tenantDomainPattern')"
+          />
+
+          <app-tenant-domain-list
+            inputId="tenant-site-host"
+            data-testid="tenant-site-hosts"
+            [formField]="tenantForm.siteHosts"
+            [label]="t('tenants.fieldSiteHosts')"
+            [hint]="t('tenants.siteHostsHint')"
+            [placeholder]="t('tenants.siteHostPlaceholder')"
+            [addLabel]="t('tenants.addDomain')"
+            [removeLabel]="t('tenants.removeDomain')"
+            [invalidText]="t('validation.tenantDomainPattern')"
+          />
+
           @if (!isEdit()) {
             <hlm-field>
               <label hlmFieldLabel for="tenant-admin-email">{{

@@ -28,6 +28,21 @@ public sealed class TenantManagementRegistrationTests
         Assert.NotNull(provider.GetRequiredService<ITenantConnectionManagementService>());
     }
 
+    /// <summary>域名是可选能力：只有六个契约的宿主读写照旧，提交域名才被明确拒绝，而不是静默丢弃。</summary>
+    [Fact]
+    public async Task Without_domain_contracts_submitting_domains_is_rejected_and_omitting_them_is_ignored()
+    {
+        using var provider = BuildWithCustomStores().BuildServiceProvider();
+        var service = provider.GetRequiredService<ITenantManagementService>();
+
+        var error = await Assert.ThrowsAsync<Leistd.ExceptionHandling.BusinessException>(() => service.UpdateAsync(
+            Guid.NewGuid(), new UpdateTenantInputDto { Name = "acme", SiteHosts = [] }));
+        Assert.Equal(Leistd.MultiTenancy.Errors.MultiTenancyErrorCodes.DomainsNotSupported, error.Code);
+
+        var output = await service.UpdateAsync(Guid.NewGuid(), new UpdateTenantInputDto { Name = "acme" });
+        Assert.Equal(("acme", 0, 0), (output.Name, output.SiteHosts.Count, output.LoginEmailDomains.Count));
+    }
+
     /// <summary>EF 存储入口只注册存储：管理用例由宿主另行 <c>AddTenantManagement()</c>。</summary>
     [Fact]
     public void The_ef_store_entry_does_not_register_the_use_cases()
@@ -90,7 +105,7 @@ public sealed class TenantManagementRegistrationTests
         return services;
     }
 
-    // 只为解析：用例的构造函数要拿到这些契约，但注册契约的用例不会调用它们
+    // 只为解析：用例的构造函数要拿到这些契约，注册契约的用例只调用租户更新
     private sealed class FakeTenantStore : ITenantStore
     {
         public Task<TenantConfiguration?> FindAsync(Guid id, CancellationToken cancellationToken = default)
@@ -106,7 +121,7 @@ public sealed class TenantManagementRegistrationTests
             => throw new NotSupportedException();
 
         public Task<TenantConfiguration> UpdateAsync(Guid id, string name, string? displayName, string? description = null, CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
+            => Task.FromResult(new TenantConfiguration { Id = id, Name = name, NormalizedName = name.ToUpperInvariant(), DisplayName = displayName });
 
         public Task<TenantConfiguration> SetActiveAsync(Guid id, bool isActive, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();

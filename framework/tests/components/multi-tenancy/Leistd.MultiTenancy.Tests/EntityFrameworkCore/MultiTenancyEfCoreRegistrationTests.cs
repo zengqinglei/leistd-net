@@ -29,6 +29,10 @@ public sealed class MultiTenancyEfCoreRegistrationTests
         services.AssertImplementedBy<ITenantConnectionConfigurationManager, EfCoreTenantConnectionConfigurationManager<DbContext>>();
         services.AssertImplementedBy<ITenantConnectionDirectory, EfCoreTenantConnectionDirectory<DbContext>>();
         services.AssertSingle<ITenantDatabaseDirectory>(ServiceLifetime.Transient);
+        services.AssertSingle<ITenantDomainStore>(ServiceLifetime.Transient);
+        services.AssertImplementedBy<ITenantDomainStore, EfCoreTenantDomainStore<DbContext>>();
+        services.AssertSingle<ITenantDomainManager>(ServiceLifetime.Transient);
+        services.AssertImplementedBy<ITenantDomainManager, EfCoreTenantDomainManager<DbContext>>();
         services.AssertSingle<IClock>(ServiceLifetime.Singleton);
     }
 

@@ -5,10 +5,12 @@ namespace Leistd.MultiTenancy.Management;
 
 /// <summary>租户管理用例（宿主侧）：查询、创建编排与补偿、更新、启停、删除。</summary>
 /// <remarks>
-/// <para>创建顺序固定：先以停用态登记租户，并在同一控制面工作单元里登记连接；
+/// <para>创建顺序固定：先以停用态登记租户，并在同一事务型控制面工作单元里登记连接与域名；
 /// 再在新租户上下文与新工作单元里经 <see cref="Provisioning.ITenantProvisioner"/> 开通；最后启用。
 /// 任一步失败按顺序补偿：清开通数据 → 删连接登记 → 删租户。</para>
-/// <para>不做权限检查——由端点策略决定。成功后发布 <see cref="Events.TenantChangedEvent"/>。</para>
+/// <para>不做权限检查——由端点策略决定。控制库写入提交成功后才发布 <see cref="Events.TenantChangedEvent"/>。</para>
+/// <para>域名是可选能力：未注册 <see cref="Stores.ITenantDomainManager"/> 时输出的两组域名为空数组，
+/// 入参的两组为 <see langword="null"/> 时忽略、非 <see langword="null"/> 时抛码 <c>Tenant:DomainsNotSupported</c> 的业务异常。</para>
 /// <para>带入参的用例先按 DataAnnotations 校验（含创建入参里的每条连接），失败抛
 /// <see cref="System.ComponentModel.DataAnnotations.ValidationException"/>，此时没有任何写入与事件。</para>
 /// </remarks>
@@ -33,9 +35,10 @@ public interface ITenantManagementService
         CreateTenantInputDto input,
         CancellationToken cancellationToken = default);
 
-    /// <summary>更新名称、显示名与描述。</summary>
+    /// <summary>更新名称、显示名、描述与两组域名。</summary>
+    /// <remarks>在同一事务型工作单元里写租户与域名，任何一项失败（如站点域名被占用）整体回滚。</remarks>
     /// <param name="id">租户标识。</param>
-    /// <param name="input">新值；全部覆盖。</param>
+    /// <param name="input">新值；两组域名为 <see langword="null"/> 时保留原值。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     Task<TenantOutputDto> UpdateAsync(Guid id, UpdateTenantInputDto input, CancellationToken cancellationToken = default);
 

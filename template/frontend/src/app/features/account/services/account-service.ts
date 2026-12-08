@@ -59,6 +59,10 @@ import {
   //#endif
 } from '../dtos/account.dto';
 //#if (IncludeMultiTenancy)
+import {
+  TenantsByEmailDomainInputDto,
+  TenantsByEmailDomainOutputDto,
+} from '../dtos/tenant-by-email-domain.dto';
 import { TenantByHostOutputDto } from '../dtos/tenant-by-host.dto';
 //#endif
 
@@ -93,6 +97,13 @@ export class AccountService {
   /** 按当前主机名探测租户（匿名），返回三档定案结果（见 {@link TenantByHostOutputDto}）。 */
   getTenantByHost(): Observable<TenantByHostOutputDto> {
     return this.http.get<TenantByHostOutputDto>('/api/v1/tenants/by-host');
+  }
+
+  /** 按登录邮箱域名查登记了它的启用租户（匿名）：只是推荐，最终以提交时的租户为准。 */
+  findTenantsByEmailDomain(domain: string): Observable<TenantsByEmailDomainOutputDto> {
+    return this.http.post<TenantsByEmailDomainOutputDto>('/api/v1/tenants/by-email-domain', {
+      domain,
+    } satisfies TenantsByEmailDomainInputDto);
   }
   //#endif
 

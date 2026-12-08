@@ -42,6 +42,8 @@ describe('TenantDetailSheet', () => {
       displayName: name.toUpperCase(),
       isActive: true,
       creationTime: '2026-01-15T12:00:00Z',
+      siteHosts: [],
+      loginEmailDomains: [],
     };
   }
 
@@ -135,6 +137,22 @@ describe('TenantDetailSheet', () => {
     await open(target);
     await resolve(target.id, connections);
   }
+
+  // 身份节列出两组域名；没登记的一组写明「未设置」，不能空着让人以为没加载出来
+  it('lists both domain groups in the identity section and marks an empty one as not set', async () => {
+    await setUp();
+    await openWith(
+      { ...tenant('t-a', 'acme'), loginEmailDomains: ['acme.example', 'group.example'] },
+      [],
+    );
+    const group = (testId: string) =>
+      Array.from(dialogHost()!.querySelector(`[data-testid="${testId}"]`)!.children).map((item) =>
+        item.textContent!.trim(),
+      );
+
+    expect(group('tenant-detail-login-email-domains')).toEqual(['acme.example', 'group.example']);
+    expect(group('tenant-detail-site-hosts')).toEqual([label('tenants.domainsEmpty')]);
+  });
 
   it('ignores a slow response for the previous tenant after switching to another tenant', async () => {
     await setUp();
