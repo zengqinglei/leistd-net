@@ -10,6 +10,7 @@ using Leistd.Settings.Hosting.Runtime;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
@@ -93,6 +94,22 @@ public static class DependencyInjection
 
         return services;
     }
+
+    /// <summary>登记宿主设置就绪检查：首次成功应用前为 Unhealthy，之后保持 Healthy。</summary>
+    /// <remarks>须先调用 <c>AddHostSettings()</c>。启动时应用失败不阻断启动，由这项检查让就绪探针挡住流量，直到周期刷新或写入后应用成功。</remarks>
+    /// <param name="builder">健康检查构建器。</param>
+    /// <param name="name">检查名称。</param>
+    /// <param name="tags">宿主标签，例如 ready。</param>
+    /// <example><code>services.AddHealthChecks().AddHostSettings(tags: ["ready"]);</code></example>
+    public static IHealthChecksBuilder AddHostSettings(
+        this IHealthChecksBuilder builder,
+        string name = "host-settings",
+        IEnumerable<string>? tags = null)
+        => builder.Add(new HealthCheckRegistration(
+            name,
+            provider => new HostSettingsHealthCheck(provider.GetRequiredService<HostSettingsConfigurationProvider>()),
+            failureStatus: null,
+            tags));
 
     /// <summary>把宿主级设置作为优先级最高的配置源挂到宿主配置上。</summary>
     /// <remarks>

@@ -80,10 +80,14 @@ app.MapGroup("/api/v1/settings").MapSettings(options =>
 builder.Services.AddHostSettings(bindings => bindings
     .Bind("Logging.MinimumLevel", ["Logging:LogLevel:Default"], fallback: "Information")
     .BindOption<ExportOptions>("Export.Endpoint", ExportOptions.SectionName, nameof(ExportOptions.Endpoint)));
+builder.Services.AddHealthChecks().AddHostSettings(tags: ["ready"]);   // 就绪检查 host-settings，见下
 
 var app = builder.Build();
 app.UseHostSettings();   // 构建之后挂配置源，漏了启动失败
 ```
+
+启动时的那次推进在所有托管服务的 `StartAsync` 之前完成（`IHostedLifecycleService.StartingAsync`），与登记先后无关。读取失败（如全新部署库尚未迁移）不阻断启动，
+进程先用部署配置运行；上面登记的就绪检查让探针挡住这段时间的流量，直到周期刷新或写入后的那次推进成功。标签要被宿主实际的就绪端点选中（如按 `ready` 过滤的健康检查端点）。
 
 组合根拆分时可多次调用 `AddHostSettings`：同一设置的绑定以设置名、按顺序的配置键、兜底值与选项类型判定是否相同，相同即不重复生效，不同则在调用 `AddHostSettings` 时抛出 `InvalidOperationException` 并列出两处登记。不同设置名绑定到同一配置键（不分大小写）同样在登记时抛出。
 
@@ -291,6 +295,7 @@ if (window.Source == SharedSettingSource.Fallback) { /* 读不到，用的是兜
 | `ISharedSettingReader.GetAsync(provider, name, ct)` / `GetAsync<T>` | Scoped，按调用方作用域的当前租户读取（缓存进程内共享），返回 `SharedSettingValue(Value, Source)`；`Source` 为 `Current`、`Stale` 或 `Fallback`。未登记的提供方或未声明的设置名抛 `InvalidOperationException` |
 | `SharedSettingsClientOptions` | `Path`、`FreshFor`、`MaxStaleness`，另有服务客户端的 `BaseAddress` 等；每个提供方派生一个具体类型 |
 | `AddHostSettings(bind, configSectionPath?)` / `UseHostSettings()` | Hosting 包：声明绑定并注册应用与刷新，刷新周期绑定 `configSectionPath`（默认 `Leistd:Settings:Hosting`），重复调用时不同设置的绑定累加、完全相同的绑定不重复生效，同一设置名绑定不同（含只换兜底值或键的顺序）或换用另一配置节时在该次调用抛出；构建后挂配置源 |
+| `IHealthChecksBuilder.AddHostSettings(name?, tags?)` | Hosting 包：登记就绪检查（默认名 `host-settings`），本进程接受过一组宿主设置之前为 Unhealthy；须先调用 `AddHostSettings` |
 | `HostSettingBindingBuilder.Bind(name, keys, fallback?)` / `BindOption<TOptions>(name, section, property)` | 设置 → 配置键；后者兜底值取选项类型上的属性默认值，并参与整组校验 |
 
 ## 配置项（Leistd:Settings:Hosting）
@@ -343,11 +348,13 @@ if (window.Source == SharedSettingSource.Fallback) { /* 读不到，用的是兜
   不再代表所有已登录用户都读得到租户层与进程级的管理值。直接调用 `ISettingManagementService` 时 `CanManage` 恒为 `false`。
   显示名按 `Setting:{设置名}`、分组按 `SettingGroup:{分组}` 查 `LocalizationResource`，查不到回落到定义文案；未分组归入 `DefaultGroup`。用例不查权限，由端点按上一条判定。
 - 宿主级设置经配置源进入 Options（Hosting 包）：设过的宿主级设置作为优先级最高的配置源覆盖绑定的配置键，没设的回落到部署配置；
-  机密设置在进程内解密后进配置。三处推进：宿主开始接收请求之前一次、写入宿主级设置的事务提交后本进程立即一次、每个副本上的 `EveryInstance` 周期任务 `settings.host-refresh`。
+  机密设置在进程内解密后进配置。三处推进：所有托管服务的 `StartAsync` 之前一次（`StartingAsync`）、写入宿主级设置的事务提交后本进程立即一次、每个副本上的 `EveryInstance` 周期任务 `settings.host-refresh`。
 - 整组原子生效：推进后按 `BindOption<TOptions>` 涉及的选项类型逐个校验，任何一个不合规就整组退回上一组并记 4202；与当前一组或上次被拒的一组相同时不做任何事。
   同一选项的多个设置之间可能有跨字段约束，只换一部分会得到一组从未校验过的组合，因此不按项生效。
 - 一项机密设置解不开只影响该项：它的配置键沿用当前生效的值（从未生效过则回落到部署配置），其余照常推进；密钥环的临时问题不会把一个可用的值换回部署配置。
 - 推进失败不抛异常、不阻断写入（值已落库）：启动时与写入提交后的那次记 4203 告警并沿用当前值、下一轮周期刷新再试，周期刷新的失败由调度器记录。
+- 就绪检查 `host-settings`：本进程接受过一组值之前报 Unhealthy（库里没有任何宿主设置也算接受，部署配置即预期值）；首次一组被整组拒绝、同组重试仍被拒时保持未就绪。
+  接受过一次之后保持 Healthy：之后读取失败或新组被拒，沿用的仍是已接受的一组。宿主作用域不可达而跳过的那次不改变状态。
   观察日志事件（见注意事项的排障表），而不是保存接口的返回值。
 - 被绑定设置的代码默认值是部署基线：在 `PostDefine` 阶段逐个配置提供程序查绑定的键（跳过宿主设置配置源本身，后加入的源优先），
   按定义的值元数据归一，认不出时用兜底值；机密设置没有默认值。被绑定的设置必须已定义且是进程级，否则首次访问定义时抛出。
@@ -428,6 +435,10 @@ if (window.Source == SharedSettingSource.Fallback) { /* 读不到，用的是兜
 - 自定义 `ISettingStore` 须经当前工作单元读写并参与它的事务，读取反映数据库当前值、不复用已跟踪实体或自带缓存；否则写入失败不会整体回滚，串行校验也可能读到旧值。
 - 只声明运行期可改的业务偏好，以及管理员运行期维护的集成凭据与地址；连接串、签名密钥、认证协议参数（回调路径、scope、颁发者、证书）属于部署期配置。已经是实体字段的东西不要再定义成设置。
 - 框架认识的值域（类型、区间、候选）写进定义，其余规则（时区、邮箱地址、开启前提）实现 `ISettingValueValidator`，不要只在界面上限制。
+- 托管服务构造函数里、其他托管服务的 `StartingAsync` 里，以及 `ValidateOnStart` 校验时，宿主设置还没推进，读到的是部署配置。
+  值只在宿主设置里的必填项不要用 `ValidateOnStart`：它在推进之前用部署配置校验，会直接中止启动。把校验写进 `BindOption<TOptions>` 绑定的选项验证器（推进时整组执行），
+  消费时经 `IOptionsMonitor<T>` 读取；部署配置本身就必须满足的约束可以继续用 `ValidateOnStart`。
+- 注册期一次性读取配置（在 `AddXxx` 里读某个键决定注册什么）看不到宿主设置：键一旦改由宿主设置提供，判断就静默失效。要随设置变化的判断放到使用时。
 - 宿主级设置刷新需要调度器：宿主未注册 `AddInProcessBackgroundJobs()` 之类的调度器时，其它实例上的修改只在重启后生效。
 - 在租户请求里读进程级配置时，注入经 Hosting 包绑定的 `IOptionsMonitor<T>`，不要读设置存储。后台作业逐个租户库处理时同理，见[后台作业](background-jobs.md#逐个租户库处理时读进程级设置)。
 - 共享设置只用于租户级、只读的策略与组织配置。用户级的值、使用方要写回的值仍走提供方的专用端点（如账户偏好）；共享名单只扩大可读范围，不改变谁能写。
