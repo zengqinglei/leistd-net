@@ -67,6 +67,24 @@
             <dt class="text-muted-foreground">{{ t('tenants.fieldDescription') }}</dt>
             <dd class="min-w-0 wrap-anywhere">{{ current.description || '-' }}</dd>
 
+            <dt class="text-muted-foreground">{{ t('tenants.fieldLoginEmailDomains') }}</dt>
+            <dd class="min-w-0" data-testid="tenant-detail-login-email-domains">
+              @for (domain of current.loginEmailDomains; track domain) {
+                <div class="font-mono wrap-anywhere">{{ domain }}</div>
+              } @empty {
+                <span class="text-muted-foreground">{{ t('tenants.domainsEmpty') }}</span>
+              }
+            </dd>
+
+            <dt class="text-muted-foreground">{{ t('tenants.fieldSiteHosts') }}</dt>
+            <dd class="min-w-0" data-testid="tenant-detail-site-hosts">
+              @for (domain of current.siteHosts; track domain) {
+                <div class="font-mono wrap-anywhere">{{ domain }}</div>
+              } @empty {
+                <span class="text-muted-foreground">{{ t('tenants.domainsEmpty') }}</span>
+              }
+            </dd>
+
             <dt class="text-muted-foreground">{{ t('tenants.colCreatedAt') }}</dt>
             <dd class="min-w-0 tabular-nums">
               {{ current.creationTime | appDate: 'full' : displayTimeZone() : displayLocale() }}

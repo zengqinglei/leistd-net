@@ -305,7 +305,10 @@
     "tenantProbeFailed": "Could not determine the tenant for this address. Check your connection and try again.",
     "tenantProbeRetry": "Retry",
     "tenantHost": "Host",
-    "tenantSwitch": "Switch tenant"
+    "tenantSwitch": "Switch tenant",
+    "tenantChoice": "Choose tenant",
+    "tenantChoiceHint": "Several tenants use this email domain. Choose the one to sign in to.",
+    "tenantChoicePlaceholder": "Choose a tenant"
   },
   "register": {
     "challengeExpired": "Request a new email code before registering.",

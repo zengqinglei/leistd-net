@@ -308,10 +308,12 @@ public sealed class PasskeySignInTests(ProjectWebApplicationFactory factory)
             {
                 ["Leistd:MultiTenancy:DomainFormat"] = "{0}.example.com",
                 ["Passkeys:RelyingPartyId"] = "example.com",
-                ["Passkeys:Origins:0"] = "https://example.com"
+                ["Passkeys:Origins:0"] = "https://example.com",
+                // 摘掉基础配置里的 http://localhost（不在这个 RP ID 之下）
+                ["Passkeys:Origins:1"] = null
             })));
-        using var client = await CreateAcmeSessionAsync(host);
-        client.DefaultRequestHeaders.Host = "acme.example.com";
+        // 通行密钥只在允许来源上可用：经 https 的租户子域访问
+        using var client = await CreateAcmeSessionAsync(host, new Uri("https://acme.example.com"));
         var options = await PasskeyRequests.BeginAsync(client);
         Assert.Equal("example.com", options.GetProperty("rp").GetProperty("id").GetString());
         var (registration, _) = SoftwareAuthenticator.Create(options);
@@ -331,13 +333,66 @@ public sealed class PasskeySignInTests(ProjectWebApplicationFactory factory)
             Assert.Equal(HttpStatusCode.OK, registered.StatusCode);
 
         using var anonymous = ProjectWebApplicationFactory.CreateProjectClient(host);
-        anonymous.DefaultRequestHeaders.Host = "acme.example.com";
+        anonymous.BaseAddress = new Uri("https://acme.example.com");
         var (ceremony, assertionOptions) = await BeginSignInAsync(anonymous);
         using var signedIn = await CompleteSignInAsync(anonymous, ceremony, passkey.Sign(assertionOptions, origin: origin));
         if (accepted)
             Assert.True(signedIn.IsSuccessStatusCode, await signedIn.Content.ReadAsStringAsync());
         else
             Assert.Equal("Auth:PasskeyVerificationFailed", await ErrorCodeAsync(signedIn));
+    }
+
+    /// <summary>
+    /// 同一依赖方配置下，可用性随访问来源而定：允许来源（DomainFormat 推导的租户子域）显示通行密钥登录，
+    /// 未列入允许来源的站点域名不显示，口令之后的第二步也不列通行密钥。
+    /// </summary>
+    [Fact]
+    public async Task Passkeys_are_unavailable_on_a_site_host_outside_the_allowed_origins()
+    {
+        using var isolated = new ProjectWebApplicationFactory();
+        using var host = isolated.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, configuration) =>
+            configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Leistd:MultiTenancy:DomainFormat"] = "{0}.example.com",
+                ["Passkeys:RelyingPartyId"] = "example.com",
+                ["Passkeys:Origins:0"] = "https://example.com",
+                // 摘掉基础配置里的 http://localhost（不在这个 RP ID 之下）
+                ["Passkeys:Origins:1"] = null
+            })));
+        using (var client = await CreateAcmeSessionAsync(host, new Uri("https://acme.example.com")))
+        {
+            var options = await PasskeyRequests.BeginAsync(client);
+            var (registration, _) = SoftwareAuthenticator.Create(options);
+            RewriteRegistrationOrigin(registration, "https://acme.example.com");
+            using var registered = await client.PostAsJsonAsync("/api/v1/auth/me/two-factor/passkeys", new { credential = registration, name = "Tenant passkey" });
+            Assert.Equal(HttpStatusCode.OK, registered.StatusCode);
+        }
+        using (var admin = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword))
+        {
+            var page = await admin.Client.GetFromJsonAsync<JsonElement>("/api/v1/tenants?offset=0&limit=10&keyword=acme");
+            var tenantId = page.GetProperty("items")[0].GetProperty("id").GetGuid();
+            using var saved = await admin.Client.PutAsJsonAsync($"/api/v1/tenants/{tenantId}", new { Name = "acme", SiteHosts = new[] { "portal.acme.test" } });
+            Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        }
+
+        async Task<(JsonElement Config, JsonElement Prompt)> VisitAsync(string origin)
+        {
+            using var anonymous = ProjectWebApplicationFactory.CreateProjectClient(host);
+            anonymous.BaseAddress = new Uri(origin);
+            Assert.Equal("acme", (await anonymous.GetFromJsonAsync<JsonElement>("/api/v1/tenants/by-host")).GetProperty("tenant").GetProperty("name").GetString());
+            var config = await anonymous.GetFromJsonAsync<JsonElement>("/api/v1/auth/security-config");
+            using var login = await anonymous.PostAsJsonAsync("/api/v1/auth/session-login", new { UsernameOrEmail = "admin", Password });
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+            return (config, await login.Content.ReadFromJsonAsync<JsonElement>());
+        }
+
+        var (allowedConfig, allowedPrompt) = await VisitAsync("https://acme.example.com");
+        Assert.True(allowedConfig.GetProperty("passkeysAvailable").GetBoolean());
+        Assert.Contains("passkey", allowedPrompt.GetProperty("twoFactorMethods").EnumerateArray().Select(m => m.GetString()));
+
+        var (siteConfig, sitePrompt) = await VisitAsync("https://portal.acme.test");
+        Assert.False(siteConfig.GetProperty("passkeysAvailable").GetBoolean());
+        Assert.DoesNotContain("passkey", sitePrompt.GetProperty("twoFactorMethods").EnumerateArray().Select(m => m.GetString()));
     }
 
     [Fact]
@@ -350,7 +405,7 @@ public sealed class PasskeySignInTests(ProjectWebApplicationFactory factory)
         Assert.EndsWith("@acme", options.GetProperty("user").GetProperty("displayName").GetString());
     }
 
-    private static async Task<HttpClient> CreateAcmeSessionAsync(WebApplicationFactory<Program> host)
+    private static async Task<HttpClient> CreateAcmeSessionAsync(WebApplicationFactory<Program> host, Uri? baseAddress = null)
     {
         using (var admin = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword))
         using (var tenant = await admin.Client.PostAsJsonAsync("/api/v1/tenants", new
@@ -362,6 +417,8 @@ public sealed class PasskeySignInTests(ProjectWebApplicationFactory factory)
         }
 
         var client = ProjectWebApplicationFactory.CreateProjectClient(host);
+        if (baseAddress is not null)
+            client.BaseAddress = baseAddress;
         client.DefaultRequestHeaders.Add("X-Tenant", "acme");
         using (var login = await client.PostAsJsonAsync("/api/v1/auth/session-login", new { UsernameOrEmail = "admin", Password }))
         {

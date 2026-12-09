@@ -1,0 +1,45 @@
+<div hlmField #editor #domainField="hlmField" (focusout)="touch.emit()">
+  <label hlmFieldLabel [for]="inputId()">{{ label() }}</label>
+  <div class="flex gap-2">
+    <input
+      appImeGuard
+      hlmInput
+      [id]="inputId()"
+      class="min-w-0 flex-1 font-mono"
+      autocomplete="off"
+      spellcheck="false"
+      autocapitalize="off"
+      [formField]="draftForm.domain"
+      [forceInvalid]="errors().length > 0"
+      [placeholder]="placeholder()"
+      (keydown.enter)="onAdd($event)"
+    />
+    <button hlmBtn type="button" variant="secondary" class="shrink-0" (click)="onAdd()">
+      {{ addLabel() }}
+    </button>
+  </div>
+  @if (!domainField.spartanInvalid() && !errors().length) {
+    <p hlmFieldDescription>{{ hint() }}</p>
+  }
+  <hlm-field-error>{{ invalidText() }}</hlm-field-error>
+  @for (error of errors(); track $index) {
+    <hlm-field-error forceShow>{{ error.message }}</hlm-field-error>
+  }
+  @if (value().length) {
+    <ul class="flex flex-wrap gap-2" [attr.aria-label]="label()">
+      @for (domain of value(); track domain) {
+        <li hlmBadge variant="secondary" class="max-w-full gap-1">
+          <span class="min-w-0 truncate font-mono">{{ domain }}</span>
+          <button
+            type="button"
+            class="-me-1 rounded-sm opacity-70 transition-opacity hover:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            [attr.aria-label]="removeLabel() + ': ' + domain"
+            (click)="onRemove(domain)"
+          >
+            <ng-icon name="lucideX" class="text-xs" />
+          </button>
+        </li>
+      }
+    </ul>
+  }
+</div>

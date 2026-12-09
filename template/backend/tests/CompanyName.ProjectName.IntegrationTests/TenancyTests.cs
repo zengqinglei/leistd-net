@@ -854,6 +854,141 @@ public sealed class TenancyTests : IClassFixture<ProjectWebApplicationFactory>, 
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
     }
 
+    /// <summary>站点域名是匿名请求的权威来源：按 Host 定案（大小写不敏感），请求头改不了；已认证请求仍由主体定案。</summary>
+    [Fact]
+    public async Task A_site_host_decides_the_tenant_of_anonymous_requests_only()
+    {
+        var hostAdmin = await LoginHostAdminAsync();
+        var tenantId = await CreateTenantAsync(hostAdmin, "site-a");
+        var other = await CreateTenantAsync(hostAdmin, "site-other");
+
+        using (var save = await hostAdmin.Client.PutAsJsonAsync($"/api/v1/tenants/{tenantId}", new { Name = "site-a", SiteHosts = new[] { " Portal.Site-A.test. " } }))
+        {
+            Assert.Equal(HttpStatusCode.OK, save.StatusCode);
+            var saved = await save.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(["portal.site-a.test"], saved.GetProperty("siteHosts").EnumerateArray().Select(h => h.GetString()));
+        }
+
+        using var anonymous = _factory.CreateProjectClient();
+        anonymous.DefaultRequestHeaders.Host = "PORTAL.site-a.test";
+        anonymous.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, other.ToString());
+        var probe = await anonymous.GetFromJsonAsync<JsonElement>("/api/v1/tenants/by-host");
+        Assert.Equal("tenant", probe.GetProperty("decision").GetString());
+        Assert.Equal("site-a", probe.GetProperty("tenant").GetProperty("name").GetString());
+
+        // 宿主管理员的会话在站点域名上仍是宿主：租户上下文里宿主权限一律不通过，能列出租户即证明没被改写
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/tenants?offset=0&limit=1");
+        request.Headers.Host = "portal.site-a.test";
+        using var hostList = await hostAdmin.Client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, hostList.StatusCode);
+    }
+
+    /// <summary>站点域名全平台唯一：撞他租户 409 且整次更新不落库；格式不合法 400；删除租户即释放。</summary>
+    [Fact]
+    public async Task Site_hosts_are_unique_validated_and_released_with_the_tenant()
+    {
+        var hostAdmin = await LoginHostAdminAsync();
+        var owner = await CreateTenantAsync(hostAdmin, "site-owner");
+        var claimant = await CreateTenantAsync(hostAdmin, "site-claimant");
+        await SetDomainsAsync(hostAdmin, owner, "site-owner", siteHosts: ["portal.shared-site.test"]);
+
+        using (var taken = await hostAdmin.Client.PutAsJsonAsync($"/api/v1/tenants/{claimant}", new
+        {
+            Name = "site-claimant", DisplayName = "Renamed", SiteHosts = new[] { "portal.shared-site.test" }, LoginEmailDomains = new[] { "claimant.test" }
+        }))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, taken.StatusCode);
+            Assert.Equal(MultiTenancyErrorCodes.SiteHostTaken, await ErrorCodeAsync(taken));
+        }
+        var unchanged = await hostAdmin.Client.GetFromJsonAsync<JsonElement>($"/api/v1/tenants/{claimant}");
+        Assert.Equal("site-claimant Inc.", unchanged.GetProperty("displayName").GetString());
+        Assert.Empty(unchanged.GetProperty("siteHosts").EnumerateArray());
+        Assert.Empty(unchanged.GetProperty("loginEmailDomains").EnumerateArray());
+
+        foreach (var invalid in new[] { "portal.test:8080", "portal.test/path", "*.wild.test", "10.0.0.1", "localhost", new string('a', 64) + ".test" })
+        {
+            using var rejected = await hostAdmin.Client.PutAsJsonAsync($"/api/v1/tenants/{claimant}", new { Name = "site-claimant", SiteHosts = new[] { invalid } });
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+            Assert.Equal(MultiTenancyErrorCodes.SiteHostInvalid, await ErrorCodeAsync(rejected));
+        }
+
+        using (var delete = await hostAdmin.Client.DeleteAsync($"/api/v1/tenants/{owner}"))
+            Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
+        await SetDomainsAsync(hostAdmin, claimant, "site-claimant", siteHosts: ["portal.shared-site.test"]);
+
+        using var anonymous = _factory.CreateProjectClient();
+        anonymous.DefaultRequestHeaders.Host = "portal.shared-site.test";
+        var probe = await anonymous.GetFromJsonAsync<JsonElement>("/api/v1/tenants/by-host");
+        Assert.Equal("site-claimant", probe.GetProperty("tenant").GetProperty("name").GetString());
+    }
+
+    /// <summary>停用租户的站点域名与子域名一样：匿名请求在解析阶段 404，与不存在的租户不可区分。</summary>
+    [Fact]
+    public async Task The_site_host_of_an_inactive_tenant_is_not_found()
+    {
+        var hostAdmin = await LoginHostAdminAsync();
+        var tenantId = await CreateTenantAsync(hostAdmin, "site-dormant");
+        await SetDomainsAsync(hostAdmin, tenantId, "site-dormant", siteHosts: ["portal.site-dormant.test"]);
+        using (var deactivate = await hostAdmin.Client.PutAsJsonAsync($"/api/v1/tenants/{tenantId}/activation", new { IsActive = false }))
+            Assert.Equal(HttpStatusCode.OK, deactivate.StatusCode);
+
+        using var anonymous = _factory.CreateProjectClient();
+        anonymous.DefaultRequestHeaders.Host = "portal.site-dormant.test";
+        using var probe = await anonymous.GetAsync("/api/v1/tenants/by-host");
+
+        Assert.Equal(HttpStatusCode.NotFound, probe.StatusCode);
+        Assert.Equal(MultiTenancyErrorCodes.NotFound, await ErrorCodeAsync(probe));
+    }
+
+    /// <summary>邮箱域名发现：命中 0/1/多个同一形状，按名称排序；停用租户不返回；不合法的输入与未登记一样是空列表。</summary>
+    [Fact]
+    public async Task Login_email_domain_discovery_lists_active_tenants_in_one_shape()
+    {
+        var hostAdmin = await LoginHostAdminAsync();
+        var shared = $"corp-{Guid.NewGuid():N}"[..13] + ".test";
+        var single = $"solo-{Guid.NewGuid():N}"[..13] + ".test";
+        using (var create = await hostAdmin.Client.PostAsJsonAsync("/api/v1/tenants", new
+        {
+            Name = "mail-b", DisplayName = "Mail B", AdminEmail = "admin@mail-b.example.com", AdminPassword = "Tenant@123456",
+            LoginEmailDomains = new[] { shared.ToUpperInvariant(), shared }
+        }))
+        {
+            Assert.Equal(HttpStatusCode.OK, create.StatusCode);
+            var created = await create.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal([shared], created.GetProperty("loginEmailDomains").EnumerateArray().Select(d => d.GetString()));
+        }
+        var first = await CreateTenantAsync(hostAdmin, "mail-a");
+        await SetDomainsAsync(hostAdmin, first, "mail-a", loginEmailDomains: [shared, single]);
+        var dormant = await CreateTenantAsync(hostAdmin, "mail-c");
+        await SetDomainsAsync(hostAdmin, dormant, "mail-c", loginEmailDomains: [shared]);
+        using (var deactivate = await hostAdmin.Client.PutAsJsonAsync($"/api/v1/tenants/{dormant}/activation", new { IsActive = false }))
+            Assert.Equal(HttpStatusCode.OK, deactivate.StatusCode);
+
+        using var anonymous = _factory.CreateProjectClient();
+        async Task<JsonElement> DiscoverAsync(string? domain)
+        {
+            using var response = await anonymous.PostAsJsonAsync("/api/v1/tenants/by-email-domain", new { domain });
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("tenants");
+        }
+
+        var many = await DiscoverAsync(shared.ToUpperInvariant());
+        Assert.Equal(["mail-a", "mail-b"], many.EnumerateArray().Select(t => t.GetProperty("name").GetString()));
+        Assert.Equal("Mail B", many[1].GetProperty("displayName").GetString());
+        var one = Assert.Single((await DiscoverAsync(single)).EnumerateArray());
+        Assert.Equal("mail-a", one.GetProperty("name").GetString());
+        foreach (var none in new[] { "unregistered.test", $"alice@{shared}", "not a domain", "", null })
+            Assert.Empty((await DiscoverAsync(none)).EnumerateArray());
+    }
+
+    private static async Task SetDomainsAsync(
+        AuthenticatedSession hostAdmin, Guid tenantId, string name, string[]? siteHosts = null, string[]? loginEmailDomains = null)
+    {
+        using var response = await hostAdmin.Client.PutAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}", new { Name = name, SiteHosts = siteHosts, LoginEmailDomains = loginEmailDomains });
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+    }
+
     /// <summary>种子进行中的租户必须还没启用：否则它已经能被中间件接受，而此刻还没有管理员和权限授予。</summary>
     [Fact]
     public async Task Tenant_being_seeded_is_inactive_and_rejects_registration()

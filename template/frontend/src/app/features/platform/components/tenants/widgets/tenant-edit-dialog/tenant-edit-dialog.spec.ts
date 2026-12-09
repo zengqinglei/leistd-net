@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
@@ -6,6 +7,7 @@ import { TranslocoService } from '@jsverse/transloco';
 //#endif
 import { Observable, throwError, of } from 'rxjs';
 
+import { ApplicationHttpError } from '../../../../../../core/errors/application-http-error';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
 //#endif
@@ -49,6 +51,8 @@ describe('TenantEditDialog', () => {
     displayName: 'Acme Inc.',
     isActive: true,
     creationTime: '2026-08-14T00:00:00Z',
+    siteHosts: [],
+    loginEmailDomains: [],
   };
 
   /** 对话框实例：表单值只能从它的 tenantForm 写入，才能覆盖真实的校验规则。 */
@@ -253,7 +257,9 @@ describe('TenantEditDialog', () => {
       'connections',
       'description',
       'displayName',
+      'loginEmailDomains',
       'name',
+      'siteHosts',
     ]);
     // 界面只收默认库一条，契约本身是命名连接数组
     expect((host.saved[0] as CreateTenantInputDto).connections).toEqual([
@@ -283,13 +289,15 @@ describe('TenantEditDialog', () => {
     dialog().onSubmit();
 
     // 编辑载荷里出现 adminEmail/adminPassword，等于用一组空凭据覆盖租户管理员。
-    expect(Object.keys(host.saved[0]).sort()).toEqual(['description', 'displayName', 'name']);
     expect(host.saved[0]).toEqual({
       name: 'acme-renamed',
       displayName: 'Acme Inc.',
       // 未填描述时必须是显式 null 而不是缺字段：缺字段会被后端当成"未提供"，
       // 于是"清空描述"永远保存不下去。
       description: null,
+      // 两组域名整组送回：空数组即清空，与原值相同也照送
+      loginEmailDomains: [],
+      siteHosts: [],
     });
   });
 
@@ -322,5 +330,118 @@ describe('TenantEditDialog', () => {
       connections: [{ name: 'default', connectionString: ' raw connection ' }],
     });
     expect(document.activeElement?.id).toBe('tenant-display-name');
+  });
+
+  /** 一组域名的输入框、添加按钮与已添加项（对话框渲染在 document 上的浮层里）。 */
+  function domainGroup(testId: string) {
+    const root = document.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!;
+    return {
+      root,
+      input: root.querySelector<HTMLInputElement>('input')!,
+      addButton: root.querySelector<HTMLButtonElement>('button[type="button"]')!,
+      items: () => Array.from(root.querySelectorAll('li')).map((item) => item.textContent!.trim()),
+      errors: () =>
+        Array.from(root.querySelectorAll('hlm-field-error'))
+          .map((element) => element.textContent!.trim())
+          .filter((text) => text.length > 0),
+    };
+  }
+
+  async function typeDomain(group: ReturnType<typeof domainGroup>, value: string): Promise<void> {
+    group.input.value = value;
+    group.input.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+  }
+
+  it('shows both domain groups with their help text on create and edit', async () => {
+    for (const testId of ['tenant-login-email-domains', 'tenant-site-hosts']) {
+      expect(
+        domainGroup(testId).root.querySelector('[data-slot="field-description"]'),
+      ).not.toBeNull();
+    }
+
+    await switchToEdit();
+
+    expect(domainGroup('tenant-login-email-domains').root).not.toBeNull();
+    expect(domainGroup('tenant-site-hosts').root).not.toBeNull();
+  });
+
+  it('sends the domains added on create with the new tenant', async () => {
+    dialog().tenantForm.name().value.set('acme');
+    dialog().tenantForm.adminEmail().value.set('admin@example.test');
+    dialog().tenantForm.adminPassword().value.set('TenantSpec!Pw1');
+    const emailDomains = domainGroup('tenant-login-email-domains');
+    await typeDomain(emailDomains, 'Corp.Example.');
+    emailDomains.addButton.click();
+    await fixture.whenStable();
+    const siteHosts = domainGroup('tenant-site-hosts');
+    await typeDomain(siteHosts, 'portal.corp.example');
+    siteHosts.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await fixture.whenStable();
+
+    expect(emailDomains.items()).toEqual(['corp.example']);
+    expect(siteHosts.items()).toEqual(['portal.corp.example']);
+
+    await renderSubmission(fixture, () => dialog().onSubmit());
+
+    expect(host.saved[0]).toMatchObject({
+      loginEmailDomains: ['corp.example'],
+      siteHosts: ['portal.corp.example'],
+    });
+  });
+
+  it('prefills the domains on edit and sends the list without a removed one', async () => {
+    host.tenant.set({
+      ...existing,
+      loginEmailDomains: ['acme.example', 'group.example'],
+      siteHosts: ['portal.acme.example'],
+    });
+    await fixture.whenStable();
+    const emailDomains = domainGroup('tenant-login-email-domains');
+    expect(emailDomains.items()).toEqual(['acme.example', 'group.example']);
+
+    emailDomains.root
+      .querySelector<HTMLButtonElement>('li button[aria-label$=": group.example"]')!
+      .click();
+    await fixture.whenStable();
+    // 删掉一项就是有改动：关闭时要确认，不能静默丢弃
+    expect(dialog().tenantForm().dirty()).toBe(true);
+
+    await renderSubmission(fixture, () => dialog().onSubmit());
+
+    expect(host.saved[0]).toMatchObject({
+      loginEmailDomains: ['acme.example'],
+      siteHosts: ['portal.acme.example'],
+    });
+  });
+
+  // 站点域名全平台唯一：被别的租户占用时把错误放到这一组下并聚焦它，对话框不关、不弹通用提示
+  it('shows a taken site host under the site host group', async () => {
+    host.tenant.set({ ...existing, siteHosts: ['portal.acme.example'] });
+    await fixture.whenStable();
+    host.request = throwError(() =>
+      ApplicationHttpError.from(
+        new HttpErrorResponse({
+          status: 409,
+          error: {
+            status: 409,
+            title: 'Conflict',
+            detail: "The site host 'portal.acme.example' is already registered.",
+            code: 'Tenant:SiteHostTaken',
+          },
+        }),
+      ),
+    );
+
+    await renderSubmission(fixture, () => dialog().onSubmit());
+
+    const siteHosts = domainGroup('tenant-site-hosts');
+    expect(siteHosts.errors()).toEqual([
+      "The site host 'portal.acme.example' is already registered.",
+    ]);
+    expect(siteHosts.input.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(siteHosts.input);
+    expect(domainGroup('tenant-login-email-domains').errors()).toEqual([]);
+    expect(host.open()).toBe(true);
   });
 });

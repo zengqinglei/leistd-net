@@ -14,6 +14,7 @@ internal static class MultiTenancyExceptionMappings
         options.MapDefaultCode(MultiTenancyErrorCodes.NotFound, (int)HttpStatusCode.NotFound);
         options.MapDefaultCode(MultiTenancyErrorCodes.ConcurrencyConflict, (int)HttpStatusCode.Conflict);
         options.MapDefaultCode(MultiTenancyErrorCodes.DuplicateName, (int)HttpStatusCode.Conflict);
+        options.MapDefaultCode(MultiTenancyErrorCodes.SiteHostTaken, (int)HttpStatusCode.Conflict);
         options.MapDefaultCode(MultiTenancyErrorCodes.ConnectionChangeRequiresInactiveTenant, (int)HttpStatusCode.Conflict);
         options.MapDefaultCode(MultiTenancyErrorCodes.ConnectionVersionConflict, (int)HttpStatusCode.Conflict);
     }

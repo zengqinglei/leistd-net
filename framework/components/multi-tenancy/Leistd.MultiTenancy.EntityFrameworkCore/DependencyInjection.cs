@@ -20,6 +20,8 @@ public static class DependencyInjection
     /// <summary>使用指定 DbContext 注册租户注册表与租户连接的读写口。</summary>
     /// <remarks>
     /// <para>不注册租户落值组件；DDD 基座在实体进入跟踪时写入 <c>TenantId</c>。</para>
+    /// <para>同时注册租户域名的读写口（<see cref="ITenantDomainStore"/>、<see cref="ITenantDomainManager"/>）：
+    /// 控制库须包含 <see cref="ConfigureMultiTenancy"/> 映射的 <c>TenantDomainRecord</c> 表，升级后为控制库新增迁移。</para>
     /// <para>只注册存储：只读控制库的宿主（租户连接解析、迁移作业）到此为止。要租户管理与连接管理用例的宿主
     /// 再调用 <c>Leistd.MultiTenancy.Management</c> 的 <c>AddTenantManagement()</c>（需要工作单元；
     /// 开通新租户的数据经宿主实现的 <c>ITenantProvisioner</c>）。</para>
@@ -42,6 +44,8 @@ public static class DependencyInjection
         services.TryAddSingleton<IClock, UtcClockProvider>();
         services.TryAddTransient<ITenantStore, EfCoreTenantStore<TDbContext>>();
         services.TryAddTransient<ITenantManager, EfCoreTenantManager<TDbContext>>();
+        services.TryAddTransient<ITenantDomainStore, EfCoreTenantDomainStore<TDbContext>>();
+        services.TryAddTransient<ITenantDomainManager, EfCoreTenantDomainManager<TDbContext>>();
         // 连接配置只能有一个权威来源（控制库 EF 实现或回源控制面的 HTTP 实现），同时注册会按顺序静默定胜负。
         services.EnsureSingleAuthoritative<ITenantConnectionConfigurationStore,
             EfCoreTenantConnectionConfigurationStore<TDbContext>>(
@@ -119,6 +123,7 @@ public static class DependencyInjection
     {
         modelBuilder.ApplyConfiguration(new TenantRecordConfiguration());
         modelBuilder.ApplyConfiguration(new TenantConnectionRecordConfiguration());
+        modelBuilder.ApplyConfiguration(new TenantDomainRecordConfiguration());
         return modelBuilder;
     }
 }

@@ -305,7 +305,10 @@
     "tenantProbeFailed": "无法确定该地址对应的租户，请检查网络后重试。",
     "tenantProbeRetry": "重试",
     "tenantHost": "宿主",
-    "tenantSwitch": "切换租户"
+    "tenantSwitch": "切换租户",
+    "tenantChoice": "选择租户",
+    "tenantChoiceHint": "该邮箱域名对应多个租户，请选择要登录的租户。",
+    "tenantChoicePlaceholder": "选择租户"
   },
   "register": {
     "challengeExpired": "请重新获取邮件验证码后注册。",

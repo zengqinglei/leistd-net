@@ -35,6 +35,8 @@
     <InternalsVisibleTo Include="Leistd.MultiTenancy.Management" />
     <!-- 远端库目录缓存按归一化连接名作键，与解析缓存同一口径 -->
     <InternalsVisibleTo Include="Leistd.MultiTenancy.ServiceClient" />
+    <!-- DomainFormat 启动校验与租户域名规范化共用 DNS 标签规则 -->
+    <InternalsVisibleTo Include="Leistd.MultiTenancy.AspNetCore" />
     <InternalsVisibleTo Include="Leistd.MultiTenancy.Tests" />
   </ItemGroup>
 
