@@ -79,8 +79,10 @@ builder.Host.UseServiceProviderFactory(new DynamicProxyServiceRegistrationCallba
 
 // 宿主级设置作为优先级最高的配置源（日志级别、发信参数、操作记录保留期，见 HostSettingBindings）：
 // 设置里有值的项覆盖部署配置，消费方照常注入 IOptionsMonitor<T>。写入后本进程立即应用，
-// 其它实例由周期任务跟上（Leistd:Settings:Hosting:RefreshInterval）。配置源在 Build 之后挂上（UseHostSettings）
+// 其它实例由周期任务跟上（Leistd:Settings:Hosting:RefreshInterval）。配置源在 Build 之后挂上（UseHostSettings）。
+// 启动时读不到设置不阻断启动，就绪检查在首次成功应用前挡住流量
 builder.Services.AddMyProjectHostSettings(builder.Configuration);
+builder.Services.AddHealthChecks().AddHostSettings(tags: ["ready"]);
 
 // 请求体沿用 Kestrel 默认上限（约 30 MB）：需要更大上传的端点用 [RequestSizeLimit] / [RequestFormLimits] 单独放宽
 builder.AddMyProjectLogging();

@@ -26,6 +26,9 @@ internal sealed class FakeSettingStore : ISettingStore
     /// <summary>大于 0 时，接下来这么多次用户级读取抛异常；用于模拟查询失败后重试。</summary>
     public int FailingUserReads { get; set; }
 
+    /// <summary>大于 0 时，接下来这么多次宿主级读取抛异常；用于模拟启动时库不可读。</summary>
+    public int FailingHostReads { get; set; }
+
     public List<(string Name, string? Value, SettingScopes Scope, string? UserId)> Writes { get; } = [];
 
     public Task<IReadOnlyDictionary<string, string>> GetAllAsync(
@@ -43,6 +46,12 @@ internal sealed class FakeSettingStore : ISettingStore
             }
 
             HostReads++;
+            if (FailingHostReads > 0)
+            {
+                FailingHostReads--;
+                return Task.FromException<IReadOnlyDictionary<string, string>>(new InvalidOperationException("host read failed"));
+            }
+
             return Task.FromResult<IReadOnlyDictionary<string, string>>(Host);
         }
 

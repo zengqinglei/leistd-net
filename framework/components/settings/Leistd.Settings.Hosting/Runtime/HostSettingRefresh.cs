@@ -50,14 +50,14 @@ internal sealed class HostSettingChangedHandler(
     }
 }
 
-// 开始接收请求之前加载库里的值，最早的请求与日志即使用设置值。
-// 库可能尚未迁移（全新部署首次启动），失败只记录不抛，沿用部署配置。
+// 在所有托管服务的 StartAsync 之前（StartingAsync）加载库里的值，与登记顺序无关；最早的请求与日志即使用设置值。
+// 库可能尚未迁移（全新部署首次启动），失败只记录不抛，沿用部署配置；就绪检查在首次成功应用前报 Unhealthy。
 internal sealed class HostSettingStartupService(
     HostSettingsConfigurationProvider configuration,
     IServiceScopeFactory scopeFactory,
-    ILogger<HostSettingStartupService> logger) : IHostedService
+    ILogger<HostSettingStartupService> logger) : IHostedLifecycleService
 {
-    public async Task StartAsync(CancellationToken cancellationToken)
+    public async Task StartingAsync(CancellationToken cancellationToken)
     {
         if (!configuration.IsAttached)
         {
@@ -80,5 +80,13 @@ internal sealed class HostSettingStartupService(
         }
     }
 
+    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StoppingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

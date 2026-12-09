@@ -11,6 +11,7 @@ using Leistd.TestBase.Doubles;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
@@ -193,6 +194,87 @@ public sealed class HostSettingsTests : IDisposable
         }
     }
 
+    // 正确性不能靠登记顺序：先于 AddHostSettings 登记的托管服务在自己的 StartAsync 里读到的也是设置值
+    [Fact]
+    public async Task A_hosted_service_registered_earlier_reads_stored_values_when_it_starts()
+    {
+        _store.Host["Demo.Level"] = "Debug";
+        var early = new LevelProbe();
+        using var host = Build(attach: true, configureFirst: services => services.AddHostedService(provider =>
+        {
+            early.Monitor = provider.GetRequiredService<IOptionsMonitor<DemoOptions>>();
+            return early;
+        }));
+
+        await host.StartAsync();
+        await host.StopAsync();
+
+        Assert.Equal("Debug", early.LevelAtStart);
+    }
+
+    // 启动时读不到库不阻断启动，但就绪检查挡住流量；之后某次应用成功即恢复
+    [Fact]
+    public async Task A_failed_startup_apply_is_unready_until_a_later_apply_succeeds()
+    {
+        _store.FailingHostReads = 1;
+
+        await _host.StartAsync();
+        try
+        {
+            Assert.Equal(HealthStatus.Unhealthy, await ReadinessAsync());
+
+            await ApplyAsync();
+
+            Assert.Equal(HealthStatus.Healthy, await ReadinessAsync());
+        }
+        finally
+        {
+            await _host.StopAsync();
+        }
+    }
+
+    // 库里没有任何宿主设置也是一次成功应用：部署配置就是预期的值
+    [Fact]
+    public async Task An_empty_store_is_ready_after_startup()
+    {
+        await _host.StartAsync();
+        await _host.StopAsync();
+
+        Assert.Equal(HealthStatus.Healthy, await ReadinessAsync());
+    }
+
+    // 首次一组被拒时仍在用部署配置：同组重试仍未就绪，修正后才就绪；已就绪后新组被拒不退回未就绪
+    [Fact]
+    public async Task A_rejected_first_set_stays_unready_until_a_valid_set_is_accepted()
+    {
+        _store.Host["Demo.Days"] = "10";
+        await ApplyAsync();
+        await ApplyAsync();
+        Assert.Equal(HealthStatus.Unhealthy, await ReadinessAsync());
+
+        _store.Host["Demo.Days"] = "60";
+        await ApplyAsync();
+        Assert.Equal(HealthStatus.Healthy, await ReadinessAsync());
+
+        _store.Host["Demo.Days"] = "10";
+        await ApplyAsync();
+        Assert.Equal(HealthStatus.Healthy, await ReadinessAsync());
+    }
+
+    // 绑定抛异常（值转换不成属性类型）时换回上一组：同值重试不能因为"与当前组相同"就被当成已生效
+    [Fact]
+    public async Task A_set_that_fails_to_bind_stays_unready_on_retry()
+    {
+        _store.Host["Demo.Days"] = "not-a-number";
+        await Assert.ThrowsAnyAsync<Exception>(ApplyAsync);
+        await Assert.ThrowsAnyAsync<Exception>(ApplyAsync);
+        Assert.Equal((HealthStatus.Unhealthy, 90), (await ReadinessAsync(), Options.Days));
+
+        _store.Host["Demo.Days"] = "60";
+        await ApplyAsync();
+        Assert.Equal(HealthStatus.Healthy, await ReadinessAsync());
+    }
+
     // 一次性宿主（迁移程序）不调用 StartAsync：经公开入口立即推进，之后首次读取的选项即是设置值
     [Fact]
     public async Task A_one_shot_host_applies_stored_values_without_starting()
@@ -250,6 +332,9 @@ public sealed class HostSettingsTests : IDisposable
     private IReadOnlyList<FakeLogRecord> Logged(int eventId)
         => [.. _host.Services.GetFakeLogCollector().GetSnapshot().Where(record => record.Id.Id == eventId)];
 
+    private async Task<HealthStatus> ReadinessAsync()
+        => (await _host.Services.GetRequiredService<HealthCheckService>().CheckHealthAsync()).Entries["host-settings"].Status;
+
     private DemoOptions Options => _host.Services.GetRequiredService<IOptionsMonitor<DemoOptions>>().CurrentValue;
 
     private async Task ApplyAsync()
@@ -264,9 +349,14 @@ public sealed class HostSettingsTests : IDisposable
         await scope.ServiceProvider.GetRequiredService<IEventHandler<SettingChangedEvent>>().HandleAsync(@event);
     }
 
-    private IHost Build(bool attach, string? extraBinding = null, bool readOnlyLevel = false)
+    private IHost Build(
+        bool attach,
+        string? extraBinding = null,
+        bool readOnlyLevel = false,
+        Action<IServiceCollection>? configureFirst = null)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        configureFirst?.Invoke(builder.Services);
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Demo:Level"] = "warning",
@@ -302,6 +392,7 @@ public sealed class HostSettingsTests : IDisposable
             builder.Services.AddSingleton<ISettingDefinitionProvider, ReadOnlyLevel>();
         }
 
+        builder.Services.AddHealthChecks().AddHostSettings(tags: ["ready"]);
         builder.Services.AddOptions<DemoOptions>()
             .BindConfiguration("Demo")
             .Validate(options => options.Days >= 30, "Days must be at least 30.");
@@ -319,6 +410,21 @@ public sealed class HostSettingsTests : IDisposable
         public int Days { get; set; } = 365;
 
         public string? Password { get; set; }
+    }
+
+    private sealed class LevelProbe : IHostedService
+    {
+        public IOptionsMonitor<DemoOptions>? Monitor { get; set; }
+
+        public string? LevelAtStart { get; private set; }
+
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            LevelAtStart = Monitor!.CurrentValue.Level;
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class ReadOnlyLevel : ISettingDefinitionProvider
