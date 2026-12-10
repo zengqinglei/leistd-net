@@ -64,6 +64,22 @@ public sealed class RefitTransportFailureTests
         Assert.Same(cause, failure.InnerException);
     }
 
+    [Fact]
+    public async Task Transport_failure_message_includes_the_route_template_without_argument_values()
+    {
+        const string id = "private-path-value";
+        const string query = "private-query-value";
+        var cause = new HttpRequestException(HttpRequestError.ConnectionError,
+            $"Connection refused for /probe/{id}?query={query}.");
+        using var provider = Build(new FailureHandler(cause));
+        var api = provider.GetRequiredService<IFailureApi>();
+
+        var failure = await Assert.ThrowsAsync<ServiceClientException>(() => api.GetItemAsync(id, query));
+
+        Assert.Equal("GET http://failure-service (route: /probe/{id}) invocation failed.", failure.Message);
+        Assert.Same(cause, failure.InnerException);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -166,6 +182,9 @@ public sealed class RefitTransportFailureTests
 
     public interface IFailureApi
     {
+        [Get("/probe/{id}")]
+        Task<string> GetItemAsync(string id, [Query] string query);
+
         [Get("/probe")]
         Task<string> GetAsync(CancellationToken cancellationToken = default);
 
