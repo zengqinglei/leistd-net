@@ -102,8 +102,10 @@ var order = await response.ReadContentAsync<OrderDto>();
 要把上游的业务拒绝原样交还本服务调用方（如代表用户转交写入）时，调用 `ToBusinessException(fallbackMessage)`：
 只有带业务码的 4xx 才返回 `RemoteBusinessException`，它沿用上游的错误码、状态与公开说明 `Detail`（ProblemDetails 的 `detail`，只在带业务码时还原）；
 其余情况返回 `null`，按依赖故障处理。
-异常 `Message` 只含 HTTP 方法、不含查询串的请求地址、远端状态码、错误码与远端 traceId，只用于诊断，不作为公开文案；
-它不含响应原文与远端说明，原文只留在 `ResponseBody` 属性（默认日志提供程序不输出异常属性）；读取或反序列化失败时不复制内层异常的消息，内层异常照常作为 `InnerException` 保留。
+异常 `Message` 中的请求信息包括 HTTP 方法和去除查询串的请求地址。有路由模板时，显示服务地址和带占位符的模板，例如 `GET https://identity.example (route: /api/users/{id})`。
+`AddRefitServiceClient` 自动提供模板。手写 `HttpClient` 可用 `request.Options.Set(ServiceClientRequestOptions.RouteTemplate, "/api/users/{id}")` 设置（键位于 `Leistd.ServiceClient.Http` 命名空间）。
+传输失败且有模板时，外层消息只记录请求信息和失败提示，原始异常通过 `InnerException` 访问。
+远端响应的异常消息还包含状态码、错误码与远端 traceId，用于诊断。响应原文通过 `ResponseBody` 访问，远端公开说明通过 `Detail` 访问，读取或反序列化失败的原因通过 `InnerException` 访问。
 API 边界的默认响应：未处理的远端拒绝及无效或提前中断的响应返回 502（不透传上游状态或消息），本地配置及未分类故障返回 500，连接不可达返回 503，等待超时返回 504。
 宿主知道某个上游的稳定契约时，可用 `MapException<RemoteServiceException>` 显式分类。
 

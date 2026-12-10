@@ -196,7 +196,8 @@ builder.Services.AddMultiTenancy(options =>
 创建与更新在同一事务型工作单元（显式事务，不依赖宿主默认值）里写租户与域名，任何一项失败整体回滚，提交成功后才发 `TenantChangedEvent`。
 删除租户时其域名在同一次保存中删除，站点域名随即可登记给其他租户。停用租户的站点域名与子域名一样，匿名访问返回 404。
 
-域名是可选能力：`AddMultiTenancyEfCore` 注册 EF 实现，EF 消费方升级后须为控制库新增迁移（新表 `TenantDomainRecord`）。
+凡注册 `AddMultiTenancyEfCore` 的宿主，升级后都须为控制库新增并应用创建 `TenantDomainRecord` 表的迁移。
+`EfCoreTenantManager.DeleteAsync` 会清理该表中的租户域名记录，禁用站点域名解析器或替换域名存储的宿主也须应用此迁移。
 自定义存储的宿主不注册 `ITenantDomainStore` / `ITenantDomainManager` 时，`SiteHost` 跳过、邮箱发现返回空列表、管理读写照旧（输出两组为空数组），
 入参两组非 `null` 时返回 400 `Tenant:DomainsNotSupported`。
 

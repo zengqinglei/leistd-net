@@ -61,8 +61,8 @@ public sealed class RefitIntegrationTests(RefitIntegrationTests.HostFixture fixt
         [Get("/api/download-error")]
         Task<HttpResponseMessage> DownloadFailAsync(CancellationToken cancellationToken = default);
 
-        [Get("/api/error")]
-        Task<ItemDto> FailAsync(CancellationToken cancellationToken = default);
+        [Get("/api/error/{id}")]
+        Task<ItemDto> FailAsync(string id, [Query] string query, CancellationToken cancellationToken = default);
     }
 
     private static readonly byte[] DownloadPayload = Encoding.UTF8.GetBytes("binary-payload-0123456789");
@@ -190,8 +190,12 @@ public sealed class RefitIntegrationTests(RefitIntegrationTests.HostFixture fixt
         await using var caller = CreateCaller();
         var api = caller.GetRequiredService<IFormatApi>();
 
-        var exception = await Assert.ThrowsAsync<RemoteServiceException>(() => api.FailAsync());
+        var exception = await Assert.ThrowsAsync<RemoteServiceException>(() =>
+            api.FailAsync("private-path-value", "private-query-value"));
 
+        Assert.StartsWith("GET http://format-service (route: /api/error/{id}) returned HTTP 404", exception.Message);
+        Assert.DoesNotContain("private-path-value", exception.Message);
+        Assert.DoesNotContain("private-query-value", exception.Message);
         Assert.Equal(404, exception.RemoteStatusCode);
         Assert.Equal("Item:NotFound", exception.ErrorCode);
         Assert.Equal("rt-error", exception.RemoteTraceId);
@@ -255,7 +259,7 @@ public sealed class RefitIntegrationTests(RefitIntegrationTests.HostFixture fixt
                 new { status = 500, code = "Storage:Unavailable", message = "存储不可用", traceId = "rt-download" },
                 statusCode: 500));
 
-            app.MapGet("/api/error", () => Results.Json(
+            app.MapGet("/api/error/{id}", () => Results.Json(
                 new { status = 404, code = "Item:NotFound", message = "条目不存在", traceId = "rt-error" },
                 statusCode: 404));
 

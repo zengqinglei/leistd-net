@@ -87,8 +87,8 @@ public static class HttpResponseMessageExtensions
 
     /// <summary>从非 2xx 响应创建 <see cref="RemoteServiceException"/>；原始响应体截断后保留在 <see cref="RemoteServiceException.ResponseBody"/>。</summary>
     /// <remarks>
-    /// 异常 <see cref="Exception.Message"/> 只含 HTTP 方法、不含查询串的请求地址、远端状态码、错误码与远端 traceId，
-    /// 不含响应原文与远端说明：它们可能含个人信息，而消息会随异常对象进日志。
+    /// 异常 <see cref="Exception.Message"/> 使用去除查询串的地址，或在有路由模板时记录服务地址和模板，
+    /// 并保留 HTTP 方法、状态码、错误码与远端 traceId。响应原文和远端说明通过异常属性读取。
     /// </remarks>
     public static async Task<RemoteServiceException> CreateRemoteErrorAsync(
         this HttpResponseMessage response,
