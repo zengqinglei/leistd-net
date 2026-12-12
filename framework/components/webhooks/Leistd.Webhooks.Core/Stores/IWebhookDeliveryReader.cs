@@ -2,7 +2,7 @@ namespace Leistd.Webhooks.Stores;
 
 /// <summary>投递统计的读取契约，供宿主按自己的日历区间组装统计。</summary>
 /// <remarks>
-/// <para>只读当前租户层：租户隔离由实现按当前租户上下文与数据过滤器承担，因此本契约不带租户参数。</para>
+/// <para>只统计当前租户及 <see cref="Management.IWebhookRecipientScope"/> 指定的接收方范围内的投递与订阅。</para>
 /// <para>组件不接收时区、不生成日历；桶怎么切、上一区间怎么取由调用方决定。已删除的订阅连同其投递退出统计。</para>
 /// </remarks>
 public interface IWebhookDeliveryReader

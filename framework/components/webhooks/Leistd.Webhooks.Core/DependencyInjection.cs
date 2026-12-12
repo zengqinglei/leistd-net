@@ -19,6 +19,7 @@ public static class DependencyInjection
     /// <summary>注册 webhook 核心能力：绑定并在启动期校验 <see cref="WebhookOptions"/>，登记事件类型定义、默认 HTTP 发送器
     /// （<see cref="IWebhookSender"/>）、管理用例（<see cref="IWebhookManagementService"/>）、错误码的默认译文与默认 HTTP 状态。</summary>
     /// <remarks>
+    /// <para>默认的 <see cref="IWebhookRecipientScope"/> 只管理平台订阅。宿主可在调用本方法前注册自己的作用域实现。</para>
     /// <para>还需要存储（<c>AddWebhooksEfCore&lt;TDbContext&gt;()</c>，内部已调用本方法；管理用例经它读写，<c>MapWebhooks</c> 映射时检查），
     /// 以及宿主的 <c>AddUnitOfWork()</c> 与 <c>AddDataProtection()</c>（签名密钥加密存储）；事件类型经
     /// <c>AddSingleton&lt;IWebhookDefinitionProvider, XxxProvider&gt;()</c> 登记。</para>
@@ -71,6 +72,7 @@ public static class DependencyInjection
             provider.GetRequiredService<IOptionsMonitor<WebhookOptions>>(), configSectionPath));
         services.TryAddTransient<IWebhookSender, WebhookHttpSender>();
         services.TryAddSingleton<WebhookSecretProtector>();
+        services.TryAddScoped<IWebhookRecipientScope, DefaultWebhookRecipientScope>();
         services.TryAddTransient<IWebhookManagementService, WebhookManagementService>();
 
         // 命名客户端的配置是追加式的，只在首次调用时登记一遍

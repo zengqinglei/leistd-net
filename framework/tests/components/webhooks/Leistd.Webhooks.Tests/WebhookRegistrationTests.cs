@@ -34,6 +34,8 @@ public sealed class WebhookRegistrationTests
 
         services.AssertSingle<IWebhookManagementService>(ServiceLifetime.Transient);
         services.AssertImplementedBy<IWebhookManagementService, WebhookManagementService>();
+        services.AssertSingle<IWebhookRecipientScope>(ServiceLifetime.Scoped);
+        services.AssertImplementedBy<IWebhookRecipientScope, DefaultWebhookRecipientScope>();
         services.AssertSingle<WebhookSecretProtector>(ServiceLifetime.Singleton);
         Assert.DoesNotContain(services, descriptor => descriptor.ServiceType == typeof(IWebhookManagementStore));
     }

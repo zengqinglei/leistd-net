@@ -19,6 +19,7 @@ namespace Leistd.Webhooks.EntityFrameworkCore.Stores;
 internal sealed class EfCoreWebhookManagementStore<TDbContext>(
     IDbContextProvider<TDbContext> dbContextProvider,
     ICurrentTenant currentTenant,
+    IWebhookRecipientScope recipientScope,
     WebhookSubscriptionDeactivator<TDbContext> deactivator,
     WebhookDeliveryQueue<TDbContext> deliveryQueue,
     TimeProvider timeProvider) : IWebhookManagementStore
@@ -29,7 +30,7 @@ internal sealed class EfCoreWebhookManagementStore<TDbContext>(
         CancellationToken cancellationToken)
     {
         var dbContext = await dbContextProvider.GetDbContextAsync(cancellationToken);
-        var query = dbContext.Set<WebhookSubscription>().AsNoTracking();
+        var query = Subscriptions(dbContext).AsNoTracking();
         if (!string.IsNullOrWhiteSpace(input.Keyword))
         {
             var keyword = input.Keyword.Trim().ToLowerInvariant();
@@ -62,7 +63,7 @@ internal sealed class EfCoreWebhookManagementStore<TDbContext>(
     public async Task<WebhookSubscriptionEntry?> FindSubscriptionAsync(Guid id, CancellationToken cancellationToken)
     {
         var dbContext = await dbContextProvider.GetDbContextAsync(cancellationToken);
-        var subscription = await dbContext.Set<WebhookSubscription>().AsNoTracking()
+        var subscription = await Subscriptions(dbContext).AsNoTracking()
             .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         return subscription is null ? null : ToEntry(subscription);
     }
@@ -106,11 +107,19 @@ internal sealed class EfCoreWebhookManagementStore<TDbContext>(
         DateTime creationTime,
         CancellationToken cancellationToken)
     {
+        var recipient = recipientScope.Recipient;
+        if (recipient is not null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(recipient);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(recipient.Length, IWebhookRecipientScope.MaxRecipientLength, nameof(recipient));
+        }
+
         var dbContext = await dbContextProvider.GetDbContextAsync(cancellationToken);
         var subscription = new WebhookSubscription
         {
             // 与过滤口径一致：写入时显式取当前租户，不依赖宿主上下文代填
             TenantId = currentTenant.Id,
+            Recipient = recipient,
             Secret = protectedSecret,
             CreationTime = creationTime
         };
@@ -211,7 +220,8 @@ internal sealed class EfCoreWebhookManagementStore<TDbContext>(
     {
         var dbContext = await dbContextProvider.GetDbContextAsync(cancellationToken);
         var now = timeProvider.GetUtcNow();
-        var webhookEvent = EfCoreWebhookPublisher<TDbContext>.CreateEvent(eventType, data, subscription.TenantId, now);
+        var webhookEvent = EfCoreWebhookPublisher<TDbContext>.CreateEvent(
+            eventType, data, subscription.TenantId, subscription.Recipient, now);
         var delivery = EfCoreWebhookPublisher<TDbContext>.CreateDelivery(webhookEvent, subscription.Id, now.UtcDateTime);
         dbContext.Set<WebhookEvent>().Add(webhookEvent);
         dbContext.Set<WebhookDelivery>().Add(delivery);
@@ -344,7 +354,7 @@ internal sealed class EfCoreWebhookManagementStore<TDbContext>(
     private async Task<WebhookSubscription?> FindTrackedAsync(Guid id, CancellationToken cancellationToken)
     {
         var dbContext = await dbContextProvider.GetDbContextAsync(cancellationToken);
-        return await dbContext.Set<WebhookSubscription>().FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        return await Subscriptions(dbContext).FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
     }
 
     private static void Apply(WebhookSubscription subscription, WebhookSubscriptionFields fields)
@@ -356,16 +366,23 @@ internal sealed class EfCoreWebhookManagementStore<TDbContext>(
         subscription.Headers = new Dictionary<string, string>(fields.Headers, StringComparer.OrdinalIgnoreCase);
     }
 
-    private static IQueryable<DeliveryRow> DeliveryRows(TDbContext dbContext)
+    private IQueryable<WebhookSubscription> Subscriptions(TDbContext dbContext)
+    {
+        var recipient = recipientScope.Recipient;
+        return dbContext.Set<WebhookSubscription>().Where(x => x.Recipient == recipient);
+    }
+
+    private IQueryable<DeliveryRow> DeliveryRows(TDbContext dbContext)
         => from delivery in dbContext.Set<WebhookDelivery>().AsNoTracking()
            join webhookEvent in dbContext.Set<WebhookEvent>().AsNoTracking() on delivery.EventId equals webhookEvent.Id
-           join subscription in dbContext.Set<WebhookSubscription>().AsNoTracking() on delivery.SubscriptionId equals subscription.Id
+           join subscription in Subscriptions(dbContext).AsNoTracking() on delivery.SubscriptionId equals subscription.Id
            select new DeliveryRow { Delivery = delivery, Event = webhookEvent, Subscription = subscription };
 
     private static WebhookSubscriptionEntry ToEntry(WebhookSubscription subscription) => new()
     {
         Id = subscription.Id,
         TenantId = subscription.TenantId,
+        Recipient = subscription.Recipient,
         Name = subscription.Name,
         Description = subscription.Description,
         Url = subscription.Url,

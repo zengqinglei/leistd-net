@@ -676,6 +676,8 @@
             "backend/src/CompanyName.ProjectName.Api/Controllers/WebhookStatisticsController.cs",
             "backend/src/CompanyName.ProjectName.Infrastructure/Persistence/Migrations/Identity/*_AddWebhooks*.cs",
             "backend/src/CompanyName.ProjectName.Infrastructure/Persistence/Migrations/Resource/*_AddWebhooks*.cs",
+            "backend/src/CompanyName.ProjectName.Infrastructure/Persistence/Migrations/Identity/*_AddWebhookRecipients*.cs",
+            "backend/src/CompanyName.ProjectName.Infrastructure/Persistence/Migrations/Resource/*_AddWebhookRecipients*.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/Webhooks/**",
             "backend/tests/CompanyName.ProjectName.UnitTests/Webhooks/**",
             "docs/standards/webhooks.md",

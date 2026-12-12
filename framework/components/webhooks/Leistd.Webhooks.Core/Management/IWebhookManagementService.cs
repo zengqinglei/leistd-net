@@ -5,7 +5,8 @@ namespace Leistd.Webhooks.Management;
 
 /// <summary>webhook 后台管理用例：事件类型、订阅的增删改与启停、密钥轮换、测试事件、投递日志与手动重发。</summary>
 /// <remarks>
-/// <para>只作用于当前租户（宿主上下文下为宿主）的订阅与投递，不接受租户参数。</para>
+/// <para>订阅与投递限定在当前租户（宿主上下文下为宿主）及 <see cref="IWebhookRecipientScope"/> 指定的接收方范围内。
+/// 创建订阅时固定归属，范围外的订阅与投递按不存在处理。</para>
 /// <para>不做权限检查——由端点策略决定。带入参的用例先按 DataAnnotations 校验，失败抛
 /// <see cref="System.ComponentModel.DataAnnotations.ValidationException"/>，此时没有任何写入。</para>
 /// <para>订阅或投递不存在时抛带 <see cref="Errors.WebhookErrorCodes.SubscriptionNotFound"/> 或

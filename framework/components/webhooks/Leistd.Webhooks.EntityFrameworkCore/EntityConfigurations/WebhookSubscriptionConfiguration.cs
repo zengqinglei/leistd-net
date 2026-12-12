@@ -1,5 +1,6 @@
 using Leistd.Webhooks.Dtos;
 using Leistd.Webhooks.EntityFrameworkCore.Entities;
+using Leistd.Webhooks.Management;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -17,6 +18,7 @@ public class WebhookSubscriptionConfiguration : IEntityTypeConfiguration<Webhook
         // 表名沿用 EF Core 默认约定，不加框架前缀
         builder.HasKey(x => x.Id);
 
+        builder.Property(x => x.Recipient).HasMaxLength(IWebhookRecipientScope.MaxRecipientLength);
         builder.Property(x => x.Name).HasMaxLength(CreateWebhookSubscriptionInputDto.MaxNameLength).IsRequired();
         builder.Property(x => x.Description).HasMaxLength(CreateWebhookSubscriptionInputDto.MaxDescriptionLength);
         builder.Property(x => x.Url).HasMaxLength(CreateWebhookSubscriptionInputDto.MaxUrlLength).IsRequired();
@@ -36,5 +38,6 @@ public class WebhookSubscriptionConfiguration : IEntityTypeConfiguration<Webhook
 
         // 发布时按 (租户, 启用) 取候选订阅，再按事件类型筛
         builder.HasIndex(x => new { x.TenantId, x.IsEnabled });
+        builder.HasIndex(x => new { x.TenantId, x.Recipient });
     }
 }
