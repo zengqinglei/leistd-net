@@ -17,6 +17,9 @@ public class WebhookSubscription : ICreationAuditedObject, IModificationAuditedO
     /// <inheritdoc />
     public Guid? TenantId { get; set; }
 
+    /// <summary>创建时确定的接收方标识；<see langword="null"/> 为平台订阅。</summary>
+    public string? Recipient { get; init; }
+
     /// <summary>名称。</summary>
     public string Name { get; set; } = default!;
 

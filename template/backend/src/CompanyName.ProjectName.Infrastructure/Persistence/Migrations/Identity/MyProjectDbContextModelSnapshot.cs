@@ -19,7 +19,7 @@ namespace CompanyName.ProjectName.Infrastructure.Persistence.Migrations.Identity
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("companyname-projectname")
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -1034,6 +1034,10 @@ namespace CompanyName.ProjectName.Infrastructure.Persistence.Migrations.Identity
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("Recipient")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
                     b.Property<Guid?>("TenantId")
                         .HasColumnType("uuid");
 
@@ -1106,6 +1110,10 @@ namespace CompanyName.ProjectName.Infrastructure.Persistence.Migrations.Identity
                     b.Property<DateTime?>("PreviousSecretExpiresAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Recipient")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
                     b.Property<string>("Secret")
                         .IsRequired()
                         .HasMaxLength(1024)
@@ -1122,6 +1130,8 @@ namespace CompanyName.ProjectName.Infrastructure.Persistence.Migrations.Identity
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId", "IsEnabled");
+
+                    b.HasIndex("TenantId", "Recipient");
 
                     b.ToTable("WebhookSubscription", "companyname-projectname");
                 });

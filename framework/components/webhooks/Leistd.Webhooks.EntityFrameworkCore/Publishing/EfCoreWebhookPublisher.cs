@@ -6,6 +6,7 @@ using Leistd.Webhooks.Definitions;
 using Leistd.Webhooks.Delivery;
 using Leistd.Webhooks.EntityFrameworkCore.Dispatching;
 using Leistd.Webhooks.EntityFrameworkCore.Entities;
+using Leistd.Webhooks.Management;
 using Leistd.Webhooks.Publishing;
 using Microsoft.EntityFrameworkCore;
 
@@ -25,7 +26,28 @@ internal sealed class EfCoreWebhookPublisher<TDbContext>(
     // 新投递留给立即投递的宽限期，兜底扫描在此之后才接手
     internal static readonly TimeSpan ImmediateDispatchGrace = TimeSpan.FromMinutes(1);
 
-    public async Task PublishAsync(string eventType, object? data, CancellationToken cancellationToken = default)
+    public Task PublishAsync(string eventType, object? data, CancellationToken cancellationToken = default)
+        => PublishCoreAsync(null, eventType, data, null, cancellationToken);
+
+    public async Task PublishToRecipientAsync(
+        string recipient,
+        string eventType,
+        object? data,
+        IReadOnlyCollection<Guid>? subscriptionIds = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(recipient);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(recipient.Length, IWebhookRecipientScope.MaxRecipientLength, nameof(recipient));
+
+        await PublishCoreAsync(recipient, eventType, data, subscriptionIds, cancellationToken);
+    }
+
+    private async Task PublishCoreAsync(
+        string? recipient,
+        string eventType,
+        object? data,
+        IReadOnlyCollection<Guid>? subscriptionIds,
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(eventType);
         if (definitionManager.GetOrNull(eventType) is null)
@@ -44,17 +66,22 @@ internal sealed class EfCoreWebhookPublisher<TDbContext>(
 
         var now = timeProvider.GetUtcNow();
         var tenantId = currentTenant.Id;
-        var webhookEvent = CreateEvent(eventType, data, tenantId, now);
+        var webhookEvent = CreateEvent(eventType, data, tenantId, recipient, now);
 
         var dbContext = await dbContextProvider.GetDbContextAsync(cancellationToken);
-        var subscriptionIds = await dbContext.Set<WebhookSubscription>()
+        var subscriptions = dbContext.Set<WebhookSubscription>()
             .AsNoTracking()
             .Where(x => x.IsEnabled
-                        && (x.EventTypes.Contains(eventType) || x.EventTypes.Contains(WebhookDefinition.AllEventTypes)))
-            .Select(x => x.Id)
-            .ToListAsync(cancellationToken);
+                        && x.Recipient == recipient
+                        && (x.EventTypes.Contains(eventType) || x.EventTypes.Contains(WebhookDefinition.AllEventTypes)));
+        if (subscriptionIds is not null)
+        {
+            var candidates = subscriptionIds.ToArray();
+            subscriptions = subscriptions.Where(x => candidates.Contains(x.Id));
+        }
 
-        var deliveries = subscriptionIds.Select(subscriptionId => CreateDelivery(webhookEvent, subscriptionId, now.UtcDateTime)).ToList();
+        var matchedIds = await subscriptions.Select(x => x.Id).ToListAsync(cancellationToken);
+        var deliveries = matchedIds.Select(subscriptionId => CreateDelivery(webhookEvent, subscriptionId, now.UtcDateTime)).ToList();
 
         dbContext.Set<WebhookEvent>().Add(webhookEvent);
         dbContext.Set<WebhookDelivery>().AddRange(deliveries);
@@ -63,9 +90,10 @@ internal sealed class EfCoreWebhookPublisher<TDbContext>(
 
     // 事件信封 {type, timestamp, data}，System.Text.Json Web 默认（camelCase），发布时冻结：之后修改 data 不影响已存载荷。
     // 管理用例发测试事件时也用它，只投给指定的订阅。
-    internal static WebhookEvent CreateEvent(string eventType, object? data, Guid? tenantId, DateTimeOffset now) => new()
+    internal static WebhookEvent CreateEvent(string eventType, object? data, Guid? tenantId, string? recipient, DateTimeOffset now) => new()
     {
         TenantId = tenantId,
+        Recipient = recipient,
         Type = eventType,
         Payload = JsonSerializer.Serialize(new { type = eventType, timestamp = now, data }, JsonSerializerOptions.Web),
         OccurredAt = now.UtcDateTime
