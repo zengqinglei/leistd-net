@@ -21,11 +21,26 @@ namespace Leistd.Webhooks.Publishing;
 /// </example>
 public interface IWebhookPublisher
 {
-    /// <summary>发布一个事件：在当前工作单元里写入事件与每个匹配订阅的投递记录。</summary>
+    /// <summary>发布平台事件，只匹配接收方为 <see langword="null"/> 的平台订阅。</summary>
     /// <param name="eventType">事件类型名，须已由 <see cref="Definitions.IWebhookDefinitionProvider"/> 登记。</param>
     /// <param name="data">事件数据，发布时序列化为信封里的 <c>data</c> 并冻结，之后修改对象不影响已发布的载荷。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <exception cref="ArgumentException"><paramref name="eventType"/> 为空白或未登记。</exception>
     /// <exception cref="InvalidOperationException">没有活动的工作单元；发布器不自开事务冒充业务事务。</exception>
     Task PublishAsync(string eventType, object? data, CancellationToken cancellationToken = default);
+
+    /// <summary>发布定向事件，只匹配指定接收方的订阅。</summary>
+    /// <param name="recipient">已由宿主授权的接收方标识，最长 128 字符。</param>
+    /// <param name="eventType">已登记的事件类型名。</param>
+    /// <param name="data">发布时冻结在事件信封里的数据。</param>
+    /// <param name="subscriptionIds">候选订阅 ID；<see langword="null"/> 表示不附加筛选，空集合只记事件。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <exception cref="ArgumentException">接收方为空白或超长，或者事件类型为空白或未登记。</exception>
+    /// <exception cref="InvalidOperationException">没有活动的工作单元。</exception>
+    Task PublishToRecipientAsync(
+        string recipient,
+        string eventType,
+        object? data,
+        IReadOnlyCollection<Guid>? subscriptionIds = null,
+        CancellationToken cancellationToken = default);
 }

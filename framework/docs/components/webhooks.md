@@ -144,6 +144,44 @@ public class OrderCancelledWebhookHandler(IWebhookPublisher webhookPublisher) : 
 
 订阅的事件类型可以是已登记类型的列表，也可以单独一个 `"*"`（`WebhookDefinition.AllEventTypes`）：订阅全部事件，含以后新登记的类型；`"*"` 不与具体类型混用。
 
+### 接收方范围
+
+同一租户内的客户门户和 ERP 可以各自管理订阅。接收方是宿主分配的非空白字符串，最长 128 个字符。`null` 表示平台。订阅创建时固定归属，改归属须删除后重建。删除会同时删除该订阅的投递和尝试。
+
+`PublishAsync` 只投给平台订阅。宿主先核实订单归属与接收方状态，再在当前工作单元内定向发布。即使订阅了 `*`，也只会收到同一租户、同一接收方的事件。
+
+```csharp
+public class PortalEvents(IWebhookPublisher publisher)
+{
+    public Task OrderPaidAsync(string recipient, Guid orderId, IReadOnlyCollection<Guid>? candidates, CancellationToken ct)
+        => publisher.PublishToRecipientAsync(recipient, "order.paid", new { orderId }, candidates, ct);
+}
+```
+
+`subscriptionIds` 省略或为 `null` 时匹配该接收方所有启用且订阅了该类型的订阅。传入集合时只取交集。空集合或无匹配时只记事件，空白或超长接收方会抛出 `ArgumentException` 系异常。接收方保存在事件记录中，发送时沿用同一套信封、签名和重试规则。
+
+管理服务和统计读取器使用 `Leistd.Webhooks.Management.IWebhookRecipientScope`，默认是平台范围。以下示例适用于只开放客户自助管理的宿主。授权策略须要求已认证的客户端具有宿主签发的有效 `webhook_recipient` 声明。在 `AddWebhooks` 或 `AddWebhooksEfCore` 前注册：
+
+```csharp
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<IWebhookRecipientScope, PortalRecipientScope>();
+```
+
+```csharp
+public sealed class PortalRecipientScope(Microsoft.AspNetCore.Http.IHttpContextAccessor accessor)
+    : IWebhookRecipientScope
+{
+    public string Recipient => accessor.HttpContext?.User.FindFirst("webhook_recipient")?.Value
+        ?? throw new InvalidOperationException("A webhook recipient is required.");
+}
+```
+
+范围内可以创建、修改、测试订阅并查看日志、统计和重发投递。范围外的订阅和投递在列表及统计中不可见，按 ID 操作返回 404。平台管理员查看某个接收方时，宿主应先授权，再将作用域切到该接收方。管理范围只约束管理操作，业务发布仍须显式指定目标。
+
+`MapWebhooks` 使用固定端点名，在同一应用中映射一次。若需要另一组自助管理路由，可为自建端点指定独立授权策略并调用 `IWebhookManagementService`。
+
+使用 `ConfigureWebhooks()` 的宿主升级时，先为业务库生成并应用迁移，给 `WebhookSubscription` 和 `WebhookEvent` 增加可空的 `Recipient` 列，给订阅表增加 `(TenantId, Recipient)` 索引。既有记录归平台。自行实现 `IWebhookPublisher` 的宿主须实现定向发布方法。
+
 ## 接口参考
 
 | 类型 / 成员 | 说明 |
@@ -155,11 +193,13 @@ public class OrderCancelledWebhookHandler(IWebhookPublisher webhookPublisher) : 
 | `MapWebhooks(configure)` | AspNetCore：映射管理端点（下表），返回路由组；`WebhookEndpointOptions.ReadPolicy`、`ManagePolicy` 必填，未注册存储（`AddWebhooksEfCore`）时映射即抛出；端点名常量见 `WebhookEndpoints`（如 `CreateSubscriptionName`、`RotateSecretName`），宿主按名字给个别端点追加元数据，均以 `NamePrefix` 开头 |
 | `IWebhookDefinitionProvider.Define(context)` | 经 `IWebhookDefinitionContext.Add(name, group, description?)` 登记事件类型；类型名全局唯一，重复登记在启动期抛出 |
 | `IWebhookDefinitionManager` | 已登记类型的只读索引（`GetOrNull`、`GetAll`），含内置测试类型 |
-| `IWebhookPublisher.PublishAsync(eventType, data, ct)` | 业务发布事件的唯一入口；类型未登记抛 `ArgumentException`，没有活动工作单元抛 `InvalidOperationException` |
+| `IWebhookPublisher.PublishAsync(eventType, data, ct)` | 只匹配平台订阅。两个发布入口均要求已登记的事件类型和活动工作单元 |
+| `IWebhookPublisher.PublishToRecipientAsync(recipient, eventType, data, subscriptionIds?, ct)` | 定向发布，可附加候选订阅集合，见[接收方范围](#接收方范围) |
+| `IWebhookRecipientScope.Recipient` | 当前管理范围的接收方标识，默认 `null` 表示平台 |
 | `IWebhookSender.SendAsync(request, ct)` | 发一次请求并如实报告 `WebhookSendResult`；网络失败、超时与被拦截的地址不抛异常，只有取消才抛出；实现不自行重试 |
-| `IWebhookManagementService` | 管理用例：事件类型、订阅增删改与启停、密钥轮换、测试事件、投递日志与手动重发；只作用于当前租户，不做权限检查。由 Core 注册，读写经存储包，未注册存储时解析即失败 |
+| `IWebhookManagementService` | 查询事件类型，管理当前租户与接收方的订阅和投递，授权由宿主负责。由 Core 注册，读写经存储包，未注册存储时解析即失败 |
 | `IWebhookDeliveryReader` | 统计读取：`CountByBucketsAsync(edges, subscriptionId?, ct)` 按 UTC 半开桶返回 `WebhookDeliveryCounts`；`GetSnapshotAsync` 返回 `WebhookDeliverySnapshot`（重试中投递数、已停用订阅数）；`GetRetainedSince()` 见[实现行为](#实现行为) |
-| `WebhookSubscriptionChangedEvent` | 订阅创建、修改、轮换密钥、启用、停用、删除后经可选的 `ILocalEventBus` 发布，在工作单元内推迟到提交后分发，失败或回滚不分发；处于订阅所属租户的上下文。带 `SubscriptionId`、`SubscriptionName`（删除时为删除前的名称）、`Change`（`WebhookSubscriptionChangeKind`：`Created`、`SecretRotated`、`Enabled`、`Disabled`、`Deleted`、`Updated`）、`DisabledReason`（仅停用时有值，`WebhookDisabledReason`：`Manual`、`EndpointGone`、`ConsecutiveFailures`）。修改成功即发布 `Updated`，不比较前后值；状态未变的再启用、再停用不发布；410 与连续失败的自动停用同样发布 |
+| `WebhookSubscriptionChangedEvent` | 订阅创建、修改、轮换密钥、启用、停用、删除后经可选的 `ILocalEventBus` 发布，在工作单元内推迟到提交后分发，失败或回滚不分发；处于订阅所属租户的上下文。带 `SubscriptionId`、`Recipient`（平台订阅为 `null`）、`SubscriptionName`（删除时为删除前的名称）、`Change`（`WebhookSubscriptionChangeKind`：`Created`、`SecretRotated`、`Enabled`、`Disabled`、`Deleted`、`Updated`）、`DisabledReason`（仅停用时有值，`WebhookDisabledReason`：`Manual`、`EndpointGone`、`ConsecutiveFailures`）。修改成功即发布 `Updated`，不比较前后值；状态未变的再启用、再停用不发布；410 与连续失败的自动停用同样发布 |
 | `WebhookDeliveryStatus` / `WebhookAttemptTrigger` | 投递状态 `Pending`（重试中）、`Succeeded`、`Failed`；尝试来源 `Automatic`、`Manual` |
 | 默认 HTTP 状态 | `WebhookErrorCodes.SubscriptionNotFound`、`DeliveryNotFound` → 404；`SubscriptionDisabled`、`DeliveryNotRetryable` → 409。地址、事件类型等输入不合法走验证错误（400）。由 `AddWebhooks()` 自动登记；宿主 `MapCode` 可覆盖 |
 
