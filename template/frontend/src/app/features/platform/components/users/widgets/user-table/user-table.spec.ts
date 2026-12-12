@@ -12,6 +12,9 @@ import { BehaviorSubject } from 'rxjs';
 import { page, userEvent } from 'vitest/browser';
 
 //#if (IncludeLocalization)
+//#if (LocalIdentity)
+import { pseudoCatalog } from '../../../../../../core/i18n/pseudo-locale.testing';
+//#endif
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
 //#endif
 import { AuthService } from '../../../../../../core/services/auth-service';
@@ -668,6 +671,37 @@ describe('UserTable', () => {
       actions.getBoundingClientRect().left,
     );
   });
+  //#if (LocalIdentity && IncludeLocalization)
+
+  it('keeps pseudo-localized status badges clear of the sticky actions on a phone', async () => {
+    await page.viewport(390, 844);
+    onTestFinished(() => page.viewport(1280, 800));
+    TestBed.inject(TranslocoService).setTranslation(
+      pseudoCatalog({
+        table: { colUser: 'User', colStatus: 'Status' },
+        status: { active: 'Active', locked: 'Locked', lockedIndefinitely: 'Until unlocked' },
+      }),
+      'users/en',
+    );
+    const host = fixture.nativeElement as HTMLElement;
+    host.style.display = 'block';
+    host.style.width = '356px';
+    viewport.next(desktop(false));
+    fixture.componentRef.setInput('users', [{ ...user('1', 'alice'), isLockedOut: true }]);
+    const [table] = await fixture.getDeferBlocks();
+    await table.render(DeferBlockState.Complete);
+    fixture.autoDetectChanges();
+
+    const scroller = host.querySelector<HTMLElement>('[hlmTableContainer]')!;
+    const locked = host.querySelector<HTMLElement>('[data-testid="user-locked"]')!;
+    const actions = host.querySelector<HTMLElement>('tbody td:last-child')!;
+    await expect.poll(() => scroller.scrollWidth <= scroller.clientWidth).toBe(true);
+    expect(locked.textContent).toContain('[');
+    expect(locked.getBoundingClientRect().right).toBeLessThanOrEqual(
+      actions.getBoundingClientRect().left,
+    );
+  });
+  //#endif
 
   // 最窄一档主列截断了姓名，展开详情给出全文；更宽的档位主列完整，详情不重复
   it('shows the full name in the expanded row only at the narrowest level', async () => {

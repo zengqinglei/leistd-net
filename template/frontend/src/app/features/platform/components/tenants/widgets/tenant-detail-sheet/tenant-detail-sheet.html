@@ -55,7 +55,7 @@
         >
           <h3 class="sr-only">{{ t('tenants.detailSectionIdentity') }}</h3>
           <dl
-            class="field-panel grid grid-cols-[8rem_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2 text-sm"
+            class="field-panel grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-x-4 gap-y-2 text-sm"
             data-testid="tenant-detail-summary"
           >
             <dt class="text-muted-foreground">{{ t('tenants.fieldName') }}</dt>
@@ -67,8 +67,10 @@
             <dt class="text-muted-foreground">{{ t('tenants.fieldDescription') }}</dt>
             <dd class="min-w-0 wrap-anywhere">{{ current.description || '-' }}</dd>
 
-            <dt class="text-muted-foreground">{{ t('tenants.fieldLoginEmailDomains') }}</dt>
-            <dd class="min-w-0" data-testid="tenant-detail-login-email-domains">
+            <dt class="text-muted-foreground col-span-full wrap-anywhere">
+              {{ t('tenants.fieldLoginEmailDomains') }}
+            </dt>
+            <dd class="col-span-full min-w-0" data-testid="tenant-detail-login-email-domains">
               @for (domain of current.loginEmailDomains; track domain) {
                 <div class="font-mono wrap-anywhere">{{ domain }}</div>
               } @empty {
@@ -76,8 +78,10 @@
               }
             </dd>
 
-            <dt class="text-muted-foreground">{{ t('tenants.fieldSiteHosts') }}</dt>
-            <dd class="min-w-0" data-testid="tenant-detail-site-hosts">
+            <dt class="text-muted-foreground col-span-full wrap-anywhere">
+              {{ t('tenants.fieldSiteHosts') }}
+            </dt>
+            <dd class="col-span-full min-w-0" data-testid="tenant-detail-site-hosts">
               @for (domain of current.siteHosts; track domain) {
                 <div class="font-mono wrap-anywhere">{{ domain }}</div>
               } @empty {
@@ -136,19 +140,29 @@
               @if (connections(); as list) {
                 @if (list.length) {
                   <ul
-                    class="flex flex-col divide-y rounded-md border text-sm"
+                    hlmItemGroup
+                    class="rounded-md border has-data-[size=xs]:gap-0"
                     data-testid="tenant-connections"
                     [attr.aria-busy]="connectionsLoading() ? true : null"
                   >
                     @for (connection of list; track connection.name) {
-                      <li class="flex items-center justify-between gap-3 px-3 py-2">
-                        <div class="flex min-w-0 flex-col">
-                          <span class="truncate font-mono">{{ connection.name }}</span>
-                          <span class="text-muted-foreground text-xs">
+                      <li
+                        hlmItem
+                        size="xs"
+                        variant="outline"
+                        class="rounded-none border-0 not-last:border-b"
+                      >
+                        <div hlmItemContent class="min-w-0">
+                          <span
+                            hlmItemTitle
+                            class="line-clamp-none font-mono leading-5 wrap-anywhere"
+                            >{{ connection.name }}</span
+                          >
+                          <span hlmItemDescription class="line-clamp-none leading-4 wrap-anywhere">
                             {{ t('tenants.fieldConnectionVersion') }}: {{ connection.version }}
                           </span>
                         </div>
-                        <div class="flex shrink-0 items-center gap-2">
+                        <div hlmItemActions class="ml-auto flex-wrap">
                           <button
                             hlmBtn
                             size="sm"
@@ -279,12 +293,17 @@
                 <!-- 首次加载：按连接列表的结构占位（单层边框，左侧名称与版本，右侧两个操作按钮） -->
                 <div role="status" aria-live="polite" data-testid="tenant-connections-loading">
                   <span class="sr-only">{{ t('app.startup.loading') }}</span>
-                  <ul class="flex flex-col divide-y rounded-md border" aria-hidden="true">
+                  <ul class="flex flex-col rounded-md border" aria-hidden="true">
                     @for (row of [0, 1]; track row) {
-                      <li class="flex items-center justify-between gap-3 px-3 py-2">
-                        <div class="flex min-w-0 flex-col gap-1.5">
+                      <li
+                        hlmItem
+                        size="xs"
+                        variant="outline"
+                        class="rounded-none border-0 not-last:border-b"
+                      >
+                        <div class="flex min-w-0 flex-col gap-1">
                           <div hlmSkeleton class="h-4 w-28 max-w-full"></div>
-                          <div hlmSkeleton class="h-3.5 w-16 max-w-full"></div>
+                          <div hlmSkeleton class="h-4 w-16 max-w-full"></div>
                         </div>
                         <div class="flex shrink-0 items-center gap-2">
                           <div hlmSkeleton class="h-8 w-36 rounded-md pointer-coarse:h-11"></div>

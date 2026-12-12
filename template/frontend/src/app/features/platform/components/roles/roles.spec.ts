@@ -10,6 +10,9 @@ import {
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
+//#if (IncludeLocalization)
+import { TranslocoService } from '@jsverse/transloco';
+//#endif
 import { toast } from '@spartan-ng/brain/sonner';
 import { PaginationState, SortingState } from '@tanstack/angular-table';
 import { of, Subject, throwError } from 'rxjs';
@@ -26,6 +29,7 @@ import {
 import { acceptConfirmAction } from '../../../../core/feedback/confirm-action.testing';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
 //#if (IncludeLocalization)
+import { pseudoLocalize } from '../../../../core/i18n/pseudo-locale.testing';
 import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing';
 //#endif
 import { AccountPreferencesService } from '../../../../core/services/account-preferences-service';
@@ -120,6 +124,48 @@ describe('Roles page query round trip', () => {
     component = fixture.componentInstance;
     fixture.detectChanges();
   });
+  //#if (IncludeLocalization)
+
+  it('fits pseudo-localized actions to the container as permissions change and keeps refresh focused', async () => {
+    const host = fixture.nativeElement as HTMLElement;
+    const toolbar = host.querySelector<HTMLElement>('[appToolbarFit]')!;
+    const refresh = toolbar.querySelector<HTMLButtonElement>('button[data-toolbar-action]')!;
+    const fit = () => toolbar.dataset['toolbarFit'];
+    const translated = pseudoLocalize('Refresh');
+    TestBed.inject(TranslocoService).setTranslation(
+      {
+        common: { refresh: translated, resetFilters: pseudoLocalize('Reset') },
+        roles: { create: pseudoLocalize('Create a new administrator role') },
+      },
+      'en',
+    );
+    toolbar.style.width = '720px';
+    await expect.poll(() => refresh.ariaLabel).toBe(translated);
+    await expect.poll(fit).toBe('expanded');
+    TestBed.inject(AuthorizationService).setPermissions({
+      permissions: [PERMISSIONS.roles.default, PERMISSIONS.roles.create],
+      isSuperAdmin: false,
+      versionToken: 'r2',
+    });
+    await expect.poll(fit).toBe('collapsed');
+    const centered = (selector: string) => {
+      const inner = refresh.querySelector(selector)!.getBoundingClientRect();
+      const outer = refresh.getBoundingClientRect();
+      expect(Math.abs(inner.left + inner.width / 2 - outer.left - outer.width / 2)).toBeLessThan(1);
+    };
+    centered('ng-icon');
+    service.getRoles.mockReturnValueOnce(new Subject() as never);
+    refresh.focus();
+    refresh.click();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(refresh);
+    centered('hlm-spinner');
+    toolbar.style.width = '1400px';
+    await expect.poll(fit).toBe('expanded');
+    expect(toolbar.querySelector('button[data-toolbar-action]')).toBe(refresh);
+    expect(refresh.offsetWidth).toBeGreaterThan(refresh.offsetHeight);
+  });
+  //#endif
 
   it('offers role creation only to a user with the create permission', async () => {
     await fixture.whenStable();

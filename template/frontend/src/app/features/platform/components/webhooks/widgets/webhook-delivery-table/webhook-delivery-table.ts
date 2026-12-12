@@ -123,43 +123,48 @@ export class WebhookDeliveryTable {
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
 
   protected readonly columns: ColumnDef<AppTableFeatures, WebhookDeliveryOutputDto>[] = [
-    { accessorKey: 'eventType', id: 'event', enableSorting: false, meta: TITLE_COLUMN_META },
+    {
+      accessorKey: 'eventType',
+      id: 'event',
+      enableSorting: false,
+      meta: { ...TITLE_COLUMN_META, weight: 3 },
+    },
     {
       accessorKey: 'subscriptionName',
       id: 'subscription',
       enableSorting: false,
-      meta: { priority: 'secondary' },
+      meta: { weight: 2, priority: 'secondary' },
     },
     {
       accessorKey: 'status',
       id: 'status',
       enableSorting: false,
       enableHiding: false,
-      meta: { priority: 'primary', locked: true },
+      meta: { weight: 1, priority: 'primary', locked: true },
     },
     {
       accessorKey: 'attemptCount',
       id: 'attempts',
       enableSorting: false,
-      meta: { priority: 'tertiary' },
+      meta: { weight: 1, priority: 'tertiary' },
     },
     {
       accessorKey: 'lastStatusCode',
       id: 'lastStatusCode',
       enableSorting: false,
-      meta: { priority: 'tertiary' },
+      meta: { weight: 1, priority: 'tertiary' },
     },
     {
       accessorKey: 'nextAttemptAt',
       id: 'nextAttemptAt',
       enableSorting: false,
-      meta: { priority: 'tertiary' },
+      meta: { weight: 1, priority: 'tertiary' },
     },
     {
       accessorKey: 'creationTime',
       id: 'creationTime',
       enableSorting: false,
-      meta: { priority: 'secondary' },
+      meta: { weight: 1, priority: 'secondary' },
     },
     { id: 'actions', enableSorting: false, enableHiding: false, meta: ACTIONS_COLUMN_META },
   ];

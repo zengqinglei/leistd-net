@@ -96,20 +96,37 @@ export class ServiceApiTable {
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
 
   protected readonly columns: ColumnDef<AppTableFeatures, ServiceApiOutputDto>[] = [
-    { accessorKey: 'name', id: 'name', enableHiding: false, meta: TITLE_COLUMN_META },
-    { accessorKey: 'audience', id: 'audience', meta: { priority: 'secondary', detail: true } },
-    { accessorKey: 'ownerClientId', id: 'owner', meta: { priority: 'secondary', detail: true } },
-    { accessorKey: 'external', id: 'external', meta: { priority: 'tertiary', detail: true } },
+    {
+      accessorKey: 'name',
+      id: 'name',
+      enableHiding: false,
+      meta: { ...TITLE_COLUMN_META, weight: 3 },
+    },
+    {
+      accessorKey: 'audience',
+      id: 'audience',
+      meta: { weight: 2, priority: 'secondary', detail: true },
+    },
+    {
+      accessorKey: 'ownerClientId',
+      id: 'owner',
+      meta: { weight: 1, priority: 'secondary', detail: true },
+    },
+    {
+      accessorKey: 'external',
+      id: 'external',
+      meta: { weight: 1, priority: 'tertiary', detail: true },
+    },
     {
       accessorKey: 'exchangeTarget',
       id: 'exchangeTarget',
-      meta: { priority: 'tertiary', detail: true },
+      meta: { weight: 1, priority: 'tertiary', detail: true },
     },
     {
       accessorKey: 'disabled',
       id: 'status',
       enableHiding: false,
-      meta: { priority: 'primary', locked: true },
+      meta: { weight: 1, priority: 'primary', locked: true },
     },
     { id: 'actions', enableHiding: false, meta: ACTIONS_COLUMN_META },
   ];

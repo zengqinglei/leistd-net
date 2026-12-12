@@ -21,7 +21,11 @@
               @for (headerGroup of table.getHeaderGroups(); track headerGroup.id) {
                 <tr hlmTr class="text-sm font-medium">
                   @for (header of headerGroup.headers; track header.id) {
-                    <th hlmTh [class]="header.column.columnDef.meta?.headClass ?? 'first:ps-4'">
+                    <th
+                      hlmTh
+                      [attr.data-weight]="header.column.columnDef.meta?.weight"
+                      [class]="header.column.columnDef.meta?.headClass ?? 'first:ps-4'"
+                    >
                       @if (header.column.id === 'actions') {
                         <span class="sr-only">{{ t('common.actions') }}</span>
                       } @else {

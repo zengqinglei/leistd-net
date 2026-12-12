@@ -1,11 +1,12 @@
 //#if (TenantWorkspace)
 import { CUSTOM_ELEMENTS_SCHEMA, Component, signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { RouterOutlet, provideRouter } from '@angular/router';
+import { RouterOutlet } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { of } from 'rxjs';
 
 import { routes } from './app.routes';
+import { provideAppRouter } from './core/routing/router-config';
 import { AuthService } from './core/services/auth-service';
 import { AuthorizationService } from './core/services/authorization-service';
 import { LayoutService } from './core/services/layout-service';
@@ -36,7 +37,7 @@ describe('workspace navigation boundaries', () => {
     const platform = wrapper.children!.find((route) => route.path === '')!;
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([
+        provideAppRouter([
           { path: '', component: ProtectedPage },
           {
             ...wrapper,
@@ -82,7 +83,7 @@ describe('workspace navigation boundaries', () => {
       await TestBed.configureTestingModule({
         imports: [layout],
         providers: [
-          provideRouter([]),
+          provideAppRouter([]),
           { provide: WorkspaceContextService, useValue: { current: () => 'acme' } },
           { provide: AuthorizationService, useValue: { permissions } },
           { provide: LayoutService, useValue: { trail: () => [] } },

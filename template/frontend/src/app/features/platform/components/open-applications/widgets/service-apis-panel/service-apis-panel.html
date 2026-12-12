@@ -3,24 +3,40 @@
 <!--#else-->
 <ng-container>
 <!--#endif-->
-  <div class="flex w-full flex-wrap items-center justify-end gap-3">
+  <div
+    appToolbarFit
+    #fit="appToolbarFit"
+    class="flex w-full flex-wrap items-center justify-end gap-2"
+  >
     <button
       hlmBtn
-      variant="secondary"
-      class="flex-1 sm:flex-none"
-      (click)="reloadList()"
+      data-toolbar-action
+      [size]="fit.collapsed() ? 'icon' : 'default'"
+      [attr.aria-label]="t('common.refresh')"
       [hlmTooltip]="t('common.refresh')"
+      [tooltipDisabled]="!fit.collapsed()"
+      variant="secondary"
+      (click)="reloadList()"
     >
       @if (loading()) {
         <hlm-spinner data-icon="inline-start" />
       } @else {
         <ng-icon name="lucideRefreshCw" data-icon="inline-start" />
       }
-      {{ t('common.refresh') }}
+      <span [class.sr-only]="fit.collapsed()">{{ t('common.refresh') }}</span>
     </button>
-    <button hlmBtn variant="default" class="flex-1 sm:flex-none" (click)="openCreateDialog()">
+    <button
+      hlmBtn
+      data-toolbar-action
+      [size]="fit.collapsed() ? 'icon' : 'default'"
+      [attr.aria-label]="t('openApp.serviceApi.create')"
+      [hlmTooltip]="t('openApp.serviceApi.create')"
+      [tooltipDisabled]="!fit.collapsed()"
+      variant="default"
+      (click)="openCreateDialog()"
+    >
       <ng-icon name="lucidePlus" data-icon="inline-start" />
-      {{ t('openApp.serviceApi.create') }}
+      <span [class.sr-only]="fit.collapsed()">{{ t('openApp.serviceApi.create') }}</span>
     </button>
   </div>
 

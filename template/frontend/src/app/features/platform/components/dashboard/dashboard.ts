@@ -71,6 +71,9 @@ import { StatPanel } from '../../../../shared/components/stat-panel/stat-panel';
 import { StatusBadge } from '../../../../shared/components/status-badge/status-badge';
 //#endif
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
+//#if (IncludeOperationRecords)
+import { TruncatedTooltip } from '../../../../shared/directives/truncated-tooltip';
+//#endif
 import { formatAppDate } from '../../../../shared/pipes/app-date-pipe';
 import { AppNumber, formatAppNumber } from '../../../../shared/pipes/app-number-pipe';
 //#if (IncludeOperationRecords && LocalIdentity)
@@ -235,6 +238,7 @@ const AVATAR_CLASSES = [
     ...HlmAvatarImports,
     ListEmpty,
     OperationRecordDetail,
+    TruncatedTooltip,
     RelativeTimeLabel,
     StatusBadge,
     //#endif

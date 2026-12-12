@@ -78,6 +78,13 @@
     },
     "toggleSidebar": "Toggle sidebar",
     "all": "All",
+    "pickDate": "Choose date",
+    "clockTime": "Time",
+    "clearDateTime": "Clear date and time",
+    "done": "Done",
+    "resetFiltersHint": "Reset search and filters and return to the first page.",
+    "resetFilters": "Reset",
+    "filters": "Filters",
     "clearFilter": "Clear filter",
     "noResults": "No results",
     "noResultsHint": "Try a different search or clear the filters.",
@@ -168,6 +175,7 @@
     }
   },
   "validation": {
+    "nonexistentTime": "This time does not exist in the selected time zone.",
     "server": "The server rejected this value.",
     "uri": "Enter an absolute URI without a fragment or whitespace.",
     "otpCode": "Enter the complete 6-digit verification code.",

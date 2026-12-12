@@ -72,13 +72,28 @@
                           @case ('action') {
                             <!-- 手机宽度下句子折行（长邮箱等无空格的串也断开）：本表没有吸附列，三列必显，单行的长句会把整表撑出横向滚动。 -->
                             <div
-                              class="flex min-w-0 items-center gap-2 whitespace-normal sm:whitespace-nowrap"
+                              class="flex min-w-0 items-center gap-2 whitespace-normal @xl:whitespace-nowrap"
                             >
                               <!-- 句子整条来自语言包，不含操作人（独立成列）；未登记的动作码降级为裸码，见 actionSentence。 -->
                               @if (recordTexts().get(row.original.id)?.sentence; as sentence) {
-                                <span class="text-sm text-foreground wrap-anywhere sm:truncate">{{
-                                  sentence.key ? t(sentence.key, sentence.params) : sentence.text
-                                }}</span>
+                                @let summary =
+                                  sentence.key ? t(sentence.key, sentence.params) : sentence.text;
+                                @let full =
+                                  sentence.key
+                                    ? t(sentence.key, sentence.fullParams ?? sentence.params)
+                                    : (sentence.fullText ?? sentence.text);
+                                <span
+                                  #actionText
+                                  #tip="appTruncatedTooltip"
+                                  class="text-sm text-foreground wrap-anywhere @xl:truncate focus-visible:ring-ring/50 rounded-sm outline-none focus-visible:ring-[3px]"
+                                  [hlmTooltip]="full"
+                                  [appTruncatedTooltip]="actionText"
+                                  [appTruncatedTooltipShortened]="
+                                    !!sentence.shortened && full !== summary
+                                  "
+                                  [attr.tabindex]="tip.truncated() ? 0 : null"
+                                  >{{ summary }}</span
+                                >
                               }
                             </div>
                           }
@@ -174,8 +189,8 @@
             @case ('actor') {
               <div class="flex min-w-0 flex-col">
                 <span
-                  class="text-sm text-foreground"
-                  [class]="mode === 'detail' ? 'wrap-anywhere' : 'truncate'"
+                  class="text-sm text-foreground wrap-anywhere whitespace-normal"
+                  [class]="mode === 'cell' ? '@xl:truncate' : ''"
                   >{{ actorOf(record) ?? t('operationRecords.table.unknownActor') }}</span
                 >
                 <!-- 模拟登录时与操作人名同格显示真实操作人，否则责任会指向被模拟的用户。 -->
@@ -186,7 +201,7 @@
                     }}</span>
                   } @else {
                     <span
-                      class="flex items-center gap-1 text-xs text-warning truncate"
+                      class="flex items-center gap-1 text-xs text-warning wrap-anywhere whitespace-normal @xl:truncate"
                       [attr.title]="t('operationRecords.table.impersonatedBy', { name })"
                     >
                       <ng-icon name="lucideUserPen" class="text-xs shrink-0" />
@@ -197,7 +212,7 @@
               </div>
             }
             @case ('creationTime') {
-              <span class="text-xs text-muted-foreground whitespace-normal sm:whitespace-nowrap">{{
+              <span class="text-xs text-muted-foreground whitespace-normal @xl:whitespace-nowrap">{{
                 record.creationTime | appDate: 'full' : displayTimeZone() : displayLocale()
               }}</span>
             }

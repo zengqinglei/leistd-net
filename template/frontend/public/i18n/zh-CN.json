@@ -78,6 +78,13 @@
     },
     "toggleSidebar": "切换侧栏",
     "all": "全部",
+    "pickDate": "选择日期",
+    "clockTime": "时间",
+    "clearDateTime": "清除日期和时间",
+    "done": "完成",
+    "resetFiltersHint": "重置搜索和筛选条件，并返回第一页。",
+    "resetFilters": "重置",
+    "filters": "筛选",
     "clearFilter": "清除筛选",
     "noResults": "无匹配结果",
     "noResultsHint": "换个关键词，或清除筛选。",
@@ -168,6 +175,7 @@
     }
   },
   "validation": {
+    "nonexistentTime": "所选时区不存在这个时间。",
     "server": "服务端拒绝了此值。",
     "uri": "请输入不含片段或空白的绝对 URI。",
     "otpCode": "请输入完整的 6 位验证码。",

@@ -22,7 +22,11 @@
         <thead hlmTHead class="bg-muted sticky top-0 z-10">
           <tr hlmTr class="text-sm font-medium">
             @for (column of table.getVisibleLeafColumns(); track column.id) {
-              <th hlmTh [class]="column.columnDef.meta?.headClass ?? 'first:ps-4'">
+              <th
+                hlmTh
+                [attr.data-weight]="column.columnDef.meta?.weight"
+                [class]="column.columnDef.meta?.headClass ?? 'first:ps-4'"
+              >
                 @if (column.id === 'select') {
                   <hlm-checkbox
                     [checked]="allChecked()"

@@ -130,23 +130,32 @@ export class ServiceClientTable {
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
 
   protected readonly columns: ColumnDef<AppTableFeatures, ServiceClientOutputDto>[] = [
-    { accessorKey: 'clientId', id: 'client', enableHiding: false, meta: TITLE_COLUMN_META },
+    {
+      accessorKey: 'clientId',
+      id: 'client',
+      enableHiding: false,
+      meta: { ...TITLE_COLUMN_META, weight: 3 },
+    },
     {
       accessorKey: 'kind',
       id: 'kind',
       enableHiding: false,
-      meta: { priority: 'primary', locked: true },
+      meta: { weight: 1, priority: 'primary', locked: true },
     },
-    { accessorKey: 'scopes', id: 'scopes', meta: { priority: 'secondary', detail: true } },
+    {
+      accessorKey: 'scopes',
+      id: 'scopes',
+      meta: { weight: 2, priority: 'secondary', detail: true },
+    },
     {
       accessorKey: 'tokenExchange',
       id: 'exchange',
-      meta: { priority: 'secondary', detail: true },
+      meta: { weight: 1, priority: 'secondary', detail: true },
     },
     {
       accessorKey: 'creationTime',
       id: 'creationTime',
-      meta: { priority: 'tertiary', detail: true },
+      meta: { weight: 1, priority: 'tertiary', detail: true },
     },
     { id: 'actions', enableHiding: false, meta: ACTIONS_COLUMN_META },
   ];

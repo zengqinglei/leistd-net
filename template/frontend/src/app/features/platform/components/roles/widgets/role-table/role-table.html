@@ -23,6 +23,7 @@
                   @for (header of headerGroup.headers; track header.id) {
                     <th
                       hlmTh
+                      [attr.data-weight]="header.column.columnDef.meta?.weight"
                       [class]="header.column.columnDef.meta?.headClass ?? 'first:ps-4'"
                       [attr.aria-sort]="sortAria(header.column.id)"
                     >

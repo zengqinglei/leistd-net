@@ -150,7 +150,7 @@ export abstract class DistributedEventTable {
     id: string,
     priority: 'primary' | 'secondary' | 'tertiary' = 'tertiary',
   ): ColumnDef<AppTableFeatures, EventRow> {
-    return { id, enableSorting: false, meta: { priority } };
+    return { id, enableSorting: false, meta: { priority, weight: 1 } };
   }
   protected selectionColumns(): ColumnDef<AppTableFeatures, EventRow>[] {
     return this.canManage()
@@ -158,14 +158,14 @@ export abstract class DistributedEventTable {
       : [];
   }
   protected titleColumn(): ColumnDef<AppTableFeatures, EventRow> {
-    return { id: 'event', enableSorting: false, meta: TITLE_COLUMN_META };
+    return { id: 'event', enableSorting: false, meta: { ...TITLE_COLUMN_META, weight: 3 } };
   }
   protected statusColumn(): ColumnDef<AppTableFeatures, EventRow> {
     return {
       id: 'status',
       enableSorting: false,
       enableHiding: false,
-      meta: { priority: 'primary', locked: true },
+      meta: { weight: 1, priority: 'primary', locked: true },
     };
   }
   protected actionsColumn(): ColumnDef<AppTableFeatures, EventRow> {

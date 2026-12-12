@@ -411,9 +411,23 @@
                         {{ row.actor ?? t('platform.dashboard.recent.anonymous') }}
                       </span>
                       @if (recentSentences().get(row.record.id); as sentence) {
-                        <span class="text-muted-foreground truncate">
-                          {{ sentence.key ? t(sentence.key, sentence.params) : sentence.text }}
-                        </span>
+                        @let summary =
+                          sentence.key ? t(sentence.key, sentence.params) : sentence.text;
+                        @let full =
+                          sentence.key
+                            ? t(sentence.key, sentence.fullParams ?? sentence.params)
+                            : (sentence.fullText ?? sentence.text);
+                        <span
+                          data-testid="recent-action"
+                          #actionText
+                          #tip="appTruncatedTooltip"
+                          class="text-muted-foreground truncate focus-visible:ring-ring/50 rounded-sm outline-none focus-visible:ring-[3px]"
+                          [hlmTooltip]="full"
+                          [appTruncatedTooltip]="actionText"
+                          [appTruncatedTooltipShortened]="!!sentence.shortened && full !== summary"
+                          [attr.tabindex]="tip.truncated() ? 0 : null"
+                          >{{ summary }}</span
+                        >
                         <!-- 登记过的句子已含目标（或目标就是操作人自己）；未登记的动作码裸显示时补上目标，窄屏折叠进详情 -->
                         @if (!sentence.key && sentence.text === row.record.action) {
                           <span

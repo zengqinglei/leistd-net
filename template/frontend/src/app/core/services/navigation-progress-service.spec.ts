@@ -8,11 +8,11 @@ import {
   NavigationError,
   NavigationSkipped,
   NavigationStart,
-  provideRouter,
   Router,
 } from '@angular/router';
 import { Subject } from 'rxjs';
 
+import { provideAppRouter } from '../routing/router-config';
 import { NavigationProgressService } from './navigation-progress-service';
 
 describe('NavigationProgressService', () => {
@@ -142,7 +142,7 @@ describe('NavigationProgressService with the real router', () => {
     };
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([
+        provideAppRouter([
           { path: 'first', component: Page, resolve: { ready: slow('first') } },
           { path: 'second', component: Page, resolve: { ready: slow('second') } },
         ]),

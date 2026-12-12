@@ -1,7 +1,7 @@
 import { Location } from '@angular/common';
 import { Component, ErrorHandler, inject } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
+import { Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import {
   provideTranslocoScope,
@@ -15,6 +15,7 @@ import {
 import { defer, of, Subject, throwError } from 'rxjs';
 
 import { FirstNavigationRecovery } from '../routing/first-navigation-recovery';
+import { provideAppRouter } from '../routing/router-config';
 import { LanguageService } from '../services/language-service';
 import { resolveTranslationScopes } from './translation-scopes';
 import { provideTranslocoTesting } from './transloco.testing';
@@ -99,7 +100,7 @@ describe('translation scope routing', () => {
     TestBed.configureTestingModule({
       providers: [
         ...provideTranslocoTesting(['en', 'zh-CN'], loader),
-        provideRouter([
+        provideAppRouter([
           {
             path: 'users',
             providers: [provideTranslocoScope('users')],
@@ -148,7 +149,7 @@ describe('translation scope routing', () => {
       providers: [
         ...provideTranslocoTesting(['en', 'zh-CN'], loader),
         { provide: ErrorHandler, useValue: { handleError: vi.fn() } },
-        provideRouter([
+        provideAppRouter([
           {
             path: 'users',
             providers: [provideTranslocoScope('users')],
@@ -200,7 +201,7 @@ describe('translation scope routing', () => {
       providers: [
         ...provideTranslocoTesting(['en', 'zh-CN'], loader),
         { provide: ErrorHandler, useValue: errorHandler },
-        provideRouter([
+        provideAppRouter([
           { path: 'home', component: HomePage },
           {
             path: 'users',
@@ -236,7 +237,7 @@ describe('translation scope routing', () => {
     TestBed.configureTestingModule({
       providers: [
         ...provideTranslocoTesting(['en', 'zh-CN'], loader),
-        provideRouter([
+        provideAppRouter([
           {
             path: 'people',
             component: AliasedPage,
@@ -282,7 +283,7 @@ describe('translation scope routing', () => {
     TestBed.configureTestingModule({
       providers: [
         ...provideTranslocoTesting(['en', 'zh-CN'], http),
-        provideRouter([
+        provideAppRouter([
           {
             path: 'people',
             component: AliasedPage,
@@ -332,7 +333,7 @@ describe('translation scope routing', () => {
       providers: [
         ...provideTranslocoTesting(['en', 'zh-CN'], http),
         { provide: ErrorHandler, useValue: errors },
-        provideRouter([
+        provideAppRouter([
           {
             path: 'people',
             component: AliasedPage,
@@ -395,7 +396,7 @@ describe('translation scope routing', () => {
       providers: [
         ...provideTranslocoTesting(['en', 'zh-CN'], http),
         { provide: ErrorHandler, useValue: errors },
-        provideRouter([
+        provideAppRouter([
           {
             path: 'people',
             component: AliasedPage,
@@ -456,7 +457,7 @@ describe('translation scope routing', () => {
       providers: [
         ...provideTranslocoTesting(['en', 'zh-CN'], http),
         { provide: ErrorHandler, useValue: { handleError: vi.fn() } },
-        provideRouter([
+        provideAppRouter([
           {
             path: 'people',
             component: AliasedPage,

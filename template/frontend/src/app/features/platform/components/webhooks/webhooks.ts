@@ -62,7 +62,9 @@ import { AccountPreferencesService } from '../../../../core/services/account-pre
 import { AuthorizationService } from '../../../../core/services/authorization-service';
 import { LayoutService } from '../../../../core/services/layout-service';
 import { FacetedFilter } from '../../../../shared/components/faceted-filter/faceted-filter';
+import { ListFilterReset } from '../../../../shared/components/list-filter-reset/list-filter-reset';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
+import { ToolbarFit } from '../../../../shared/directives/toolbar-fit';
 import {
   dateRangeFormatter,
   dateRangeFromQuery,
@@ -137,6 +139,8 @@ const LIST_PARAMS = [
   imports: [
     NgIcon,
     HlmButton,
+    ToolbarFit,
+    ListFilterReset,
     HlmBadge,
     HlmSeparator,
     ...HlmComboboxImports,

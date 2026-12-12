@@ -3,10 +3,13 @@
 <!--#else-->
 <ng-container>
 <!--#endif-->
-  <!-- 左组用 flex-auto：基准为 0 时左组总能挤进同一行、再在组内折行 -->
-  <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-    <div class="flex min-w-0 flex-auto flex-wrap items-center gap-3">
-      <hlm-input-group class="w-full sm:w-auto sm:max-w-xs sm:min-w-56 sm:flex-1">
+  <div
+    appToolbarFit
+    #fit="appToolbarFit"
+    class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3"
+  >
+    <div data-toolbar-left class="flex min-w-0 flex-auto flex-wrap items-center gap-3">
+      <hlm-input-group class="w-full min-w-0 sm:w-56 sm:max-w-xs sm:min-w-56 sm:flex-1">
         <hlm-input-group-addon>
           <ng-icon name="lucideSearch" />
         </hlm-input-group-addon>
@@ -45,26 +48,31 @@
       />
     </div>
 
-    <!-- 窄屏：刷新、导出、导入收进「…」菜单，主操作用 flex-1 占满余下宽度 -->
-    <div class="ml-auto flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
+    <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+      <app-list-filter-reset [active]="hasActiveFilters()" (resetFilters)="clearFilters()" />
       <button
         hlmBtn
-        variant="secondary"
-        class="hidden sm:inline-flex"
-        (click)="reloadList()"
+        data-toolbar-action
+        [size]="fit.collapsed() ? 'icon' : 'default'"
+        [attr.aria-label]="t('common.refresh')"
         [hlmTooltip]="t('common.refresh')"
+        [tooltipDisabled]="!fit.collapsed()"
+        variant="secondary"
+        (click)="reloadList()"
       >
         @if (loading()) {
           <hlm-spinner data-icon="inline-start" />
         } @else {
           <ng-icon name="lucideRefreshCw" data-icon="inline-start" />
         }
-        {{ t('common.refresh') }}
+        <span [class.sr-only]="fit.collapsed()">{{ t('common.refresh') }}</span>
       </button>
       <button
         hlmBtn
         variant="secondary"
-        class="hidden sm:inline-flex"
+        data-toolbar-action
+        [attr.aria-label]="t('openApp.serviceAccess.export')"
+        [class.hidden]="fit.collapsed()"
         data-testid="service-access-export"
         [disabled]="exporting()"
         (click)="exportManifest()"
@@ -79,7 +87,9 @@
       <button
         hlmBtn
         variant="secondary"
-        class="hidden sm:inline-flex"
+        data-toolbar-action
+        [attr.aria-label]="t('openApp.serviceAccess.import')"
+        [class.hidden]="fit.collapsed()"
         data-testid="service-access-import"
         (click)="openImportDialog()"
       >
@@ -91,13 +101,13 @@
         variant="secondary"
         size="icon"
         align="end"
-        class="sm:hidden"
+        [class.hidden]="!fit.collapsed()"
         data-testid="service-access-more"
         [attr.aria-label]="t('common.actions')"
         [hlmTooltip]="t('common.actions')"
         [hlmDropdownMenuTrigger]="moreMenu"
       >
-        @if (loading() || exporting()) {
+        @if (exporting()) {
           <hlm-spinner />
         } @else {
           <ng-icon name="lucideEllipsis" />
@@ -105,14 +115,6 @@
       </button>
       <ng-template #moreMenu>
         <hlm-dropdown-menu>
-          <button
-            hlmDropdownMenuItem
-            data-testid="service-access-more-refresh"
-            (click)="reloadList()"
-          >
-            <ng-icon name="lucideRefreshCw" />
-            {{ t('common.refresh') }}
-          </button>
           <button
             hlmDropdownMenuItem
             data-testid="service-access-more-export"
@@ -134,14 +136,21 @@
       </ng-template>
       <button
         hlmBtn
+        data-toolbar-action
+        data-chevron
+        [size]="fit.collapsed() ? 'icon' : 'default'"
+        [attr.aria-label]="t('openApp.serviceClient.create')"
+        [hlmTooltip]="t('openApp.serviceClient.create')"
+        [tooltipDisabled]="!fit.collapsed()"
         variant="default"
-        class="flex-1 sm:flex-none"
         align="end"
         [hlmDropdownMenuTrigger]="createMenu"
       >
         <ng-icon name="lucidePlus" data-icon="inline-start" />
-        {{ t('openApp.serviceClient.create') }}
-        <ng-icon name="lucideChevronDown" data-icon="inline-end" />
+        <span [class.sr-only]="fit.collapsed()">{{ t('openApp.serviceClient.create') }}</span>
+        @if (!fit.collapsed()) {
+          <ng-icon name="lucideChevronDown" data-icon="inline-end" />
+        }
       </button>
       <ng-template #createMenu>
         <hlm-dropdown-menu>

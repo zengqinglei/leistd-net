@@ -16,6 +16,8 @@ import { of } from 'rxjs';
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
 //#endif
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import { focusWithKeyboard } from '../../../../../../shared/utils/keyboard-focus.testing';
+import { parkPointer } from '../../../../../../shared/utils/pointer.testing';
 import { OperationRecordOutputDto } from '../../../../dtos/operation-record.dto';
 import { OperationRecordTable } from './operation-record-table';
 
@@ -24,6 +26,68 @@ import { OperationRecordTable } from './operation-record-table';
  * 宽屏下已显示的操作人不再重复。
  */
 describe('OperationRecordTable rows', () => {
+  it('offers full targets on focus only for shortened or overflowing sentences', async () => {
+    TestBed.configureTestingModule({
+      // prettier-ignore
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        //#if (IncludeLocalization)
+        ...provideTranslocoTesting(['en'], {
+          getTranslation: () =>
+            of({ operationRecords: { actions: { 'user.created': 'Created user {{target}}' } } }),
+        }),
+        //#endif
+      ],
+    });
+    TestBed.inject(AccountPreferencesService);
+    const fixture = TestBed.createComponent(OperationRecordTable);
+    const target = '12345678-90ab-cdef-1234-567890abcdef';
+    const longName = 'Long name '.repeat(40).trim();
+    fixture.componentRef.setInput(
+      'records',
+      [target, 'Sam', longName].map((name, i) => ({
+        id: String(i),
+        action: 'user.created',
+        targetId: target,
+        targetName: i ? name : undefined,
+        authorizationBasis: 'App.Users.Create',
+        outcome: 'succeeded',
+        creationTime: '2026-09-20T10:00:00Z',
+      })),
+    );
+    const host = fixture.nativeElement as HTMLElement;
+    host.style.display = 'block';
+    host.style.width = '1100px';
+    fixture.detectChanges();
+    const [table] = await fixture.getDeferBlocks();
+    await table.render(DeferBlockState.Complete);
+    await fixture.whenStable();
+    await parkPointer();
+    const [shortened, short, long] = [...host.querySelectorAll<HTMLElement>('tbody tr')].map(
+      (row) =>
+        [...row.querySelectorAll('span')].find((span) =>
+          span.textContent.trim().startsWith('Created user'),
+        )!,
+    );
+    expect(shortened.textContent).toContain('12345678…');
+    expect(shortened.scrollWidth).toBeLessThanOrEqual(shortened.clientWidth);
+    expect(short.tabIndex).toBe(-1);
+    expect(long.scrollWidth).toBeGreaterThan(long.clientWidth);
+    for (const [element, text] of [
+      [shortened, target],
+      [long, longName],
+    ] as const) {
+      expect(element.tabIndex).toBe(0);
+      await focusWithKeyboard(element);
+      const tooltip = () => document.querySelector('[role="tooltip"]');
+      await expect.poll(() => tooltip()?.textContent?.trim()).toBe(`Created user ${text}`);
+      element.blur();
+      await expect.poll(tooltip).toBeNull();
+    }
+  });
+
   async function renderExpanded(breakpoints: Record<string, boolean>): Promise<HTMLElement> {
     await TestBed.configureTestingModule({
       imports: [OperationRecordTable],

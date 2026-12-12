@@ -44,6 +44,8 @@ import { injectReauthentication } from '../../../../../../core/components/reauth
 import { applicationErrorMessage } from '../../../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../../../core/feedback/confirm-service';
 import { FacetedFilter } from '../../../../../../shared/components/faceted-filter/faceted-filter';
+import { ListFilterReset } from '../../../../../../shared/components/list-filter-reset/list-filter-reset';
+import { ToolbarFit } from '../../../../../../shared/directives/toolbar-fit';
 import { saveBlob } from '../../../../../../shared/utils/download-file';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
@@ -73,6 +75,8 @@ import { ServiceClientTable } from '../service-client-table/service-client-table
   imports: [
     NgIcon,
     HlmButton,
+    ToolbarFit,
+    ListFilterReset,
     HlmSpinner,
     HlmInputGroup,
     HlmInputGroupInput,

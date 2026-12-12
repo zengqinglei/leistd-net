@@ -78,7 +78,9 @@ import { realtimeResourceKey, SignalRService } from '../../../../core/services/s
 //#if (TenantWorkspace && IncludeRealTime)
 import { WorkspaceContextService } from '../../../../core/services/workspace-context-service';
 //#endif
+import { ListFilterReset } from '../../../../shared/components/list-filter-reset/list-filter-reset';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
+import { ToolbarFit } from '../../../../shared/directives/toolbar-fit';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
@@ -119,6 +121,8 @@ const SUBSCRIPTION_WAIT_MS = 2000;
   imports: [
     NgIcon,
     HlmButton,
+    ToolbarFit,
+    ListFilterReset,
     HlmSpinner,
     HlmInputGroup,
     HlmInputGroupAddon,

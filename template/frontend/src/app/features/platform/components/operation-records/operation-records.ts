@@ -50,7 +50,9 @@ import {
   FacetedFilter,
   type FacetedFilterOption,
 } from '../../../../shared/components/faceted-filter/faceted-filter';
+import { ListFilterReset } from '../../../../shared/components/list-filter-reset/list-filter-reset';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
+import { ToolbarFit } from '../../../../shared/directives/toolbar-fit';
 import {
   dateRangeFormatter,
   dateRangeFromQuery,
@@ -96,6 +98,8 @@ function outcomeFromParams(params: ParamMap): OperationRecordOutcome | null {
     HlmSpinner,
     NgIcon,
     HlmButton,
+    ToolbarFit,
+    ListFilterReset,
     HlmInputGroup,
     HlmInputGroupInput,
     HlmInputGroupAddon,

@@ -152,3 +152,28 @@ export function isoToZonedDate(iso: string, timeZone?: string): Date | null {
   const read = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? '0');
   return new Date(read('year'), read('month') - 1, read('day'));
 }
+
+/** 在切换点两侧取偏移并反算验证。跳过的本地时间没有解，重复的取较早一次。 */
+export function zonedDateTimeIso(date: Date, time: string, timeZone: string): string | null {
+  const [hours, minutes] = time.split(':').map(Number);
+  const wall = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), hours, minutes);
+  const day = 86_400_000;
+  const offsets = new Set([
+    zoneOffsetMs(new Date(wall - day), timeZone),
+    zoneOffsetMs(new Date(wall + day), timeZone),
+  ]);
+  const candidates = [...offsets]
+    .map((offset) => wall - offset)
+    .filter((instant) => instant + zoneOffsetMs(new Date(instant), timeZone) === wall);
+  return candidates.length ? new Date(Math.min(...candidates)).toISOString() : null;
+}
+
+/** 展示时区的 24 小时制读数，供原生 time 输入回显。 */
+export function zonedClockTime(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(iso));
+}

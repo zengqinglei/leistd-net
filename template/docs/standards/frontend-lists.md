@@ -12,7 +12,7 @@
 
 - 滚动列 `flex-1 overflow-y-auto` 加 `*:shrink-0`，防 `overflow-hidden` 子项压扁。
 - 用 TanStack Table（服务端 `manualPagination`/`manualSorting`/`rowCount`）、`app-table-paginator` 和 `app-faceted-filter`。
-- 列按优先级 `primary`/`secondary`/`tertiary` 裁剪，`tableViewportSignal()` 给档位上限；吸附操作列的外框挂 `[appTableFit]="tableViewport()" [appTableFitContent]="rows()"`，放不下再降档，更新数据换新数组。主列用 `TITLE_COLUMN_META`、`TITLE_CONTENT_CLASS`，最窄档截断长名。
+- 列按优先级 `primary`/`secondary`/`tertiary` 裁剪，`tableViewportSignal()` 给档位上限；吸附操作列的外框挂 `[appTableFit]="tableViewport()" [appTableFitContent]="rows()"`，放不下再降档，更新数据换新数组。主列用 `TITLE_COLUMN_META`、`TITLE_CONTENT_CLASS`，最窄档截断长名。表头绑 `[attr.data-weight]="header.column.columnDef.meta?.weight"`。先按最小宽裁列，再按业务列的正 `weight` 分余宽；控件列不设权重。
 - 数据列标 `detail: true`；TanStack 按 `getRowId` 的实体 id 管展开，不另建状态，箭头在首个数据列；按定义顺序补 `hiddenDetailColumns(table)`，复用 `columnLabelKeys` 和 `ng-template[appColumnValue]`（`cell`/`detail`），显示全文和完整时刻；末尾补主行未列字段。
 - 有界标量、枚举、短文本随行返回，展开即渲染；无上界的快照、正文、JSON、日志、嵌套集合只返摘要，展开或开抽屉时按 id 查详情。分页子数据按需取，按行记状态、丢弃迟到响应。
 - 抽屉在刷新或分享后还原：query 写实体 id；摘要列齐表格各列。
@@ -31,7 +31,8 @@
 - Tab 计数只标待关注异常，全组同显同隐，与列表分开取，只在首屏、切 Tab、写后与刷新时取；首屏未到放小转圈，刷新留旧值。
 - `app-stat-panel` 网格用 `grid-cols-2 @[54rem]:grid-cols-4`（三卡三列）；可下钻用按钮带筛选跳转。
 - 异常数为零用默认前景色，正数用 `text-destructive`；对比数据缺失（如超保留期）显示「无可比数据」，不补零。
-- 工具栏右组依次放 `hlm-date-range-picker`、`secondary` 刷新、当前 Tab 的主操作（若有）；仅记录列表有时间范围，切 Tab 清除。
+- `appToolbarFit` 左组（`data-toolbar-left`）搜索、分面回显；右组时间范围（记录列表，切 Tab 清除）→ 重置 → 刷新 → 页面操作（主操作最右）。重置、刷新用 `secondary`。`app-list-filter-reset` 默认条件禁用，与空态共用清空入口，回第一页，保留排序和页大小。
+- 量尺超宽时，时间范围（`#dateRange`）与重置进筛选 Sheet，`data-toolbar-action` 用 `icon`、可访问名与 Tooltip。加载只换图标，保留焦点。
 - 主状态（含操作结果）用单选描边 `hlm-toggle-group`，选中项不可取消，首项「全部」只清本组；选项随筛选收窄时保留选中项；窄屏独占一行可横滑，其他条件用分面。
 - 有勾选或筛到可批量状态才显示选择条；不可操作行保留禁用复选框，原因按 §2。
 - 批量操作如需确认，写明条数、范围、后果及重复执行的副作用。
@@ -41,5 +42,5 @@
 
 - `hlmSheetTitle` 后紧接状态徽章，下行 `text-xs` 元信息和 `app-copyable-id`；操作贴标题行右侧，破坏性项按 §2。
 - 正文依次为 `hlmAlert`（失败原因与下一步）、摘要 `dl.field-panel`（空则不渲染）、分区：不用 Tabs，标题 `text-sm font-semibold` 在块外不画线，组内 `gap-3`、组间 `gap-8`；一块只一层框。
-- `dl` 用 `grid-cols-[8rem_minmax(0,1fr)]`，长标识 `break-all` 折行不省略，空值写「-」；值带按钮时加 `items-baseline`，`dd` 用 `flex items-center gap-1`，按钮 `shrink-0`。
+- `dl` 用 `grid-cols-[8rem_minmax(0,1fr)]`，长标识 `break-all` 折行不省略，空值写「-」；值带按钮时加 `items-center`，`dd` 用 `flex items-center gap-1`，按钮 `shrink-0`。
 - 原始长文本用 `pre`（`bg-muted rounded-md font-mono text-xs`）；独立滚动块用 `max-h-*` 与 `overflow-auto`，载荷复制有反馈。

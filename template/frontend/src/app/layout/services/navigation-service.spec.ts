@@ -1,6 +1,6 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { Router } from '@angular/router';
 //#if (IncludeLocalization)
 import { TranslocoService } from '@jsverse/transloco';
 //#endif
@@ -9,6 +9,7 @@ import { TranslocoService } from '@jsverse/transloco';
 import en from '../../../../public/i18n/en.json';
 import { provideTranslocoTesting } from '../../core/i18n/transloco.testing';
 //#endif
+import { provideAppRouter } from '../../core/routing/router-config';
 import { AuthService } from '../../core/services/auth-service';
 import { AuthorizationService } from '../../core/services/authorization-service';
 import { NavigationService } from './navigation-service';
@@ -20,7 +21,7 @@ describe('NavigationService scope names', () => {
     user.set({ tenantId });
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([{ path: 'platform', children: [] }]),
+        provideAppRouter([{ path: 'platform', children: [] }]),
         { provide: AuthService, useValue: { currentUser: user } },
         {
           provide: AuthorizationService,
@@ -95,7 +96,7 @@ describe('NavigationService current item', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([
+        provideAppRouter([
           {
             path: 'platform',
             children: [
