@@ -15,6 +15,15 @@ const COLUMNS: Record<TableViewport, number> = { desktop: 6, tablet: 4, mobile: 
       @defer (when shown()) {
         <div style="overflow-x: auto">
           <table style="width: 100%; border-collapse: collapse">
+            @if (weighted()) {
+              <thead>
+                <tr>
+                  @for (column of columns(); track column) {
+                    <th [attr.data-weight]="column === 0 ? 3 : column === 1 ? 1 : null">x</th>
+                  }
+                </tr>
+              </thead>
+            }
             <tr>
               @for (column of columns(); track column) {
                 <td
@@ -34,6 +43,7 @@ const COLUMNS: Record<TableViewport, number> = { desktop: 6, tablet: 4, mobile: 
   `,
 })
 class Host {
+  readonly weighted = signal(false);
   readonly ceiling = signal<TableViewport>('desktop');
   readonly width = signal(1400);
   /** 表格数据：各列内容需要的宽度随数据变化，前四列与被收起的后两列分开给。 */
@@ -69,6 +79,27 @@ describe('TableFit', () => {
     fixture.autoDetectChanges();
     return fixture.componentInstance;
   }
+
+  it('distributes only spare width across the visible columns and keeps controls at minimum width', async () => {
+    const fixture = TestBed.createComponent(Host);
+    const host = fixture.componentInstance;
+    host.weighted.set(true);
+    fixture.autoDetectChanges();
+    const widths = (selector: string) =>
+      [...(fixture.nativeElement as HTMLElement).querySelectorAll(selector)].map((cell) =>
+        Math.round(cell.getBoundingClientRect().width),
+      );
+    for (const [width, expected] of [
+      [1400, [350, 250, 200, 200, 200, 200]],
+      [1000, [350, 250, 200, 200]],
+      [500, [275, 225]],
+      [1600, [500, 300, 200, 200, 200, 200]],
+    ] as const) {
+      host.width.set(width);
+      await expect.poll(() => widths('th')).toEqual(expected);
+      expect(widths('td')).toEqual(expected);
+    }
+  });
 
   it('keeps every column when the container is wide enough', async () => {
     const host = create();

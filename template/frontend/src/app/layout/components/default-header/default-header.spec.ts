@@ -12,7 +12,6 @@ import {
   NO_ERRORS_SCHEMA,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 //#if (IncludeLocalization)
 import { translateSignal, TranslocoService } from '@jsverse/transloco';
@@ -27,6 +26,7 @@ import { ConfirmService } from '../../../core/feedback/confirm-service';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../core/i18n/transloco.testing';
 //#endif
+import { provideAppRouter } from '../../../core/routing/router-config';
 import { AuthorizationService } from '../../../core/services/authorization-service';
 //#if (Impersonation)
 import { ImpersonationService } from '../../../core/services/impersonation-service';
@@ -50,7 +50,7 @@ describe('DefaultHeader page title', () => {
     TestBed.configureTestingModule({
       // prettier-ignore
       providers: [
-        provideRouter([]),
+        provideAppRouter([]),
         //#if (Impersonation)
         // 模拟退出提示与本用例无关，真实实例会读会话存储
         {
@@ -160,7 +160,7 @@ describe('Layout page heading', () => {
     TestBed.configureTestingModule({
       // prettier-ignore
       providers: [
-        provideRouter([
+        provideAppRouter([
           {
             path: 'platform',
             component: DefaultLayout,

@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, ErrorHandler, OnInit, inject } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { NavigationEnd, Router, provideRouter } from '@angular/router';
+import { NavigationEnd, NavigationError, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 //#if (IncludeLocalization)
 import {
@@ -29,6 +29,7 @@ import { UserOutputDto } from '../../shared/dtos/auth.dto';
 import { resolveTranslationScopes } from '../i18n/translation-scopes';
 import { provideTranslocoTesting } from '../i18n/transloco.testing';
 //#endif
+import { provideAppRouter } from '../routing/router-config';
 import { SettingContextService } from '../settings/setting-context-service';
 import { SettingOutputDto } from '../settings/setting.dto';
 import { AccountPreferencesService } from './account-preferences-service';
@@ -123,7 +124,7 @@ describe('SessionContextService', () => {
     TestBed.configureTestingModule({
       //#if (IncludeLocalization)
       providers: [
-        provideRouter([]),
+        provideAppRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
         // 真实 AuthService 会拉起认证栈（无本地身份的形态下是整个 OIDC 客户端）；
@@ -133,7 +134,7 @@ describe('SessionContextService', () => {
       ],
       //#else
       providers: [
-        provideRouter([]),
+        provideAppRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
         // 真实 AuthService 会拉起认证栈（无本地身份的形态下是整个 OIDC 客户端）；
@@ -546,7 +547,7 @@ describe('SessionContextService navigation entry', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        provideRouter([
+        provideAppRouter([
           { path: 'login', component: EntryLogin },
           {
             path: 'target',
@@ -665,9 +666,13 @@ describe('SessionContextService navigation entry', () => {
 
   for (const target of ['/denied', '/login', '/broken']) {
     it(`discards preferences when navigating to ${target} does not succeed`, async () => {
+      const errors: unknown[] = [];
+      TestBed.inject(Router).events.subscribe((event) => {
+        if (event instanceof NavigationError) errors.push(event.error);
+      });
       const { done } = await start(target);
-      if (target === '/broken') await expect(done).rejects.toThrow('Resolver failed');
-      else expect(await done).toBe(false);
+      expect(await done).toBe(false);
+      expect(errors).toEqual(target === '/broken' ? [new Error('Resolver failed')] : []);
       expectUnchanged();
       harness.detectChanges();
       expect(harness.routeNativeElement?.textContent).toBe('Sign in');

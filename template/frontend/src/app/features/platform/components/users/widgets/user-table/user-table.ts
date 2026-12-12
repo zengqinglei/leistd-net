@@ -66,6 +66,7 @@ import {
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
+import { TruncatedTooltip } from '../../../../../../shared/directives/truncated-tooltip';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 //#if (!IncludeLocalization)
@@ -107,6 +108,7 @@ type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
     ReadonlyListPopover,
     StatusBadge,
     TableFit,
+    TruncatedTooltip,
     TableLoading,
     TableLoadingBody,
     AppDate,
@@ -239,34 +241,34 @@ export class UserTable {
       accessorKey: 'username',
       id: 'username',
       enableHiding: false,
-      meta: TITLE_COLUMN_META,
+      meta: { ...TITLE_COLUMN_META, weight: 3 },
     },
     // 用户列已有显示名与用户名可供识别，邮箱先让位；平板宽度留着"最近登录"，便于发现长期不用的账号
-    { accessorKey: 'email', id: 'email', meta: { priority: 'tertiary', detail: true } },
+    { accessorKey: 'email', id: 'email', meta: { weight: 2, priority: 'tertiary', detail: true } },
     {
       accessorKey: 'roles',
       id: 'roles',
       enableSorting: false,
-      meta: { priority: 'secondary', detail: true },
+      meta: { weight: 2, priority: 'secondary', detail: true },
     },
     {
       accessorKey: 'isActive',
       id: 'status',
       enableSorting: false,
       enableHiding: false,
-      meta: { priority: 'primary', locked: true },
+      meta: { weight: 1, priority: 'primary', locked: true },
     },
     //#if (LocalIdentity)
     {
       accessorKey: 'lastLoginTime',
       id: 'lastLoginTime',
-      meta: { priority: 'secondary', detail: true },
+      meta: { weight: 1, priority: 'secondary', detail: true },
     },
     //#endif
     {
       accessorKey: 'creationTime',
       id: 'creationTime',
-      meta: { priority: 'tertiary', detail: true },
+      meta: { weight: 1, priority: 'tertiary', detail: true },
     },
     {
       id: 'actions',

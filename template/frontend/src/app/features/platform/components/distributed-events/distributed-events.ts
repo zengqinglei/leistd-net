@@ -13,7 +13,7 @@ import { ActivatedRoute, Params, Router } from '@angular/router';
 import { TranslocoDirective, TranslocoService, translateSignal } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideRefreshCw, lucideSearch, lucideSend, lucideX } from '@ng-icons/lucide';
+import { lucideRefreshCw, lucideSearch, lucideSend } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
@@ -52,9 +52,11 @@ import { LayoutService } from '../../../../core/services/layout-service';
 import { WorkspaceContextService } from '../../../../core/services/workspace-context-service';
 //#endif
 import { FacetedFilter } from '../../../../shared/components/faceted-filter/faceted-filter';
+import { ListFilterReset } from '../../../../shared/components/list-filter-reset/list-filter-reset';
 import { RelativeTimeLabel } from '../../../../shared/components/relative-time-label/relative-time-label';
 import { StatusBadge } from '../../../../shared/components/status-badge/status-badge';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
+import { ToolbarFit } from '../../../../shared/directives/toolbar-fit';
 import { PagedResultDto } from '../../../../shared/dtos/paged-result.dto';
 import { formatAppDate } from '../../../../shared/pipes/app-date-pipe';
 import { AppNumber } from '../../../../shared/pipes/app-number-pipe';
@@ -113,6 +115,8 @@ const LIST_FILTER_KEYS = [
     NgIcon,
     HlmBadge,
     HlmButton,
+    ToolbarFit,
+    ListFilterReset,
     HlmCheckbox,
     HlmDateRangePicker,
     HlmDateRangeInput,
@@ -141,7 +145,6 @@ const LIST_FILTER_KEYS = [
       lucideRefreshCw,
       lucideSearch,
       lucideSend,
-      lucideX,
     }),
   ],
   templateUrl: './distributed-events.html',

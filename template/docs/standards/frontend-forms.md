@@ -28,6 +28,10 @@
 
 ## 输入与键盘
 
+下拉选项和回显（`[itemToString]`）共用名称映射，提交原值。新编辑会话回填后调用 `fields().reset()` 清提交态。
+
+时间点用 `app-date-time-field`，外包 `hlm-field`，传 `label`、`[timeZone]`（`AccountPreferencesService.timeZone()`）和 `[formField]`。字段为 UTC ISO 串或 `null`，按分钟编辑。未选全或整组清除为空，必填用 `required`。时区跳过的时刻报 `nonexistentTime`，重复时取较早一次。
+
 标识先 trim 再校验/提交；口令、连接串、恢复码、URI 原样。租户名称例外：编辑时与原名逐字相同就不 trim、不按新规则重验，原样提交。标识、邮箱、验证码输入框须用 `spellcheck="false"` 和 `autocapitalize="off"` 关闭拼写检查与自动大写。搜索和命令输入须有稳定可访问名。
 
 | 角色 | type/inputmode | autocomplete |

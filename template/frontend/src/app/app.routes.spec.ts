@@ -1,7 +1,7 @@
 import { Location } from '@angular/common';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Route, Router, Routes } from '@angular/router';
+import { Route, Router, Routes } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
 import { routes } from './app.routes';
@@ -10,6 +10,7 @@ import { forbiddenGuard } from './core/guards/permission-guard';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from './core/i18n/transloco.testing';
 //#endif
+import { provideAppRouter } from './core/routing/router-config';
 import { PROTECTED_ROUTE_PREFIXES } from './core/services/startup-service';
 import { NotFound } from './features/public/components/not-found/not-found';
 import { PLATFORM_ENTRY_PERMISSIONS } from './shared/constants/permission.constants';
@@ -34,7 +35,7 @@ describe('top-level routes', () => {
     const protectedGuard = vi.fn(() => false);
     TestBed.configureTestingModule({
       providers: [
-        provideRouter(
+        provideAppRouter(
           routes.map((route) =>
             isCatchAllPrefix(route)
               ? { ...route, loadChildren: () => [{ path: '', component: PublicRoot }] }
@@ -123,7 +124,7 @@ describe('top-level routes', () => {
     TestBed.configureTestingModule({
       // prettier-ignore
       providers: [
-        provideRouter(routes),
+        provideAppRouter(routes),
         //#if (IncludeLocalization)
         ...provideTranslocoTesting(['en']),
         //#endif

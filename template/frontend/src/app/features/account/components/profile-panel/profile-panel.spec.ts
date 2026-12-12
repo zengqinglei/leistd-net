@@ -1,6 +1,9 @@
+import { Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import { toast } from '@spartan-ng/brain/sonner';
 import { of, throwError } from 'rxjs';
 
@@ -16,9 +19,12 @@ import {
   reauthenticationAuthStub,
 } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog.testing';
 import { ApplicationHttpError } from '../../../../core/errors/application-http-error';
+import { ConfirmService } from '../../../../core/feedback/confirm-service';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing';
 //#endif
+import { provideAppRouter } from '../../../../core/routing/router-config';
+import { unsavedChangesGuard } from '../../../../core/routing/unsaved-changes-service';
 import { AuthService } from '../../../../core/services/auth-service';
 //#if (Email)
 import { SecurityConfigService } from '../../../../core/services/security-config-service';
@@ -82,6 +88,16 @@ describe('ProfilePanel', () => {
     TestBed.configureTestingModule({
       imports: [ProfilePanel],
       providers: [
+        provideAppRouter([
+          { path: 'home', children: [] },
+          {
+            path: 'settings',
+            children: [
+              { path: 'profile', component: ProfilePanel, canDeactivate: [unsavedChangesGuard] },
+              { path: 'security', children: [] },
+            ],
+          },
+        ]),
         //#if (IncludeLocalization)
         ...provideTranslocoTesting(['en']),
         //#endif
@@ -115,6 +131,67 @@ describe('ProfilePanel', () => {
     );
   }
 
+  function blockedUnload(): boolean {
+    return !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  }
+
+  it('guards only changed profile values and drops the draft on confirmed panel exit', async () => {
+    const confirm = vi.spyOn(TestBed.inject(ConfirmService), 'open').mockResolvedValue(false);
+    const harness = await RouterTestingHarness.create();
+    const router = TestBed.inject(Router);
+    const profile = '/settings/profile';
+    const security = '/settings/security';
+    const panel = await harness.navigateByUrl(profile, ProfilePanel);
+    expect(blockedUnload()).toBe(false);
+    expect(await router.navigateByUrl(security)).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
+    const next = await harness.navigateByUrl(profile, ProfilePanel);
+    expect(next).not.toBe(panel);
+    next.profileForm.displayName().value.set('Draft');
+    await harness.fixture.whenStable();
+    expect(blockedUnload()).toBe(true);
+    expect(await router.navigateByUrl(security)).toBe(false);
+    expect(router.url).toBe(profile);
+    expect(
+      harness.routeNativeElement!.querySelector<HTMLInputElement>('#profile-display-name')!.value,
+    ).toBe('Draft');
+    next.profileForm.displayName().value.set('Alice');
+    await harness.fixture.whenStable();
+    expect(blockedUnload()).toBe(false);
+    next.profileForm.displayName().value.set('Draft');
+    confirm.mockResolvedValue(true);
+    expect(await router.navigateByUrl(security)).toBe(true);
+    await harness.fixture.whenStable();
+    expect(blockedUnload()).toBe(false);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    const reopened = await harness.navigateByUrl(profile, ProfilePanel);
+    expect(reopened.profileForm.displayName().value()).toBe('Alice');
+  });
+
+  it('restores the history position after refusing Back and reaches the same entry on a second Back', async () => {
+    const confirm = vi.spyOn(TestBed.inject(ConfirmService), 'open').mockResolvedValue(false);
+    const router = TestBed.inject(Router);
+    const location = TestBed.inject(Location);
+    const home = '/home?page=2#list';
+    const profile = '/settings/profile';
+    location.replaceState(home);
+    const harness = await RouterTestingHarness.create();
+    router.initialNavigation();
+    await vi.waitFor(() => expect(router.url).toBe(home));
+    const panel = await harness.navigateByUrl(profile, ProfilePanel);
+    panel.profileForm.displayName().value.set('Draft');
+    location.back();
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(location.path(true)).toBe(profile));
+    expect(router.url).toBe(profile);
+    expect(panel.profileForm.displayName().value()).toBe('Draft');
+    confirm.mockResolvedValue(true);
+    location.back();
+    await vi.waitFor(() => expect(router.url).toBe(home));
+    expect(location.path(true)).toBe(home);
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
   it('writes the saved profile back to the current user and refills the form from it', async () => {
     const saved = { ...initialUser, displayName: 'Alice Smith' };
     account.updateCurrentUser.mockReturnValue(of(saved));
@@ -133,6 +210,7 @@ describe('ProfilePanel', () => {
     expect(setCurrentUser).toHaveBeenCalledExactlyOnceWith(saved);
     expect(panel.profileForm.displayName().value()).toBe('Alice Smith');
     expect(panel.saving()).toBe(false);
+    expect(blockedUnload()).toBe(false);
   });
 
   function rejection(code: string, detail = code) {

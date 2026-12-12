@@ -596,11 +596,21 @@ describe('DistributedEvents page', () => {
     expect(host().querySelector('[data-testid=event-status-filter]')).toBeNull();
   });
 
-  it('orders the toolbar right group as time range then a secondary refresh that never disables', async () => {
+  it('orders time range, reset and secondary refresh and keeps focus while loading', async () => {
+    const width = document.body.style.width;
+    document.body.style.width = '3200px';
+    onTestFinished(() => {
+      document.body.style.width = width;
+    });
     await setup(true);
     const refresh = host().querySelector('[data-testid=event-refresh]') as HTMLButtonElement;
     const range = host().querySelector('[data-testid=event-time-range]')!;
-    expect(range.parentElement).toBe(refresh.parentElement);
+    const reset = host().querySelector<HTMLButtonElement>('[data-testid="reset-filters"]')!;
+    expect(range.parentElement).toBe(reset.parentElement);
+    expect(range.parentElement!.parentElement).toBe(refresh.parentElement);
+    expect(range.compareDocumentPosition(reset)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(reset.compareDocumentPosition(refresh)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(reset.disabled).toBe(true);
     expect(range.compareDocumentPosition(refresh)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(refresh.classList).toContain('bg-secondary');
     const pending = new Subject<{
@@ -608,8 +618,10 @@ describe('DistributedEvents page', () => {
       totalCount: number;
     }>();
     service.getOutboxList.mockReturnValueOnce(pending);
+    refresh.focus();
     refresh.click();
     fixture.detectChanges();
+    expect(document.activeElement).toBe(refresh);
     expect(refresh.disabled).toBe(false);
     expect(refresh.querySelector('hlm-spinner')).not.toBeNull();
     pending.next({ items: [OUTBOX], totalCount: 1 });

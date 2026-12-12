@@ -9,7 +9,10 @@ import { OperationRecordOutputDto } from '../../../../dtos/operation-record.dto'
 export interface ActionSentence {
   key: string | null;
   params: Record<string, string>;
+  fullParams?: Record<string, string>;
   text: string;
+  fullText?: string;
+  shortened?: boolean;
 }
 //#if (!IncludeLocalization)
 
@@ -178,13 +181,18 @@ export function injectOperationActionSentence(): (
       return { key: `operationRecords.actionsNoTarget.${record.action}`, params: {}, text: '' };
     }
 
-    return textAt(actionTexts(), record.action) === undefined
-      ? { key: null, params: {}, text: record.action }
-      : {
-          key: `operationRecords.actions.${record.action}`,
-          params: { target: operationTargetDisplay(record) },
-          text: '',
-        };
+    if (textAt(actionTexts(), record.action) === undefined) {
+      return { key: null, params: {}, text: record.action };
+    }
+    const target = operationTargetDisplay(record);
+    const fullTarget = record.targetName || record.targetId;
+    return {
+      key: `operationRecords.actions.${record.action}`,
+      params: { target },
+      fullParams: { target: fullTarget },
+      shortened: target !== fullTarget,
+      text: '',
+    };
   };
   //#else
   return (record): ActionSentence => {
@@ -197,7 +205,8 @@ export function injectOperationActionSentence(): (
 
     const template = ACTION_SENTENCES[record.action];
     const text = template ? template(operationTargetDisplay(record)) : record.action;
-    return { key: null, params: {}, text };
+    const fullText = template ? template(record.targetName || record.targetId) : text;
+    return { key: null, params: {}, text, fullText, shortened: text !== fullText };
   };
   //#endif
 }

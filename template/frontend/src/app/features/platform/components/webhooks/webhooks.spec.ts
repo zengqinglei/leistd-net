@@ -462,13 +462,29 @@ describe('Webhooks page', () => {
       await settle();
     }
 
-    it('orders the delivery log actions as time range then refresh', async () => {
+    beforeEach(() => {
+      // 测试词条回落到完整键名，给展开工具栏留足宽度。
+      const width = document.body.style.width;
+      document.body.style.width = '2400px';
+      onTestFinished(() => {
+        document.body.style.width = width;
+      });
+    });
+
+    it('orders the delivery log actions as time range, reset and refresh', async () => {
       await setup(manage);
       await openView({ view: 'deliveries' });
 
-      const children = [...actions().children].filter((child) => !child.matches('label'));
-      expect(children.map((child) => child.localName)).toEqual(['hlm-date-range-picker', 'button']);
-      expect(children[1]).toBe(refresh());
+      const controls = actions().querySelectorAll(
+        'hlm-date-range-picker, [data-testid="reset-filters"], [data-testid="webhook-refresh"]',
+      );
+      expect([...controls].map((child) => child.localName)).toEqual([
+        'hlm-date-range-picker',
+        'button',
+        'button',
+      ]);
+      expect(controls[1].getAttribute('variant')).toBe('secondary');
+      expect(controls[2]).toBe(refresh());
       const label = actions().querySelector('label')!;
       expect(label.classList).toContain('sr-only');
       expect(label.htmlFor).toBe('webhook-delivery-date-range');
@@ -480,7 +496,8 @@ describe('Webhooks page', () => {
 
       expect(actions().querySelector('hlm-date-range-picker')).toBeNull();
       const buttons = [...actions().querySelectorAll('button')];
-      expect(buttons[0]).toBe(refresh());
+      expect(buttons[0].getAttribute('data-testid')).toBe('reset-filters');
+      expect(buttons[1]).toBe(refresh());
       expect(buttons.at(-1)!.querySelector('ng-icon[name="lucidePlus"]')).not.toBeNull();
     });
 

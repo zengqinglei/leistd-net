@@ -20,9 +20,9 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
 //#endif
 import { TestBed } from '@angular/core/testing';
 //#if (LocalIdentity)
-import { provideRouter, Router, withComponentInputBinding } from '@angular/router';
+import { Router, withComponentInputBinding } from '@angular/router';
 //#else
-import { provideRouter, Router } from '@angular/router';
+import { Router } from '@angular/router';
 //#endif
 import { RouterTestingHarness } from '@angular/router/testing';
 //#if (IncludeLocalization || LocalIdentity || (TenantWorkspace && (IncludeNotifications || IncludeRealTime)))
@@ -69,6 +69,7 @@ import { acceptLanguageInterceptor } from '../../../../core/interceptors/accept-
 //#if (TenantWorkspace)
 import { workspaceInterceptor } from '../../../../core/interceptors/workspace-interceptor';
 //#endif
+import { provideAppRouter } from '../../../../core/routing/router-config';
 import { AuthService } from '../../../../core/services/auth-service';
 //#if (TenantWorkspace && IncludeLocalization)
 import { LanguageService } from '../../../../core/services/language-service';
@@ -135,7 +136,7 @@ describe('SystemSettings panels', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        provideRouter([
+        provideAppRouter([
           {
             path: 'settings',
             component: SystemSettings,
@@ -274,7 +275,7 @@ describe('SystemSettings write guard', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        provideRouter([
+        provideAppRouter([
           {
             path: 'settings',
             component: SystemSettings,
@@ -360,7 +361,7 @@ describe('SystemSettings write guard on a settings panel', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        provideRouter(
+        provideAppRouter(
           [
             {
               path: 'settings',
@@ -451,7 +452,7 @@ describe('SystemSettings startup reads', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([
+        provideAppRouter([
           {
             path: 'w/:workspace/platform/settings',
             component: SystemSettings,

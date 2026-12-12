@@ -489,6 +489,7 @@
             "frontend/src/app/shared/utils/resend-countdown.ts",
             "frontend/src/app/shared/utils/resend-countdown.spec.ts",
             "frontend/src/app/core/webauthn/**",
+            "frontend/src/app/core/routing/unsaved-changes-service.ts",
             "frontend/src/app/core/routing/return-url-service.ts",
             "frontend/src/app/core/routing/return-url-service.spec.ts",
             "frontend/src/app/shared/components/otp-code-input/**",

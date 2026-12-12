@@ -6,7 +6,7 @@
 
 - 动作、状态与辅助信息按用户任务分层。
 - **界面稳定**：整页离开前保持外观；导航成功时一次应用偏好；静态 HTML 决定首帧；首帧后才出现的页面级内容（如二维码）等高占位。
-- 加载、失败、内容三者互斥，失败在同一位置说明原因并给重试。①首次加载用骨架占住内容的位置与大致尺寸：弹窗、抽屉整块正文用 `app-dialog-loading`，局部目录用该区的行骨架（`app-list-loading` 等），不放裸 `hlm-spinner`。②重新加载保留内容，不清空或替换为加载行，期间标忙、保留交互：刷新按钮只显示加载、不禁用；刷新失败保留内容并提示。③动作在途用按钮内 spinner：提交类按钮按官方组合禁用防重复提交（`[disabled]` 加 `hlm-spinner`，不另写忙碌组件），文案保留，spinner 替换 `data-icon="inline-start"` 前置图标、无图标时自然增宽，只在发起动作的按钮显示（同组其余只禁用，行内操作按行标记）。④只有无内容形状的整页处理（应用启动、外部登录回调）用居中 spinner 加文案。加载态跟随当前请求，翻页、筛选取消旧请求；弹窗见 §2.7。
+- 加载、失败、内容互斥，失败原位说明并给重试。①首次加载用等形骨架：弹窗、抽屉整块正文用 `app-dialog-loading`，局部目录用行骨架（如 `app-list-loading`），不用裸 `hlm-spinner`。②重载保留内容和交互，标忙；刷新按钮只显示加载、不禁用；失败保留内容并提示。③提交按钮禁用并加 `hlm-spinner`，保留文案，替换 `data-icon="inline-start"` 前置图标，无图标时自然增宽。仅发起动作的按钮转圈，同组其余只禁用，行内按行标记。④仅无内容形状的整页处理（启动、外部登录回调）用居中 spinner 加文案。加载态跟随当前请求，翻页、筛选取消旧请求；弹窗见 §2.7。
 - **标签不折行，内容可折行**。导航、按钮、徽章、表头、快捷入口和固定文案的短标题（卡片/面板标题、指标/待办名称、指标卡对比说明）是标签，应写短并单行（`whitespace-nowrap` 或 `truncate`）。截断丢信息时，用可聚焦 Tooltip 展示全文（按需提示用 `appTruncatedTooltip`）；关键数量独立显示。正文、字段说明、操作记录及数据标题（通知、业务对象名称）可折行；摘要限行须给展开入口。
 - 界面改动人工复核 390、768、1024、1440 宽，单测宽度取法见[测试规范 §3](./testing.md#3-前端)。
 <!--#if (IncludeLocalization)-->
@@ -87,7 +87,9 @@
 
 ### 2.7 弹窗生命周期
 
-弹窗与抽屉（Sheet）同用本节；抽屉用 `hlmSheetHeader`/`hlmSheetFooter`，只读抽屉沿用默认的遮罩点击关闭。业务弹窗静态 `disableClose`、禁外点并隐藏内置关闭钮，由 `app-dialog-close` 的 `requestClose()` 统一处理遮罩点击、Esc、关闭与取消：无修改直接关，dirty/集合变化时确认放弃，busy 时拒绝用户退出。确认类对话框（`ConfirmService`、确认身份）要求明确作答，点遮罩不关，自写的给 `app-dialog-close` 设 `[closeOnBackdrop]="false"`。成功、父级强制关闭和销毁直接关闭；凭据不确认，关闭即清空。浏览器后退/前进即离开页面：弹窗与抽屉随导航关闭（CDK `closeOnNavigation`），不经 `requestClose()` 确认，在途写请求照常完成；模板不提供路由级未保存守卫。
+抽屉同行的只读值、开关与输入区用 `items-center` 对齐；长标签整行折行。短关联列表用 `hlmItemGroup`、`hlmItem`，名称与说明放 `hlmItemContent`，末尾放 `hlmItemActions`。
+
+抽屉用 `hlmSheetHeader`/`hlmSheetFooter`，只读抽屉默认点遮罩关闭。业务弹窗静态 `disableClose`、禁外点、隐藏内置关闭钮，遮罩、Esc、关闭与取消统一走 `app-dialog-close` 的 `requestClose()`：无修改直接关，dirty/集合变化确认放弃，busy 拒绝退出。确认类（`ConfirmService`、确认身份）须明确作答，点遮罩不关，自写的设 `[closeOnBackdrop]="false"`。成功、父级强制关闭和销毁直接关；凭据不确认，关闭即清空。后退/前进时弹窗与抽屉随导航关闭（CDK `closeOnNavigation`），不经 `requestClose()`，在途写请求照常完成。面板草稿见[路由守卫](./frontend-routing.md)。
 
 | 场景 | 组件与宽度 |
 | --- | --- |

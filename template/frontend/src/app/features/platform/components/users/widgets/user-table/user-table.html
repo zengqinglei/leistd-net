@@ -23,6 +23,7 @@
                   @for (header of headerGroup.headers; track header.id) {
                     <th
                       hlmTh
+                      [attr.data-weight]="header.column.columnDef.meta?.weight"
                       [class]="header.column.columnDef.meta?.headClass ?? 'first:ps-4'"
                       [attr.aria-sort]="sortAria(header.column.id)"
                     >
@@ -50,10 +51,14 @@
                               variant="ghost"
                               size="sm"
                               type="button"
-                              class="-ms-[calc(--spacing(2.5)+1px)]"
+                              class="-ms-[calc(--spacing(2.5)+1px)] in-data-[table-fit=mobile]:w-full in-data-[table-fit=mobile]:justify-start in-data-[table-fit=mobile]:[contain:inline-size]"
+                              [hlmTooltip]="t(columnLabelKeys[header.column.id])"
+                              [appTruncatedTooltip]="label"
                               (click)="toggleSort(header.column.id)"
                             >
-                              {{ t(columnLabelKeys[header.column.id]) }}
+                              <span #label class="truncate">{{
+                                t(columnLabelKeys[header.column.id])
+                              }}</span>
                               <ng-icon [name]="sortIcon(header.column.id)" />
                             </button>
                           } @else {
@@ -607,7 +612,7 @@
               }
             }
             @case ('status') {
-              <div class="flex items-center gap-1.5 whitespace-nowrap">
+              <div class="flex items-center gap-1.5 whitespace-nowrap @max-2xl:flex-wrap">
                 @if (user.isActive) {
                   <app-status-badge [label]="t('users.status.active')" />
                 } @else {

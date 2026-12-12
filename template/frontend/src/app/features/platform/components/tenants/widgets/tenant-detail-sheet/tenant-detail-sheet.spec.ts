@@ -594,7 +594,16 @@ describe('TenantDetailSheet', () => {
     const connections = host.querySelector('[data-testid="tenant-connections"]')!;
     expect(connections.tagName).toBe('UL');
     expect(connections.classList).toContain('border');
-    expect(connections.querySelectorAll(':scope > li')).toHaveLength(2);
+    const rows = connections.querySelectorAll(':scope > li');
+    expect(rows).toHaveLength(2);
+    expect(getComputedStyle(rows[0]).borderBottomWidth).toBe('1px');
+    expect(getComputedStyle(rows[0]).borderBottomColor).toBe(
+      getComputedStyle(connections).borderColor,
+    );
+    expect(getComputedStyle(rows[1]).borderBottomWidth).toBe('0px');
+    expect(connections.querySelectorAll('[data-slot="item-title"]')).toHaveLength(2);
+    expect(connections.querySelectorAll('[data-slot="item-description"]')).toHaveLength(2);
+    expect(connections.querySelectorAll('[data-slot="item-actions"] button')).toHaveLength(4);
     // 行本身不再各带边框（按钮自带的描边不算）
     expect(connections.querySelector('li.border, div.border')).toBeNull();
     // 分区标题在块外，不画线，也不用大写小字

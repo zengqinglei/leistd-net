@@ -193,9 +193,13 @@
         [id]="'brn-tabs-content-' + view()"
         [attr.aria-labelledby]="'brn-tabs-label-' + view()"
       >
-        <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-          <div class="flex min-w-0 flex-auto flex-wrap items-center gap-3">
-            <hlm-input-group class="w-full sm:w-auto sm:max-w-xs sm:min-w-56 sm:flex-1">
+        <div
+          appToolbarFit
+          #fit="appToolbarFit"
+          class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3"
+        >
+          <div data-toolbar-left class="flex min-w-0 flex-auto flex-wrap items-center gap-3">
+            <hlm-input-group class="w-full min-w-0 sm:w-56 sm:max-w-xs sm:min-w-56 sm:flex-1">
               <hlm-input-group-addon><ng-icon name="lucideSearch" /></hlm-input-group-addon>
               <input
                 hlmInputGroupInput
@@ -226,7 +230,7 @@
             </hlm-input-group>
             @if (view() !== 'catalog') {
               <!-- 状态 ≤4 项，用单选描边分段，首项「全部」且不可取消选中，点「全部」只清本组；窄屏独占一行，放不下时组内横滑 -->
-              <div class="w-full overflow-x-auto sm:w-auto sm:overflow-visible">
+              <div class="w-full overflow-x-auto sm:w-auto">
                 <hlm-toggle-group
                   type="single"
                   variant="outline"
@@ -265,44 +269,50 @@
                 <label for="event-anomalies">{{ t('distributedEvents.onlyAnomalies') }}</label>
               </div>
             }
-            @if (hasActiveFilters()) {
-              <button hlmBtn variant="ghost" size="sm" (click)="setView(view())">
-                <ng-icon name="lucideX" />{{ t('distributedEvents.clear') }}
-              </button>
-            }
           </div>
-          <!-- 右组依次是时间范围、刷新；ml-auto 让这组始终靠右，窄屏刷新 flex-1 占满剩余宽度 -->
-          <div class="ml-auto flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
-            @if (view() !== 'catalog') {
-              <!-- 写法同操作记录：按展示时区选日期，parseDate / formatInputDates 必须自己传，
+          <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+            <app-list-filter-reset
+              [active]="hasActiveFilters()"
+              (resetFilters)="setView(view())"
+              [rangeSelected]="!!selectedRange()"
+            >
+              @if (view() !== 'catalog') {
+                <ng-template #dateRange>
+                  <!-- 写法同操作记录：按展示时区选日期，parseDate / formatInputDates 必须自己传，
                默认实现按浏览器时区；占位文字不是标签，另给读屏用的 label -->
-              <label class="sr-only" for="event-time-range">{{
-                t('distributedEvents.field.timeRange')
-              }}</label>
-              <hlm-date-range-picker
-                class="w-full sm:w-auto"
-                align="end"
-                data-testid="event-time-range"
-                [date]="selectedRange()"
-                [formatDates]="formatRange()"
-                (dateChange)="onRangeChange($event)"
-              >
-                <hlm-date-range-input
-                  class="w-full sm:w-[20rem] md:w-[18rem]"
-                  inputId="event-time-range"
-                  showClear
-                  [placeholder]="t('distributedEvents.field.timeRange')"
-                  [clearAriaLabel]="t('distributedEvents.clearTimeRange')"
-                  [calendarAriaLabel]="t('distributedEvents.field.timeRange')"
-                  [parseDate]="parseRangeInput()"
-                  [formatInputDates]="formatRange()"
-                />
-              </hlm-date-range-picker>
-            }
+                  <label class="sr-only" for="event-time-range">{{
+                    t('distributedEvents.field.timeRange')
+                  }}</label>
+                  <hlm-date-range-picker
+                    [class]="fit.collapsed() ? 'w-full' : 'w-[20rem] md:w-[18rem]'"
+                    align="end"
+                    data-testid="event-time-range"
+                    [date]="selectedRange()"
+                    [formatDates]="formatRange()"
+                    (dateChange)="onRangeChange($event)"
+                  >
+                    <hlm-date-range-input
+                      class="w-full"
+                      inputId="event-time-range"
+                      showClear
+                      [placeholder]="t('distributedEvents.field.timeRange')"
+                      [clearAriaLabel]="t('distributedEvents.clearTimeRange')"
+                      [calendarAriaLabel]="t('distributedEvents.field.timeRange')"
+                      [parseDate]="parseRangeInput()"
+                      [formatInputDates]="formatRange()"
+                    />
+                  </hlm-date-range-picker>
+                </ng-template>
+              }
+            </app-list-filter-reset>
             <button
               hlmBtn
+              data-toolbar-action
+              [size]="fit.collapsed() ? 'icon' : 'default'"
+              [attr.aria-label]="t('distributedEvents.refresh')"
+              [hlmTooltip]="t('distributedEvents.refresh')"
+              [tooltipDisabled]="!fit.collapsed()"
               variant="secondary"
-              class="flex-1 sm:flex-none"
               data-testid="event-refresh"
               (click)="reload()"
             >
@@ -311,7 +321,7 @@
               } @else {
                 <ng-icon name="lucideRefreshCw" data-icon="inline-start" />
               }
-              {{ t('distributedEvents.refresh') }}
+              <span [class.sr-only]="fit.collapsed()">{{ t('distributedEvents.refresh') }}</span>
             </button>
           </div>
         </div>

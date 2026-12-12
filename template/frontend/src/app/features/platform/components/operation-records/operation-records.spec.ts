@@ -393,13 +393,53 @@ describe('OperationRecords', () => {
   // 占位文字输入后就消失，不能当标签：日期区间输入框另有读屏可见的 label
   it('labels the date range input for assistive technology', async () => {
     await open();
-    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    host.style.display = 'block';
+    host.style.width = '2400px';
+    await expect.poll(() => host.querySelector('#filter-date-range')).not.toBeNull();
 
-    const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>(
-      '#filter-date-range',
-    )!;
+    const input = host.querySelector<HTMLInputElement>('#filter-date-range')!;
     expect(input).not.toBeNull();
     expect(input.labels?.[0]?.textContent?.trim()).toMatch(/Date range|dateRange/);
+  });
+
+  it('moves the date range and reset into one sheet and restores the expanded controls', async () => {
+    await open({
+      keyword: 'alice',
+      category: 'alpha',
+      action: 'alpha.created',
+      outcome: 'failed',
+      startTime: '2026-02-28T16:00:00.000Z',
+      endTime: '2026-03-01T15:59:59.999Z',
+      page: '3',
+      pageSize: '20',
+    });
+    const host = fixture.nativeElement as HTMLElement;
+    host.style.display = 'block';
+    host.style.width = '750px';
+    const trigger = () => host.querySelector<HTMLButtonElement>('[data-testid="open-filters"]');
+    await expect.poll(trigger).not.toBeNull();
+    expect(trigger()!.textContent).toContain('1');
+    expect(host.querySelector('#filter-date-range')).toBeNull();
+    trigger()!.focus();
+    trigger()!.click();
+    const reset = () => document.querySelector<HTMLButtonElement>('[data-testid="reset-filters"]')!;
+    await expect.poll(() => reset()).not.toBeNull();
+    expect(document.querySelectorAll('#filter-date-range')).toHaveLength(1);
+    expect(document.querySelector<HTMLInputElement>('#filter-date-range')!.value).not.toBe('');
+    reset().click();
+    await expect.poll(() => queryParam('page')).toBe('1');
+    expect(queryParam('pageSize')).toBe('20');
+    for (const key of ['keyword', 'category', 'action', 'outcome', 'startTime', 'endTime']) {
+      expect(queryParam(key)).toBeNull();
+    }
+    expect(reset().disabled).toBe(true);
+    document.querySelector<HTMLButtonElement>('button[hlmSheetClose]')!.click();
+    await expect.poll(() => document.activeElement).toBe(trigger());
+    host.style.width = '2400px';
+    await expect.poll(trigger).toBeNull();
+    expect(host.querySelector<HTMLInputElement>('#filter-date-range')!.value).toBe('');
+    expect(reset().disabled).toBe(true);
   });
 
   it('writes paging from the table to the URL and requests that page', async () => {

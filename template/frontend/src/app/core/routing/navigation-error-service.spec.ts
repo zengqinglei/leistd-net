@@ -10,12 +10,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { MOCK_PLATFORM_LOCATION_CONFIG, MockPlatformLocation } from '@angular/common/testing';
 import { Component, ErrorHandler, inject, Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import {
-  provideRouter,
-  Router,
-  withNavigationErrorHandler,
-  withRouterConfig,
-} from '@angular/router';
+import { Router, withNavigationErrorHandler } from '@angular/router';
 import { toast } from '@spartan-ng/brain/sonner';
 
 import { ApplicationHttpError } from '../errors/application-http-error';
@@ -25,6 +20,7 @@ import { provideTranslocoTesting } from '../i18n/transloco.testing';
 import { FirstNavigationRecovery } from './first-navigation-recovery';
 import { FullPageNavigationService } from './full-page-navigation-service';
 import { isChunkLoadError, NavigationErrorService } from './navigation-error-service';
+import { provideAppRouter } from './router-config';
 
 @Component({ template: '' })
 class Blank {}
@@ -49,13 +45,12 @@ describe('NavigationErrorService', () => {
     handleError = vi.fn();
     TestBed.configureTestingModule({
       providers: [
-        provideRouter(
+        provideAppRouter(
           [
             { path: '', component: Blank },
             { path: 'users', loadComponent: () => Promise.reject(failure) },
           ],
           withNavigationErrorHandler((event) => inject(NavigationErrorService).handle(event)),
-          withRouterConfig({ resolveNavigationPromiseOnError: true }),
         ),
         ...(strategy === PathLocationStrategy
           ? [{ provide: APP_BASE_HREF, useValue: '/app/' }]

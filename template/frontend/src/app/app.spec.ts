@@ -16,12 +16,7 @@ import {
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Title } from '@angular/platform-browser';
-import {
-  NavigationCancel,
-  NavigationCancellationCode,
-  provideRouter,
-  Router,
-} from '@angular/router';
+import { NavigationCancel, NavigationCancellationCode, Router } from '@angular/router';
 //#if (IncludeLocalization)
 import {
   provideTranslocoScope,
@@ -52,6 +47,7 @@ import { resolveTranslationScopes } from './core/i18n/translation-scopes';
 import { provideTranslocoTesting } from './core/i18n/transloco.testing';
 import { FirstNavigationRecovery } from './core/routing/first-navigation-recovery';
 //#endif
+import { provideAppRouter } from './core/routing/router-config';
 import { AuthService } from './core/services/auth-service';
 import { AuthorizationService } from './core/services/authorization-service';
 //#if (Impersonation)
@@ -80,7 +76,7 @@ describe('App startup failure page', () => {
     TestBed.configureTestingModule({
       providers: [
         provideZonelessChangeDetection(),
-        provideRouter([]),
+        provideAppRouter([]),
         {
           provide: StartupService,
           useValue: {
@@ -155,7 +151,7 @@ describe('App document title', () => {
     TestBed.configureTestingModule({
       providers: [
         provideZonelessChangeDetection(),
-        provideRouter([]),
+        provideAppRouter([]),
         {
           provide: StartupService,
           useValue: {
@@ -271,7 +267,7 @@ describe('App startup failure routing', () => {
           provide: MOCK_PLATFORM_LOCATION_CONFIG,
           useValue: { startUrl: `http://localhost${target}` },
         },
-        provideRouter([
+        provideAppRouter([
           {
             path: 'platform',
             canActivate: [authGuard, permissionGuard],
@@ -447,7 +443,7 @@ describe('App translation scope recovery', () => {
           provide: StartupService,
           useValue: { status: signal('success'), error: signal(null), retry: vi.fn() },
         },
-        provideRouter([
+        provideAppRouter([
           {
             path: 'users',
             component: ScopedPage,
@@ -502,7 +498,7 @@ describe('App translation scope recovery', () => {
           provide: StartupService,
           useValue: { status: signal('success'), error: signal(null), retry: vi.fn() },
         },
-        provideRouter([
+        provideAppRouter([
           {
             path: '',
             component: ScopedPage,
@@ -565,7 +561,7 @@ describe('App navigation progress', () => {
     TestBed.configureTestingModule({
       // prettier-ignore
       providers: [
-        provideRouter([
+        provideAppRouter([
           { path: 'first-layout', component: FirstLayout },
           { path: 'second-layout', component: SecondLayout, resolve: { ready: () => { resolved(); return gate; } } },
         ]),

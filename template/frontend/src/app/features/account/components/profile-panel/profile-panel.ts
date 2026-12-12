@@ -34,6 +34,7 @@ import { finalize } from 'rxjs/operators';
 import { ReauthenticateDialog } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
 import { injectReauthentication } from '../../../../core/components/reauthenticate-dialog/reauthentication';
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
+import { UnsavedChangesService } from '../../../../core/routing/unsaved-changes-service';
 import { AuthService } from '../../../../core/services/auth-service';
 //#if (Email)
 import { SecurityConfigService } from '../../../../core/services/security-config-service';
@@ -231,6 +232,9 @@ export class ProfilePanel {
       this.savedProfile();
       untracked(() => this.reset());
     });
+    inject(UnsavedChangesService).register(
+      () => !this.saving() && !sameProfile(this.formModel(), this.savedProfile()),
+    );
   }
 
   /** 按当前用户回填表单，丢掉未保存的修改。 */

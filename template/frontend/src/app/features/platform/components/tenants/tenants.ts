@@ -34,7 +34,9 @@ import { AuthorizationService } from '../../../../core/services/authorization-se
 import { ImpersonationService } from '../../../../core/services/impersonation-service';
 //#endif
 import { LayoutService } from '../../../../core/services/layout-service';
+import { ListFilterReset } from '../../../../shared/components/list-filter-reset/list-filter-reset';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
+import { ToolbarFit } from '../../../../shared/directives/toolbar-fit';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
@@ -63,6 +65,8 @@ import { TenantTable } from './widgets/tenant-table/tenant-table';
   imports: [
     NgIcon,
     HlmButton,
+    ToolbarFit,
+    ListFilterReset,
     HlmSpinner,
     HlmInputGroup,
     HlmInputGroupAddon,

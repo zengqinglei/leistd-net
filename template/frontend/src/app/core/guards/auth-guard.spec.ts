@@ -2,18 +2,13 @@ import { Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import {
-  ActivatedRouteSnapshot,
-  provideRouter,
-  Router,
-  RouterStateSnapshot,
-  UrlTree,
-} from '@angular/router';
+import { ActivatedRouteSnapshot, Router, RouterStateSnapshot, UrlTree } from '@angular/router';
 import { firstValueFrom, isObservable, of } from 'rxjs';
 
 import { User } from '../../shared/models/user.model';
 import { ApplicationHttpError } from '../errors/application-http-error';
 import { EntryRouteService } from '../routing/entry-route-service';
+import { provideAppRouter } from '../routing/router-config';
 import { AuthService } from '../services/auth-service';
 //#if (Impersonation)
 import { ImpersonationService } from '../services/impersonation-service';
@@ -35,7 +30,7 @@ describe('authGuard', () => {
     establish.mockResolvedValue();
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([]),
+        provideAppRouter([]),
         {
           provide: AuthService,
           useValue: {

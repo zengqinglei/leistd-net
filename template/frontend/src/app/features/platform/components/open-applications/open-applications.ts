@@ -41,7 +41,9 @@ import { ConfirmService } from '../../../../core/feedback/confirm-service';
 import { AuthorizationService } from '../../../../core/services/authorization-service';
 import { LayoutService } from '../../../../core/services/layout-service';
 import { FacetedFilter } from '../../../../shared/components/faceted-filter/faceted-filter';
+import { ListFilterReset } from '../../../../shared/components/list-filter-reset/list-filter-reset';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
+import { ToolbarFit } from '../../../../shared/directives/toolbar-fit';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
@@ -82,6 +84,8 @@ type OpenApplicationTab = 'apps' | 'clients' | 'apis';
   imports: [
     NgIcon,
     HlmButton,
+    ToolbarFit,
+    ListFilterReset,
     HlmSpinner,
     HlmInputGroup,
     HlmInputGroupInput,

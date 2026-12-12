@@ -1,9 +1,10 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
+import { Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { page, userEvent } from 'vitest/browser';
 
+import { provideAppRouter } from '../../../../core/routing/router-config';
 import { SettingsPanelLink, SettingsShell } from './settings-shell';
 
 @Component({
@@ -44,7 +45,7 @@ describe('SettingsShell', () => {
   async function render(): Promise<HTMLElement> {
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([
+        provideAppRouter([
           {
             path: 'settings',
             component: SettingsPage,

@@ -2,9 +2,14 @@ import { Routes } from '@angular/router';
 //#if (IncludeLocalization)
 import { provideTranslocoScope } from '@jsverse/transloco';
 //#endif
-//#if (IncludeLocalization)
+//#if (IncludeLocalization || LocalIdentity)
 
+//#if (IncludeLocalization)
 import { resolveTranslationScopes } from '../../core/i18n/translation-scopes';
+//#endif
+//#if (LocalIdentity)
+import { unsavedChangesGuard } from '../../core/routing/unsaved-changes-service';
+//#endif
 //#endif
 
 export const WORKSPACE_ROUTES: Routes = [
@@ -38,6 +43,7 @@ export const WORKSPACE_ROUTES: Routes = [
       { path: '', pathMatch: 'full', redirectTo: 'profile' },
       {
         path: 'profile',
+        canDeactivate: [unsavedChangesGuard],
         //#if (IncludeLocalization)
         providers: [provideTranslocoScope('account')],
         resolve: { translations: resolveTranslationScopes },

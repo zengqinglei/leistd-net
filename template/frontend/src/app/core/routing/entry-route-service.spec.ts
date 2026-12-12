@@ -3,12 +3,13 @@ import { MOCK_PLATFORM_LOCATION_CONFIG } from '@angular/common/testing';
 import { inject, provideAppInitializer, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 //#if (LocalIdentity)
-import { Router, Routes, provideRouter, withHashLocation } from '@angular/router';
+import { NavigationCancel, Router, Routes, withHashLocation } from '@angular/router';
 //#else
-import { Router, Routes, provideRouter } from '@angular/router';
+import { NavigationCancel, Router, Routes } from '@angular/router';
 //#endif
 
 import { EntryRouteService } from './entry-route-service';
+import { provideAppRouter } from './router-config';
 
 /**
  * 「当前在哪条路由上」的读法：断言地址栏（由 `MOCK_PLATFORM_LOCATION_CONFIG` 给出），覆盖路径与
@@ -28,9 +29,9 @@ describe('EntryRouteService', () => {
         },
         { provide: APP_BASE_HREF, useValue: options.baseHref ?? '/' },
         //#if (LocalIdentity)
-        provideRouter(options.routes ?? [], ...(options.hash ? [withHashLocation()] : [])),
+        provideAppRouter(options.routes ?? [], ...(options.hash ? [withHashLocation()] : [])),
         //#else
-        provideRouter(options.routes ?? []),
+        provideAppRouter(options.routes ?? []),
         //#endif
         ...(options.onInit ? [provideAppInitializer(options.onInit)] : []),
       ],
@@ -109,6 +110,47 @@ describe('EntryRouteService', () => {
       expect(entry.takeHeld()).toBeNull();
     });
 
+    it('retains the history entry across reload, rejected initial navigation and retry', async () => {
+      const target = '/platform/users?page=2#list';
+      let allowed = true;
+      const routes: Routes = [
+        { path: 'start', children: [] },
+        { path: 'platform/users', canActivate: [() => allowed], children: [] },
+      ];
+      configure('/start', { routes });
+      const previous = TestBed.inject(Router);
+      await previous.navigateByUrl('/start', { replaceUrl: true });
+      const startState = TestBed.inject(Location).getState();
+      await previous.navigateByUrl(target);
+      const targetState = TestBed.inject(Location).getState();
+
+      TestBed.resetTestingModule();
+      configure('/start', { routes });
+      const location = TestBed.inject(Location);
+      location.replaceState('/start', '', startState);
+      location.go(target, '', targetState);
+      const router = TestBed.inject(Router);
+      const entry = TestBed.inject(EntryRouteService);
+      allowed = false;
+      entry.hold(target);
+      const cancelled = vi.fn();
+      router.events.subscribe((event) => {
+        if (event instanceof NavigationCancel) cancelled();
+      });
+      router.initialNavigation();
+      await vi.waitFor(() => expect(cancelled).toHaveBeenCalledOnce());
+      expect(location.path(true)).toBe(target);
+      expect(location.getState()).toEqual(targetState);
+
+      allowed = true;
+      expect(await router.navigateByUrl(entry.takeHeld()!, { replaceUrl: true })).toBe(true);
+      location.back();
+      await vi.waitFor(() => expect(router.url).toBe('/start'));
+      location.forward();
+      await vi.waitFor(() => expect(router.url).toBe(target));
+      expect(location.path(true)).toBe(target);
+    });
+
     it('puts the held target back into the address bar after the router cancels the navigation', async () => {
       const target = '/platform/users?page=2';
       configure(target, {
@@ -118,11 +160,11 @@ describe('EntryRouteService', () => {
       const router = TestBed.inject(Router);
       const location = TestBed.inject(Location);
 
-      // 不扣目标时，取消首次导航让 Router 把地址栏还原成 /
+      // 无历史状态时，首次导航取消后地址仍与目标一致。
       await expect(router.navigateByUrl(target)).resolves.toBe(false);
-      expect(location.path()).toBe('');
+      expect(location.path()).toBe(target);
 
-      location.replaceState(target);
+      location.replaceState('/');
       entry.hold(target);
       await expect(router.navigateByUrl(target)).resolves.toBe(false);
       expect(location.path()).toBe(target);

@@ -61,7 +61,11 @@
               <thead hlmTHead class="bg-muted">
                 <tr hlmTr>
                   @for (column of table.getVisibleLeafColumns(); track column.id) {
-                    <th hlmTh [class]="column.columnDef.meta?.headClass ?? 'first:ps-4'">
+                    <th
+                      hlmTh
+                      [attr.data-weight]="column.columnDef.meta?.weight"
+                      [class]="column.columnDef.meta?.headClass ?? 'first:ps-4'"
+                    >
                       @if (column.id === 'actions') {
                         <span class="sr-only">{{ t('tenants.staff.actions') }}</span>
                       } @else {

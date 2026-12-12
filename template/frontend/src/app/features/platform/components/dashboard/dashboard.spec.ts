@@ -87,7 +87,18 @@ describe('Dashboard', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         //#if (IncludeLocalization)
+        //#if (IncludeOperationRecords)
+        ...provideTranslocoTesting(['en'], {
+          getTranslation: (lang) =>
+            of(
+              lang.startsWith('operationRecords/')
+                ? { actions: { 'user.created': 'Created user {{target}}' } }
+                : {},
+            ),
+        }),
+        //#else
         ...provideTranslocoTesting(['en']),
+        //#endif
         //#endif
         { provide: PlatformStatisticsService, useValue: { getStatistics } },
         //#if (IncludeOperationRecords)
@@ -305,6 +316,34 @@ describe('Dashboard', () => {
     heights.push(panel().getBoundingClientRect().height);
 
     expect(new Set(heights).size).toBe(1);
+  });
+
+  it('shows the full target on hover for a shortened recent operation', async () => {
+    const targetId = '12345678-90ab-cdef-1234-567890abcdef';
+    getOperationRecords.mockReturnValue(
+      of({
+        items: [
+          {
+            id: 'r1',
+            action: 'user.created',
+            targetId,
+            outcome: 'succeeded',
+            creationTime: new Date(NOW - 60_000).toISOString(),
+          },
+        ],
+        totalCount: 1,
+      }),
+    );
+    await setup([PERMISSIONS.dashboard.default, PERMISSIONS.operationRecords.default]);
+    const sentence = query('dashboard-recent')!.querySelector<HTMLElement>(
+      '[data-testid="recent-action"]',
+    )!;
+    await expect.poll(() => sentence.textContent.trim()).toBe('Created user 12345678…');
+    expect(sentence.tabIndex).toBe(0);
+    await userEvent.hover(sentence);
+    await expect
+      .poll(() => document.querySelector('[role="tooltip"]')?.textContent?.trim())
+      .toBe(`Created user ${targetId}`);
   });
 
   it('shows the target of a recent operation and opens one record detail at a time', async () => {

@@ -19,6 +19,7 @@ import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
+import { HlmItemImports } from '@spartan-ng/helm/item';
 import { HlmSheetImports } from '@spartan-ng/helm/sheet';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
@@ -73,6 +74,7 @@ interface ConnectionEditorModel {
     HlmSkeleton,
     HlmSpinner,
     StatusBadge,
+    ...HlmItemImports,
     ...HlmSheetImports,
     ...HlmFieldImports,
     //#if (IncludeLocalization)

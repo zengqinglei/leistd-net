@@ -50,6 +50,7 @@ export class TableFit {
   private width = 0;
   /** 上一次判断所依据的事实；与当前不同就从上限重新判断。 */
   private basis: FitBasis | undefined;
+  private measuredTable?: HTMLTableElement;
 
   /** 实际采用的档位：视口上限与容器能容纳的档位取较窄的一个。 */
   readonly level = computed(() => narrower(this.ceiling(), this.fitted()));
@@ -76,7 +77,7 @@ export class TableFit {
     // 唯一的检查入口，每次渲染后一次：表格在 @defer 块里晚于容器出现，换数据、换语言也只表现为
     // 一次普通渲染。改了档位会再渲染一轮，下一次检查读到的才是按新档位排好的表格——
     // 同一阶段里再检查一遍会读到旧宽度，多降一档。
-    afterEveryRender({ read: () => this.check() });
+    afterEveryRender({ mixedReadWrite: () => this.check() });
   }
 
   private check(): void {
@@ -95,12 +96,36 @@ export class TableFit {
     };
     const changed = this.basis !== undefined && !sameBasis(this.basis, basis);
     this.basis = basis;
+    // 常规渲染（例如悬停提示）不应反复清空列宽并强制浏览器重新排版。
+    if (!changed && table === this.measuredTable && table.scrollWidth <= available) return;
+    this.measuredTable = undefined;
     if (changed && this.fitted() !== 'desktop') {
       this.fitted.set('desktop');
       return;
     }
 
-    if (table.scrollWidth > available) {
+    const headers = Array.from(table.querySelectorAll<HTMLElement>('thead th'));
+    const weights = headers.map((cell) => Number(cell.dataset['weight']) || 0);
+    const total = weights.reduce((sum, weight) => sum + weight, 0);
+    if (total) {
+      // 解除上轮分配，由浏览器按表头和正文共同求出每列最小宽度。
+      for (const header of headers) header.style.removeProperty('width');
+      table.style.width = 'min-content';
+    }
+    const overflow = table.scrollWidth > available;
+    if (total) {
+      const widths = headers.map((header) => header.getBoundingClientRect().width);
+      const extra = available - table.getBoundingClientRect().width;
+      table.style.removeProperty('width');
+      if (!overflow) this.measuredTable = table;
+      if (!overflow && extra > 0) {
+        // 原生表格共用列轨道，表头宽度同时约束正文，不需要逐行写样式。
+        headers.forEach((header, index) => {
+          header.style.width = `${widths[index] + (extra * weights[index]) / total}px`;
+        });
+      }
+    }
+    if (overflow) {
       const next = LEVELS[LEVELS.indexOf(this.level()) + 1];
       if (next) {
         this.fitted.set(next);

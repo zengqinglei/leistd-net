@@ -7,6 +7,7 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideChevronRight, lucideDatabase, lucideUserPen } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmTableImports } from '@spartan-ng/helm/table';
+import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef, PaginationState } from '@tanstack/angular-table';
 
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
@@ -18,6 +19,7 @@ import {
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
+import { TruncatedTooltip } from '../../../../../../shared/directives/truncated-tooltip';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 //#if (!IncludeLocalization)
@@ -57,6 +59,8 @@ import { injectOperationActionSentence } from './operation-action-sentence';
     OperationRecordDetail,
     TablePaginator,
     ...HlmTableImports,
+    ...HlmTooltipImports,
+    TruncatedTooltip,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif
@@ -118,7 +122,8 @@ export class OperationRecordTable {
       id: 'action',
       enableSorting: false,
       enableHiding: false,
-      meta: { priority: 'primary', locked: true },
+      // 按可用余宽省略；不让长句的固有宽度撑开整张表。
+      meta: { priority: 'primary', locked: true, cellClass: '@xl:w-full @xl:max-w-0' },
     },
     {
       accessorKey: 'outcome',

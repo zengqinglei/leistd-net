@@ -248,7 +248,7 @@ describe('ServiceClientsPanel', () => {
     ],
   };
 
-  it('collects refresh, export and import into the more menu on narrow screens', async () => {
+  it('keeps refresh beside the menu and moves only export and import into it on narrow screens', async () => {
     const element = fixture.nativeElement as HTMLElement;
     const trigger = element.querySelector<HTMLButtonElement>(
       '[data-testid="service-access-more"]',
@@ -256,13 +256,18 @@ describe('ServiceClientsPanel', () => {
     const exportButton = element.querySelector<HTMLElement>(
       '[data-testid="service-access-export"]',
     )!;
-    expect(trigger.checkVisibility()).toBe(false);
+    await page.viewport(2400, 900);
+    onTestFinished(() => page.viewport(1280, 800));
+    await expect.poll(() => trigger.checkVisibility()).toBe(false);
     expect(exportButton.checkVisibility()).toBe(true);
 
     await page.viewport(390, 844);
-    onTestFinished(() => page.viewport(1280, 800));
     onTestFinished(() => document.querySelector('.cdk-overlay-container')?.remove());
-    expect(exportButton.checkVisibility()).toBe(false);
+    await expect.poll(() => exportButton.checkVisibility()).toBe(false);
+    const refresh = element.querySelector<HTMLButtonElement>('button[data-toolbar-action]')!;
+    expect(refresh.checkVisibility()).toBe(true);
+    expect(refresh.ariaLabel).toMatch(/refresh/i);
+    expect(refresh.offsetWidth).toBe(refresh.offsetHeight);
 
     await userEvent.click(trigger);
     await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('true');
@@ -271,11 +276,7 @@ describe('ServiceClientsPanel', () => {
     const items = Array.from(
       document.querySelectorAll('[data-slot="dropdown-menu"] [hlmDropdownMenuItem]'),
     ).map((item) => item.getAttribute('data-testid'));
-    expect(items).toEqual([
-      'service-access-more-refresh',
-      'service-access-more-export',
-      'service-access-more-import',
-    ]);
+    expect(items).toEqual(['service-access-more-export', 'service-access-more-import']);
 
     await userEvent.click(
       document.querySelector<HTMLElement>('[data-testid="service-access-more-import"]')!,

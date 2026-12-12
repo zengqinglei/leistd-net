@@ -15,6 +15,7 @@ import { catchError, finalize, startWith, switchMap } from 'rxjs/operators';
 import { ReauthenticateDialog } from '../../../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
 import { injectReauthentication } from '../../../../../../core/components/reauthenticate-dialog/reauthentication';
 import { applicationErrorMessage } from '../../../../../../core/errors/application-http-error';
+import { ToolbarFit } from '../../../../../../shared/directives/toolbar-fit';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
@@ -37,6 +38,7 @@ import { ServiceApiTable } from '../service-api-table/service-api-table';
   imports: [
     NgIcon,
     HlmButton,
+    ToolbarFit,
     HlmSpinner,
     ...HlmTooltipImports,
     //#if (IncludeLocalization)

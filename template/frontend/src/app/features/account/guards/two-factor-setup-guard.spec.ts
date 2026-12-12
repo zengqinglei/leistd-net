@@ -3,7 +3,6 @@ import { TestBed } from '@angular/core/testing';
 import {
   ActivatedRouteSnapshot,
   convertToParamMap,
-  provideRouter,
   Router,
   RouterStateSnapshot,
   UrlTree,
@@ -11,6 +10,7 @@ import {
 import { Observable, of, throwError } from 'rxjs';
 
 import { authGuard } from '../../../core/guards/auth-guard';
+import { provideAppRouter } from '../../../core/routing/router-config';
 import { AuthService } from '../../../core/services/auth-service';
 import { AuthorizationService } from '../../../core/services/authorization-service';
 import { SessionContextService } from '../../../core/services/session-context-service';
@@ -31,7 +31,7 @@ describe('twoFactorSetupGuard', () => {
     canAccessPlatform.mockReset().mockReturnValue(false);
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([]),
+        provideAppRouter([]),
         {
           provide: AuthService,
           useValue: {
