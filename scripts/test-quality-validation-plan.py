@@ -643,6 +643,13 @@ def prove_pr_reuse(planner, repo, base, out, run):
     with mock.patch.dict(os.environ, dict(GITHUB_EVENT_PATH=str(event_path), GITHUB_REPOSITORY=repository, GITHUB_WORKFLOW_SHA=pr_merge)):
         draft = planner.create_plan('core', target_base, 'pull_request', '')
         source_plan = planner.create_plan('core', target_base, 'pull_request', '', release_grade=True)
+        assert planner.create_plan('core', base, 'pull_request', '')['PullRequest'] == {}
+        try:
+            planner.create_plan('core', base, 'pull_request', '', release_grade=True)
+        except ValueError as error:
+            assert f'PR BaseSha {target_base} differs from plan base {base}' in str(error), error
+        else:
+            raise AssertionError('Release-grade PR accepted a mismatched base')
     assert draft['Tier'] == 'core' and draft['Mode'] == 'frontend' and draft['ReleaseGrade'] is False, draft['Reason']
     assert source_plan['Tier'] == 'full' and source_plan['Mode'] == 'full' and source_plan['ReleaseGrade'] is True, source_plan['Reason']
     assert source_plan['Event'] == 'pull_request' and source_plan['ReleaseChannel'] == '' and not source_plan['ReleaseRequired']
@@ -673,8 +680,14 @@ def prove_pr_reuse(planner, repo, base, out, run):
             ('field', lambda p: p.pop('ReleaseGrade'), 'Invalid quality plan')]:
         invalid = clone(source_plan); mutate(invalid)
         validate('release-grade-reject-' + label, invalid, error)
-    git('checkout', '--detach', '-q', docs_head)
-    documentation = planner.create_plan('core', base, 'pull_request', '', release_grade=True)
+    docs_merge = git('commit-tree', docs_head + '^{tree}', '-p', base, '-p', docs_head, '-m', 'docs merge')
+    git('checkout', '--detach', '-q', docs_merge)
+    payload = json.loads(event_path.read_text())
+    payload['pull_request']['base']['sha'] = base
+    payload['pull_request']['head']['sha'] = docs_head
+    event_path.write_text(json.dumps(payload))
+    with mock.patch.dict(os.environ, dict(GITHUB_EVENT_PATH=str(event_path), GITHUB_REPOSITORY=repository)):
+        documentation = planner.create_plan('core', base, 'pull_request', '', release_grade=True)
     assert documentation['Mode'] == 'documentation' and documentation['Tier'] == 'core' and documentation['ReleaseGrade'] is False
     print('PASS release-grade PR plan: ready code PR full, draft core, documentation first, validator counterexamples', flush=True)
     # R4/R5: the develop push of the same tree freezes the PR attempt; the bare PR job names must match the workflow.
@@ -759,6 +772,8 @@ def prove_pr_reuse(planner, repo, base, out, run):
         reject('unlinked-run-plan-other-pr', lambda s: (s['runs'][0].update(pull_requests=[]), s['current'].update(pull_requests=[]),
                                                         s['plan']['PullRequest'].update(Number=24)))
         reject('run-other-pr-only', lambda s: s['runs'][0].update(pull_requests=[dict(number=24)]))
+        reject('plan-empty-identity', lambda s: s['plan'].update(PullRequest={}))
+        assert 'Source plan lacks PR identity' in records[-1]['reason'], records[-1]
         reject('plan-other-pr', lambda s: s['plan']['PullRequest'].update(Number=24))
         # A newer successful run of another PR on the same head and tree is never adopted.
         state = clone(good)

@@ -398,6 +398,8 @@ def verified_pr_quality(head: str) -> tuple[dict, str]:
         trusted_run(run)
         run_id, attempt, artifact, jobs, plan = quality_attempt(run, source)
         context, candidate = plan['PullRequest'], plan['CandidateSha']
+        if not context:
+            raise ValueError('Source plan lacks PR identity')
         if (context['Number'] != number or context['HeadSha'] != source or context['CandidateSha'] != candidate or
                 context['Repository'].lower() != repository):
             raise ValueError('Source PR candidate differs')
@@ -1075,7 +1077,7 @@ def complete_plan(tier: str, base: str, event: str, candidate_input: str,
     return finish(plan)
 
 
-def pr_context(event: str, candidate_input: str, base: str, head: str) -> tuple[dict, dict]:
+def pr_context(event: str, candidate_input: str, base: str, head: str, release_grade: bool = False) -> tuple[dict, dict]:
     """Bind a direct PR to its tested merge, rather than equating its head with github.sha."""
     if event != 'pull_request' or candidate_input:
         return {}, {}
@@ -1085,22 +1087,29 @@ def pr_context(event: str, candidate_input: str, base: str, head: str) -> tuple[
         repository = os.environ['GITHUB_REPOSITORY']
         context = dict(Number=pr['number'], Repository=repository, HeadSha=pr['head']['sha'],
                        BaseSha=pr['base']['sha'], CandidateSha=head)
-        if (type(context['Number']) is not int or context['Number'] <= 0 or
-                pr['base']['repo']['full_name'].lower() != repository.lower() or
-                pr['head']['repo']['full_name'].lower() != repository.lower() or context['BaseSha'] != base):
-            raise ValueError('PR ownership or baseline differs')
+        for side in ('base', 'head'):
+            if pr[side]['repo']['full_name'].lower() != repository.lower():
+                raise ValueError(f'PR {side} repository differs from GITHUB_REPOSITORY')
+        if context['BaseSha'] != base:
+            raise ValueError(f"PR BaseSha {context['BaseSha']} differs from plan base {base}")
         validate_pr_context(context)
         return context, payload
-    except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError):
+    except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError) as error:
+        if release_grade:
+            raise ValueError(f'Cannot establish release-grade PR identity: {type(error).__name__}: {error}') from error
         return {}, {}
 
 
 def validate_pr_context(context: dict) -> None:
-    if (set(context) != {'Number', 'Repository', 'HeadSha', 'BaseSha', 'CandidateSha'} or
-            type(context['Number']) is not int or context['Number'] <= 0 or
-            not re.fullmatch(r'[\w.-]+/[\w.-]+', context['Repository']) or
-            any(not re.fullmatch('[0-9a-f]{40}', context[key]) for key in ('HeadSha', 'BaseSha', 'CandidateSha'))):
-        raise ValueError('Invalid PR candidate identity')
+    if set(context) != {'Number', 'Repository', 'HeadSha', 'BaseSha', 'CandidateSha'}:
+        raise ValueError('Invalid PR identity fields')
+    if type(context['Number']) is not int or context['Number'] <= 0:
+        raise ValueError('Invalid PR Number')
+    if not re.fullmatch(r'[\w.-]+/[\w.-]+', context['Repository']):
+        raise ValueError('Invalid PR Repository')
+    for key in ('HeadSha', 'BaseSha', 'CandidateSha'):
+        if not re.fullmatch('[0-9a-f]{40}', context[key]):
+            raise ValueError(f'Invalid PR {key}')
     parents = git('show', '-s', '--format=%P', context['CandidateSha']).split()
     if parents != [context['BaseSha'], context['HeadSha']]:
         raise ValueError('PR merge parents differ from tested base and head')
@@ -1247,7 +1256,7 @@ def create_plan(tier: str, base: str, event: str, candidate_input: str,
                 release_base_sha: str = '', release_grade: bool = False) -> dict:
     plan = complete_plan(tier, base, event, candidate_input, container_smoke,
                          release_channel, release_base_tag, release_base_sha, release_grade)
-    context, payload = pr_context(event, candidate_input, base, plan['CandidateSha'])
+    context, payload = pr_context(event, candidate_input, base, plan['CandidateSha'], release_grade)
     plan.update(PullRequest=context, PrDocumentation=dict(Verified=False, Sources=[]))
     # A develop push reuses the merged PR's same-tree release-grade evidence; the live audit still runs.
     if (event == 'push' and release_channel == 'beta' and os.environ.get('GITHUB_REF_NAME') == 'develop' and

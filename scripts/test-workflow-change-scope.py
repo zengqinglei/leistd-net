@@ -444,7 +444,15 @@ def check_quality_aggregation():
                 assert plan['ReleaseRequired'] and plan['ContainerSmoke'] and all(plan['Jobs'].values()), plan
             elif mode.startswith('release-grade'):
                 # A ready PR into develop: code carries the release responsibilities, documentation stays documentation.
-                plan = planner.create_plan('core', base, 'pull_request', '', release_grade=True)
+                head = git(repo, 'rev-parse', 'HEAD')
+                merge = git(repo, 'commit-tree', 'HEAD^{tree}', '-p', base, '-p', head, '-m', 'PR merge')
+                git(repo, 'checkout', '--detach', '-q', merge)
+                event = repo / '.git' / 'event.json'
+                project = dict(full_name='fixture/repo')
+                event.write_text(json.dumps(dict(pull_request=dict(number=1, base=dict(sha=base, repo=project),
+                                                                    head=dict(sha=head, repo=project)))))
+                with mock.patch.dict(os.environ, GITHUB_EVENT_PATH=str(event), GITHUB_REPOSITORY=project['full_name']):
+                    plan = planner.create_plan('core', base, 'pull_request', '', release_grade=True)
                 if mode == 'release-grade':
                     assert plan['Tier'] == 'full' and plan['ReleaseGrade'] and not plan['ReleaseRequired'], plan
                     assert plan['ContainerSmoke'] and all(plan['Jobs'].values()) and plan['ScenarioSelection'] == 'all', plan
