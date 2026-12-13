@@ -30,7 +30,7 @@
 
 ### 同一 PR 的文档增量
 
-直接 PR 的 `synchronize` 可承接前一 head 已成功的责任（来源是 core 或放行级计划均可），合并候选验证方式保持不变；承接产生的计划不带 `ReleaseGrade`，不能作为 develop 复用的来源，合入后 develop 当场执行 full。`PullRequest` 分别记录 Number、Repository、HeadSha、BaseSha、CandidateSha；`PrDocumentation` 冻结来源链。
+直接 PR 的 `synchronize` 可承接前一 head 已成功的责任（来源是 core 或放行级计划均可），合并候选验证方式保持不变；承接产生的计划不带 `ReleaseGrade`，不能作为 develop 复用的来源，合入后 develop 当场执行 full。`PullRequest` 分别记录 Number、Repository、HeadSha、BaseSha、CandidateSha；`PrDocumentation` 冻结来源链。请求放行级验证的直接 PR 若无法确认身份，计划作业失败并指出原因；develop 复用遇到空身份时注明原因并回退完整验证。
 
 - 先确认 `before` 是当前分支 head 的祖先，分支增量全部属于已有 `internal`、`generated-doc`、`package-doc` 分类。
 - 使用工作流自带 token 的 `actions: read` 查询同仓库、同 PR、同 `ci.yml` 对 `before` 的最新运行与最新 attempt；计划作业、必过汇总及运行均须成功。固定该 attempt 的计划构件，并核对其归属、head/base/合并候选与实际 Git 父提交。
