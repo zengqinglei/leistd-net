@@ -275,6 +275,8 @@
               [active]="hasActiveFilters()"
               (resetFilters)="setView(view())"
               [rangeSelected]="!!selectedRange()"
+              [rangeFormat]="formatRange()"
+              [rangePlaceholder]="t('common.dateRangePlaceholder')"
             >
               @if (view() !== 'catalog') {
                 <ng-template #dateRange>
@@ -284,7 +286,7 @@
                     t('distributedEvents.field.timeRange')
                   }}</label>
                   <hlm-date-range-picker
-                    [class]="fit.collapsed() ? 'w-full' : 'w-[20rem] md:w-[18rem]'"
+                    [class]="fit.collapsed() ? 'w-full' : 'w-(--toolbar-range-width)'"
                     align="end"
                     data-testid="event-time-range"
                     [date]="selectedRange()"
@@ -295,7 +297,7 @@
                       class="w-full"
                       inputId="event-time-range"
                       showClear
-                      [placeholder]="t('distributedEvents.field.timeRange')"
+                      [placeholder]="t('common.dateRangePlaceholder')"
                       [clearAriaLabel]="t('distributedEvents.clearTimeRange')"
                       [calendarAriaLabel]="t('distributedEvents.field.timeRange')"
                       [parseDate]="parseRangeInput()"

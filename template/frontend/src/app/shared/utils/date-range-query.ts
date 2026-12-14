@@ -121,6 +121,18 @@ export function dateRangeFormatter(locale?: string) {
   };
 }
 
+/**
+ * 区间控件定宽用的样本：当年 12 个月各取 28 日。月份名长短因语言而异（如 May 与 Sept.），
+ * 逐月格式化才能找到当前语言的最长写法。
+ */
+export function dateRangeSamples(format: (dates: [Date, Date]) => string): string[] {
+  const year = new Date().getFullYear();
+  return Array.from({ length: 12 }, (_, month) => {
+    const day = new Date(year, month, 28);
+    return format([day, day]);
+  });
+}
+
 /** 解析手输区间（{@link dateRangeFormatter} 的写法或 `YYYY-MM-DD`）；解析不了返回 `null`。 */
 export function dateRangeParser(locale?: string) {
   return (value: string): [Date, Date] | null => {

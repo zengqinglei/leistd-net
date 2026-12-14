@@ -130,6 +130,7 @@ export function reasonKey(reason: string): string | null {
 export const ENGLISH: Record<string, string> = {
   'common.all': 'All',
   'common.retry': 'Retry',
+  'common.dateRangePlaceholder': 'Start date ~ End date',
   'distributedEvents.title': 'Distributed events',
   'distributedEvents.noTransport': 'No transport',
   'distributedEvents.transportChanged': 'Status changed',

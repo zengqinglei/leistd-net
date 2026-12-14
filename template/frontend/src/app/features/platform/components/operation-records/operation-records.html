@@ -99,6 +99,8 @@
             [active]="hasActiveFilters()"
             (resetFilters)="clearFilters()"
             [rangeSelected]="!!selectedRange()"
+            [rangeFormat]="formatRange()"
+            [rangePlaceholder]="t('common.dateRangePlaceholder')"
           >
             <ng-template #dateRange>
               <!-- 时间范围按展示时区选日期，写回 URL 前换算成 UTC（见 onRangeChange）。用输入框形态
@@ -109,19 +111,18 @@
                 t('operationRecords.filter.dateRange')
               }}</label>
               <hlm-date-range-picker
-                [class]="fit.collapsed() ? 'w-full' : 'w-[20rem] md:w-[18rem]'"
+                [class]="fit.collapsed() ? 'w-full' : 'w-(--toolbar-range-width)'"
                 align="end"
                 [date]="selectedRange()"
                 [formatDates]="formatRange()"
                 (dateChange)="onRangeChange($event)"
               >
-                <!-- 宽度按最长写法实测：英文区间约 190px，可用宽度约为总宽减 77px，md 起 18rem 留约 21px；
-             md 以下字号为 16px，同一串宽出约 15%，故用 20rem。新增语种时按其最长写法在两种字号下重新量。 -->
+                <!-- 宽度由工具栏按当前语言的最长日期写法与占位文字实测（rangeFormat / rangePlaceholder） -->
                 <hlm-date-range-input
                   class="w-full"
                   inputId="filter-date-range"
                   showClear
-                  [placeholder]="t('operationRecords.filter.dateRange')"
+                  [placeholder]="t('common.dateRangePlaceholder')"
                   [clearAriaLabel]="t('common.clearFilter')"
                   [calendarAriaLabel]="t('operationRecords.filter.dateRange')"
                   [parseDate]="parseRangeInput()"

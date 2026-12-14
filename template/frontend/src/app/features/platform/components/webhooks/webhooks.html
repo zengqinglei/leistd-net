@@ -206,6 +206,8 @@
                 [active]="hasActiveFilters()"
                 (resetFilters)="clearFilters()"
                 [rangeSelected]="!!selectedRange()"
+                [rangeFormat]="formatRange()"
+                [rangePlaceholder]="t('common.dateRangePlaceholder')"
               >
                 @if (view() === 'deliveries') {
                   <ng-template #dateRange>
@@ -213,18 +215,17 @@
                       t('webhooks.filter.dateRange')
                     }}</label>
                     <hlm-date-range-picker
-                      [class]="fit.collapsed() ? 'w-full' : 'w-[20rem] md:w-[18rem]'"
+                      [class]="fit.collapsed() ? 'w-full' : 'w-(--toolbar-range-width)'"
                       align="end"
                       [date]="selectedRange()"
                       [formatDates]="formatRange()"
                       (dateChange)="onRangeChange($event)"
                     >
-                      <!-- 宽度沿用操作记录按最长写法实测的取值（md 以下输入框为 16px 字号，故更宽） -->
                       <hlm-date-range-input
                         class="w-full"
                         inputId="webhook-delivery-date-range"
                         showClear
-                        [placeholder]="t('webhooks.filter.dateRange')"
+                        [placeholder]="t('common.dateRangePlaceholder')"
                         [clearAriaLabel]="t('common.clearFilter')"
                         [calendarAriaLabel]="t('webhooks.filter.dateRange')"
                         [parseDate]="parseRangeInput()"

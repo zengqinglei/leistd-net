@@ -86,6 +86,7 @@
     "resetFilters": "Reset",
     "filters": "Filters",
     "clearFilter": "Clear filter",
+    "dateRangePlaceholder": "Start date ~ End date",
     "noResults": "No results",
     "noResultsHint": "Try a different search or clear the filters.",
     "noData": "No data",

@@ -86,6 +86,7 @@
     "resetFilters": "重置",
     "filters": "筛选",
     "clearFilter": "清除筛选",
+    "dateRangePlaceholder": "开始日期 ~ 结束日期",
     "noResults": "无匹配结果",
     "noResultsHint": "换个关键词，或清除筛选。",
     "noData": "暂无数据",

@@ -403,6 +403,28 @@ describe('OperationRecords', () => {
     expect(input.labels?.[0]?.textContent?.trim()).toMatch(/Date range|dateRange/);
   });
 
+  // 宽度按当前语言实测：占位文字与最长选中值都要装得下，又不按写死的英文宽度留白
+  it('sizes the inline date range to the measured texts', async () => {
+    await open({ startTime: '2026-09-27T16:00:00.000Z', endTime: '2026-12-28T15:59:59.999Z' });
+    const host = fixture.nativeElement as HTMLElement;
+    host.style.display = 'block';
+    host.style.width = '2400px';
+    const input = () => host.querySelector<HTMLInputElement>('#filter-date-range');
+    await expect.poll(input).not.toBeNull();
+    const toolbar = host.querySelector<HTMLElement>('[appToolbarFit]')!;
+    const picker = host.querySelector<HTMLElement>('hlm-date-range-picker')!;
+    await expect.poll(() => toolbar.style.getPropertyValue('--toolbar-range-width')).not.toBe('');
+    const measured = parseFloat(toolbar.style.getPropertyValue('--toolbar-range-width'));
+    expect(picker.getBoundingClientRect().width).toBeCloseTo(measured, 0);
+    expect(measured).toBeGreaterThanOrEqual(192);
+    expect(measured).toBeLessThanOrEqual(384);
+    expect(input()!.value).not.toBe('');
+    expect(input()!.scrollWidth).toBeLessThanOrEqual(input()!.clientWidth);
+    input()!.value = '';
+    expect(input()!.placeholder).not.toBe('');
+    expect(input()!.scrollWidth).toBeLessThanOrEqual(input()!.clientWidth);
+  });
+
   it('moves the date range and reset into one sheet and restores the expanded controls', async () => {
     await open({
       keyword: 'alice',
