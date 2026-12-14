@@ -10,7 +10,12 @@
     aria-hidden="true"
   ></span>
   @if (range()) {
-    <span class="hidden" data-toolbar-range></span>
+    <!-- 日期区间定宽的样本，由工具栏量尺按输入框字号实测（见 ToolbarFit） -->
+    <span class="hidden" data-toolbar-range>
+      @for (text of rangeTexts(); track $index) {
+        <span>{{ text }}</span>
+      }
+    </span>
   }
   <ng-template #filters>
     <ng-container [ngTemplateOutlet]="range() ?? null" />

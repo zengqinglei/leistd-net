@@ -1006,6 +1006,7 @@ const ENGLISH: Record<string, string> = {
   'common.all': 'All',
   'common.cancel': 'Cancel',
   'common.clearFilter': 'Clear filter',
+  'common.dateRangePlaceholder': 'Start date ~ End date',
   'common.delete': 'Delete',
   'common.noResults': 'No results',
   'common.refresh': 'Refresh',

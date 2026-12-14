@@ -497,6 +497,7 @@ const ENGLISH: Record<string, string> = {
   'operationRecords.filter.action': 'Action',
   'operationRecords.filter.outcome': 'Outcome',
   'operationRecords.filter.dateRange': 'Date range',
+  'common.dateRangePlaceholder': 'Start date ~ End date',
   'operationRecords.filter.export': 'Export',
   'common.refresh': 'Refresh',
 };

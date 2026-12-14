@@ -4,12 +4,22 @@ import {
   dateRangeFormatter,
   dateRangeFromQuery,
   dateRangeParser,
+  dateRangeSamples,
   dateRangeToQuery,
   parseZonedInstant,
   validTimeRange,
 } from './date-range-query';
 
 describe('date-range-query', () => {
+  it('samples one range per month of the current year so the longest month name is measured', () => {
+    const samples = dateRangeSamples(dateRangeFormatter('en'));
+    expect(samples).toHaveLength(12);
+    expect(new Set(samples).size).toBe(12);
+    const year = new Date().getFullYear();
+    expect(samples[0]).toContain(String(year));
+    expect(samples[0].split(' ~ ')).toHaveLength(2);
+  });
+
   it('keeps only complete, parseable and ordered ranges', () => {
     expect(validTimeRange('2026-11-18T16:00:00.000Z', '2026-11-19T15:59:59.999Z')).toEqual({
       startTime: '2026-11-18T16:00:00.000Z',

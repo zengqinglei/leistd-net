@@ -3,6 +3,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   TemplateRef,
+  computed,
   contentChild,
   inject,
   input,
@@ -18,6 +19,7 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSheetImports } from '@spartan-ng/helm/sheet';
 
 import { ToolbarFit } from '../../directives/toolbar-fit';
+import { dateRangeSamples } from '../../utils/date-range-query';
 //#if (!IncludeLocalization)
 import { englishText } from '../../utils/english-text';
 //#endif
@@ -43,9 +45,16 @@ import { englishText } from '../../utils/english-text';
 export class ListFilterReset {
   readonly active = input.required<boolean>();
   readonly rangeSelected = input(false);
+  /** 日期区间的格式化函数与占位文字：工具栏按它们在当前语言下的最长写法给区间控件定宽。 */
+  readonly rangeFormat = input<(dates: [Date, Date]) => string>();
+  readonly rangePlaceholder = input('');
   readonly resetFilters = output<void>();
   protected readonly range = contentChild<TemplateRef<unknown>>('dateRange');
   protected readonly fit = inject(ToolbarFit);
+  protected readonly rangeTexts = computed(() => {
+    const format = this.rangeFormat();
+    return [...(format ? dateRangeSamples(format) : []), this.rangePlaceholder()];
+  });
   //#if (!IncludeLocalization)
   protected readonly t = englishText(ENGLISH);
   //#endif
