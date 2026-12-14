@@ -49,6 +49,7 @@ import { englishText } from '../../../../shared/utils/english-text';
 //#endif
 import {
   keywordMatchesQuery,
+  listRequests,
   paginationFromQuery,
   sortingFromQuery,
   tableStateToQuery,
@@ -290,25 +291,27 @@ export class OpenApplications {
     // 搜索框即时值随 URL 回填（前进后退 / 分享链接场景）。
     effect(() => this.searchQuery.set(this.queryParams().get('keyword') ?? ''));
 
-    // URL 变化或显式刷新时重新拉取列表。
-    combineLatest([this.route.queryParamMap, this.refreshRequests.pipe(startWith(undefined))])
+    // URL 变化或显式刷新时重新拉取列表；失败一律清空行与总数，显示失败与重试。
+    combineLatest([
+      listRequests(this.route.queryParamMap, (params) =>
+        this.tabOf(params) === 'apps' ? this.queryFromParams(params) : null,
+      ),
+      this.refreshRequests.pipe(startWith(undefined)),
+    ])
       .pipe(
         // 开始状态放进当前请求的订阅里：switchMap 先取消旧请求（其 finalize 置 false）再订阅新请求，
         // 写在 switchMap 外的话，旧请求的 finalize 会在新请求还没返回时把 loading 关掉。
         // 其他页签各自取数：这里只在应用页签上拉取应用列表
-        switchMap(([params]) =>
-          this.tabOf(params) !== 'apps'
+        switchMap(([input]) =>
+          input === null
             ? EMPTY
             : defer(() => {
                 this.loading.set(true);
-                return this.service.getOpenApplications(this.queryFromParams(params)).pipe(
+                return this.service.getOpenApplications(input).pipe(
                   catchError((error: unknown) => {
-                    // 已有行时刷新失败：保留旧行，只做提示
-                    if (this.applications().length > 0) {
-                      this.showRequestError(error);
-                    } else {
-                      this.loadError.set(applicationErrorMessage(error));
-                    }
+                    this.applications.set([]);
+                    this.totalRecords.set(0);
+                    this.loadError.set(applicationErrorMessage(error));
                     return EMPTY;
                   }),
                   finalize(() => this.loading.set(false)),

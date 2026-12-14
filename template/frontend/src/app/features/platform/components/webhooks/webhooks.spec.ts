@@ -209,6 +209,20 @@ describe('Webhooks page', () => {
     expect(component.subscriptionOptionsSource()).toEqual([]);
   });
 
+  it('clears the subscriptions and offers a retry when a refresh fails', async () => {
+    await setup(manage);
+    service.getSubscriptions.mockReturnValue(of({ items: [subscription('sub-1')], totalCount: 1 }));
+    await router.navigate(['/platform/webhooks'], { queryParams: { keyword: 'a' } });
+    await fixture.whenStable();
+
+    service.getSubscriptions.mockReturnValue(throwError(() => new Error('offline')));
+    component.reload();
+    await fixture.whenStable();
+    expect(component.subscriptions()).toEqual([]);
+    expect(component.totalRecords()).toBe(0);
+    expect(component.loadError()).not.toBeNull();
+  });
+
   it('drops the filters of the other view but keeps the range when switching views', async () => {
     await setup(manage);
     await router.navigate(['/platform/webhooks'], {

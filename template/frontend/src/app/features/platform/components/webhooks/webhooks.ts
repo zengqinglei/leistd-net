@@ -408,12 +408,11 @@ export class Webhooks {
           params,
         })),
         distinctUntilChanged((a, b) => a.key === b.key),
-        map(({ params }) => params),
       ),
       this.listRefresh.pipe(startWith(undefined)),
     ])
       .pipe(
-        switchMap(([params]) =>
+        switchMap(([{ params }]) =>
           defer(() => {
             this.loading.set(true);
             const deliveriesView = params.get('view') === 'deliveries';
@@ -433,14 +432,10 @@ export class Webhooks {
                 );
             return request.pipe(
               catchError((error: unknown) => {
-                const hasRows = deliveriesView
-                  ? this.deliveries().length > 0
-                  : this.subscriptions().length > 0;
-                if (hasRows) {
-                  this.showRequestError(error);
-                } else {
-                  this.loadError.set(applicationErrorMessage(error));
-                }
+                this.deliveries.set([]);
+                this.subscriptions.set([]);
+                this.totalRecords.set(0);
+                this.loadError.set(applicationErrorMessage(error));
                 return EMPTY;
               }),
               finalize(() => this.loading.set(false)),

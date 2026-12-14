@@ -344,7 +344,7 @@ describe('OpenApplications page query round trip', () => {
     expect(component.applications()).toHaveLength(1);
   });
 
-  it('keeps the loaded rows and only notifies when a refresh fails', async () => {
+  it('clears the rows and offers a retry when a refresh fails', async () => {
     const notify = vi.spyOn(toast, 'error').mockImplementation(() => '');
     service.getOpenApplications.mockReturnValue(of({ items: [loadedRow], totalCount: 1 }) as never);
     component.reloadList();
@@ -354,9 +354,9 @@ describe('OpenApplications page query round trip', () => {
     component.reloadList();
     await fixture.whenStable();
 
-    expect(component.applications()).toHaveLength(1);
-    expect(component.loadError()).toBeNull();
-    expect(notify).toHaveBeenCalledOnce();
+    expect(component.applications()).toEqual([]);
+    expect(component.loadError()).not.toBeNull();
+    expect(notify).not.toHaveBeenCalled();
   });
   it('refreshes and toasts only for a successful deletion action', async () => {
     vi.spyOn(TestBed.inject(ConfirmService), 'open').mockImplementation(acceptConfirmAction);

@@ -393,7 +393,7 @@ describe('Users page query round trip', () => {
     expect(component.users()).toHaveLength(1);
   });
 
-  it('keeps the loaded rows and only notifies when a refresh fails', async () => {
+  it('clears the rows and offers a retry when a refresh fails', async () => {
     const notify = vi.spyOn(toast, 'error').mockImplementation(() => '');
     service.getUsers.mockReturnValue(of({ items: [loadedRow], totalCount: 1 }) as never);
     component.reloadList();
@@ -403,9 +403,22 @@ describe('Users page query round trip', () => {
     component.reloadList();
     await fixture.whenStable();
 
-    expect(component.users()).toHaveLength(1);
-    expect(component.loadError()).toBeNull();
-    expect(notify).toHaveBeenCalledOnce();
+    expect(component.users()).toEqual([]);
+    expect(component.loadError()).not.toBeNull();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('does not refetch when only a parameter outside the list query changes', async () => {
+    await router.navigate(['/platform/users'], { queryParams: { keyword: 'alice' } });
+    await fixture.whenStable();
+    const calls = service.getUsers.mock.calls.length;
+
+    await router.navigate(['/platform/users'], {
+      queryParams: { keyword: 'alice', panel: 'detail' },
+    });
+    await fixture.whenStable();
+
+    expect(service.getUsers).toHaveBeenCalledTimes(calls);
   });
 
   it('renders the failure reason and a retry button that refetches, not the empty state', async () => {

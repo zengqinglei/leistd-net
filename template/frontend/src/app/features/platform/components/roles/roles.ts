@@ -86,6 +86,7 @@ import { englishText } from '../../../../shared/utils/english-text';
 //#endif
 import {
   keywordMatchesQuery,
+  listRequests,
   paginationFromQuery,
   sortingFromQuery,
   tableStateToQuery,
@@ -227,28 +228,25 @@ export class Roles {
     const firstLoad = of(undefined);
     //#endif
 
-    // URL 变化或显式刷新时重新拉取列表。
+    // URL 变化或显式刷新时重新拉取列表；失败一律清空行与总数，显示失败与重试。
     firstLoad
       .pipe(
         switchMap(() =>
           combineLatest([
-            this.route.queryParamMap,
+            listRequests(this.route.queryParamMap, (params) => this.queryFromParams(params)),
             this.refreshRequests.pipe(startWith(undefined)),
           ]),
         ),
         // 开始状态放进当前请求的订阅里：switchMap 先取消旧请求（其 finalize 置 false）再订阅新请求，
         // 写在 switchMap 外的话，旧请求的 finalize 会在新请求还没返回时把 loading 关掉。
-        switchMap(([params]) =>
+        switchMap(([input]) =>
           defer(() => {
             this.loading.set(true);
-            return this.roleService.getRoles(this.queryFromParams(params)).pipe(
+            return this.roleService.getRoles(input).pipe(
               catchError((error: unknown) => {
-                // 已有行时刷新失败：保留旧行，只做提示
-                if (this.roles().length > 0) {
-                  toast.error(applicationErrorMessage(error));
-                } else {
-                  this.loadError.set(applicationErrorMessage(error));
-                }
+                this.roles.set([]);
+                this.totalCount.set(0);
+                this.loadError.set(applicationErrorMessage(error));
                 return EMPTY;
               }),
               finalize(() => this.loading.set(false)),

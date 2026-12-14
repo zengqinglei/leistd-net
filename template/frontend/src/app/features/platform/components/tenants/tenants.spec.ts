@@ -354,7 +354,7 @@ describe('Tenants page query and write flow', () => {
     expect(component.tenants()).toHaveLength(1);
   });
 
-  it('keeps the loaded rows and only notifies when a refresh fails', async () => {
+  it('clears the rows and offers a retry when a refresh fails', async () => {
     const notify = vi.spyOn(toast, 'error').mockImplementation(() => '');
     service.getTenants.mockReturnValue(of({ items: [tenant], totalCount: 1 }) as never);
     component.reload();
@@ -364,9 +364,9 @@ describe('Tenants page query and write flow', () => {
     component.reload();
     await fixture.whenStable();
 
-    expect(component.tenants()).toHaveLength(1);
-    expect(component.loadError()).toBeNull();
-    expect(notify).toHaveBeenCalledOnce();
+    expect(component.tenants()).toEqual([]);
+    expect(component.loadError()).not.toBeNull();
+    expect(notify).not.toHaveBeenCalled();
   });
   it('locks toggle before confirmation and unlocks after cancellation', async () => {
     let answer!: (value: boolean) => void;
@@ -441,7 +441,7 @@ describe('Tenants page query and write flow', () => {
         totalCount: 2,
       }) as never,
     );
-    table().paginationChange.emit({ pageIndex: 0, pageSize: 20 } as PaginationState);
+    component.reload();
     const [tableBlock] = await fixture.getDeferBlocks();
     await tableBlock.render(DeferBlockState.Complete);
     await fixture.whenStable();

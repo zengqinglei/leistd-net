@@ -1,5 +1,6 @@
 import { ParamMap, Params } from '@angular/router';
 import { PaginationState, SortingState, Updater } from '@tanstack/angular-table';
+import { distinctUntilChanged, map, Observable } from 'rxjs';
 
 export const PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const;
 export const DEFAULT_PAGE_SIZE = 20;
@@ -57,4 +58,15 @@ function readPositiveInteger(value: string | null, fallback: number): number {
 /** 搜索是否与当前 URL 一致；空白与缺省值都表示不筛选。 */
 export function keywordMatchesQuery(keyword: string, params: ParamMap): boolean {
   return (keyword.trim() || null) === (params.get('keyword')?.trim() || null);
+}
+
+/** 列表请求条件：只在请求 DTO 变化时发出，抽屉等无关参数不重查。 */
+export function listRequests<T>(
+  params: Observable<ParamMap>,
+  toInput: (params: ParamMap) => T,
+): Observable<T> {
+  return params.pipe(
+    map(toInput),
+    distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b)),
+  );
 }

@@ -31,6 +31,7 @@ import {
   Subject,
   catchError,
   combineLatest,
+  distinctUntilChanged,
   finalize,
   forkJoin,
   interval,
@@ -306,9 +307,12 @@ export class DistributedEvents {
       //#endif
     });
     let renderedView = this.view();
-    // 上次成功加载的列表条件；刷新失败时只有条件未变才保留旧行
-    let loadedKey: string | null = null;
-    const query$ = this.route.queryParams;
+    // 开关详情（record）不算列表条件，不重查
+    const listParams = (query: Params) =>
+      JSON.stringify(Object.entries(query).filter(([key]) => key !== 'record'));
+    const query$ = this.route.queryParams.pipe(
+      distinctUntilChanged((a, b) => listParams(a) === listParams(b)),
+    );
     combineLatest([query$, this.refresh.pipe(startWith(undefined))])
       .pipe(
         switchMap(([query]) => {
@@ -318,7 +322,6 @@ export class DistributedEvents {
           const view = this.view();
           if (view !== renderedView) this.rows.set([]);
           renderedView = view;
-          const key = this.listKey(query);
           const input = this.listInput(query);
           const list$: Observable<PagedResultDto<EventRecord>> =
             this.view() === 'catalog'
@@ -335,7 +338,6 @@ export class DistributedEvents {
             list: list$,
           }).pipe(
             tap((result) => {
-              loadedKey = key;
               this.loadedCutoff.set(String(input['before']));
               this.now.set(Date.now());
               this.catalog.set(result.catalog);
@@ -375,17 +377,11 @@ export class DistributedEvents {
               }
             }),
             catchError((error: unknown) => {
-              // 同条件刷新失败保留表格并提示；条件变了（或首次加载）失败则清空并进入可重试的空态，
-              // 免得旧条件下的行与总数被当成新条件的结果，按条件恢复拿旧总数去确认新条件
-              if (this.rows().length && key === loadedKey) {
-                toast.error(applicationErrorMessage(error));
-              } else {
-                loadedKey = null;
-                this.loadedCutoff.set(null);
-                this.rows.set([]);
-                this.totalCount.set(0);
-                this.loadError.set(applicationErrorMessage(error));
-              }
+              // 失败一律清空并进入可重试的空态，免得旧行与总数被当成当前条件的结果（按条件恢复会用到总数）
+              this.loadedCutoff.set(null);
+              this.rows.set([]);
+              this.totalCount.set(0);
+              this.loadError.set(applicationErrorMessage(error));
               return of(null);
             }),
             finalize(() => this.loading.set(false)),
@@ -416,19 +412,6 @@ export class DistributedEvents {
     interval(60_000)
       .pipe(takeUntilDestroyed(this.owner))
       .subscribe(() => this.now.set(Date.now()));
-  }
-
-  /** 决定列表结果的条件；打开详情（record）不算。视图、分页与时间范围取解析后的值。 */
-  private listKey(query: Params): string {
-    return JSON.stringify([
-      this.view(),
-      this.page(),
-      this.pageSize(),
-      validTimeRange(query['startTime'], query['endTime']),
-      ...LIST_FILTER_KEYS.map(
-        (key) => (key === 'status' ? this.validStatus(query) : query[key]) ?? null,
-      ),
-    ]);
   }
 
   private validStatus(query: Params): string | null {

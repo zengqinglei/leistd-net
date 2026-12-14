@@ -541,7 +541,7 @@ describe('OperationRecords', () => {
     expect(component.loadError()).toBeNull();
   });
 
-  it('keeps the loaded records and reports a failed refresh', async () => {
+  it('clears the records and offers a retry when a refresh fails', async () => {
     const record = {
       id: 'r-1',
       action: 'alpha.created',
@@ -557,9 +557,10 @@ describe('OperationRecords', () => {
     component.reloadList();
     await fixture.whenStable();
 
-    expect(component.records()).toHaveLength(1);
-    expect(component.loadError()).toBeNull();
-    expect(toast.error).toHaveBeenCalledOnce();
+    expect(component.records()).toEqual([]);
+    expect(component.totalRecords()).toBe(0);
+    expect(component.loadError()).not.toBeNull();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it('refetches the current query on refresh', async () => {
