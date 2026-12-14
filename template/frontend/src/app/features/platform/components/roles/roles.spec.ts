@@ -408,7 +408,7 @@ describe('Roles page query round trip', () => {
     expect(component.roles()).toHaveLength(1);
   });
 
-  it('keeps the loaded rows and only notifies when a refresh fails', async () => {
+  it('clears the rows and offers a retry when a refresh fails', async () => {
     const notify = vi.spyOn(toast, 'error').mockImplementation(() => '');
     service.getRoles.mockReturnValue(of({ items: [loadedRow], totalCount: 1 }) as never);
     component.reload();
@@ -418,9 +418,9 @@ describe('Roles page query round trip', () => {
     component.reload();
     await fixture.whenStable();
 
-    expect(component.roles()).toHaveLength(1);
-    expect(component.loadError()).toBeNull();
-    expect(notify).toHaveBeenCalledOnce();
+    expect(component.roles()).toEqual([]);
+    expect(component.loadError()).not.toBeNull();
+    expect(notify).not.toHaveBeenCalled();
   });
   it('locks delete before confirmation and unlocks after cancellation', async () => {
     let answer!: (value: boolean) => void;

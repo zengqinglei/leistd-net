@@ -323,6 +323,35 @@ describe('DistributedEvents page', () => {
     expect(sheet.payloadLoading()).toBe(false);
   });
 
+  it('keeps the list and selection when only the opened record changes, and refetches on refresh', async () => {
+    await setup(true);
+    component.selected.set([OUTBOX.id]);
+    const calls = service.getOutboxList.mock.calls.length;
+    component.openRecord(OUTBOX.id);
+    await settle();
+    expect(component.recordId()).toBe(OUTBOX.id);
+    component.closeDetail();
+    await settle();
+    expect(component.recordId()).toBeNull();
+    expect(service.getOutboxList).toHaveBeenCalledTimes(calls);
+    expect(component.selected()).toEqual([OUTBOX.id]);
+    component.reload();
+    await settle();
+    expect(service.getOutboxList).toHaveBeenCalledTimes(calls + 1);
+  });
+
+  it('does not refetch when closing a record opened from a filtered link', async () => {
+    await setup(true, null, { record: OUTBOX.id, status: 'deadLettered' });
+    const calls = service.getOutboxList.mock.calls.length;
+    const catalogCalls = service.getCatalog.mock.calls.length;
+    component.closeDetail();
+    await settle();
+    expect(component.recordId()).toBeNull();
+    expect(component.query()['status']).toBe('deadLettered');
+    expect(service.getOutboxList).toHaveBeenCalledTimes(calls);
+    expect(service.getCatalog).toHaveBeenCalledTimes(catalogCalls);
+  });
+
   it('hides test publication in tenant scope', async () => {
     await setup(true, 'tenant-1');
     expect(component.canTest()).toBe(false);
@@ -492,29 +521,6 @@ describe('DistributedEvents page', () => {
     });
   });
 
-  it('recovers by the cutoff of the rows kept after a failed refresh with the same filter', async () => {
-    await setup(true, null, { status: 'deadLettered' });
-    const loadedBefore = component.cutoff();
-    expect(component.loadedCutoff()).toBe(loadedBefore);
-    const notice = vi.spyOn(toast, 'error').mockReturnValue('refresh-failed');
-    try {
-      // 刷新会推进截止时间；等过 1 毫秒，保证新截止与旧截止不同
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      service.getOutboxList.mockReturnValueOnce(throwError(() => new Error('offline')));
-      component.reload();
-      await settle();
-      expect(component.cutoff()).not.toBe(loadedBefore);
-      expect(host().querySelector(`[data-record-id="${OUTBOX.id}"]`)).not.toBeNull();
-      await component.recover('filter');
-      const options = confirm.open.mock.calls[0][0] as DistributedEventRecoveryOptions;
-      expect(options.cutoff).toBe(formatAppDate(loadedBefore, 'full', 'UTC', 'en'));
-      options.action!().subscribe();
-      expect(service.redeliver.mock.calls[0][0].filter.before).toBe(loadedBefore);
-    } finally {
-      notice.mockRestore();
-    }
-  });
-
   it('drops rows from the previous filter when loading a changed filter fails', async () => {
     await setup(true, null, { status: 'deadLettered' });
     expect(host().querySelector(`[data-record-id="${OUTBOX.id}"]`)).not.toBeNull();
@@ -542,7 +548,7 @@ describe('DistributedEvents page', () => {
     }
   });
 
-  it('keeps the loaded rows and shows a toast when a refresh fails, then recovers on retry', async () => {
+  it('clears the rows and offers a retry when a refresh fails, then recovers on retry', async () => {
     await setup(true);
     expect(host().querySelector(`[data-record-id="${OUTBOX.id}"]`)).not.toBeNull();
     const notice = vi.spyOn(toast, 'error').mockReturnValue('refresh-failed');
@@ -550,14 +556,14 @@ describe('DistributedEvents page', () => {
       service.getOutboxList.mockReturnValueOnce(throwError(() => new Error('offline')));
       component.reload();
       await settle();
-      expect(notice).toHaveBeenCalledOnce();
-      expect(host().querySelector(`[data-record-id="${OUTBOX.id}"]`)).not.toBeNull();
-      expect(component.totalCount()).toBe(1200);
-      expect(host().querySelector('[data-testid=event-load-error]')).toBeNull();
+      expect(notice).not.toHaveBeenCalled();
+      expect(host().querySelector(`[data-record-id="${OUTBOX.id}"]`)).toBeNull();
+      expect(component.totalCount()).toBe(0);
+      expect(host().querySelector('[data-testid=event-load-error]')).not.toBeNull();
       component.reload();
       await settle();
       expect(host().querySelector(`[data-record-id="${OUTBOX.id}"]`)).not.toBeNull();
-      expect(notice).toHaveBeenCalledOnce();
+      expect(notice).not.toHaveBeenCalled();
     } finally {
       notice.mockRestore();
     }
