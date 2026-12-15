@@ -1,10 +1,10 @@
 @HostAddress = http://localhost:5240
 
 ### 存活探针：进程在跑即 200
-GET {{HostAddress}}/api/health/live
+GET {{HostAddress}}/healthz/live
 
 ### 就绪探针：数据库等依赖可用才 200
-GET {{HostAddress}}/api/health/ready
+GET {{HostAddress}}/healthz/ready
 
 ### 接口清单（仅 Development）
 GET {{HostAddress}}/openapi/v1.json

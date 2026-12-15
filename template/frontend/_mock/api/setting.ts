@@ -345,7 +345,7 @@ function getExternalLoginStatus(): ExternalLoginStatusOutputDto {
       hasClientId: hasExternalLoginCredential(config.clientId),
       hasClientSecret: hasExternalLoginCredential(config.clientSecret),
       active: isExternalLoginAvailable(config),
-      callbackUrl: `${location.origin}/api/v1/external-auth/${config.provider}/signin`,
+      callbackUrl: `${location.origin}/api/v1/auth/external/${config.provider}/signin`,
     })),
   };
 }

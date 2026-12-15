@@ -2,6 +2,7 @@
 using CompanyName.ProjectName.Domain.Auth.Errors;
 using CompanyName.ProjectName.Api.Auth.Authorization;
 using CompanyName.ProjectName.Application.Auth.Sessions;
+using CompanyName.ProjectName.Api.Hosting;
 using Leistd.ExceptionHandling;
 using Microsoft.AspNetCore.Authorization;
 
@@ -40,6 +41,7 @@ public sealed class TwoFactorSetupEnforcementMiddleware(RequestDelegate next)
     // 页面（SPA 回退、静态文件）照常下发：拦了它们，受限用户连设置页都打不开——
     // 整页刷新任何一个地址都会得到一段 403 JSON，而不是由前端路由守卫把人带去设置页
     private static bool IsGuardedPath(PathString path) =>
-        path.StartsWithSegments("/api") || path.StartsWithSegments("/connect") || path.StartsWithSegments("/hubs");
+        path.StartsWithSegments(ServerPaths.Api) || path.StartsWithSegments(ServerPaths.Connect) ||
+        path.StartsWithSegments(ServerPaths.Hubs);
 }
 #endif

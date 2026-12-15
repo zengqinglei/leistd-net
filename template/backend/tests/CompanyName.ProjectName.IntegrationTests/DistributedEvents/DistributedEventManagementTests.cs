@@ -44,7 +44,7 @@ public sealed class DistributedEventManagementTests(ProjectWebApplicationFactory
                 Assert.Equal("sent", sent.GetProperty("status").GetString());
                 Assert.Equal(DistributedEventTestEvent.Name, sent.GetProperty("eventName").GetString());
                 Assert.Equal(JsonValueKind.String, sent.GetProperty("id").ValueKind);
-                Assert.Equal(HttpStatusCode.OK, (await admin.Client.GetAsync("/api/health/ready")).StatusCode);
+                Assert.Equal(HttpStatusCode.OK, (await admin.Client.GetAsync("/healthz/ready")).StatusCode);
                 return;
             }
             await Task.Delay(50);

@@ -79,10 +79,10 @@ public sealed class UserCreatedWebhookTests : IDisposable
 
         Assert.Equal(eventsBefore + 1, await CountUserCreatedEventsAsync());
         using var deliveries = JsonDocument.Parse(await admin.Client.GetStringAsync(
-            $"/api/v1/webhooks/deliveries?subscriptionId={subscription}&eventType=user.created"));
+            $"/api/v1/outbound-webhooks/deliveries?subscriptionId={subscription}&eventType=user.created"));
         var delivery = Assert.Single(deliveries.RootElement.GetProperty("items").EnumerateArray());
         using var detail = JsonDocument.Parse(await admin.Client.GetStringAsync(
-            $"/api/v1/webhooks/deliveries/{delivery.GetProperty("id").GetString()}"));
+            $"/api/v1/outbound-webhooks/deliveries/{delivery.GetProperty("id").GetString()}"));
         using var payload = JsonDocument.Parse(detail.RootElement.GetProperty("payload").GetString()!);
         Assert.Equal("user.created", payload.RootElement.GetProperty("type").GetString());
         Assert.Equal(userId, payload.RootElement.GetProperty("data").GetProperty("userId").GetGuid());
@@ -90,7 +90,7 @@ public sealed class UserCreatedWebhookTests : IDisposable
 
     private static async Task<Guid> CreateSubscriptionAsync(HttpClient client)
     {
-        var response = await client.PostAsJsonAsync("/api/v1/webhooks/subscriptions", new
+        var response = await client.PostAsJsonAsync("/api/v1/outbound-webhooks/subscriptions", new
         {
             Name = "User sync",
             Url = "https://receiver.invalid/hooks",

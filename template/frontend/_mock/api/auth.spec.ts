@@ -790,11 +790,11 @@ describe('mock recent verification', () => {
 //#if (ExternalLogin)
 
 describe('mock external link completion', () => {
-  const complete = AUTH_API['POST /api/v1/external-auth/:provider/link/complete'] as Handler;
-  const links = AUTH_API['GET /api/v1/external-auth/links'] as () => {
+  const complete = AUTH_API['POST /api/v1/auth/external/:provider/link/complete'] as Handler;
+  const links = AUTH_API['GET /api/v1/auth/external/links'] as () => {
     providers: { provider: string; link: { id: string } | null }[];
   };
-  const unlink = AUTH_API['DELETE /api/v1/external-auth/links/:id'] as Handler;
+  const unlink = AUTH_API['DELETE /api/v1/auth/external/links/:id'] as Handler;
 
   afterEach(() => setMockSessionUserId(null));
 
@@ -854,9 +854,9 @@ describe('mock external link completion', () => {
 /** 只经外部登录建立的账号（octo）：没有口令、已开两步验证。 */
 describe('mock passwordless account', () => {
   const setPassword = AUTH_API['POST /api/v1/auth/me/password'] as Handler;
-  const unlink = AUTH_API['DELETE /api/v1/external-auth/links/:id'] as Handler;
+  const unlink = AUTH_API['DELETE /api/v1/auth/external/links/:id'] as Handler;
   const disable = AUTH_API['POST /api/v1/auth/me/two-factor/disable'] as Handler;
-  const callback = AUTH_API['POST /api/v1/external-auth/:provider/complete'] as Handler;
+  const callback = AUTH_API['POST /api/v1/auth/external/:provider/complete'] as Handler;
   const me = AUTH_API['GET /api/v1/auth/me'] as Handler;
   const octo = USERS.find((u) => u.id === 'user_octo')!;
   const password = 'First!Passw0rd';

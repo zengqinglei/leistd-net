@@ -65,7 +65,7 @@ public sealed class ResourceUserProjectionTests(ProjectWebApplicationFactory fac
         var subjectId = Guid.CreateVersion7();
         using var session = factory.CreateResourceSession(subjectId, ProjectWebApplicationFactory.NewTenantId());
 
-        var response = await session.Client.GetAsync("/api/health/live");
+        var response = await session.Client.GetAsync("/healthz/live");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var user = await FindUserAsync(subjectId);
@@ -81,8 +81,8 @@ public sealed class ResourceUserProjectionTests(ProjectWebApplicationFactory fac
         var subjectId = Guid.CreateVersion7();
         using var session = factory.CreateResourceSession(subjectId, ProjectWebApplicationFactory.NewTenantId());
 
-        await session.Client.GetAsync("/api/health/live");
-        await session.Client.GetAsync("/api/health/live");
+        await session.Client.GetAsync("/healthz/live");
+        await session.Client.GetAsync("/healthz/live");
 
         Assert.Equal(1, await CountUsersAsync(subjectId));
     }
@@ -98,9 +98,9 @@ public sealed class ResourceUserProjectionTests(ProjectWebApplicationFactory fac
             services.ConfigureDbContext<MyProjectDbContext>(options => options.AddInterceptors(updates))));
         using var session = ProjectWebApplicationFactory.CreateResourceSession(host, subjectId, ProjectWebApplicationFactory.NewTenantId());
 
-        await session.Client.GetAsync("/api/health/live");
-        await session.Client.GetAsync("/api/health/live");
-        await session.Client.GetAsync("/api/health/live");
+        await session.Client.GetAsync("/healthz/live");
+        await session.Client.GetAsync("/healthz/live");
+        await session.Client.GetAsync("/healthz/live");
 
         Assert.Equal(0, updates.Count);
         await using var scope = host.Services.CreateAsyncScope();
@@ -116,7 +116,7 @@ public sealed class ResourceUserProjectionTests(ProjectWebApplicationFactory fac
         var before = await CountAllUsersAsync();
 
         using var client = ProjectWebApplicationFactory.CreateProjectClient(factory);
-        await client.GetAsync("/api/health/live");
+        await client.GetAsync("/healthz/live");
 
         Assert.Equal(before, await CountAllUsersAsync());
     }
@@ -177,8 +177,8 @@ public sealed class ResourceUserProjectionTests(ProjectWebApplicationFactory fac
         using var second = ProjectWebApplicationFactory.CreateResourceSession(host, subjectId, tenantId);
 
         var responses = await Task.WhenAll(
-            first.Client.GetAsync("/api/health/live"),
-            second.Client.GetAsync("/api/health/live"));
+            first.Client.GetAsync("/healthz/live"),
+            second.Client.GetAsync("/healthz/live"));
 
         Assert.All(responses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
         foreach (var response in responses) response.Dispose();
@@ -204,7 +204,7 @@ public sealed class ResourceUserProjectionTests(ProjectWebApplicationFactory fac
         }));
         using var session = ProjectWebApplicationFactory.CreateResourceSession(host, subjectId, ProjectWebApplicationFactory.NewTenantId());
 
-        using var response = await session.Client.GetAsync("/api/health/live");
+        using var response = await session.Client.GetAsync("/healthz/live");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(1, failing.Attempts);

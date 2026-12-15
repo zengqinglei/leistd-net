@@ -128,7 +128,7 @@ public sealed class ResourceMemberAccessTests(ProjectWebApplicationFactory facto
         using var session = ProjectWebApplicationFactory.CreateResourceSession(host, subjectId, ProjectWebApplicationFactory.NewTenantId());
 
         // 投影失败不拦匿名端点
-        using (var live = await session.Client.GetAsync("/api/health/live"))
+        using (var live = await session.Client.GetAsync("/healthz/live"))
             Assert.Equal(HttpStatusCode.OK, live.StatusCode);
         await AssertRejectedAsync(session.Client, "/api/v1/auth/me", UserErrorCodes.LocalMemberMissing);
     }

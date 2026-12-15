@@ -23,7 +23,7 @@ describe('WebhookService', () => {
       .getSubscriptions({ offset: 20, limit: 20, keyword: 'erp', isEnabled: false, eventType: '' })
       .subscribe();
 
-    const request = http.expectOne((req) => req.url === '/api/v1/webhooks/subscriptions');
+    const request = http.expectOne((req) => req.url === '/api/v1/outbound-webhooks/subscriptions');
     // 空串不进查询串：服务端会把它当成筛选值
     expect(request.request.params.toString()).toBe(
       'offset=20&limit=20&keyword=erp&isEnabled=false',
@@ -36,7 +36,7 @@ describe('WebhookService', () => {
       .getDeliveries({ offset: 0, limit: 50, subscriptionId: 'sub-1', status: 'failed' })
       .subscribe();
 
-    const request = http.expectOne((req) => req.url === '/api/v1/webhooks/deliveries');
+    const request = http.expectOne((req) => req.url === '/api/v1/outbound-webhooks/deliveries');
     expect(request.request.params.toString()).toBe(
       'offset=0&limit=50&subscriptionId=sub-1&status=failed',
     );
@@ -54,7 +54,7 @@ describe('WebhookService', () => {
       })
       .subscribe();
 
-    const request = http.expectOne((req) => req.url === '/api/v1/webhooks/deliveries');
+    const request = http.expectOne((req) => req.url === '/api/v1/outbound-webhooks/deliveries');
     expect(request.request.params.get('startTime')).toBe('2026-11-01T00:00:00.000Z');
     expect(request.request.params.get('endTime')).toBe('2026-11-07T12:00:00.000Z');
     expect(request.request.params.keys()).toEqual([
@@ -72,7 +72,7 @@ describe('WebhookService', () => {
     service.enableSubscription('sub-2', false).subscribe();
 
     const [withRetry, withoutRetry] = http.match((req) => req.url.endsWith('/enable'));
-    expect(withRetry.request.url).toBe('/api/v1/webhooks/subscriptions/sub-1/enable');
+    expect(withRetry.request.url).toBe('/api/v1/outbound-webhooks/subscriptions/sub-1/enable');
     expect(withRetry.request.params.toString()).toBe('retryFailed=true');
     expect(withoutRetry.request.params.keys()).toEqual([]);
     withRetry.flush({});
@@ -89,7 +89,7 @@ describe('WebhookService', () => {
       })
       .subscribe();
 
-    const request = http.expectOne((req) => req.url === '/api/v1/webhooks/statistics');
+    const request = http.expectOne((req) => req.url === '/api/v1/outbound-webhooks/statistics');
     expect(request.request.params.toString()).toBe(
       'startDate=2026-11-01&endDate=2026-11-07&timeZone=Asia/Tokyo&subscriptionId=sub-1',
     );

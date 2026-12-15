@@ -292,7 +292,7 @@ function Assert-Http(
     return $response
 }
 
-function Wait-Http([string]$Name, [string]$Path = "/api/health/live", [int]$Status = 200, [int]$TimeoutSeconds = 120) {
+function Wait-Http([string]$Name, [string]$Path = "/healthz/live", [int]$Status = 200, [int]$TimeoutSeconds = 120) {
     $deadline = [DateTimeOffset]::UtcNow.AddSeconds($TimeoutSeconds)
     $last = $null
     do {
@@ -820,7 +820,7 @@ function Initialize-Environment {
         $environment.Leistd__ServiceClients__Billing__TokenExchange__Audience = "billing-api"
         $environment.Leistd__ServiceClients__Billing__TokenExchange__Scope = "billing-api"
         Start-Api $name
-        Wait-Http $name "/api/health/ready"
+        Wait-Http $name "/healthz/ready"
     }
     $script:sharedTenant = New-Tenant "shared-e2e"
     $script:dedicatedTenant = New-Tenant "dedicated-e2e" $dedicatedConnection
@@ -972,12 +972,12 @@ function Test-S2 {
     $machineClaims = Read-TokenClaims $machineToken
     Assert-Value "identity-machine-only-service-scope" $identityScope $machineClaims.scope
     $identityPaths = @{
-        "system-directory" = "/api/v1/internal/systems"
-        "tenant-runtime" = "/api/v1/internal/tenant-connections/databases?name=Default&activeOnly=true"
-        "tenant-migration" = "/api/v1/internal/tenant-connections/migration?name=Default"
-        "account-preferences" = "/api/v1/internal/account-preferences/host/$($claims.sub)"
-        "administrator" = "/api/v1/internal/administrators/host/$($claims.sub)"
-        "shared-settings" = "/api/v1/internal/shared-settings/host"
+        "system-directory" = "/internal/v1/systems"
+        "tenant-runtime" = "/internal/v1/tenant-connections/databases?name=Default&activeOnly=true"
+        "tenant-migration" = "/internal/v1/tenant-connections/migration?name=Default"
+        "account-preferences" = "/internal/v1/account-preferences/host/$($claims.sub)"
+        "administrator" = "/internal/v1/administrators/host/$($claims.sub)"
+        "shared-settings" = "/internal/v1/shared-settings/host"
     }
     foreach ($entry in $identityPaths.GetEnumerator()) {
         Assert-Http "identity-machine-$($entry.Key)" 200 ($urls.idp + $entry.Value) -Token $machineToken | Out-Null
@@ -1183,13 +1183,13 @@ function Test-S8 {
     Stop-Api "idp"
     try {
         Assert-Http "warm-token-during-idp-outage-orders" 200 ($urls.orders + "/api/e2e/natural") -Token $token | Out-Null
-        Assert-Http "warm-readiness-latched-orders" 200 ($urls.orders + "/api/health/ready") | Out-Null
+        Assert-Http "warm-readiness-latched-orders" 200 ($urls.orders + "/healthz/ready") | Out-Null
         Stop-Api "orders"
         $offsets = Get-LogOffsets "orders"
         Start-Api "orders"
-        Wait-Http "orders" "/api/health/ready" 503
-        Assert-Http "cold-readiness-unavailable-orders" 503 ($urls.orders + "/api/health/ready") | Out-Null
-        Assert-Http "cold-liveness-independent-orders" 200 ($urls.orders + "/api/health/live") | Out-Null
+        Wait-Http "orders" "/healthz/ready" 503
+        Assert-Http "cold-readiness-unavailable-orders" 503 ($urls.orders + "/healthz/ready") | Out-Null
+        Assert-Http "cold-liveness-independent-orders" 200 ($urls.orders + "/healthz/live") | Out-Null
         # 仅看冷重启后的警告段；启动成功的 INF 不能满足此断言。
         $deadline = [DateTimeOffset]::UtcNow.AddSeconds(10)
         do {
@@ -1200,8 +1200,8 @@ function Test-S8 {
         Assert-Value "readiness-restart-warning-orders" $true $diagnostic @{ stdoutOffset = $offsets.Stdout; stderrOffset = $offsets.Stderr }
     }
     finally { Start-Api "idp"; $script:admin = Login }
-    Wait-Http "orders" "/api/health/ready"
-    Assert-Http "readiness-recovered-orders" 200 ($urls.orders + "/api/health/ready") | Out-Null
+    Wait-Http "orders" "/healthz/ready"
+    Assert-Http "readiness-recovered-orders" 200 ($urls.orders + "/healthz/ready") | Out-Null
 }
 
 function Test-S10 {

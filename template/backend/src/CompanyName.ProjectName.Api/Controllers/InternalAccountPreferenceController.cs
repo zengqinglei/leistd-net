@@ -13,7 +13,7 @@ namespace CompanyName.ProjectName.Api.Controllers;
 /// 只认机器策略，类上不标 <c>[Authorize]</c>（命名策略不叠加默认策略，叠加后要求"既是自然人又是机器"，一律被拒）。
 /// 机器调用不带环境租户，租户在路径里显式给出。
 /// </remarks>
-[Route("api/v1/internal/account-preferences")]
+[Route("internal/v1/account-preferences")]
 public sealed class InternalAccountPreferenceController(IAccountPreferenceAppService accountPreferenceAppService) : BaseController
 {
     /// <summary>读取指定租户内指定用户的完整表示，带强 ETag；<c>If-None-Match</c> 命中时回 304。</summary>

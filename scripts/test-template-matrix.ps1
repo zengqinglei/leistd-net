@@ -606,7 +606,7 @@ function Invoke-PureApiContainerSmoke([string]$Scenario, [string]$ApiImage, [str
         $healthy = $false
         while ([DateTimeOffset]::UtcNow -lt $deadline) {
             try {
-                $response = Invoke-WebRequest "http://127.0.0.1:$port/api/health/live" -TimeoutSec 2
+                $response = Invoke-WebRequest "http://127.0.0.1:$port/healthz/live" -TimeoutSec 2
                 if ($response.StatusCode -eq 200) { $healthy = $true; break }
             }
             catch { Start-Sleep -Milliseconds 500 }
@@ -738,7 +738,7 @@ function Invoke-RuntimeSmoke([string]$ProjectRoot, [string]$Configuration, [stri
                 break
             }
             try {
-                $response = Invoke-WebRequest -Uri "$baseUrl/api/health/live" -TimeoutSec 2 -ErrorAction Stop
+                $response = Invoke-WebRequest -Uri "$baseUrl/healthz/live" -TimeoutSec 2 -ErrorAction Stop
                 if ($response.StatusCode -eq 200) {
                     $healthy = $true
                     break

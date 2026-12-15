@@ -11,10 +11,10 @@ public interface IIdentityWorkspacesApi
 
 public interface IWorkspaceTenantApi
 {
-    [Get("/api/v1/internal/workspace-tenants/{id}")]
+    [Get("/internal/v1/workspace-tenants/{id}")]
     Task<HttpResponseMessage> FindAsync(Guid id, CancellationToken cancellationToken = default);
 
-    [Get("/api/v1/internal/workspace-tenants/by-name/{name}")]
+    [Get("/internal/v1/workspace-tenants/by-name/{name}")]
     Task<HttpResponseMessage> FindByNameAsync(string name, CancellationToken cancellationToken = default);
 }
 #endif

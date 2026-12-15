@@ -88,7 +88,7 @@ public static class TelemetryExtensions
                 .AddSource(ProjectSourcePattern)
                 .AddAspNetCoreInstrumentation(options =>
                 {
-                    options.Filter = context => !context.Request.Path.StartsWithSegments("/api/health");
+                    options.Filter = context => !context.Request.Path.StartsWithSegments(ServerPaths.Health);
                     // 响应阶段端点已确定，且在检测写完 url.path 之后执行：路径含机密的端点只记路由模板。
                     options.EnrichWithHttpResponse = (activity, response) =>
                     {

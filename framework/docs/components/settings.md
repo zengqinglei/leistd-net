@@ -227,7 +227,7 @@ public class StepUpSettingDefinitionProvider : ISettingDefinitionProvider
 ```
 
 ```csharp
-app.MapGroup("/api/v1/internal/shared-settings")
+app.MapGroup("/internal/v1/shared-settings")
     .MapSharedSettings(options => options.Policy = "App.SharedSettings.Read");
 ```
 
@@ -311,7 +311,7 @@ if (window.Source == SharedSettingSource.Fallback) { /* 读不到，用的是兜
 | 键 | 类型 | 默认 | 说明 |
 | --- | --- | --- | --- |
 | `BaseAddress` | `string` | — | 提供方基址，同服务客户端 |
-| `Path` | `string` | `api/v1/internal/shared-settings` | 提供方 `MapSharedSettings` 路由组的相对路径 |
+| `Path` | `string` | `internal/v1/shared-settings` | 提供方 `MapSharedSettings` 路由组的相对路径 |
 | `FreshFor` | `TimeSpan` | `00:01:00` | 新鲜期，期内不回源；须大于 0 |
 | `MaxStaleness` | `TimeSpan` | `01:00:00` | 新鲜期结束后、提供方暂不可达时还能用旧值的时长；0 表示不用旧值 |
 

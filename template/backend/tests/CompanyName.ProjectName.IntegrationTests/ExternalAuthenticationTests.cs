@@ -58,7 +58,7 @@ public sealed class ExternalAuthenticationTests
         var flow = await ExternalOAuthBackchannel.StartAsync(client, provider);
         Assert.False(string.IsNullOrEmpty(backchannel.CodeVerifier));
         client.DefaultRequestHeaders.Add("Cookie", flow.Cookie);
-        using var complete = await client.PostAsJsonAsync($"/api/v1/external-auth/{provider}/complete", new { });
+        using var complete = await client.PostAsJsonAsync($"/api/v1/auth/external/{provider}/complete", new { });
         Assert.True(complete.IsSuccessStatusCode, await complete.Content.ReadAsStringAsync());
         var setCookie = complete.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith(ProjectWebApplicationFactory.SessionCookieName + "=", StringComparison.Ordinal));
         var value = Uri.UnescapeDataString(setCookie.Split(';', 2)[0].Split('=', 2)[1]);
@@ -99,7 +99,7 @@ public sealed class ExternalAuthenticationTests
         using var client = ProjectWebApplicationFactory.CreateProjectClient(host);
         var flow = await ExternalOAuthBackchannel.StartAsync(client, provider);
         client.DefaultRequestHeaders.Add("Cookie", flow.Cookie);
-        using var response = await client.PostAsJsonAsync($"/api/v1/external-auth/{provider}/complete", new { });
+        using var response = await client.PostAsJsonAsync($"/api/v1/auth/external/{provider}/complete", new { });
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("ExternalAuth:AccountExistsSignInToLink", problem.GetProperty("code").GetString());
@@ -132,7 +132,7 @@ public sealed class ExternalAuthenticationTests
         using var client = ProjectWebApplicationFactory.CreateProjectClient(host);
         var flow = await ExternalOAuthBackchannel.StartAsync(client);
         client.DefaultRequestHeaders.Add("Cookie", flow.Cookie);
-        using var response = await client.PostAsJsonAsync("/api/v1/external-auth/github/complete", new { });
+        using var response = await client.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var signedIn = ProjectWebApplicationFactory.CreateProjectClient(host);
         signedIn.DefaultRequestHeaders.Add("Cookie", ExternalOAuthBackchannel.Cookies(response));
@@ -155,7 +155,7 @@ public sealed class ExternalAuthenticationTests
         using var client = ProjectWebApplicationFactory.CreateProjectClient(host);
         var flow = await ExternalOAuthBackchannel.StartAsync(client);
         client.DefaultRequestHeaders.Add("Cookie", flow.Cookie);
-        using var response = await client.PostAsJsonAsync("/api/v1/external-auth/github/complete", new { });
+        using var response = await client.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var signedIn = ProjectWebApplicationFactory.CreateProjectClient(host);
         signedIn.DefaultRequestHeaders.Add("Cookie", ExternalOAuthBackchannel.Cookies(response));
@@ -177,7 +177,7 @@ public sealed class ExternalAuthenticationTests
         var flow = await ExternalOAuthBackchannel.StartAsync(client, keepSignedIn: keepSignedIn);
         client.DefaultRequestHeaders.Add("Cookie", flow.Cookie);
 
-        using var complete = await client.PostAsJsonAsync("/api/v1/external-auth/github/complete", new { });
+        using var complete = await client.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { });
 
         Assert.Equal(HttpStatusCode.OK, complete.StatusCode);
         var cookie = SetCookieHeaderValue.ParseList(complete.Headers.GetValues("Set-Cookie").ToList())
@@ -191,7 +191,7 @@ public sealed class ExternalAuthenticationTests
     {
         using var factory = new ProjectWebApplicationFactory();
         using var client = ProjectWebApplicationFactory.CreateProjectClient(factory);
-        var directory = await client.GetFromJsonAsync<JsonElement>("/api/v1/external-auth/providers");
+        var directory = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/external/providers");
         Assert.Empty(directory.GetProperty("providers").EnumerateArray());
     }
 
@@ -204,9 +204,9 @@ public sealed class ExternalAuthenticationTests
         using var backchannel = new ExternalOAuthBackchannel();
         using var host = backchannel.CreateHost(factory);
         using var client = ProjectWebApplicationFactory.CreateProjectClient(host);
-        using var challenge = await client.GetAsync("/api/v1/external-auth/github/challenge");
+        using var challenge = await client.GetAsync("/api/v1/auth/external/github/challenge");
         var state = QueryHelpers.ParseQuery(challenge.Headers.Location!.Query)["state"].ToString();
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/external-auth/github/signin?code=code&state={Uri.EscapeDataString(state)}");
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/auth/external/github/signin?code=code&state={Uri.EscapeDataString(state)}");
         if (mismatch) request.Headers.Add("Cookie", ExternalOAuthBackchannel.Cookies(challenge).Replace("=N", "=wrong", StringComparison.Ordinal));
         using var response = await client.SendAsync(request);
         // 浏览器整页导航：回到前端回调页并带原因码，不签发外部票据，也不交换授权码。
@@ -234,10 +234,10 @@ public sealed class ExternalAuthenticationTests
         else client = ProjectWebApplicationFactory.CreateProjectClient(host);
         using (session)
         {
-            using var challenge = await client.GetAsync($"/api/v1/external-auth/github/{(intent == "link" ? "link/" : "")}challenge");
+            using var challenge = await client.GetAsync($"/api/v1/auth/external/github/{(intent == "link" ? "link/" : "")}challenge");
             var state = QueryHelpers.ParseQuery(challenge.Headers.Location!.Query)["state"].ToString();
             using var request = new HttpRequestMessage(HttpMethod.Get,
-                $"/api/v1/external-auth/github/signin?error=access_denied&state={Uri.EscapeDataString(state)}");
+                $"/api/v1/auth/external/github/signin?error=access_denied&state={Uri.EscapeDataString(state)}");
             request.Headers.Add("Cookie", string.Join("; ", new[] { session?.Cookie ?? "", ExternalOAuthBackchannel.Cookies(challenge) }.Where(value => value.Length > 0)));
             using var response = await client.SendAsync(request);
             Assert.Equal(HttpStatusCode.Found, response.StatusCode);
@@ -256,11 +256,11 @@ public sealed class ExternalAuthenticationTests
         using var client = ProjectWebApplicationFactory.CreateProjectClient(host);
         var flow = await ExternalOAuthBackchannel.StartAsync(client);
         client.DefaultRequestHeaders.Add("Cookie", flow.Cookie);
-        using var success = await client.PostAsJsonAsync("/api/v1/external-auth/github/complete", new { });
+        using var success = await client.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { });
         Assert.Equal(HttpStatusCode.OK, success.StatusCode);
         using var copy = ProjectWebApplicationFactory.CreateProjectClient(host);
         copy.DefaultRequestHeaders.Add("Cookie", flow.Cookie);
-        using var replay = await copy.PostAsJsonAsync("/api/v1/external-auth/github/complete", new { });
+        using var replay = await copy.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { });
         Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
     }
 
@@ -280,7 +280,7 @@ public sealed class ExternalAuthenticationTests
         }).ToList();
 
         var responses = await Task.WhenAll(clients.Select(client =>
-            client.PostAsJsonAsync("/api/v1/external-auth/github/complete", new { })));
+            client.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { })));
 
         Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
         Assert.All(responses.Where(response => response.StatusCode != HttpStatusCode.OK),
@@ -304,7 +304,7 @@ public sealed class ExternalAuthenticationTests
         ticket.Properties.ExpiresUtc = TimeProvider.System.GetUtcNow().AddSeconds(-1);
         await options.SessionStore.RenewAsync(key, ticket);
         client.DefaultRequestHeaders.Add("Cookie", flow.Cookie);
-        using var response = await client.PostAsJsonAsync("/api/v1/external-auth/github/complete", new { });
+        using var response = await client.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { });
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.False(response.Headers.TryGetValues("Set-Cookie", out var values) && values.Any(value => value.StartsWith(ProjectWebApplicationFactory.SessionCookieName + "=")));
     }
@@ -318,7 +318,7 @@ public sealed class ExternalAuthenticationTests
         using var backchannel = new ExternalOAuthBackchannel();
         using var host = backchannel.CreateHost(factory).WithWebHostBuilder(builder => builder.UseSetting("SessionCookie:SameSite", policy));
         using var client = ProjectWebApplicationFactory.CreateProjectClient(host);
-        using var challenge = await client.GetAsync("/api/v1/external-auth/github/challenge");
+        using var challenge = await client.GetAsync("/api/v1/auth/external/github/challenge");
         var cookie = challenge.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith(".AspNetCore.Correlation", StringComparison.Ordinal));
         Assert.Contains("samesite=none", cookie, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("secure", cookie, StringComparison.OrdinalIgnoreCase);
@@ -346,7 +346,7 @@ public sealed class ExternalAuthenticationTests
         using var client = ProjectWebApplicationFactory.CreateProjectClient(host);
         var flow = await ExternalOAuthBackchannel.StartAsync(client, returnUrl: "/connect/authorize?client_id=resource");
         client.DefaultRequestHeaders.Add("Cookie", flow.Cookie);
-        using var complete = await client.PostAsJsonAsync("/api/v1/external-auth/github/complete", new { });
+        using var complete = await client.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { });
         Assert.True(complete.IsSuccessStatusCode, await complete.Content.ReadAsStringAsync());
         using var result = JsonDocument.Parse(await complete.Content.ReadAsStringAsync());
         Assert.True(result.RootElement.GetProperty("requiresTwoFactor").GetBoolean());
@@ -412,7 +412,7 @@ public sealed class ExternalAuthenticationTests
         var challenge = await ExternalOAuthBackchannel.StartAsync(externalClient);
         externalClient.DefaultRequestHeaders.Add("Cookie", challenge.Cookie);
         var callback = await externalClient.PostAsJsonAsync(
-            "/api/v1/external-auth/github/complete",
+            "/api/v1/auth/external/github/complete",
             new { });
         Assert.Equal(HttpStatusCode.OK, callback.StatusCode);
 
@@ -446,7 +446,7 @@ public sealed class ExternalAuthenticationTests
         externalClient.DefaultRequestHeaders.Add("X-Tenant", Guid.NewGuid().ToString());
         var challenge = await ExternalOAuthBackchannel.StartAsync(externalClient);
         externalClient.DefaultRequestHeaders.Add("Cookie", challenge.Cookie);
-        using var callback = await externalClient.PostAsJsonAsync("/api/v1/external-auth/github/complete", new { });
+        using var callback = await externalClient.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { });
         Assert.Equal(HttpStatusCode.OK, callback.StatusCode);
 
         using var sessionClient = ProjectWebApplicationFactory.CreateProjectClient(host);
@@ -498,12 +498,12 @@ public sealed class ExternalAuthenticationTests
         var challenge = await ExternalOAuthBackchannel.StartAsync(client);
         client.DefaultRequestHeaders.Add("Cookie", challenge.Cookie);
         using var callback = await client.PostAsJsonAsync(
-            "/api/v1/external-auth/github/complete",
+            "/api/v1/auth/external/github/complete",
             new { });
 
         Assert.Equal(HttpStatusCode.Unauthorized, callback.StatusCode);
         // 票据在账号政策之前已被消费：被拒之后同一张票据不能再提交
-        using var retry = await client.PostAsJsonAsync("/api/v1/external-auth/github/complete", new { });
+        using var retry = await client.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { });
         Assert.Equal(HttpStatusCode.BadRequest, retry.StatusCode);
     }
 
@@ -518,7 +518,7 @@ public sealed class ExternalAuthenticationTests
         using var backchannel = new ExternalOAuthBackchannel();
         using var host = backchannel.CreateHost(factory);
         using var client = ProjectWebApplicationFactory.CreateProjectClient(host);
-        using var response = await client.GetAsync("/api/v1/external-auth/github/challenge?returnUrl=" + Uri.EscapeDataString(returnUrl));
+        using var response = await client.GetAsync("/api/v1/auth/external/github/challenge?returnUrl=" + Uri.EscapeDataString(returnUrl));
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
@@ -532,7 +532,7 @@ public sealed class ExternalAuthenticationTests
         const string returnUrl = "/connect/authorize?client_id=resource&state=original";
         var flow = await ExternalOAuthBackchannel.StartAsync(client, returnUrl: returnUrl);
         client.DefaultRequestHeaders.Add("Cookie", flow.Cookie);
-        using var response = await client.PostAsJsonAsync("/api/v1/external-auth/github/complete?returnUrl=https://evil.test", new { });
+        using var response = await client.PostAsJsonAsync("/api/v1/auth/external/github/complete?returnUrl=https://evil.test", new { });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(returnUrl, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("returnUrl").GetString());
     }
@@ -550,7 +550,7 @@ public sealed class ExternalAuthenticationTests
                     options.ClientId = "custom-client";
                     options.ClientSecret = "custom-secret";
                     options.SignInScheme = AuthenticationSchemeNames.ExternalCookie;
-                    options.CallbackPath = "/api/v1/external-auth/custom/signin";
+                    options.CallbackPath = "/api/v1/auth/external/custom/signin";
                     options.AuthorizationEndpoint = "https://custom.test/authorize";
                     options.TokenEndpoint = "https://custom.test/token";
                     options.UserInformationEndpoint = "https://custom.test/user";
@@ -563,16 +563,16 @@ public sealed class ExternalAuthenticationTests
                     };
                 })));
         using var anonymous = ProjectWebApplicationFactory.CreateProjectClient(host);
-        var directory = await anonymous.GetFromJsonAsync<JsonElement>("/api/v1/external-auth/providers");
+        var directory = await anonymous.GetFromJsonAsync<JsonElement>("/api/v1/auth/external/providers");
         Assert.Equal(new[] { "custom", "github", "google" }, directory.GetProperty("providers").EnumerateArray()
             .Select(item => item.GetString()).ToArray());
         using var admin = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
-        var links = await admin.Client.GetFromJsonAsync<JsonElement>("/api/v1/external-auth/links");
+        var links = await admin.Client.GetFromJsonAsync<JsonElement>("/api/v1/auth/external/links");
         Assert.Equal(new[] { "custom", "github", "google" }, links.GetProperty("providers").EnumerateArray()
             .Select(item => item.GetProperty("provider").GetString()).Order().ToArray());
         foreach (var provider in new[] { "local", "MyProjectCookie", "MyProjectSmart", "MyProjectExternal" })
         {
-            using var rejected = await admin.Client.GetAsync($"/api/v1/external-auth/{provider}/challenge");
+            using var rejected = await admin.Client.GetAsync($"/api/v1/auth/external/{provider}/challenge");
             Assert.Equal(HttpStatusCode.ServiceUnavailable, rejected.StatusCode);
             var problem = await rejected.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal("ExternalAuth:ProviderNotConfigured", problem.GetProperty("code").GetString());
@@ -581,7 +581,7 @@ public sealed class ExternalAuthenticationTests
         using var client = ProjectWebApplicationFactory.CreateProjectClient(host);
         var flow = await ExternalOAuthBackchannel.StartAsync(client, "custom");
         client.DefaultRequestHeaders.Add("Cookie", flow.Cookie);
-        using var complete = await client.PostAsJsonAsync("/api/v1/external-auth/custom/complete", new { });
+        using var complete = await client.PostAsJsonAsync("/api/v1/auth/external/custom/complete", new { });
         Assert.True(complete.IsSuccessStatusCode, await complete.Content.ReadAsStringAsync());
     }
 
@@ -633,7 +633,7 @@ public sealed class ExternalAuthenticationTests
         Assert.StartsWith("/connect/authorize?", returnUrl);
         var flow = await ExternalOAuthBackchannel.StartAsync(browser, returnUrl: returnUrl);
         browser.DefaultRequestHeaders.Add("Cookie", flow.Cookie);
-        using var completed = await browser.PostAsJsonAsync("/api/v1/external-auth/github/complete", new { });
+        using var completed = await browser.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { });
         Assert.True(completed.IsSuccessStatusCode, await completed.Content.ReadAsStringAsync());
         var result = await completed.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(returnUrl, result.GetProperty("returnUrl").GetString());
@@ -688,7 +688,7 @@ public sealed class ExternalAuthenticationTests
         var flow = await ExternalOAuthBackchannel.StartAsync(client);
         client.DefaultRequestHeaders.Add("Cookie", flow.Cookie);
 
-        using var complete = await client.PostAsJsonAsync("/api/v1/external-auth/github/complete", new { });
+        using var complete = await client.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { });
 
         Assert.Equal(HttpStatusCode.Conflict, complete.StatusCode);
         var body = await complete.Content.ReadAsStringAsync();

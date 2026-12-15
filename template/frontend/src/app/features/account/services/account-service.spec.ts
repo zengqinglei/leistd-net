@@ -103,7 +103,7 @@ describe('External account navigation', () => {
       TestBed.inject(AccountService).getExternalLoginUrl('google', returnUrl),
       'https://app.test',
     );
-    expect(url.pathname).toBe('/api/v1/external-auth/google/challenge');
+    expect(url.pathname).toBe('/api/v1/auth/external/google/challenge');
     //#if (IncludeMultiTenancy)
     expect(url.searchParams.get('tenant')).toBe('tenant-key');
     //#else
@@ -115,11 +115,11 @@ describe('External account navigation', () => {
   it('uses protected routes for both phases of linking', () => {
     const account = TestBed.inject(AccountService);
     expect(account.getExternalLinkUrl('github')).toBe(
-      '/api/v1/external-auth/github/link/challenge',
+      '/api/v1/auth/external/github/link/challenge',
     );
     account.linkExternalLogin('github').subscribe();
     TestBed.inject(HttpTestingController)
-      .expectOne('/api/v1/external-auth/github/link/complete')
+      .expectOne('/api/v1/auth/external/github/link/complete')
       .flush({ linked: true });
     TestBed.inject(HttpTestingController).verify();
   });
@@ -131,12 +131,12 @@ describe('External account navigation', () => {
 
     account.linkExternalLogin('github').subscribe();
     expect(
-      http.expectOne({ method: 'POST', url: '/api/v1/external-auth/github/link/complete' }).request
+      http.expectOne({ method: 'POST', url: '/api/v1/auth/external/github/link/complete' }).request
         .body,
     ).toEqual({});
 
     account.unlinkExternalLogin('link-1').subscribe();
-    const unlink = http.expectOne({ method: 'DELETE', url: '/api/v1/external-auth/links/link-1' });
+    const unlink = http.expectOne({ method: 'DELETE', url: '/api/v1/auth/external/links/link-1' });
     expect(unlink.request.body).toBeNull();
 
     account.setPassword({ newPassword: 'p', confirmPassword: 'p' }).subscribe();

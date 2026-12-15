@@ -358,7 +358,7 @@ describe('settings mock', () => {
     >;
     const acme = 'tenant_acme';
 
-    auth['POST /api/v1/external-auth/:provider/complete']({
+    auth['POST /api/v1/auth/external/:provider/complete']({
       body: {},
       headers: new HttpHeaders({ [TENANT_HEADER]: acme }),
       params: { provider: 'github' },
@@ -610,10 +610,10 @@ describe('external login settings mock', () => {
       }
     ).providers;
   const providers = () =>
-    (auth['GET /api/v1/external-auth/providers']() as { providers: string[] }).providers;
+    (auth['GET /api/v1/auth/external/providers']() as { providers: string[] }).providers;
   const linked = () =>
     (
-      auth['GET /api/v1/external-auth/links']() as { providers: { provider: string }[] }
+      auth['GET /api/v1/auth/external/links']() as { providers: { provider: string }[] }
     ).providers.map((item) => item.provider);
   const set = (name: string, value: string | null) => api[putTenant](request({ name, value }));
 
@@ -648,7 +648,7 @@ describe('external login settings mock', () => {
       expect.objectContaining({ provider: 'github', enabled: true, active: true }),
       expect.objectContaining({ provider: 'google', enabled: true, active: true }),
     ]);
-    expect(status()[0].callbackUrl).toMatch(/\/api\/v1\/external-auth\/github\/signin$/);
+    expect(status()[0].callbackUrl).toMatch(/\/api\/v1\/auth\/external\/github\/signin$/);
   });
 
   it('removes a provider everywhere when it is turned off, and restores it on reset', () => {

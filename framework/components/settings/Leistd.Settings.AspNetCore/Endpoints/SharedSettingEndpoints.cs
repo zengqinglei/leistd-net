@@ -34,7 +34,7 @@ public static class SharedSettingEndpoints
     /// </remarks>
     /// <example>
     /// <code>
-    /// app.MapGroup("/api/v1/internal/shared-settings").MapSharedSettings(options =&gt; options.Policy = "App.SharedSettings.Read");
+    /// app.MapGroup("/internal/v1/shared-settings").MapSharedSettings(options =&gt; options.Policy = "App.SharedSettings.Read");
     /// </code>
     /// </example>
     /// <param name="endpoints">路由构建器（通常是宿主的路由组）。</param>

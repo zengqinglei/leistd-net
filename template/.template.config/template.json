@@ -904,6 +904,7 @@
             "backend/src/CompanyName.ProjectName.Api/Options/SessionCookieOptions.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/BrowserOriginTests.cs",
             "backend/tests/CompanyName.ProjectName.IntegrationTests/SpaStaticFileCachingTests.cs",
+            "backend/tests/CompanyName.ProjectName.IntegrationTests/SpaServerPathFallbackTests.cs",
             ".gitattributes",
             ".agents/skills/spartan/**"
           ]

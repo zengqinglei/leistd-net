@@ -80,7 +80,7 @@ builder.Services.AddWebhooks(options => options.AllowedNetworks.Add("10.0.0.0/8"
 映射管理端点；两个授权策略都必填，漏配在映射时抛出：
 
 ```csharp
-app.MapGroup("/api/v1/webhooks").MapWebhooks(options =>
+app.MapGroup("/api/v1/outbound-webhooks").MapWebhooks(options =>
 {
     options.ReadPolicy = "App.Webhooks";
     options.ManagePolicy = "App.Webhooks.Manage";

@@ -68,14 +68,20 @@ public static class SpaExtensions
 
     public static IEndpointRouteBuilder MapMyProjectSpaFallback(this WebApplication app)
     {
-        app.Map("api", ReturnApiNotFoundAsync).WithDisplayName("ApiNotFoundFallback");
-        app.Map("api/{**path}", ReturnApiNotFoundAsync).WithDisplayName("ApiNotFoundFallback");
+        // 未匹配的服务端路径（/api、/internal、/healthz 等）返回 404，不落到前端外壳
+        foreach (var prefix in ServerPaths.All)
+        {
+            var pattern = prefix.TrimStart('/');
+            app.Map(pattern, ReturnServerPathNotFoundAsync).WithDisplayName("ServerPathNotFoundFallback");
+            app.Map(pattern + "/{**path}", ReturnServerPathNotFoundAsync).WithDisplayName("ServerPathNotFoundFallback");
+        }
+
         app.MapFallbackToFile("index.html", CreateSpaStaticFileOptions());
 
         return app;
     }
 
-    private static Task ReturnApiNotFoundAsync(HttpContext context)
+    private static Task ReturnServerPathNotFoundAsync(HttpContext context)
     {
         context.Response.StatusCode = StatusCodes.Status404NotFound;
         return Task.CompletedTask;

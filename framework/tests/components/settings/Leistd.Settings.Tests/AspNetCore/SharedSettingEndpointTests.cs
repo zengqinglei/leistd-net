@@ -65,7 +65,7 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
                     app.UseRouting();
                     app.UseAuthentication();
                     app.UseAuthorization();
-                    app.UseEndpoints(endpoints => endpoints.MapGroup("/api/v1/internal/shared-settings")
+                    app.UseEndpoints(endpoints => endpoints.MapGroup("/internal/v1/shared-settings")
                         .MapSharedSettings(options => options.Policy = Policy));
                 }))
             .StartAsync();
@@ -94,7 +94,7 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
     {
         _store.Rows[TenantA] = new() { ["Security.StepUp.WindowMinutes"] = "30", ["Export.MaxRowsPerFile"] = "100" };
 
-        var response = await _client.GetAsync($"/api/v1/internal/shared-settings/{TenantA}");
+        var response = await _client.GetAsync($"/internal/v1/shared-settings/{TenantA}");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<SharedSettingsDto>();
@@ -118,7 +118,7 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
     {
         _store.Rows[Guid.Empty] = new() { ["Security.StepUp.Enabled"] = "false" };
 
-        var body = await _client.GetFromJsonAsync<SharedSettingsDto>($"/api/v1/internal/shared-settings/{SharedSettingsDto.HostSegment}");
+        var body = await _client.GetFromJsonAsync<SharedSettingsDto>($"/internal/v1/shared-settings/{SharedSettingsDto.HostSegment}");
 
         Assert.Equal("false", body!.Values["Security.StepUp.Enabled"]);
         Assert.Equal([null], _store.ReadTenants);
@@ -130,7 +130,7 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
     {
         _store.Rows[TenantA] = new() { ["Security.AuditTrail"] = "false" };
 
-        var body = await _client.GetFromJsonAsync<SharedSettingsDto>($"/api/v1/internal/shared-settings/{TenantA}");
+        var body = await _client.GetFromJsonAsync<SharedSettingsDto>($"/internal/v1/shared-settings/{TenantA}");
 
         Assert.Equal("true", body!.Values["Security.AuditTrail"]);
     }
@@ -139,18 +139,18 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
     [Fact]
     public async Task A_matching_etag_is_answered_with_not_modified()
     {
-        var first = await _client.GetAsync($"/api/v1/internal/shared-settings/{TenantA}");
+        var first = await _client.GetAsync($"/internal/v1/shared-settings/{TenantA}");
         var etag = first.Headers.ETag!;
         Assert.False(etag.IsWeak);
 
-        var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/internal/shared-settings/{TenantA}");
+        var request = new HttpRequestMessage(HttpMethod.Get, $"/internal/v1/shared-settings/{TenantA}");
         request.Headers.IfNoneMatch.Add(etag);
         var revalidated = await _client.SendAsync(request);
         Assert.Equal(HttpStatusCode.NotModified, revalidated.StatusCode);
         Assert.Empty(await revalidated.Content.ReadAsByteArrayAsync());
 
         _store.Rows[TenantA] = new() { ["Security.StepUp.Enabled"] = "false" };
-        request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/internal/shared-settings/{TenantA}");
+        request = new HttpRequestMessage(HttpMethod.Get, $"/internal/v1/shared-settings/{TenantA}");
         request.Headers.IfNoneMatch.Add(etag);
         var changed = await _client.SendAsync(request);
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
@@ -168,7 +168,7 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
             client.DefaultRequestHeaders.Add("X-Scope", scope);
         }
 
-        var response = await client.GetAsync($"/api/v1/internal/shared-settings/{TenantA}");
+        var response = await client.GetAsync($"/internal/v1/shared-settings/{TenantA}");
 
         Assert.Equal(expected, response.StatusCode);
         Assert.Empty(_store.ReadTenants);
@@ -182,7 +182,7 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
     [InlineData("HOST")]
     public async Task An_unknown_or_inactive_tenant_is_not_found(string tenant)
     {
-        var response = await _client.GetAsync($"/api/v1/internal/shared-settings/{tenant}");
+        var response = await _client.GetAsync($"/internal/v1/shared-settings/{tenant}");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Empty(_store.ReadTenants);

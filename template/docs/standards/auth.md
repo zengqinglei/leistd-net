@@ -58,8 +58,8 @@
 高风险端点标注 `[RequireStepUp]`（Minimal API 用 `.RequireStepUp()`），要求近期完成过多因素认证；模板覆盖角色增删改与授权替换、成员启停、换角色与批量分配。判定在授权阶段、业务代码执行之前：访问令牌的 `acr` 等于框架默认 acr（`StepUpOptions.Acr`，即 `mfa`，签发方与资源服务都用默认值）且 `auth_time` 在有效期内即放行。
 
 - 不满足时由 `ApiAuthorizationResultHandler` 按调用方式回应：带 Authorization 头回 RFC 9470 的 401（`WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values=..., max_age=...`），否则回 403 ProblemDetails，`code` 为 `Security:StepUpRequired`。同时缺权限、成员被拒或未登录时按原规则回应，不发二次验证挑战。
-- 无因子豁免：默认 `RequireFactor = false`，本人在 Identity 没有可用的第二因子时放行（经机器客户端查询 `GET /api/v1/internal/users/{tenant}/{userId}/second-factor`，工作区主体按 `home_sub` 的宿主账号查询）；查询失败不豁免，照常要求二次验证（服务连接改错后仍可经新标签页验证改回）。资金类操作用 `RequireFactor = true`，不豁免。
-- 开关与有效期复用 Identity 的「敏感操作二次验证」设置，本服务不另设：`SharedStepUpPolicyProvider` 经共享设置（`ISharedSettingReader`，读 Identity 的 `/api/v1/internal/shared-settings/{tenant}`，机器身份与地址沿用 `Leistd:ServiceClients:Identity`）按当前租户读取，工作区请求取工作区租户、宿主请求取 `host`。Identity 改了，新鲜期（`FreshFor`，默认 1 分钟）过后生效；Identity 暂不可达时用缓存的旧值（最长 `MaxStaleness`，默认 1 小时），没有可用旧值时按开启、5 分钟。acr 不做部署配置。开关关闭只放行 `RequireFactor = false` 的端点。
+- 无因子豁免：默认 `RequireFactor = false`，本人在 Identity 没有可用的第二因子时放行（经机器客户端查询 `GET /internal/v1/users/{tenant}/{userId}/second-factor`，工作区主体按 `home_sub` 的宿主账号查询）；查询失败不豁免，照常要求二次验证（服务连接改错后仍可经新标签页验证改回）。资金类操作用 `RequireFactor = true`，不豁免。
+- 开关与有效期复用 Identity 的「敏感操作二次验证」设置，本服务不另设：`SharedStepUpPolicyProvider` 经共享设置（`ISharedSettingReader`，读 Identity 的 `/internal/v1/shared-settings/{tenant}`，机器身份与地址沿用 `Leistd:ServiceClients:Identity`）按当前租户读取，工作区请求取工作区租户、宿主请求取 `host`。Identity 改了，新鲜期（`FreshFor`，默认 1 分钟）过后生效；Identity 暂不可达时用缓存的旧值（最长 `MaxStaleness`，默认 1 小时），没有可用旧值时按开启、5 分钟。acr 不做部署配置。开关关闭只放行 `RequireFactor = false` 的端点。
 - 写入或清除敏感设置（见[设置规范](./settings.md#2-定义与分组)）同样要求，由写入端点的过滤器按设置名判定、回应同上；日常设置不要求。与本地身份形态的差异：这里没有第二因子的本人直接放行、开关关闭时放行，本地形态始终要求且要求有效期内登录过。
 <!--#if (ResourceBrowserSession)-->
 - 浏览器：HTTP 错误拦截器把 `Security:StepUpRequired` 交给 `StepUpService`，弹出「确认是你本人」；点「验证」在同一次点击里以命名新标签页打开 `GET /api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete`，回调页经 `BroadcastChannel` 通知发起页后自行关闭（关不掉时提示本人关闭），原请求各自重发一次，页面与表单状态不丢。并发请求共用一次验证；重发仍被拒时错误交回调用方，取消时原错误照常抛出。新标签页被拦截时整页跳转，回到当前页，原操作由本人重做。
@@ -75,7 +75,7 @@
 
 会话只认本人，工作区按请求选择。`Workspace` 认证方案先认证原 Cookie/Bearer 方案，再读取 `X-Workspace: <租户名>`；Hub 协商与连接读查询参数 `workspace`。默认策略、`App.CurrentUser` 与 Hub 自然人策略统一使用它，端点和应用服务不重复校验工作区。
 
-- 本人账户、认证与协议端点（`/api/v1/auth/**`、`/api/v1/external-auth/**`、`/connect/**`）忽略工作区；不带工作区保持本人主体。
+- 本人账户、认证与协议端点（`/api/v1/auth/**`、`/connect/**`）忽略工作区；不带工作区保持本人主体。
 - 租户用户只可选自己的租户，越界为 403 `Workspace:Forbidden`。宿主用户须有访问索引、启用的租户及关联账号，否则为 403 `Workspace:Unavailable`，本人会话保持有效。
 - 关联账号不持有口令、邮箱、外部登录或通行密钥；租户管理员可改角色与停用，宿主在租户管理中移除访问。再次授予恢复原关联账号及其历史。
 - Standalone/Identity 每次请求重建关联主体；Resource 浏览器会话用本人令牌交换工作区令牌，在节点按服务端票据键、本人主体、租户与本人访问令牌的摘要缓存（二次验证换发会话后首次请求即换新令牌）。撤销在前者下一个请求、后者最迟 5 分钟生效。
@@ -230,7 +230,7 @@
 
 - 二次验证页复用登录第二步的组件，端点 `GET /api/v1/auth/step-up`（可用方式，开着第二步却一种都用不了时按登录的原因拒绝）、`POST .../step-up/passkey-options`、`POST .../step-up/email-code`、`POST /api/v1/auth/step-up`；只收第二因子，输错计入登录失败与锁定。通过后当前会话就地升为多因素、`auth_time` 取此刻（改写服务端票据，Cookie 与会话期限不变），整页回到授权请求。设置页的登记只把会话升为多因素，不改 `auth_time`。
 - 签发：授权码、刷新、令牌交换与工作区令牌统一按源凭据（会话或被换的令牌）写 `auth_time`（整数秒）、`amr`（字符串数组）与 `acr`（源带 `amr=mfa` 时为配置的多因素值），进访问令牌与 id_token；刷新与交换保留源凭据的认证时刻，不因换令牌而显得刚认证过（`AuthenticationContextClaims`）。
-- 资源服务的无因子豁免查 `GET /api/v1/internal/users/{tenant}/{userId}/second-factor`（只认机器策略，租户契约同内置管理员查询），口径同上：没有可用方式且没有拒绝原因才回 `hasSecondFactor: false`。
+- 资源服务的无因子豁免查 `GET /internal/v1/users/{tenant}/{userId}/second-factor`（只认机器策略，租户契约同内置管理员查询），口径同上：没有可用方式且没有拒绝原因才回 `hasSecondFactor: false`。
 
 退出时，`id_token_hint` 中的会话标识（`sid`）与当前 Identity 会话一致才直接退出并回到登记的退出回调；没有 hint、hint 属于别的会话时转到确认页 `/auth/logout-confirm`（RP-Initiated Logout 1.0 §2）。确认页的地址只有 `request_uri` 与受保护的确认凭据，后者绑定该退出请求与当前会话的用户、租户、会话标识，有效 10 分钟。页面经 `GET /api/v1/auth/logout-confirmation` 核对凭据并取得 antiforgery 令牌，确认时整页 POST 到 `/connect/logout`。提交时绑定不符须重新确认。重载页且凭据失效时显示退出失效页，只提供 Identity 首页。旧确认页无法结束新会话。取消会保留 Identity 会话，依赖方已清除的会话不会恢复。没有会话时直接回到退出回调。
 
@@ -259,10 +259,10 @@ Google 使用微软官方 AddGoogle（UserInfo v3）；GitHub 使用 aspnet-cont
 
 新增提供商除了上面的 scheme 登记，还要补设置定义、`HostSettingBindings` 绑定行、`ExternalAuthOptions` 节、同步器与状态端点里的提供商、前端入口与 Mock。
 
-0. 登录页匿名读取 `GET /api/v1/external-auth/providers`，只为可用的提供商显示入口；列表为空时登录页、注册页不显示入口与分隔文案，账户与安全不显示外部账号区块；读取失败时单独提示并可重试（5xx 附追踪 ID），不当作"未配置"。登录页只内置 GitHub、Google 两个入口，新增提供商时要同时补前端入口和 `getExternalLoginUrl` 的提供商类型。
-1. 浏览器导航至 `GET /api/v1/external-auth/{provider}/challenge`，可带站内 `returnUrl`（外站地址返回 400）。绑定使用 `GET /api/v1/external-auth/{provider}/link/challenge`，要求通过自然人策略的非受限会话。
-2. 提供商回调至 `/api/v1/external-auth/{provider}/signin`，官方处理器完成 code/state/correlation/PKCE 与 UserInfo，签发五分钟外部票据引用，然后重定向前端 `/auth/external-callback/{provider}?intent=...`。用户在提供商处取消或协议校验失败（state、correlation 等）时，不签发外部票据，重定向前端 `/auth/external-callback/{provider}?intent=...&error=cancelled|failed`：登录意图显示原因并提供返回登录入口（会话仍有效时直接回到应用，例如后退键重放旧回调），绑定意图回到安全设置页并提示。业务提示中的提供商名使用官方 scheme 的显示名（`ExternalUserInfo.ProviderDisplayName`）。
-3. 前端 `POST /api/v1/external-auth/{provider}/complete` 或受保护的 `POST /api/v1/external-auth/{provider}/link/complete`。请求体为空对象；绑定要求近期验证，见“敏感变更的近期认证”。后端匹配受保护的提供商、意图、绑定发起者与租户，先一次消费外部票据，再执行账号政策；登录签发会话，或（还要第二步时）只写待完成登录的临时 Cookie 并返回可用方式，都附受保护的 `returnUrl`：前端前者直接接续该地址，后者带它去第二步页；绑定成功为空响应（HTTP 200），结果以绑定列表为准。登录与第二步的会话 Cookie 统一由 `backend/src/CompanyName.ProjectName.Api/Auth/Sessions/SessionCookieIssuer.cs` 签发：先结束当前会话与待完成登录再签发，要求第二步时只写临时 Cookie、不签发最终会话。
+0. 登录页匿名读取 `GET /api/v1/auth/external/providers`，只为可用的提供商显示入口；列表为空时登录页、注册页不显示入口与分隔文案，账户与安全不显示外部账号区块；读取失败时单独提示并可重试（5xx 附追踪 ID），不当作"未配置"。登录页只内置 GitHub、Google 两个入口，新增提供商时要同时补前端入口和 `getExternalLoginUrl` 的提供商类型。
+1. 浏览器导航至 `GET /api/v1/auth/external/{provider}/challenge`，可带站内 `returnUrl`（外站地址返回 400）。绑定使用 `GET /api/v1/auth/external/{provider}/link/challenge`，要求通过自然人策略的非受限会话。
+2. 提供商回调至 `/api/v1/auth/external/{provider}/signin`，官方处理器完成 code/state/correlation/PKCE 与 UserInfo，签发五分钟外部票据引用，然后重定向前端 `/auth/external-callback/{provider}?intent=...`。用户在提供商处取消或协议校验失败（state、correlation 等）时，不签发外部票据，重定向前端 `/auth/external-callback/{provider}?intent=...&error=cancelled|failed`：登录意图显示原因并提供返回登录入口（会话仍有效时直接回到应用，例如后退键重放旧回调），绑定意图回到安全设置页并提示。业务提示中的提供商名使用官方 scheme 的显示名（`ExternalUserInfo.ProviderDisplayName`）。
+3. 前端 `POST /api/v1/auth/external/{provider}/complete` 或受保护的 `POST /api/v1/auth/external/{provider}/link/complete`。请求体为空对象；绑定要求近期验证，见“敏感变更的近期认证”。后端匹配受保护的提供商、意图、绑定发起者与租户，先一次消费外部票据，再执行账号政策；登录签发会话，或（还要第二步时）只写待完成登录的临时 Cookie 并返回可用方式，都附受保护的 `returnUrl`：前端前者直接接续该地址，后者带它去第二步页；绑定成功为空响应（HTTP 200），结果以绑定列表为准。登录与第二步的会话 Cookie 统一由 `backend/src/CompanyName.ProjectName.Api/Auth/Sessions/SessionCookieIssuer.cs` 签发：先结束当前会话与待完成登录再签发，要求第二步时只写临时 Cookie、不签发最终会话。
 
 完成端点失败也不能重用票据，须重新 challenge；唯一的例外是绑定要求近期验证（`Auth:RecentVerificationRequired` 等）：判定在消费票据之前，验证后重试同一个请求即可；票据消费之后不再因认证时间拒绝。查询参数不能改变保护过的登录/绑定意图。提供商后台需分别登记上述完整 HTTPS signin 地址。Google v3 使用 `sub/email_verified`。邮箱接口失败或未验证邮箱不允许按邮箱关联账号。
 

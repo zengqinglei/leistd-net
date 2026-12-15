@@ -16,7 +16,7 @@ namespace CompanyName.ProjectName.IntegrationTests.Webhooks;
 public sealed class WebhookSubscriptionAuditTests(ProjectWebApplicationFactory factory)
     : AuthorizationTestBase(factory), IClassFixture<ProjectWebApplicationFactory>
 {
-    private const string Subscriptions = "/api/v1/webhooks/subscriptions";
+    private const string Subscriptions = "/api/v1/outbound-webhooks/subscriptions";
 
     /// <summary>新建、轮换、停用、启用、删除各留一条成功记录，目标是该订阅；删除返回 204。</summary>
     [Fact]

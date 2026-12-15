@@ -7,7 +7,7 @@ namespace Leistd.MultiTenancy.ServiceClient.Options;
 public sealed class RemoteTenantConnectionClientOptions : ServiceClientOptions
 {
     /// <summary>默认路由前缀，与组件文档里映射 <c>MapTenantConnectionMachineReads</c> 的示例一致。</summary>
-    public const string DefaultRoutePrefix = "/api/v1/internal/tenant-connections";
+    public const string DefaultRoutePrefix = "/internal/v1/tenant-connections";
 
     /// <summary>默认库目录缓存期限：30 秒。</summary>
     public static readonly TimeSpan DefaultDatabaseDirectoryCacheLifetime = TimeSpan.FromSeconds(30);

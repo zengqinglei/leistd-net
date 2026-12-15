@@ -116,7 +116,7 @@ public sealed class OpenApplicationSessionBindingTests(ProjectWebApplicationFact
         Assert.Equal("mfa", Claim(downstream.AccessToken!, "acr"));
         using var delegated = Browser();
         delegated.DefaultRequestHeaders.Authorization = new("Bearer", downstream.AccessToken);
-        using var rejectedMachineCall = await delegated.GetAsync($"/api/v1/internal/administrators/{tenantId}/{homeId}");
+        using var rejectedMachineCall = await delegated.GetAsync($"/internal/v1/administrators/{tenantId}/{homeId}");
         Assert.Equal(HttpStatusCode.Forbidden, rejectedMachineCall.StatusCode);
         var nestedWorkspace = await TokenAsync(Exchange(entered.AccessToken!, tenantName));
         Assert.Equal(Errors.InvalidTarget, nestedWorkspace.Error);
@@ -142,7 +142,7 @@ public sealed class OpenApplicationSessionBindingTests(ProjectWebApplicationFact
         machine.DefaultRequestHeaders.Authorization = new("Bearer", machineToken.AccessToken);
         foreach (var lookupName in new[] { tenantName, tenantName.ToUpperInvariant() })
         {
-            using var lookup = await machine.GetAsync($"/api/v1/internal/workspace-tenants/by-name/{lookupName}");
+            using var lookup = await machine.GetAsync($"/internal/v1/workspace-tenants/by-name/{lookupName}");
             lookup.EnsureSuccessStatusCode();
             using var tenantBody = JsonDocument.Parse(await lookup.Content.ReadAsStringAsync());
             Assert.Equal(tenantId, tenantBody.RootElement.GetProperty("id").GetGuid());
