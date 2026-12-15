@@ -190,7 +190,7 @@ Microsoft 没有规定注释密度、`<remarks>` 行数或示例配额。本仓�
 | --- | --- |
 | 公共可见成员必须有 XML 注释 | 编译器 `CS1591`（`common.props` 未将其放入 `NoWarn`，且 `TreatWarningsAsErrors` 开启） |
 | Framework 的 `///` 不挂 private / internal 成员 | `scripts/check-doc-comment-shape.py` 规则 1 |
-| `///` 内不写 Markdown `**…**` | 同上，规则 2（`/api/health/**` 这类 URI 通配不误伤） |
+| `///` 内不写 Markdown `**…**` | 同上，规则 2（`/healthz/**` 这类 URI 通配不误伤） |
 | 组件文档必选段齐全、顺序正确、名称精确、无空壳段 | `scripts/check-docs-skeleton.py` |
 | 分发面不出现路线图 / 升级动作表述 | `check-retired-terms.ps1` 的 `roadmap` 规则 |
 
