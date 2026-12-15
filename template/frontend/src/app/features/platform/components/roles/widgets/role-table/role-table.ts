@@ -38,6 +38,7 @@ import {
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
+import { TableColumnImports } from '../../../../../../shared/directives/table-column';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
@@ -45,11 +46,9 @@ import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
 import {
-  ACTIONS_COLUMN_META,
+  columnType,
   hiddenDetailColumns,
   tableColumnVisibility,
-  TITLE_COLUMN_META,
-  TITLE_CONTENT_CLASS,
 } from '../../../../../../shared/utils/table-column-meta';
 import {
   injectAppTable,
@@ -73,6 +72,7 @@ import { RoleOutputDto } from '../../../../dtos/role.dto';
     NgTemplateOutlet,
     ColumnValue,
     TableFit,
+    ...TableColumnImports,
     TableLoading,
     TableLoadingBody,
     AppDate,
@@ -141,8 +141,6 @@ export class RoleTable {
   readonly managePermissions = output<RoleOutputDto>();
 
   protected readonly tableViewport = tableViewportSignal();
-  /** 主列内容外层：最窄一档下长名称截断，不撑宽表格（见 TITLE_COLUMN_META）。 */
-  protected readonly titleContentClass = TITLE_CONTENT_CLASS;
   private readonly tableFit = viewChild(TableFit);
   /** 实际折叠档位：视口给上限，容器放不下再降一档（见 TableFit）。 */
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
@@ -152,35 +150,35 @@ export class RoleTable {
       accessorKey: 'displayName',
       id: 'displayName',
       enableHiding: false,
-      meta: { ...TITLE_COLUMN_META, weight: 3 },
+      ...columnType('title'),
     },
     {
       accessorKey: 'userCount',
       id: 'userCount',
       enableSorting: false,
-      meta: { weight: 1, priority: 'secondary', detail: true },
+      ...columnType('count', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'permissionCount',
       id: 'permissionCount',
       enableSorting: false,
-      meta: { weight: 1, priority: 'secondary', detail: true },
+      ...columnType('count', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'sort',
       id: 'sort',
-      meta: { weight: 1, priority: 'tertiary', detail: true },
+      ...columnType('count', { priority: 'tertiary', detail: true }),
     },
     {
       accessorKey: 'creationTime',
       id: 'creationTime',
-      meta: { weight: 1, priority: 'tertiary', detail: true },
+      ...columnType('datetime', { priority: 'tertiary', detail: true }),
     },
     {
       id: 'actions',
       enableSorting: false,
       enableHiding: false,
-      meta: ACTIONS_COLUMN_META,
+      ...columnType('actions', { slots: 3 }),
     },
   ];
 

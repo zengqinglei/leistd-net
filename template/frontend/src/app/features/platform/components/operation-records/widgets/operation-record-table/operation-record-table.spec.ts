@@ -67,9 +67,10 @@ describe('OperationRecordTable rows', () => {
     await parkPointer();
     const [shortened, short, long] = [...host.querySelectorAll<HTMLElement>('tbody tr')].map(
       (row) =>
-        [...row.querySelectorAll('span')].find((span) =>
-          span.textContent.trim().startsWith('Created user'),
-        )!,
+        // 单元格自身的截断包层也以同一句开头；取最内层的句子元素
+        [...row.querySelectorAll('span')]
+          .filter((span) => span.textContent.trim().startsWith('Created user'))
+          .at(-1)!,
     );
     expect(shortened.textContent).toContain('12345678…');
     expect(shortened.scrollWidth).toBeLessThanOrEqual(shortened.clientWidth);
@@ -128,6 +129,12 @@ describe('OperationRecordTable rows', () => {
     const expander = host.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
     // 展开箭头在每行首个数据列（时间）开头，与用户、角色等列表同一位置
     expect(expander.closest('td')).toBe(expander.closest('tr')!.querySelector('td'));
+    expect(expander.getAttribute('aria-expanded')).toBe('false');
+    expander.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    // 结果列在手机上收进展开详情，宽屏留在行内；两处是同一枚徽章
     const trigger = host.querySelector<HTMLButtonElement>(
       '[data-testid="operation-record-failed"] button',
     )!;
@@ -136,22 +143,23 @@ describe('OperationRecordTable rows', () => {
     expect(badge.scrollWidth).toBeLessThanOrEqual(badge.clientWidth);
     // 原因并进徽章按钮的可访问名称（status-badge 不用会被 Tooltip 删掉的 aria-describedby）
     expect(trigger.textContent).toContain('Order:Unknown');
+    // 点徽章看原因不收起行
     trigger.click();
-    expect(expander.getAttribute('aria-expanded')).toBe('false');
-    expander.click();
     fixture.detectChanges();
-    await fixture.whenStable();
+    expect(expander.getAttribute('aria-expanded')).toBe('true');
 
     return host.querySelector<HTMLElement>('app-operation-record-detail')!;
   }
 
-  it('lists the collapsed operator column first, then the trace fields, on a phone', async () => {
+  it('lists the collapsed columns first, then the trace fields, on a phone', async () => {
     const detail = await renderExpanded({});
 
     const labels = Array.from(detail.querySelectorAll('dt')).map((dt) => dt.textContent?.trim());
     // 测试用词条只返回键，不含本地化时是英文表的值；两种形态都按"操作人在目标之前"断言
+    // 手机上收起的列按定义顺序在前（操作人、结果），再接追查字段
     expect(labels[0]).toMatch(/^(Operator|operationRecords\.table\.colActor)$/);
-    expect(labels[1]).toMatch(/^(Target|operationRecords\.table\.colTarget)$/);
+    expect(labels[1]).toMatch(/^(Outcome|operationRecords\.table\.colOutcome)$/);
+    expect(labels[2]).toMatch(/^(Target|operationRecords\.table\.colTarget)$/);
     expect(detail.querySelector('[data-detail-column="actor"]')?.textContent).toMatch(
       /Anonymous|operationRecords\.table\.unknownActor/,
     );

@@ -12,7 +12,6 @@
       [columns]="table.getVisibleLeafColumns().length"
       [rowHeight]="53"
       [appTableFit]="tableViewport()"
-      [appTableFitContent]="users()"
     >
       @defer {
         <div hlmTableContainer class="w-full overflow-x-auto" [attr.aria-busy]="loading()">
@@ -23,7 +22,7 @@
                   @for (header of headerGroup.headers; track header.id) {
                     <th
                       hlmTh
-                      [attr.data-weight]="header.column.columnDef.meta?.weight"
+                      [appColumn]="header.column"
                       [class]="header.column.columnDef.meta?.headClass ?? 'first:ps-4'"
                       [attr.aria-sort]="sortAria(header.column.id)"
                     >
@@ -51,7 +50,7 @@
                               variant="ghost"
                               size="sm"
                               type="button"
-                              class="-ms-[calc(--spacing(2.5)+1px)] in-data-[table-fit=mobile]:w-full in-data-[table-fit=mobile]:justify-start in-data-[table-fit=mobile]:[contain:inline-size]"
+                              class="-ms-[calc(--spacing(2.5)+1px)]"
                               [hlmTooltip]="t(columnLabelKeys[header.column.id])"
                               [appTruncatedTooltip]="label"
                               (click)="toggleSort(header.column.id)"
@@ -85,7 +84,11 @@
                     [attr.data-state]="row.getIsSelected() ? 'selected' : null"
                   >
                     @for (cell of row.getVisibleCells(); track cell.id) {
-                      <td hlmTd [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'">
+                      <td
+                        hlmTd
+                        [appColumn]="cell.column"
+                        [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'"
+                      >
                         @switch (cell.column.id) {
                           @case ('select') {
                             <hlm-checkbox
@@ -100,10 +103,7 @@
                             />
                           }
                           @case ('username') {
-                            <div
-                              class="flex min-w-0 items-center gap-3 whitespace-nowrap"
-                              [class]="titleContentClass"
-                            >
+                            <div class="flex min-w-0 items-center gap-3 whitespace-nowrap">
                               @if (hasCollapsedColumns()) {
                                 <button
                                   hlmBtn
@@ -121,8 +121,7 @@
                                   />
                                 </button>
                               }
-                              <!-- 头像是装饰：最窄一档让出宽度给姓名 -->
-                              <hlm-avatar class="in-data-[table-fit=mobile]:hidden">
+                              <hlm-avatar>
                                 @if (row.original.avatar) {
                                   <img
                                     hlmAvatarImage
@@ -137,9 +136,11 @@
                               <div class="min-w-0 flex flex-col">
                                 <!--#if (TenantWorkspace)-->
                                 <div class="flex min-w-0 items-center gap-1.5">
-                                  <span class="text-foreground text-sm font-medium truncate">{{
-                                    row.original.displayName || row.original.username
-                                  }}</span>
+                                  <span
+                                    data-cell-text
+                                    class="text-foreground text-sm font-medium truncate"
+                                    >{{ row.original.displayName || row.original.username }}</span
+                                  >
                                   @if (row.original.homeUserId) {
                                     <span hlmBadge variant="secondary" class="shrink-0">{{
                                       t('users.platformBadge')
@@ -147,13 +148,17 @@
                                   }
                                 </div>
                                 <!--#else-->
-                                <span class="text-foreground text-sm font-medium truncate">{{
-                                  row.original.displayName || row.original.username
-                                }}</span>
+                                <span
+                                  data-cell-text
+                                  class="text-foreground text-sm font-medium truncate"
+                                  >{{ row.original.displayName || row.original.username }}</span
+                                >
                                 <!--#endif-->
-                                <span class="text-xs text-muted-foreground truncate">{{
-                                  row.original.username
-                                }}</span>
+                                <span
+                                  data-cell-text
+                                  class="text-xs text-muted-foreground truncate"
+                                  >{{ row.original.username }}</span
+                                >
                               </div>
                             </div>
                           }
@@ -612,7 +617,8 @@
               }
             }
             @case ('status') {
-              <div class="flex items-center gap-1.5 whitespace-nowrap @max-2xl:flex-wrap">
+              <!-- 状态列定宽：多枚徽章换行排，不挤成截断的半个字 -->
+              <div class="flex flex-wrap items-center gap-1.5">
                 @if (user.isActive) {
                   <app-status-badge [label]="t('users.status.active')" />
                 } @else {

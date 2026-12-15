@@ -14,7 +14,6 @@
     [columns]="table.getVisibleLeafColumns().length"
     [rowHeight]="rowHeight()"
     [appTableFit]="tableViewport()"
-    [appTableFitContent]="rows()"
     data-testid="event-table"
   >
     <div hlmTableContainer class="w-full overflow-x-auto" [attr.aria-busy]="loading()">
@@ -24,7 +23,7 @@
             @for (column of table.getVisibleLeafColumns(); track column.id) {
               <th
                 hlmTh
-                [attr.data-weight]="column.columnDef.meta?.weight"
+                [appColumn]="column"
                 [class]="column.columnDef.meta?.headClass ?? 'first:ps-4'"
               >
                 @if (column.id === 'select') {
@@ -57,7 +56,11 @@
                 [attr.data-record-id]="row.id"
               >
                 @for (cell of row.getVisibleCells(); track cell.id) {
-                  <td hlmTd [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'">
+                  <td
+                    hlmTd
+                    [appColumn]="cell.column"
+                    [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'"
+                  >
                     @switch (cell.column.id) {
                       @case ('select') {
                         @if (selectable(row.original.record)) {
@@ -83,7 +86,7 @@
                         }
                       }
                       @case ('event') {
-                        <div [class]="titleClass">
+                        <div class="min-w-0">
                           <span
                             class="block truncate font-mono text-sm"
                             #truncated1
@@ -113,7 +116,7 @@
                       }
                       @case ('orderingKey') {
                         <span
-                          class="block max-w-32 truncate font-mono text-xs"
+                          class="block truncate font-mono text-xs"
                           #truncated4
                           [hlmTooltip]="row.original.orderingKey"
                           [appTruncatedTooltip]="truncated4"
@@ -123,7 +126,7 @@
                       }
                       @case ('consumer') {
                         <span
-                          class="block max-w-32 truncate font-mono text-xs"
+                          class="block truncate font-mono text-xs"
                           #truncated5
                           [hlmTooltip]="row.original.consumer"
                           [appTruncatedTooltip]="truncated5"
@@ -138,7 +141,7 @@
                       }
                       @case ('error') {
                         <span
-                          class="block max-w-40 truncate font-mono text-xs"
+                          class="block truncate font-mono text-xs"
                           #truncated6
                           [hlmTooltip]="row.original.error"
                           [appTruncatedTooltip]="truncated6"

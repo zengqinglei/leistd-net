@@ -22,13 +22,13 @@ export class DistributedCatalogTable extends DistributedEventTable {
   protected override columnsForView() {
     return [
       this.titleColumn(),
-      this.dataColumn('direction', 'secondary'),
-      this.dataColumn('consumer', 'secondary'),
-      this.dataColumn('lastSent'),
-      this.dataColumn('lastReceivedProcessed'),
-      this.dataColumn('pending', 'secondary'),
-      this.dataColumn('anomalies', 'primary'),
-      this.dataColumn('error'),
+      this.dataColumn('direction', 'text', 'secondary'),
+      this.dataColumn('consumer', 'text', 'secondary'),
+      this.dataColumn('lastSent', 'datetime'),
+      this.dataColumn('lastReceivedProcessed', 'datetime'),
+      this.dataColumn('pending', 'count', 'secondary'),
+      this.dataColumn('anomalies', 'count', 'primary'),
+      this.dataColumn('error', 'summary'),
       this.actionsColumn(),
     ];
   }

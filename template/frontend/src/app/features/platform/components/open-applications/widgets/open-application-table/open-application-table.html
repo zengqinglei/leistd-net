@@ -12,7 +12,6 @@
       [columns]="table.getVisibleLeafColumns().length"
       [rowHeight]="foldLevel() === 'mobile' ? 53 : 49"
       [appTableFit]="tableViewport()"
-      [appTableFitContent]="applications()"
     >
       @defer {
         <div hlmTableContainer class="w-full overflow-x-auto" [attr.aria-busy]="loading()">
@@ -23,7 +22,7 @@
                   @for (header of headerGroup.headers; track header.id) {
                     <th
                       hlmTh
-                      [attr.data-weight]="header.column.columnDef.meta?.weight"
+                      [appColumn]="header.column"
                       [class]="header.column.columnDef.meta?.headClass ?? 'first:ps-4'"
                       [attr.aria-sort]="sortAria(header.column.id)"
                     >
@@ -66,13 +65,14 @@
                 @for (row of table.getRowModel().rows; track row.original.id) {
                   <tr hlmTr class="group text-sm hover:bg-muted/50 transition-colors">
                     @for (cell of row.getVisibleCells(); track cell.id) {
-                      <td hlmTd [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'">
+                      <td
+                        hlmTd
+                        [appColumn]="cell.column"
+                        [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'"
+                      >
                         @switch (cell.column.id) {
                           @case ('clientId') {
-                            <div
-                              class="flex min-w-0 items-center gap-2 whitespace-nowrap"
-                              [class]="titleContentClass"
-                            >
+                            <div class="flex min-w-0 items-center gap-2 whitespace-nowrap">
                               @if (hasCollapsedColumns()) {
                                 <button
                                   hlmBtn
@@ -90,11 +90,9 @@
                                   />
                                 </button>
                               }
-                              <!-- 最窄一档名称与 Client ID 上下两行，各自多留一些宽度；竖排时不拉伸，要限宽才会截断 -->
-                              <div
-                                class="flex min-w-0 items-center gap-2 in-data-[table-fit=mobile]:flex-col in-data-[table-fit=mobile]:items-start in-data-[table-fit=mobile]:gap-0"
-                              >
+                              <div class="flex min-w-0 items-center gap-2">
                                 <span
+                                  data-cell-text
                                   class="text-foreground max-w-full text-sm font-medium truncate"
                                 >
                                   {{ row.original.displayName || row.original.clientId }}

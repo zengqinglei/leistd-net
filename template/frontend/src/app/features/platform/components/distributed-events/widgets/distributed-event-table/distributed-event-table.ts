@@ -27,6 +27,7 @@ import {
   TableLoadingBody,
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
+import { TableColumnImports } from '../../../../../../shared/directives/table-column';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { TruncatedTooltip } from '../../../../../../shared/directives/truncated-tooltip';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
@@ -35,12 +36,15 @@ import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
 import {
-  ACTIONS_COLUMN_META,
-  TITLE_COLUMN_META,
-  TITLE_CONTENT_CLASS,
+  columnType,
   tableColumnVisibility,
 } from '../../../../../../shared/utils/table-column-meta';
-import { AppTableFeatures, injectAppTable } from '../../../../../../shared/utils/table-features';
+import {
+  AppTableFeatures,
+  injectAppTable,
+  type TableColumnPriority,
+  type TableColumnType,
+} from '../../../../../../shared/utils/table-features';
 import { tableViewportSignal } from '../../../../../../shared/utils/table-viewport';
 import { resolveDisplayTimeZone } from '../../../../../../shared/utils/zoned-time';
 import {
@@ -75,6 +79,7 @@ export const EVENT_TABLE_IMPORTS = [
   StatusBadge,
   TablePaginator,
   TableFit,
+  ...TableColumnImports,
   TruncatedTooltip,
   AppDate,
   AppNumber,
@@ -128,7 +133,6 @@ export abstract class DistributedEventTable {
   //#endif
   protected readonly now = signal(Date.now());
   protected readonly rowHeight = computed(() => (this.view() === 'catalog' ? 85 : 53));
-  protected readonly titleClass = `${TITLE_CONTENT_CLASS} max-w-52`;
   protected readonly tableViewport = tableViewportSignal();
   protected readonly relativeTimeZone = computed(() =>
     resolveDisplayTimeZone(this.displayTimeZone()),
@@ -148,28 +152,34 @@ export abstract class DistributedEventTable {
   protected readonly columns = computed(() => this.columnsForView());
   protected dataColumn(
     id: string,
-    priority: 'primary' | 'secondary' | 'tertiary' = 'tertiary',
+    type: TableColumnType,
+    priority: TableColumnPriority = 'tertiary',
   ): ColumnDef<AppTableFeatures, EventRow> {
-    return { id, enableSorting: false, meta: { priority, weight: 1 } };
+    return { id, enableSorting: false, ...columnType(type, { priority }) };
   }
   protected selectionColumns(): ColumnDef<AppTableFeatures, EventRow>[] {
     return this.canManage()
-      ? [{ id: 'select', enableSorting: false, meta: { priority: 'primary', locked: true } }]
+      ? [{ id: 'select', enableSorting: false, ...columnType('control') }]
       : [];
   }
   protected titleColumn(): ColumnDef<AppTableFeatures, EventRow> {
-    return { id: 'event', enableSorting: false, meta: { ...TITLE_COLUMN_META, weight: 3 } };
+    return { id: 'event', enableSorting: false, ...columnType('title') };
   }
   protected statusColumn(): ColumnDef<AppTableFeatures, EventRow> {
     return {
       id: 'status',
       enableSorting: false,
       enableHiding: false,
-      meta: { weight: 1, priority: 'primary', locked: true },
+      ...columnType('status', { priority: 'primary', locked: true }),
     };
   }
   protected actionsColumn(): ColumnDef<AppTableFeatures, EventRow> {
-    return { id: 'actions', enableSorting: false, enableHiding: false, meta: ACTIONS_COLUMN_META };
+    return {
+      id: 'actions',
+      enableSorting: false,
+      enableHiding: false,
+      ...columnType('actions', { slots: 2 }),
+    };
   }
   readonly table = injectAppTable(() => ({
     data: this.rows(),
