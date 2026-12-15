@@ -136,11 +136,9 @@
                               <div class="min-w-0 flex flex-col">
                                 <!--#if (TenantWorkspace)-->
                                 <div class="flex min-w-0 items-center gap-1.5">
-                                  <span
-                                    data-cell-text
-                                    class="text-foreground text-sm font-medium truncate"
-                                    >{{ row.original.displayName || row.original.username }}</span
-                                  >
+                                  <span class="text-foreground text-sm font-medium truncate">{{
+                                    row.original.displayName || row.original.username
+                                  }}</span>
                                   @if (row.original.homeUserId) {
                                     <span hlmBadge variant="secondary" class="shrink-0">{{
                                       t('users.platformBadge')
@@ -148,17 +146,13 @@
                                   }
                                 </div>
                                 <!--#else-->
-                                <span
-                                  data-cell-text
-                                  class="text-foreground text-sm font-medium truncate"
-                                  >{{ row.original.displayName || row.original.username }}</span
-                                >
+                                <span class="text-foreground text-sm font-medium truncate">{{
+                                  row.original.displayName || row.original.username
+                                }}</span>
                                 <!--#endif-->
-                                <span
-                                  data-cell-text
-                                  class="text-xs text-muted-foreground truncate"
-                                  >{{ row.original.username }}</span
-                                >
+                                <span class="text-xs text-muted-foreground truncate">{{
+                                  row.original.username
+                                }}</span>
                               </div>
                             </div>
                           }

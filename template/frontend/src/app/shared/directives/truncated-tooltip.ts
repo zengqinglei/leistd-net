@@ -25,7 +25,12 @@ import { BrnTooltip } from '@spartan-ng/brain/tooltip';
  *   #idTip="appTruncatedTooltip" [attr.tabindex]="idTip.truncated() ? 0 : null">{{ value }}</span>
  * ```
  */
-@Directive({ selector: '[appTruncatedTooltip]', exportAs: 'appTruncatedTooltip' })
+@Directive({
+  selector: '[appTruncatedTooltip]',
+  exportAs: 'appTruncatedTooltip',
+  // 标出自带全文入口的元素，表格单元格测量截断时跳过它们，避免两层提示
+  host: { 'data-truncated-tooltip': '' },
+})
 export class TruncatedTooltip {
   readonly appTruncatedTooltip = input.required<HTMLElement | readonly HTMLElement[]>();
 

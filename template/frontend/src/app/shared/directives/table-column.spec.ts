@@ -36,6 +36,16 @@ function column(definition: ReturnType<typeof columnType>): ColumnLike {
             <td hlmTd appColumn="date">2026-12-15</td>
             <td hlmTd [appColumn]="actions"><button type="button">Edit</button></td>
           </tr>
+          <tr>
+            <td hlmTd appColumn="title">
+              <div class="flex min-w-0 flex-col">
+                <span class="truncate" data-testid="inner">{{ inner() }}</span>
+              </div>
+            </td>
+            <td hlmTd [appColumn]="amount">1</td>
+            <td hlmTd appColumn="date">2026-12-15</td>
+            <td hlmTd [appColumn]="actions"></td>
+          </tr>
         </tbody>
       </table>
     </div>
@@ -44,6 +54,7 @@ function column(definition: ReturnType<typeof columnType>): ColumnLike {
 class Host {
   readonly width = signal(800);
   readonly name = signal('Short');
+  readonly inner = signal('Short');
   readonly amount = column(columnType('amount'));
   readonly actions = column(columnType('actions', { slots: 3 }));
 }
@@ -62,7 +73,7 @@ describe('TableColumn', () => {
     const { heads } = create();
     await expect.poll(() => heads()[1].dataset['columnType']).toBe('amount');
     const [title, amount, date, actions] = heads();
-    expect(title.dataset['columnMin']).toBe('180');
+    expect(title.dataset['columnMin']).toBe('144');
     expect(title.style.getPropertyValue('--column-size')).toBe('');
     expect(amount.dataset['align']).toBe('end');
     expect(amount.hasAttribute('data-numeric')).toBe(true);
@@ -70,6 +81,17 @@ describe('TableColumn', () => {
     expect(Math.round(amount.getBoundingClientRect().width)).toBe(128);
     expect(Math.round(date.getBoundingClientRect().width)).toBe(160);
     expect(actions.style.getPropertyValue('--column-slots')).toBe('3');
+  });
+
+  it('measures text that truncates itself inside the cell without any marker', async () => {
+    const { fixture, element } = create();
+    const wrapper = () =>
+      element
+        .querySelector<HTMLElement>('[data-testid="inner"]')
+        ?.closest<HTMLElement>('[data-truncated-tooltip]');
+    await expect.poll(() => wrapper()?.getAttribute('tabindex')).toBeNull();
+    fixture.componentInstance.inner.set('A very long name '.repeat(20));
+    await expect.poll(() => wrapper()?.getAttribute('tabindex')).toBe('0');
   });
 
   it('keeps the actions column the same width with or without rows', async () => {

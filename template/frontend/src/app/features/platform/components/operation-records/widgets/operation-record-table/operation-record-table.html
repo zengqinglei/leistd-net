@@ -196,7 +196,6 @@
             @case ('actor') {
               <div class="flex min-w-0 flex-col">
                 <span
-                  data-cell-text
                   class="text-sm text-foreground"
                   [class]="mode === 'cell' ? 'truncate' : 'wrap-anywhere'"
                   >{{ actorOf(record) ?? t('operationRecords.table.unknownActor') }}</span
@@ -209,7 +208,6 @@
                     }}</span>
                   } @else {
                     <span
-                      data-cell-text
                       class="flex items-center gap-1 text-xs text-warning truncate"
                       [attr.title]="t('operationRecords.table.impersonatedBy', { name })"
                     >
@@ -222,7 +220,6 @@
             }
             @case ('creationTime') {
               <span
-                data-cell-text
                 class="text-xs text-muted-foreground"
                 [class]="mode === 'cell' ? 'truncate' : ''"
                 >{{

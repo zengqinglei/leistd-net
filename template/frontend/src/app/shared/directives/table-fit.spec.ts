@@ -3,12 +3,12 @@ import { TestBed } from '@angular/core/testing';
 
 import { TableViewport } from '../utils/table-column-meta';
 import { TableColumnImports } from './table-column';
-import { growColumns, splitSpareWidth, TableFit } from './table-fit';
+import { growColumns, TableFit } from './table-fit';
 
 import type { TableColumnType } from '../utils/table-features';
 
 /**
- * 每档显示的列：模拟优先级折叠。下限之和 desktop 892px（180+200+128+112+96+176）、tablet 620px。
+ * 每档显示的列：模拟优先级折叠。下限之和 desktop 856px（144+200+128+112+96+176）、tablet 584px。
  * `extra` 模拟由外部加入的勾选列（48px）。
  */
 const COLUMNS: Record<TableViewport, TableColumnType[]> = {
@@ -88,9 +88,9 @@ describe('TableFit', () => {
   it('spreads the spare width by type weight and caps the main columns', async () => {
     const { host, widths } = create();
     for (const [width, expected] of [
-      [1400, [349, 369, 184, 168, 96, 232]],
+      [1400, [325, 381, 188, 172, 96, 236]],
       [1920, [480, 480, 277, 261, 96, 325]],
-      [900, [183, 203, 129, 113, 96, 177]],
+      [900, [159, 215, 133, 117, 96, 181]],
     ] as const) {
       host.width.set(width);
       await expect.poll(() => widths()).toEqual(expected);
@@ -102,15 +102,17 @@ describe('TableFit', () => {
     await expect.poll(() => host.fit().level()).toBe('desktop');
     host.width.set(800);
     await expect.poll(() => host.fit().level()).toBe('tablet');
-    await expect.poll(() => widths()).toEqual([248, 268, 151, 135]);
+    await expect.poll(() => widths()).toEqual([225, 281, 155, 139]);
     host.width.set(500);
     await expect.poll(() => host.fit().level()).toBe('mobile');
   });
 
-  it('lets the narrowest level shrink the flexible columns to the container', async () => {
+  it('keeps the column floors at the narrowest level and scrolls inside the container', async () => {
     const { host, widths } = create((h) => h.width.set(250));
     await expect.poll(() => host.fit().level()).toBe('mobile');
-    await expect.poll(() => widths()).toEqual([138, 112]);
+    await expect.poll(() => widths()).toEqual([144, 112]);
+    const scroller = document.querySelector<HTMLElement>('[style*="overflow-x"]')!;
+    expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
   });
 
   it('restores the wider level once the container grows again', async () => {
@@ -152,20 +154,6 @@ describe('TableFit', () => {
     host.text.set('a very long label '.repeat(20));
     await settle();
     expect(host.fit().level()).toBe('desktop');
-  });
-});
-
-describe('splitSpareWidth', () => {
-  it('splits evenly when every share clears its floor', () => {
-    expect(splitSpareWidth([180, 200], 600)).toEqual([300, 300]);
-  });
-
-  it('gives a column its floor first when the even share falls below it', () => {
-    expect(splitSpareWidth([180, 96, 96], 450)).toEqual([180, 135, 135]);
-  });
-
-  it('shrinks in proportion to the floors when even the floors do not fit', () => {
-    expect(splitSpareWidth([200, 100], 150)).toEqual([100, 50]);
   });
 });
 

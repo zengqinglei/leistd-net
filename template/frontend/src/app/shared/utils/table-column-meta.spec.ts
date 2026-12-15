@@ -87,7 +87,7 @@ describe('columnType', () => {
   });
 
   it('leaves the floor of a flexible column alone when it holds the expander', () => {
-    expect(columnType('title', { expander: true }).minSize).toBe(180);
+    expect(columnType('title', { expander: true }).minSize).toBe(144);
   });
 
   it('pins the actions column to the end with its slot count', () => {

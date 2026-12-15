@@ -29,7 +29,7 @@
 | 3 | 采纳，改进 | 收列只用 `columnVisibility`（手写表 `fit.shows(priority)`）。「放得下」= 可见固定列的渲染宽度 + 弹性列 `minSize` 之和 ≤ 容器宽，与内容、语言无关，因此删去 `appTableFitContent`、语言观察器与 `weight`。可见列集合由外部改变（如勾选列随批量操作出现）时从视口上限重新判断。最窄档不设表格下限，弹性列分剩余宽度。 |
 | 4 | 采纳，改法不同 | `columnType('actions', { slots })` 声明 ≥`sm` 平铺的最多按钮数（含「…」），列宽按槽数定，`<sm` 固定一槽（与全部收进菜单的规则同一断点）。不按 DOM 数按钮：无行时数不到按钮，宽度仍会在数据返回时跳。 |
 | 5 | 采纳 | `columnType(<固定类型>, { expander: true })` 在 `size`/`minSize` 上加展开控件宽度（2rem），并强制 `primary` + `locked`；手写表 `th[appColumn][appColumnExpander]`。弹性列下限已容得下箭头，不加宽。操作记录表改挂 `appTableFit`。 |
-| 6 | 采纳 | `td[appColumn]` 组件包一层截断元素：截断时挂 Spartan Tooltip 并给 `tabindex="0"`，放得下无提示、无 Tab 停靠点；焦点环画在内侧（单元格 `overflow: hidden` 会裁掉外侧环）。单元格内自行截断的多行文字（主列名称与次要标识）标 `data-cell-text`，一并测量。`actions`/`control`/`wrap` 不包、不挂观察器。`appTruncatedTooltip` 接受多个测量元素并量纵向溢出。 |
+| 6 | 采纳 | `td[appColumn]` 组件包一层截断元素：截断时挂 Spartan Tooltip 并给 `tabindex="0"`，放得下无提示、无 Tab 停靠点；焦点环画在内侧（单元格 `overflow: hidden` 会裁掉外侧环）。单元格内自行截断的文字（`truncate`、`line-clamp-*`）自动一并测量，自带全文提示（`appTruncatedTooltip`）的元素跳过（下游复盘：手动标记容易漏）。`actions`/`control`/`wrap` 不包、不挂观察器。`appTruncatedTooltip` 接受多个测量元素并量纵向溢出。 |
 | 7 | 采纳 | `frontend-lists.md` 补「列宽与对齐」：类型选择与对齐规则、最窄档必显列约束、390/1280/1440/1920 验收；参考宽度表只在 `COLUMN_PRESETS` 的注释里维护（单一信息源），规范链接过去。读取成本闸门余量 36 字符，新增内容在同篇删重抵消。 |
 
 不带入：单表定宽常量、审核队列表内横向滚动（下游已声明）、参考实现的 `data-proportional-columns`/`data-keep-primary-widths` 标记属性。
@@ -57,7 +57,7 @@
 
 ### 2.2 页面
 
-11 个表格（含分布式事件 4 个视图与租户员工抽屉）全部改用 `columnType`、`[appColumn]`，删去 `data-weight`、`appTableFitContent`、主列移动档 `w-full`/`contain` 写法；被截断的主列文字标 `data-cell-text`。最窄档必显列的固定宽度之和控制在约 200px 内（390 视口下主列至少留约 150px），超出的列降为 `secondary` 进展开详情。
+11 个表格（含分布式事件 4 个视图与租户员工抽屉）全部改用 `columnType`、`[appColumn]`，删去 `data-weight`、`appTableFitContent`、主列移动档 `w-full`/`contain` 写法。最窄档必显列的固定宽度之和控制在约 200px 内（390 视口下主列至少留约 150px），超出的列降为 `secondary` 进展开详情。
 
 ### 2.3 兼容与回滚
 
@@ -80,6 +80,10 @@
   - 用户邮箱与角色、应用回调地址改为定宽 `text` 列，避免 1440 宽度下过早收列。
   - `columnType` 不接收 `align`/`numeric`，对齐只由类型决定。
 - 用户评审后改为按权重分配余量、主列 480px 封顶（见 §1.2 第 2 项）；数字列不放大，右对齐列后接左对齐列时后一列左侧多留 32px，避免两列内容贴在一起；状态列多枚徽章在 1440 下换行，按评审保留（提高下限会让 1440 少一列）；判断档位改用量到的可用宽度，修掉 CI 上偶发的「变宽后不回到宽档」。
+- 吸收下游现状复盘两项：
+  - 各档都保住列下限，最窄档仍放不下时表格在容器内横向滚动，不再把主列压到几十像素；不加 compact 档，因为最窄档本来只显示 `primary` 列。
+  - `td[appColumn]` 自动测量单元格内带 `truncate` 或 `line-clamp-*` 的文字，跳过自带全文提示（`appTruncatedTooltip`）的元素，删除 `data-cell-text`。
+  - 为保证 390 宽度下不滚动，`title` 下限从 180 降到 144。
 - 测量前先撤掉上一轮的弹性列宽，否则浏览器会把差额摊给定宽列，导致误判收列。
 - 验证情况：
   - `identity-all-features` 场景下，shared 与 platform 的 69 个文件、709 个用例通过，eslint 与两份 tsc 通过，读取成本闸门通过。

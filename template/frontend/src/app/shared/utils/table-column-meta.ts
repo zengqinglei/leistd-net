@@ -33,7 +33,7 @@ export interface ColumnPreset {
  *
  * | 类型 | 下限 | 余量权重 | 对齐 |
  * | --- | --- | --- | --- |
- * | `title` 名称主列 / `summary` 摘要 | 180 / 200，放大到 480 封顶 | 3 | 左 |
+ * | `title` 名称主列 / `summary` 摘要 | 144 / 200，放大到 480 封顶 | 3 | 左 |
  * | `wrap` 可折行说明 | 160 | 3 | 左 |
  * | `metric` 统计表同组指标 | 96 | 1 | 居中，等宽数字 |
  * | `text` 短文本 / `code` 短编号 | 144 / 120 | 2 | 左 |
@@ -48,7 +48,7 @@ export interface ColumnPreset {
  * 宽屏下各列一起变宽而不是只拉长首列。数字列不放大：变宽只会让数字离表头更远、与右侧列更挤。最窄档放不下时定宽列保持下限，只压缩弹性列。
  */
 export const COLUMN_PRESETS: Readonly<Record<TableColumnType, ColumnPreset>> = {
-  title: { minSize: 180, align: 'start', grow: 3, maxSize: 480 },
+  title: { minSize: 144, align: 'start', grow: 3, maxSize: 480 },
   summary: { minSize: 200, align: 'start', grow: 3, maxSize: 480 },
   wrap: { minSize: 160, align: 'start', grow: 3 },
   metric: { minSize: 96, align: 'center', numeric: true, grow: 1 },

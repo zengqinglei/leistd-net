@@ -73,10 +73,13 @@ export class TableColumnHead {
   );
 }
 
+/** 单元格内会自行截断的文字。 */
+const CELL_TEXT_SELECTOR = '.truncate, [class*="line-clamp-"]';
+
 /**
  * 数据单元格：属性同 `TableColumnHead`，并给被截断的内容统一提供全文入口——悬停或键盘聚焦显示单元格全文，
- * 放得下时不提示，也不多一个 Tab 停靠点。单元格内自行截断的文字（如主列的名称与次要标识）标 `data-cell-text`，
- * 一并测量。内层自带全文提示的元素（如操作记录的操作内容）自己截断，单元格本身不溢出，这里自然不提示。
+ * 放得下时不提示，也不多一个 Tab 停靠点。单元格内自行截断的文字（`truncate`、`line-clamp-*`，如主列的名称与次要标识）
+ * 自动一并测量；内层自带全文提示（`appTruncatedTooltip`）的元素及其后代跳过，由它自己提示。
  * 操作、勾选与可折行列（`wrap`）不截断，不包测量元素，也不建观察器。
  */
 @Component({
@@ -129,7 +132,11 @@ export class TableColumnCell {
 
   private read(cell: HTMLElement): void {
     this.text.set(cell.textContent?.replace(/\s+/g, ' ').trim() ?? '');
-    const targets = [cell, ...cell.querySelectorAll<HTMLElement>('[data-cell-text]')];
+    const inner = cell.querySelectorAll<HTMLElement>(CELL_TEXT_SELECTOR);
+    const targets = [
+      cell,
+      ...Array.from(inner).filter((el) => el.closest('[data-truncated-tooltip]') === cell),
+    ];
     // 内容变化不一定换测量元素；同一组元素不重建观察器
     const current = this.targets();
     if (targets.length !== current.length || targets.some((el, i) => el !== current[i])) {

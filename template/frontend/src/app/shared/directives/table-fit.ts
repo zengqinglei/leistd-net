@@ -38,7 +38,7 @@ interface FitBasis {
  * 「放得下」只看列类型（`th[appColumn]`）：可见定宽列的宽度加弹性列的下限之和不超过容器宽，与内容和语言无关。
  * 容器变宽或视口上限变化时从上限重新判断；可见列由外部改变（如勾选列随批量操作出现）时同样重新判断。
  * 放得下时余量按类型权重分给各列，主列到上限后让给其他列（`growColumns`），写进表头的 `--column-flex-width`；
- * 表格下限写进 `--table-min-width`。最窄一档不设下限，放不下时定宽列保持下限、弹性列按下限比例压缩（`splitSpareWidth`）。实际档位写在容器的 `data-table-fit` 上。
+ * 表格下限写进 `--table-min-width`。最窄一档仍放不下时保住各列下限，表格在容器内横向滚动，页面本身不溢出。实际档位写在容器的 `data-table-fit` 上。
  */
 @Directive({
   selector: '[appTableFit]',
@@ -115,7 +115,7 @@ export class TableFit {
     // 同一宽度、同一组列已经排过就不再量：量宽要先撤掉弹性列宽，会强制一次排版
     const layoutKey = `${available}|${level}|${columns}`;
     if (table === this.laidOutTable && layoutKey === this.layoutKey) return;
-    const fits = applyColumnWidths(table, heads, available, level === 'mobile');
+    const fits = applyColumnWidths(table, heads, available);
     this.laidOutTable = table;
     this.layoutKey = layoutKey;
     if (!fits) {
@@ -125,34 +125,6 @@ export class TableFit {
       }
     }
   }
-}
-
-/**
- * 把宽度平分给弹性列，各列不低于自己的下限：下限高于平分份额的列取下限，其余列平分剩下的宽度。
- * 总宽不够下限之和时，各列按下限比例缩小。最窄档放不下时用它压缩弹性列。
- */
-export function splitSpareWidth(minimums: readonly number[], total: number): number[] {
-  const widths = minimums.map(() => 0);
-  let open = minimums.map((_, index) => index);
-  let remaining = total;
-  while (open.length) {
-    const share = remaining / open.length;
-    const pinned = open.filter((index) => minimums[index] > share);
-    if (!pinned.length) {
-      for (const index of open) widths[index] = share;
-      return widths;
-    }
-    for (const index of pinned) {
-      widths[index] = minimums[index];
-      remaining -= minimums[index];
-    }
-    open = open.filter((index) => !pinned.includes(index));
-  }
-  if (remaining < 0) {
-    const sum = minimums.reduce((acc, value) => acc + value, 0);
-    return minimums.map((value) => (value * total) / sum);
-  }
-  return widths;
 }
 
 /** 一列的分宽参数：下限、权重、上限（px，已按根字号缩放）。 */
@@ -193,7 +165,6 @@ function applyColumnWidths(
   table: HTMLTableElement,
   heads: readonly HTMLTableCellElement[],
   available: number,
-  narrowest: boolean,
 ): boolean {
   // 下限按 16px 根字号声明，随根字号缩放；定宽列的下限取渲染宽度（含展开控件、操作列按槽数）
   const scale = (Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16;
@@ -203,8 +174,8 @@ function applyColumnWidths(
   for (const cell of heads) cell.style.removeProperty('--column-flex-width');
   table.style.removeProperty('--table-min-width');
   const shares = heads.map((cell): ColumnShare => {
-    const preset = COLUMN_PRESETS[cell.dataset['columnType'] as TableColumnType] as
-      ColumnPreset | undefined;
+    const type = cell.dataset['columnType'] as TableColumnType | undefined;
+    const preset: ColumnPreset | undefined = type ? COLUMN_PRESETS[type] : undefined;
     const min = isFlexible(cell)
       ? (Number(cell.dataset['columnMin']) || UNDECLARED_MIN) * scale
       : cell.getBoundingClientRect().width;
@@ -215,18 +186,10 @@ function applyColumnWidths(
     };
   });
   const required = shares.reduce((sum, share) => sum + share.min, 0);
-  setProperty(table, '--table-min-width', narrowest ? '' : `${Math.ceil(required)}px`);
-  const layout = Math.max(available, narrowest ? 0 : required);
-  let widths: number[];
-  if (layout >= required) {
-    widths = growColumns(shares, layout);
-  } else {
-    // 最窄档放不下：定宽列保持下限，弹性列按下限比例压缩
-    const fixed = shares.reduce((sum, share, i) => sum + (isFlexible(heads[i]) ? 0 : share.min), 0);
-    const flexible = shares.filter((_, i) => isFlexible(heads[i])).map((share) => share.min);
-    const squeezed = splitSpareWidth(flexible, Math.max(0, layout - fixed));
-    widths = shares.map((share, i) => (isFlexible(heads[i]) ? squeezed.shift()! : share.min));
-  }
+  // 各档都保住下限：最窄档仍放不下时表格在容器内横向滚动，不把主列压没
+  setProperty(table, '--table-min-width', `${Math.ceil(required)}px`);
+  const layout = Math.max(available, required);
+  const widths = growColumns(shares, layout);
   heads.forEach((cell, index) => {
     if (shares[index].grow > 0 || isFlexible(cell)) {
       setProperty(cell, '--column-flex-width', `${((widths[index] / layout) * 100).toFixed(4)}%`);
