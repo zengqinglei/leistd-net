@@ -35,7 +35,7 @@ internal static class ExternalAuthenticationExtensions
             cookie.ExpireTimeSpan = TimeSpan.FromMinutes(5);
             cookie.SlidingExpiration = false;
         });
-        services.AddDistributedTicketStore(AuthenticationSchemeNames.ExternalCookie);
+        services.AddDistributedTicketStore(AuthenticationSchemeNames.ExternalCookie, options => options.KeyPrefix = "auth-ticket:");
         services.AddOptions<CookieAuthenticationOptions>(AuthenticationSchemeNames.ExternalCookie)
             .Configure<IOptions<SessionCookieOptions>>((cookie, session) =>
             {

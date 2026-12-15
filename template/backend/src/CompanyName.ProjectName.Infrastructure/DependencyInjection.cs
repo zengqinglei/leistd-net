@@ -16,6 +16,7 @@ using Leistd.Ddd.Infrastructure;
 using Leistd.Lock.Redis;
 using Leistd.Lock.Redis.Options;
 using Leistd.Lock.Memory;
+using Microsoft.Extensions.Caching.StackExchangeRedis;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Leistd.UnitOfWork.EntityFrameworkCore.Database;
@@ -183,7 +184,7 @@ public static class DependencyInjection
     /// <remarks>
     /// <para><see cref="AddInfrastructureServices"/> 已包含它。只组合部分运行期能力的一次性作业（DbMigrator 的管理员恢复）单独调用：
     /// 它要与 API 里的初始化拿同一把锁，而不需要发信等外部适配器及其启动期校验。</para>
-    /// <para>Redis 锁键前缀的默认值在这里登记，可由 <c>Leistd:Lock:Redis:KeyPrefix</c> 覆盖；覆盖时 API 与所有迁移、恢复作业必须同值，否则锁键不同、彼此不互斥。</para>
+    /// <para>缓存与锁的键前缀都由 <see cref="RedisKeyspaceOptions"/> 派生（缓存 <c>{前缀}</c>、锁 <c>{前缀}lock:</c>），并共用一个 Redis 连接。</para>
     /// <para>进程内实现只在本进程内互斥。多副本 API，以及恢复作业与在线 API 或其他恢复作业同时运行（单副本 API 也是两个进程），
     /// 都要配置同一个 Redis；不配置时由运维串行执行这些作业。</para>
     /// </remarks>
@@ -196,17 +197,15 @@ public static class DependencyInjection
 
         if (!string.IsNullOrEmpty(redisConnStr))
         {
-            services.TryAddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redisConnStr));
+            var keyPrefix = RedisKeyspaceOptions.Resolve(configuration);
+            services.AddMyProjectRedisConnection(redisConnStr);
 
-            services.AddStackExchangeRedisCache(options =>
-            {
-                options.Configuration = redisConnStr;
-                options.InstanceName = "MyProject:";
-            });
+            services.AddStackExchangeRedisCache(options => options.InstanceName = keyPrefix);
+            services.AddOptions<RedisCacheOptions>().Configure<IServiceProvider>((options, provider) =>
+                options.ConnectionMultiplexerFactory = () => Task.FromResult(provider.GetRequiredService<IConnectionMultiplexer>()));
 
-            // 锁键前缀的默认值只在这里给：API 与迁移、恢复作业都经这里注册，同一个 Redis 上取的才是同一把锁。
-            // 先于组件注册登记，组件随后绑定的 Leistd:Lock:Redis 配置节仍可覆盖它（覆盖时各进程必须同值）
-            services.AddOptions<RedisLockOptions>().Configure(options => options.KeyPrefix = "companyname-projectname:");
+            // 先于组件注册登记，组件随后绑定的 Leistd:Lock:Redis 配置节仍可覆盖它
+            services.AddOptions<RedisLockOptions>().Configure(options => options.KeyPrefix = keyPrefix + "lock:");
             services.AddRedisDistributedLock(redisConnStr);
         }
         else
@@ -215,6 +214,14 @@ public static class DependencyInjection
             services.AddMemoryLocalLock();
         }
 
+        return services;
+    }
+
+    /// <summary>登记本应用唯一的 Redis 连接与键前缀选项；缓存、锁与 Data Protection 共用这一个连接。</summary>
+    internal static IServiceCollection AddMyProjectRedisConnection(this IServiceCollection services, string connectionString)
+    {
+        services.TryAddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(connectionString));
+        services.AddOptions<RedisKeyspaceOptions>().BindConfiguration(RedisKeyspaceOptions.SectionName);
         return services;
     }
 

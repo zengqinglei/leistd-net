@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 namespace CompanyName.ProjectName.UnitTests.Api;
 
 /// <summary>
-/// 背板接线：有 Redis 时所有 Hub 的连接管理换成官方 Redis 实现，通道前缀取锁前缀的最终值；没有 Redis 时保持单节点。
+/// 背板接线：有 Redis 时所有 Hub 的连接管理换成官方 Redis 实现，通道前缀由应用前缀派生；没有 Redis 时保持单节点。
 /// </summary>
 /// <remarks>
 /// 只检查注册结果与解析出的选项，不构造 Redis 连接管理器（它一构造就去连 Redis）。跨节点送达由框架的背板集成测试承担。
@@ -18,25 +18,25 @@ namespace CompanyName.ProjectName.UnitTests.Api;
 public sealed class SignalRBackplaneTests
 {
     [Fact]
-    public void With_redis_every_hub_routes_through_the_redis_backplane_under_the_lock_prefix()
+    public void With_redis_every_hub_routes_through_the_redis_backplane_under_the_app_prefix()
     {
         var services = Compose(new() { ["ConnectionStrings:Redis"] = "localhost:6379,abortConnect=false" });
 
         Assert.Equal(typeof(RedisHubLifetimeManager<>), LifetimeManagerOf(services));
-        Assert.Equal("companyname-projectname:", ChannelPrefixOf(services));
+        Assert.Equal("companyname-projectname:signalr:", ChannelPrefixOf(services));
     }
 
-    // 共用一个 Redis 的环境靠覆盖锁前缀区分，背板前缀随之变化
+    // 共用一个 Redis 的应用靠前缀区分，背板前缀随应用前缀变化
     [Fact]
-    public void The_backplane_prefix_follows_a_deployment_override_of_the_lock_prefix()
+    public void The_backplane_prefix_follows_a_deployment_override_of_the_app_prefix()
     {
         var services = Compose(new()
         {
             ["ConnectionStrings:Redis"] = "localhost:6379,abortConnect=false",
-            ["Leistd:Lock:Redis:KeyPrefix"] = "companyname-projectname:staging:"
+            ["Redis:KeyPrefix"] = "companyname-projectname-customer:"
         });
 
-        Assert.Equal("companyname-projectname:staging:", ChannelPrefixOf(services));
+        Assert.Equal("companyname-projectname-customer:signalr:", ChannelPrefixOf(services));
     }
 
     [Fact]

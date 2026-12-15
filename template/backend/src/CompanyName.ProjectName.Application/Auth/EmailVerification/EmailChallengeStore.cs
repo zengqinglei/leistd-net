@@ -59,7 +59,7 @@ public class EmailChallengeStore(
 
     /// <summary>找回口令发码上限的计数窗口。</summary>
     public static readonly TimeSpan PasswordResetWindow = TimeSpan.FromHours(24);
-    private const string CacheKeyPrefix = "MyProject:email-verification";
+    private const string CacheKeyPrefix = "auth:email-verification";
 
     /// <summary>为注册签发验证码；调用方已确认功能开启、图形验证码通过且邮箱未被占用。</summary>
     public Task<EmailVerificationChallengeOutputDto> IssueRegistrationAsync(

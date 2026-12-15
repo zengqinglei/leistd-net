@@ -45,7 +45,7 @@ public class CaptchaConsumptionTests
         var cache = provider.GetRequiredService<IDistributedCache>();
         var service = new CaptchaAppService(cache, provider.GetRequiredService<IUserRegistrationPolicyProvider>());
         var challenge = await service.GenerateCaptchaAsync();
-        var code = await cache.GetStringAsync($"MyProject:Captcha:{challenge.CaptchaToken}");
+        var code = await cache.GetStringAsync($"auth:captcha:{challenge.CaptchaToken}");
         Assert.False(string.IsNullOrEmpty(code));
         var svg = Encoding.UTF8.GetString(Convert.FromBase64String(challenge.CaptchaImageBase64.Split(',')[1]));
         var document = XDocument.Parse(svg);
@@ -78,7 +78,7 @@ public class CaptchaConsumptionTests
         var results = await Task.WhenAll(first, second).WaitAsync(FailSafe);
 
         Assert.Equal(1, results.Count(ok => ok));
-        Assert.Equal($"MyProject:Captcha:lock:{token}", Assert.Single(captchaLock.Attempts.Distinct()));
+        Assert.Equal($"auth:captcha:{token}", Assert.Single(captchaLock.Attempts.Distinct()));
         Assert.Equal(2, captchaLock.Attempts.Count);
         // 读窗口从未重叠；且每次读/删都发生在**本次调用自己**持锁期间
         Assert.Equal(1, cache.MaxConcurrentReaders);
@@ -135,7 +135,7 @@ public class CaptchaConsumptionTests
         var service = provider.GetRequiredService<ICaptchaAppService>();
         var challenge = await service.GenerateCaptchaAsync();
 
-        var code = await cache.GetStringAsync($"MyProject:Captcha:{challenge.CaptchaToken}");
+        var code = await cache.GetStringAsync($"auth:captcha:{challenge.CaptchaToken}");
         Assert.False(string.IsNullOrEmpty(code));
 
         // 发码阶段的读写不算，从这里开始观察
