@@ -462,8 +462,8 @@ body {
 
 /*
  * 表格列宽与对齐（列类型见 shared/utils/table-column-meta.ts 的 COLUMN_PRESETS）。th/td[appColumn] 写入
- * data-column-type 等属性与宽度变量，TableFit 写弹性列宽与表格下限。固定表格布局：定宽列按声明宽度，
- * 宽屏不放大；弹性列由 TableFit 分余量，未挂 TableFit 的子表由浏览器均分。不放进 @layer，才能盖过
+ * data-column-type 等属性与宽度变量，TableFit 写各列分到的宽度与表格下限。固定表格布局：声明宽度是下限，
+ * TableFit 按类型权重分余量；未挂 TableFit 的子表定宽列按声明宽度，弹性列由浏览器均分。不放进 @layer，才能盖过
  * Spartan 单元格上的 text-start、whitespace-nowrap 等工具类。
  */
 table:has(> thead > tr > th[data-column-type]) {
@@ -472,7 +472,7 @@ table:has(> thead > tr > th[data-column-type]) {
 }
 
 th[data-column-type] {
-  width: var(--column-size, var(--column-flex-width, auto));
+  width: var(--column-flex-width, var(--column-size, auto));
 }
 
 /* 操作列：内边距 + 左分隔线 + 每槽一个 icon-sm 按钮（粗指针 44px），按钮间距 2px；<sm 全部收进菜单，只剩一槽。 */

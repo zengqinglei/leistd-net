@@ -22,41 +22,48 @@ export interface ColumnPreset {
   minSize: number;
   align: TableColumnAlign;
   numeric?: boolean;
+  /** 分余量的权重；0 表示不放大（勾选、行操作）。 */
+  grow: number;
+  /** 放大的上限（px），到顶后余量让给其他列；不设则不封顶。 */
+  maxSize?: number;
 }
 
 /**
  * 各列类型的宽度与对齐，即规范「列宽与对齐」的参考宽度（px，按 16px 根字号）：
  *
- * | 类型 | 宽度 | 对齐 |
- * | --- | --- | --- |
- * | `title` 名称主列 / `summary` 摘要 / `wrap` 可折行说明 | 弹性，下限 180 / 200 / 160 | 左 |
- * | `metric` 统计表同组指标 | 弹性，下限 96 | 居中，等宽数字 |
- * | `text` 短文本 / `code` 短编号 / `status` 状态 | 144 / 120 / 112 | 左 |
- * | `date` 日期 / `datetime` 日期时间 | 128 / 176 | 左 |
- * | `count` 数量 / `percent` 百分比 | 96 / 96 | 右，等宽数字 |
- * | `amount` 金额、余额、盈亏 / `rate` 汇率 | 128 / 128 | 右，等宽数字 |
- * | `control` 勾选 | 48 | 左 |
- * | `actions` 行操作 | 按平铺按钮数（`slots`），`<sm` 一个 | 右 |
+ * | 类型 | 下限 | 余量权重 | 对齐 |
+ * | --- | --- | --- | --- |
+ * | `title` 名称主列 / `summary` 摘要 | 180 / 200，放大到 480 封顶 | 3 | 左 |
+ * | `wrap` 可折行说明 | 160 | 3 | 左 |
+ * | `metric` 统计表同组指标 | 96 | 1 | 居中，等宽数字 |
+ * | `text` 短文本 / `code` 短编号 | 144 / 120 | 2 | 左 |
+ * | `status` 状态 | 112 | 1 | 左 |
+ * | `date` 日期 / `datetime` 日期时间 | 128 / 176 | 1 | 左 |
+ * | `count` 数量 / `percent` 百分比 | 96 / 96 | 1 | 右，等宽数字 |
+ * | `amount` 金额、余额、盈亏 / `rate` 汇率 | 128 / 128 | 1 | 右，等宽数字 |
+ * | `control` 勾选 | 48 | 不放大 | 左 |
+ * | `actions` 行操作 | 按平铺按钮数（`slots`），`<sm` 一个 | 不放大 | 右 |
  *
- * 定宽列在宽屏不放大，弹性列平分余量且不低于下限（`TableFit`）。
+ * 下限之和决定放不放得下（`TableFit`）；放得下时余量按权重分给各列，主列到上限后让给其他列，
+ * 宽屏下各列一起变宽而不是只拉长首列。最窄档放不下时定宽列保持下限，只压缩弹性列。
  */
 export const COLUMN_PRESETS: Readonly<Record<TableColumnType, ColumnPreset>> = {
-  title: { minSize: 180, align: 'start' },
-  summary: { minSize: 200, align: 'start' },
-  wrap: { minSize: 160, align: 'start' },
-  metric: { minSize: 96, align: 'center', numeric: true },
-  text: { size: 144, minSize: 144, align: 'start' },
-  code: { size: 120, minSize: 120, align: 'start' },
-  status: { size: 112, minSize: 112, align: 'start' },
-  date: { size: 128, minSize: 128, align: 'start' },
-  datetime: { size: 176, minSize: 176, align: 'start' },
-  count: { size: 96, minSize: 96, align: 'end', numeric: true },
-  percent: { size: 96, minSize: 96, align: 'end', numeric: true },
-  amount: { size: 128, minSize: 128, align: 'end', numeric: true },
-  rate: { size: 128, minSize: 128, align: 'end', numeric: true },
-  control: { size: 48, minSize: 48, align: 'start' },
+  title: { minSize: 180, align: 'start', grow: 3, maxSize: 480 },
+  summary: { minSize: 200, align: 'start', grow: 3, maxSize: 480 },
+  wrap: { minSize: 160, align: 'start', grow: 3 },
+  metric: { minSize: 96, align: 'center', numeric: true, grow: 1 },
+  text: { size: 144, minSize: 144, align: 'start', grow: 2 },
+  code: { size: 120, minSize: 120, align: 'start', grow: 2 },
+  status: { size: 112, minSize: 112, align: 'start', grow: 1 },
+  date: { size: 128, minSize: 128, align: 'start', grow: 1 },
+  datetime: { size: 176, minSize: 176, align: 'start', grow: 1 },
+  count: { size: 96, minSize: 96, align: 'end', numeric: true, grow: 1 },
+  percent: { size: 96, minSize: 96, align: 'end', numeric: true, grow: 1 },
+  amount: { size: 128, minSize: 128, align: 'end', numeric: true, grow: 1 },
+  rate: { size: 128, minSize: 128, align: 'end', numeric: true, grow: 1 },
+  control: { size: 48, minSize: 48, align: 'start', grow: 0 },
   // 宽度由 CSS 按槽数算（随粗指针与 `sm` 断点变化），这里的数只作 TanStack 的占位
-  actions: { size: 48, minSize: 48, align: 'end' },
+  actions: { size: 48, minSize: 48, align: 'end', grow: 0 },
 };
 
 /** 列内行展开箭头占的宽度（px）：按钮 2rem，负外边距与间距相抵。 */
@@ -64,7 +71,7 @@ export const EXPANDER_SIZE = 32;
 
 const FLEXIBLE: ReadonlySet<TableColumnType> = new Set(['title', 'summary', 'wrap', 'metric']);
 
-/** 弹性列（平分余量）还是定宽列。 */
+/** 弹性列（没有声明宽度，放不下时可压缩）还是定宽列。 */
 export function isFlexibleColumn(type: TableColumnType): boolean {
   return FLEXIBLE.has(type);
 }

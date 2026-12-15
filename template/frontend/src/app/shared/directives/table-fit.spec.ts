@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { TableViewport } from '../utils/table-column-meta';
 import { TableColumnImports } from './table-column';
-import { splitSpareWidth, TableFit } from './table-fit';
+import { growColumns, splitSpareWidth, TableFit } from './table-fit';
 
 import type { TableColumnType } from '../utils/table-features';
 
@@ -85,12 +85,12 @@ describe('TableFit', () => {
     };
   }
 
-  it('keeps fixed columns at their size and splits the spare width over the flexible ones', async () => {
+  it('spreads the spare width by type weight and caps the main columns', async () => {
     const { host, widths } = create();
     for (const [width, expected] of [
-      [1400, [444, 444, 128, 112, 96, 176]],
-      [1920, [704, 704, 128, 112, 96, 176]],
-      [900, [188, 200, 128, 112, 96, 176]],
+      [1400, [332, 352, 179, 163, 147, 227]],
+      [1920, [480, 480, 240, 224, 208, 288]],
+      [900, [182, 202, 129, 113, 97, 177]],
     ] as const) {
       host.width.set(width);
       await expect.poll(() => widths()).toEqual(expected);
@@ -102,7 +102,7 @@ describe('TableFit', () => {
     await expect.poll(() => host.fit().level()).toBe('desktop');
     host.width.set(800);
     await expect.poll(() => host.fit().level()).toBe('tablet');
-    await expect.poll(() => widths()).toEqual([280, 280, 128, 112]);
+    await expect.poll(() => widths()).toEqual([248, 268, 151, 135]);
     host.width.set(500);
     await expect.poll(() => host.fit().level()).toBe('mobile');
   });
@@ -166,5 +166,21 @@ describe('splitSpareWidth', () => {
 
   it('shrinks in proportion to the floors when even the floors do not fit', () => {
     expect(splitSpareWidth([200, 100], 150)).toEqual([100, 50]);
+  });
+});
+
+describe('growColumns', () => {
+  const column = (min: number, grow: number, max = Infinity) => ({ min, grow, max });
+
+  it('spreads the spare width by weight on top of the floors', () => {
+    expect(growColumns([column(100, 3), column(100, 1)], 400)).toEqual([250, 150]);
+  });
+
+  it('hands what a capped column cannot take to the others', () => {
+    expect(growColumns([column(100, 3, 200), column(100, 1)], 500)).toEqual([200, 300]);
+  });
+
+  it('never grows a zero-weight column', () => {
+    expect(growColumns([column(48, 0), column(100, 1)], 300)).toEqual([48, 252]);
   });
 });

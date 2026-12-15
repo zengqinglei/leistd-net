@@ -11,9 +11,14 @@ import {
   signal,
 } from '@angular/core';
 
-import { isColumnShown, TableViewport } from '../utils/table-column-meta';
+import {
+  COLUMN_PRESETS,
+  ColumnPreset,
+  isColumnShown,
+  TableViewport,
+} from '../utils/table-column-meta';
 
-import type { TableColumnPriority } from '../utils/table-features';
+import type { TableColumnPriority, TableColumnType } from '../utils/table-features';
 
 /** 列折叠档位从宽到窄：desktop 显示全部列，tablet 收起 tertiary，mobile 只留 primary。 */
 const LEVELS: readonly TableViewport[] = ['desktop', 'tablet', 'mobile'];
@@ -32,8 +37,8 @@ interface FitBasis {
  *
  * 「放得下」只看列类型（`th[appColumn]`）：可见定宽列的宽度加弹性列的下限之和不超过容器宽，与内容和语言无关。
  * 容器变宽或视口上限变化时从上限重新判断；可见列由外部改变（如勾选列随批量操作出现）时同样重新判断。
- * 余量平分给弹性列且各不低于下限（`splitSpareWidth`），写进表头的 `--column-flex-width`；表格下限写进
- * `--table-min-width`。最窄一档不设下限，弹性列分剩下的宽度。实际档位写在容器的 `data-table-fit` 上。
+ * 放得下时余量按类型权重分给各列，主列到上限后让给其他列（`growColumns`），写进表头的 `--column-flex-width`；
+ * 表格下限写进 `--table-min-width`。最窄一档不设下限，放不下时定宽列保持下限、弹性列按下限比例压缩（`splitSpareWidth`）。实际档位写在容器的 `data-table-fit` 上。
  */
 @Directive({
   selector: '[appTableFit]',
@@ -98,7 +103,8 @@ export class TableFit {
     this.lastLevel = level;
     this.lastColumns = columns;
 
-    const basis: FitBasis = { width: this.width, ceiling: this.ceiling() };
+    // 依据量到的可用宽度而不是观察器记下的宽度：两者在同一轮里可能还没对齐
+    const basis: FitBasis = { width: available, ceiling: this.ceiling() };
     const changed = external || (this.basis !== undefined && !sameBasis(this.basis, basis));
     this.basis = basis;
     if (changed && this.fitted() !== 'desktop') {
@@ -122,8 +128,8 @@ export class TableFit {
 }
 
 /**
- * 弹性列平分余量，各列不低于自己的下限：下限高于平分份额的列取下限，其余列平分剩下的宽度。
- * 总宽不够下限之和时，各列按下限比例缩小。
+ * 把宽度平分给弹性列，各列不低于自己的下限：下限高于平分份额的列取下限，其余列平分剩下的宽度。
+ * 总宽不够下限之和时，各列按下限比例缩小。最窄档放不下时用它压缩弹性列。
  */
 export function splitSpareWidth(minimums: readonly number[], total: number): number[] {
   const widths = minimums.map(() => 0);
@@ -149,34 +155,82 @@ export function splitSpareWidth(minimums: readonly number[], total: number): num
   return widths;
 }
 
-/** 写入弹性列宽与表格下限，返回当前档位是否放得下。 */
+/** 一列的分宽参数：下限、权重、上限（px，已按根字号缩放）。 */
+export interface ColumnShare {
+  min: number;
+  grow: number;
+  max: number;
+}
+
+/**
+ * 余量按权重分给各列：先都取下限，余量按权重摊开，到上限的列封顶后把多出的部分再分给其余列。
+ * 全部封顶后仍有余量（不应出现，主列外的列不封顶）时留给浏览器按比例摊开。
+ */
+export function growColumns(columns: readonly ColumnShare[], total: number): number[] {
+  const widths = columns.map((column) => column.min);
+  let spare = total - widths.reduce((sum, value) => sum + value, 0);
+  let open = columns.map((_, index) => index).filter((index) => columns[index].grow > 0);
+  while (spare > 0.01 && open.length) {
+    const weight = open.reduce((sum, index) => sum + columns[index].grow, 0);
+    const capped = open.filter(
+      (index) => widths[index] + (spare * columns[index].grow) / weight >= columns[index].max,
+    );
+    if (!capped.length) {
+      for (const index of open) widths[index] += (spare * columns[index].grow) / weight;
+      return widths;
+    }
+    for (const index of capped) {
+      spare -= columns[index].max - widths[index];
+      widths[index] = columns[index].max;
+    }
+    open = open.filter((index) => !capped.includes(index));
+  }
+  return widths;
+}
+
+/** 写入各列宽度与表格下限，返回当前档位是否放得下。 */
 function applyColumnWidths(
   table: HTMLTableElement,
   heads: readonly HTMLTableCellElement[],
   available: number,
   narrowest: boolean,
 ): boolean {
-  // 下限按 16px 根字号声明，随根字号缩放；定宽列直接取渲染宽度（固定表格布局下等于声明宽度）
+  // 下限按 16px 根字号声明，随根字号缩放；定宽列的下限取渲染宽度（含展开控件、操作列按槽数）
   const scale = (Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16;
   const isFlexible = (cell: HTMLTableCellElement) =>
     cell.dataset['columnMin'] !== undefined || !cell.dataset['columnType'];
-  const flexible = heads.filter(isFlexible);
-  const minimums = flexible.map(
-    (cell) => (Number(cell.dataset['columnMin']) || UNDECLARED_MIN) * scale,
-  );
-  // 先撤掉上一轮的弹性列宽：所有列都有宽度而总和小于表宽时，浏览器会把差额按比例摊给定宽列，量到的就不是声明宽度
-  for (const cell of flexible) cell.style.removeProperty('--column-flex-width');
+  // 先撤掉上一轮写入的列宽：所有列都有宽度而总和小于表宽时，浏览器会把差额按比例摊给各列，量到的就不是声明宽度
+  for (const cell of heads) cell.style.removeProperty('--column-flex-width');
   table.style.removeProperty('--table-min-width');
-  let fixed = 0;
-  for (const cell of heads) {
-    if (!isFlexible(cell)) fixed += cell.getBoundingClientRect().width;
-  }
-  const required = fixed + minimums.reduce((sum, value) => sum + value, 0);
+  const shares = heads.map((cell): ColumnShare => {
+    const preset = COLUMN_PRESETS[cell.dataset['columnType'] as TableColumnType] as
+      ColumnPreset | undefined;
+    const min = isFlexible(cell)
+      ? (Number(cell.dataset['columnMin']) || UNDECLARED_MIN) * scale
+      : cell.getBoundingClientRect().width;
+    return {
+      min,
+      grow: preset?.grow ?? 2,
+      max: preset?.maxSize ? Math.max(min, preset.maxSize * scale) : Infinity,
+    };
+  });
+  const required = shares.reduce((sum, share) => sum + share.min, 0);
   setProperty(table, '--table-min-width', narrowest ? '' : `${Math.ceil(required)}px`);
   const layout = Math.max(available, narrowest ? 0 : required);
-  const widths = splitSpareWidth(minimums, Math.max(0, layout - fixed));
-  flexible.forEach((cell, index) => {
-    setProperty(cell, '--column-flex-width', `${((widths[index] / layout) * 100).toFixed(4)}%`);
+  let widths: number[];
+  if (layout >= required) {
+    widths = growColumns(shares, layout);
+  } else {
+    // 最窄档放不下：定宽列保持下限，弹性列按下限比例压缩
+    const fixed = shares.reduce((sum, share, i) => sum + (isFlexible(heads[i]) ? 0 : share.min), 0);
+    const flexible = shares.filter((_, i) => isFlexible(heads[i])).map((share) => share.min);
+    const squeezed = splitSpareWidth(flexible, Math.max(0, layout - fixed));
+    widths = shares.map((share, i) => (isFlexible(heads[i]) ? squeezed.shift()! : share.min));
+  }
+  heads.forEach((cell, index) => {
+    if (shares[index].grow > 0 || isFlexible(cell)) {
+      setProperty(cell, '--column-flex-width', `${((widths[index] / layout) * 100).toFixed(4)}%`);
+    }
   });
   return available >= required - 0.5;
 }
