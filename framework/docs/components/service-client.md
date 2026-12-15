@@ -44,7 +44,7 @@ builder.Services.AddUserAccessTokenAccessor("OpenIddict.Validation.AspNetCore");
 重复调用的契约：
 
 - 客户端按服务名区分，不同服务名可多次登记；同一服务名的相同登记（客户端接口、实现、选项类型与配置节都相同）重复调用不重复登记客户端与处理器，只追加 `configure`，返回同一命名客户端的构建器。同一服务名换用其他登记、或一个选项类型用于两个服务名时抛 `InvalidOperationException`——每个客户端一个具体选项类型。
-- 服务名标识「下游服务的某个客户端」，按「服务+用途」命名（如 `IdentitySystems`）；同一下游的多个客户端用 `configSectionPath` 共用 `Leistd:ServiceClients:<服务>`，裸服务名（如 `Identity`）留给该服务自己发布的客户端包，避免与它的默认服务名冲突。
+- 服务名标识「下游服务的某个客户端」，按「服务+用途」命名（如 Identity 的系统目录客户端叫 IdentitySystems）；同一下游的多个客户端用 `configSectionPath` 共用 `Leistd:ServiceClients:<服务>`，裸服务名（如 Identity）留给该服务自己发布的客户端包，避免与它的默认服务名冲突。
 - `AddServiceAuthentication` 只有一个工作负载身份：相同配置节重复调用幂等，换用另一配置节时抛出。
 - 每个命名客户端只能安装一个认证处理器：同一方式、同一配置节重复调用幂等；换用另一方式或配置节时抛出。
 
