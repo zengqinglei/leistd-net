@@ -23,7 +23,7 @@ function column(definition: ReturnType<typeof columnType>): ColumnLike {
           <tr>
             <th hlmTh appColumn="title">Name</th>
             <th hlmTh [appColumn]="amount">Amount</th>
-            <th hlmTh appColumn="date" appColumnExpander>Date</th>
+            <th hlmTh [appColumn]="date">Date</th>
             <th hlmTh [appColumn]="actions">Actions</th>
           </tr>
         </thead>
@@ -56,7 +56,9 @@ class Host {
   readonly name = signal('Short');
   readonly inner = signal('Short');
   readonly amount = column(columnType('amount'));
-  readonly actions = column(columnType('actions', { slots: 3 }));
+  /** 手写表格带选项的列直接传 `columnType(...)` 的结果。 */
+  readonly date = columnType('date', { expander: true });
+  readonly actions = columnType('actions', { slots: 3 });
 }
 
 describe('TableColumn', () => {
@@ -69,7 +71,7 @@ describe('TableColumn', () => {
     return { fixture, element, heads, cells };
   }
 
-  it('renders type, alignment and size from a TanStack column or a type name', async () => {
+  it('renders type, alignment and size from a TanStack column, a columnType result or a type name', async () => {
     const { heads } = create();
     await expect.poll(() => heads()[1].dataset['columnType']).toBe('amount');
     const [title, amount, date, actions] = heads();
@@ -81,6 +83,18 @@ describe('TableColumn', () => {
     expect(Math.round(amount.getBoundingClientRect().width)).toBe(128);
     expect(Math.round(date.getBoundingClientRect().width)).toBe(160);
     expect(actions.style.getPropertyValue('--column-slots')).toBe('3');
+  });
+
+  it('keeps the width variables out of a table nested in a cell', async () => {
+    const { element } = create();
+    const nested = document.createElement('table');
+    nested.innerHTML = '<thead><tr><th>Inner</th></tr></thead>';
+    const date = element.querySelectorAll<HTMLElement>('td')[2];
+    date.append(nested);
+    await expect.poll(() => date.style.getPropertyValue('--column-size')).not.toBe('');
+    expect(getComputedStyle(nested.querySelector('th')!).getPropertyValue('--column-size')).toBe(
+      '',
+    );
   });
 
   it('measures text that truncates itself inside the cell without any marker', async () => {

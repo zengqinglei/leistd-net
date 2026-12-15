@@ -81,6 +81,13 @@ const ACTIONS_HEAD_CLASS = 'sticky right-0 z-20 bg-muted border-l border-border'
 const ACTIONS_CELL_CLASS =
   'sticky right-0 z-10 bg-card group-hover:bg-muted/50 border-l border-border';
 
+/** `columnType` 的结果：TanStack 列定义的宽度与 `meta`，手写表格直接传给 `[appColumn]`。 */
+export interface ColumnTypeDef {
+  size: number;
+  minSize: number;
+  meta: AppColumnMeta;
+}
+
 /**
  * 按列类型产出 TanStack 列定义的 `size`/`minSize` 与列元数据：
  * `{ id: 'creationTime', ...columnType('datetime', { priority: 'tertiary', detail: true }) }`。
@@ -92,7 +99,7 @@ const ACTIONS_CELL_CLASS =
 export function columnType(
   type: TableColumnType,
   meta: Omit<Partial<AppColumnMeta>, 'type' | 'align' | 'numeric'> = {},
-): { size: number; minSize: number; meta: AppColumnMeta } {
+): ColumnTypeDef {
   const preset = COLUMN_PRESETS[type];
   const extra = meta.expander && preset.size !== undefined ? EXPANDER_SIZE : 0;
   const pinned = type === 'title' || type === 'control' || type === 'actions' || meta.expander;

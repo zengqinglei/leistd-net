@@ -1,7 +1,6 @@
 import { NgTemplateOutlet } from '@angular/common';
 import {
   afterNextRender,
-  booleanAttribute,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -15,7 +14,12 @@ import {
 } from '@angular/core';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 
-import { COLUMN_PRESETS, EXPANDER_SIZE, isFlexibleColumn } from '../utils/table-column-meta';
+import {
+  COLUMN_PRESETS,
+  columnType,
+  type ColumnTypeDef,
+  isFlexibleColumn,
+} from '../utils/table-column-meta';
 import { TruncatedTooltip } from './truncated-tooltip';
 
 import type { AppColumnMeta, TableColumnType } from '../utils/table-features';
@@ -29,25 +33,27 @@ export interface ColumnLike {
 /** 不截断的列：内容是控件或允许折行。 */
 const UNTRUNCATED: ReadonlySet<TableColumnType> = new Set(['actions', 'control', 'wrap']);
 
+/** 手写表格的列：类型名，或需要 `slots`、`expander` 等选项时传 `columnType(...)` 的结果。 */
+export type ColumnInput = ColumnLike | ColumnTypeDef | TableColumnType;
+
 /**
- * 把列定义（TanStack `Column`）或手写表格的列类型换算成单元格属性，供 `TableFit` 量宽与全局样式排版：
+ * 把列定义（TanStack `Column`、`columnType(...)` 的结果或类型名）换算成单元格属性，供 `TableFit` 量宽与全局样式排版：
  * `data-column-type`、`data-align`、`data-numeric`、弹性列的 `data-column-min`（下限 px）、
  * 定宽列的 `--column-size`（rem，随根字号缩放）与操作列的 `--column-slots`。
  */
-function columnTraits(column: ColumnLike | TableColumnType, expander: boolean) {
-  const named = typeof column === 'string';
-  const meta = named ? undefined : column.columnDef.meta;
-  const type: TableColumnType = named ? column : (meta?.type ?? 'text');
+function columnTraits(input: ColumnInput) {
+  const def = typeof input === 'string' ? columnType(input) : input;
+  const meta = 'columnDef' in def ? def.columnDef.meta : def.meta;
+  const minSize = 'columnDef' in def ? def.columnDef.minSize : def.minSize;
+  const type: TableColumnType = meta?.type ?? 'text';
   const preset = COLUMN_PRESETS[type];
   const flexible = isFlexibleColumn(type);
-  const size = named
-    ? (preset.size ?? preset.minSize) + (expander && !flexible ? EXPANDER_SIZE : 0)
-    : column.getSize();
+  const size = 'columnDef' in def ? def.getSize() : def.size;
   return {
     type,
     align: meta?.align ?? preset.align,
     numeric: meta?.numeric ?? preset.numeric ?? false,
-    min: flexible ? (named ? preset.minSize : (column.columnDef.minSize ?? preset.minSize)) : null,
+    min: flexible ? (minSize ?? preset.minSize) : null,
     size: flexible || type === 'actions' ? null : `${size / 16}rem`,
     slots: type === 'actions' ? (meta?.slots ?? 1) : null,
   };
@@ -62,15 +68,14 @@ const HOST = {
   '[style.--column-slots]': 'traits().slots',
 };
 
-/** 表头单元格：`<th hlmTh [appColumn]="header.column">`，手写表格 `<th hlmTh appColumn="date">`。 */
+/**
+ * 表头单元格：`<th hlmTh [appColumn]="header.column">`；手写表格 `<th hlmTh appColumn="date">`，
+ * 带选项时 `[appColumn]="columns.actions"`（组件字段持有 `columnType('actions', { slots: 2 })`）。
+ */
 @Directive({ selector: 'th[appColumn]', host: HOST })
 export class TableColumnHead {
-  readonly appColumn = input.required<ColumnLike | TableColumnType>();
-  /** 手写表格：定宽列内含行展开箭头（TanStack 列用 `columnType(type, { expander: true })`）。 */
-  readonly appColumnExpander = input(false, { transform: booleanAttribute });
-  protected readonly traits = computed(() =>
-    columnTraits(this.appColumn(), this.appColumnExpander()),
-  );
+  readonly appColumn = input.required<ColumnInput>();
+  protected readonly traits = computed(() => columnTraits(this.appColumn()));
 }
 
 /** 单元格内会自行截断的文字。 */
@@ -108,11 +113,8 @@ const CELL_TEXT_SELECTOR = '.truncate, [class*="line-clamp-"]';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TableColumnCell {
-  readonly appColumn = input.required<ColumnLike | TableColumnType>();
-  readonly appColumnExpander = input(false, { transform: booleanAttribute });
-  protected readonly traits = computed(() =>
-    columnTraits(this.appColumn(), this.appColumnExpander()),
-  );
+  readonly appColumn = input.required<ColumnInput>();
+  protected readonly traits = computed(() => columnTraits(this.appColumn()));
   protected readonly untruncated = computed(() => UNTRUNCATED.has(this.traits().type));
   private readonly cell = viewChild<ElementRef<HTMLElement>>('cell');
   protected readonly text = signal('');
