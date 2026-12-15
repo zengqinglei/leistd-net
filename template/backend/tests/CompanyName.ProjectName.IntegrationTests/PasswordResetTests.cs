@@ -115,7 +115,7 @@ public sealed partial class PasswordResetTests(ProjectWebApplicationFactory fact
     {
         var gate = new InterleavingGate();
         using var host = CreateHost(services =>
-            gate.GateLock(services, key => key.Contains(":2fa:lock:", StringComparison.Ordinal)));
+            gate.GateLock(services, key => key.StartsWith("auth:2fa:", StringComparison.Ordinal)));
         using var first = ProjectWebApplicationFactory.CreateProjectClient(host);
         using var second = ProjectWebApplicationFactory.CreateProjectClient(host);
         var user = await CreateUserAsync(host, "pr_lock");
