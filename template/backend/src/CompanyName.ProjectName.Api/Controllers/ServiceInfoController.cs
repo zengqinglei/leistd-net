@@ -9,14 +9,13 @@ namespace CompanyName.ProjectName.Api.Controllers;
 
 /// <summary>
 /// 服务信息与调用诊断端点：供其他服务经本服务的 Client 包
-/// （CompanyName.ProjectName.Client）探活与联调。
+/// （CompanyName.ProjectName.Client）探活与联调。匿名的服务信息在公开前缀下，诊断入口需要登录。
 /// </summary>
-[Route("api/v1/service-info")]
 public sealed class ServiceInfoController(IClock clock) : BaseController
 {
     /// <summary>服务基础信息（匿名）：服务名、版本与服务器时间。</summary>
     [AllowAnonymous]
-    [HttpGet]
+    [HttpGet("api/v1/public/service-info")]
     public ServiceInfoOutputDto Get()
     {
         var assemblyName = typeof(ServiceInfoController).Assembly.GetName();
@@ -32,7 +31,7 @@ public sealed class ServiceInfoController(IClock clock) : BaseController
     /// 面向纯工作负载（无用户上下文）的端点应单独声明自己的策略。
     /// </summary>
     [Authorize]
-    [HttpGet("whoami")]
+    [HttpGet("api/v1/service-info/whoami")]
     public WhoAmIOutputDto WhoAmI(
         [FromServices] ICurrentUser currentUser,
         [FromServices] ICurrentClient currentClient) =>

@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Leistd.MultiTenancy.Tests.AspNetCore;
 
-/// <summary>租户管理与连接端点：策略名必填；机器端点只在配置了策略时映射；匿名探测端点显式放行。</summary>
+/// <summary>租户管理与连接端点：策略名必填；机器端点只在配置了策略时映射；匿名发现端点单独映射并显式放行。</summary>
 public sealed class TenantEndpointMappingTests
 {
     [Fact]
@@ -26,37 +26,33 @@ public sealed class TenantEndpointMappingTests
     }
 
     [Fact]
-    public void Tenant_lookups_before_sign_in_are_anonymous_and_the_rest_require_policies()
+    public void Management_endpoints_all_require_policies_and_discovery_endpoints_are_anonymous()
     {
-        var endpoints = new FakeEndpoints();
-        endpoints.MapTenantManagement(options =>
+        var management = new FakeEndpoints();
+        management.MapTenantManagement(options =>
         {
             options.ReadPolicy = "App.Tenants";
             options.CreatePolicy = "App.Tenants.Create";
             options.UpdatePolicy = "App.Tenants.Update";
             options.DeletePolicy = "App.Tenants.Delete";
         });
+        var discovery = new FakeEndpoints();
+        discovery.MapTenantDiscovery();
 
-        var routes = endpoints.Routes();
+        Assert.Equal(6, management.Routes().Count);
+        Assert.DoesNotContain(management.Routes(), r => r.Anonymous);
         // 不提供按租户名查租户的匿名端点；登录前的匿名端点只有按主机名探测与按邮箱域名发现
-        Assert.Equal(8, routes.Count);
-        Assert.Equal(["/by-email-domain", "/by-host"], routes.Where(r => r.Anonymous).Select(r => r.Pattern).Order());
+        Assert.Equal(["/by-email-domain", "/by-host"], discovery.Routes().Where(r => r.Anonymous).Select(r => r.Pattern).Order());
+        Assert.Equal(2, discovery.Routes().Count);
     }
 
     [Fact]
     public void Email_domain_discovery_can_be_turned_off()
     {
         var endpoints = new FakeEndpoints();
-        endpoints.MapTenantManagement(options =>
-        {
-            options.ReadPolicy = "App.Tenants";
-            options.CreatePolicy = "App.Tenants.Create";
-            options.UpdatePolicy = "App.Tenants.Update";
-            options.DeletePolicy = "App.Tenants.Delete";
-            options.MapEmailDomainDiscovery = false;
-        });
+        endpoints.MapTenantDiscovery(options => options.MapEmailDomainDiscovery = false);
 
-        Assert.DoesNotContain(endpoints.Routes(), r => r.Pattern == "/by-email-domain");
+        Assert.Equal(["/by-host"], endpoints.Routes().Select(r => r.Pattern));
     }
 
     // 管理端点同理：组上一句无参 RequireAuthorization 会把宿主默认策略叠上去，

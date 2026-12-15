@@ -11,6 +11,7 @@
 | 后台任务需在指定租户下执行 | `ICurrentTenant.Change()`；带主体时用 `IAmbientContext.Begin()` 一次建立各维度（贡献者在 `AspNetCore` 包） |
 | 服务间需传递租户 | 使用 ServiceClient Token Exchange；本家族从已验证令牌解析上下文 |
 | 租户管理界面（查询、创建开通与补偿、启停、删除、连接登记） | `MapTenantManagement()`、`MapTenantConnections()`，宿主实现 `ITenantProvisioner` |
+| 登录前的匿名租户发现（按主机名、按邮箱域名） | `MapTenantDiscovery()` |
 | 资源服务回源租户连接（运行时连接、库目录、迁移目标） | 控制面 `MapTenantConnectionMachineReads()`，资源服务 `AddRemoteTenantConnectionStore()` |
 | 资源服务回源控制面取租户连接 | `Leistd.MultiTenancy.ServiceClient` 的 `AddRemoteTenantConnectionStore()` |
 | 非多租户项目 | 不引用、不注册 |
@@ -201,10 +202,10 @@ builder.Services.AddMultiTenancy(options =>
 自定义存储的宿主不注册 `ITenantDomainStore` / `ITenantDomainManager` 时，`SiteHost` 跳过、邮箱发现返回空列表、管理读写照旧（输出两组为空数组），
 入参两组非 `null` 时返回 400 `Tenant:DomainsNotSupported`。
 
-匿名端点 `POST {租户前缀}/by-email-domain` 收 `{ "domain": "corp.test" }`（只收域名段，不收完整邮箱；用 POST 使用户输入不进 URL 与访问日志），
+匿名端点 `POST {发现前缀}/by-email-domain` 收 `{ "domain": "corp.test" }`（只收域名段，不收完整邮箱；用 POST 使用户输入不进 URL 与访问日志），
 返回 `{ "tenants": [{ "name", "displayName" }] }`：只含启用租户，按名称排序；域名不合法或未登记一律 200 空列表，命中 0/1/多个形状相同。
 它不查用户表，泄漏面只是“某域名是否登记在本平台的租户上”及其显示名，与 `by-host` 同级；不内置限流，节流由部署层处置（见“解析与校验”）。
-不需要时置 `TenantManagementEndpointOptions.MapEmailDomainDiscovery = false`。
+不需要时置 `TenantDiscoveryEndpointOptions.MapEmailDomainDiscovery = false`。
 
 ### 管理租户
 
@@ -238,6 +239,9 @@ app.MapGroup("/api/v1/tenants").MapTenantManagement<CreateTenantWithAdminInputDt
     options.UpdatePolicy = "App.Tenants.Update";
     options.DeletePolicy = "App.Tenants.Delete";
 });
+
+// 登录前的匿名发现单独映射，可与其他匿名接口挂在同一前缀下
+app.MapGroup("/api/v1/public/tenants").MapTenantDiscovery();
 ```
 
 `ITenantManagementService.CreateAsync` 的顺序固定：
@@ -453,7 +457,8 @@ public sealed class IdentityControlDbContext : DbContext;
 | `MultiTenancyLogEvents` | 日志事件号常量，见注意事项的排障表 |
 | `TenantConfiguration.NamePattern` / `MaxNameLength` | 租户名规则（单个 DNS 标签，≤63）；前端表单可直接复用这个模式 |
 | 默认 HTTP 状态 | 组件默认状态：租户停用（`Tenant:NotActive`）→ 403，不存在（`Tenant:NotFound`）→ 404；租户版本冲突（`Tenant:ConcurrencyConflict`）、重名（`Tenant:DuplicateName`）、站点域名被占用（`Tenant:SiteHostTaken`）、连接版本冲突（`TenantConnection:VersionConflict`）与租户未停用时修改连接（`TenantConnection:ChangeRequiresInactiveTenant`）→ 409。其余（如 `Tenant:NameInvalid`、`TenantConnection:NameInvalid`）按业务异常默认 400。由 `AddMultiTenancyCore()` 自动登记；宿主 `MapCode` 可覆盖 |
-| `MapTenantManagement<TCreateInput>(configure)` / `MapTenantConnections(configure)` | AspNetCore 包：租户管理与连接管理端点；策略名必填，端点名前缀 `TenantManagementEndpoints.NamePrefix`；匿名端点只有两条：`GET by-host` 复用中间件对本请求的解析结论，与真实请求给出同一个答案；`POST by-email-domain` 见“登记站点域名与登录邮箱域名”，`MapEmailDomainDiscovery`（默认 `true`）可关 |
+| `MapTenantManagement<TCreateInput>(configure)` / `MapTenantConnections(configure)` | AspNetCore 包：租户管理与连接管理端点，全部需要授权；策略名必填，端点名前缀 `TenantManagementEndpoints.NamePrefix` |
+| `MapTenantDiscovery(configure?)` | AspNetCore 包：登录前的匿名发现端点，只有两条：`GET by-host` 复用中间件对本请求的解析结论，与真实请求给出同一个答案；`POST by-email-domain` 见“登记站点域名与登录邮箱域名”，`TenantDiscoveryEndpointOptions.MapEmailDomainDiscovery`（默认 `true`）可关 |
 | `MapTenantConnectionMachineReads(configure)` | AspNetCore 包：连接的机器读端点（`runtime`、`databases`、`migration`）；策略可空，为空的端点不映射，建议挂在内部前缀下 |
 | `UseTenantSessionRecovery(configure?)` | AspNetCore 包：租户会话自恢复中间件；按 `ClaimTypeOptions.ReadTenant` 判定租户会话（主体属于某个租户；声明非法时保留原始错误）；`SignOutScheme`、`TenantInvalidHeader`（默认 `X-Tenant-Invalid`） |
 | `AddRemoteTenantConnectionStore(serviceName, configure?, configSectionPath?)` | ServiceClient 包：远端连接存储，返回 `IHttpClientBuilder`；与控制库的 EF 存储二选一，相同参数重复调用幂等，换用另一服务名或配置节时抛出；默认绑定 `Leistd:ServiceClients:{serviceName}`，`BaseAddress` 填了但不是绝对地址时启动失败，缺失时在回源时失败，都报出实际键名（地址可由启动后才推进的配置源提供，每次回源按当前值建立客户端）；该客户端不转发用户与租户上下文（控制面查询，租户 Id 在路径里） |

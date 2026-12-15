@@ -210,10 +210,11 @@ app.UseCorrelationId();
 app.UseHttpLogging();
 app.UseGlobalExceptionHandler();
 // 框架只写状态码、不写响应体的失败（生产环境的请求体解析失败、415、未匹配路由、认证质询、限流）
-// 经问题详情管道补上标准响应体与 traceId。只作用于 API 与内部接口：SPA 页面与静态资源的 404 不改写成 JSON。
+// 经问题详情管道补上标准响应体与 traceId。只作用于 API、内部接口与探针前缀：SPA 页面与静态资源的 404 不改写成 JSON。
 app.UseWhen(
     context => context.Request.Path.StartsWithSegments(ServerPaths.Api) ||
-               context.Request.Path.StartsWithSegments(ServerPaths.Internal),
+               context.Request.Path.StartsWithSegments(ServerPaths.Internal) ||
+               context.Request.Path.StartsWithSegments(ServerPaths.Health),
     api => api.UseStatusCodePages());
 app.MapHealthChecks("/healthz/live", new HealthCheckOptions
 {

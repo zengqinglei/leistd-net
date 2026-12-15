@@ -76,6 +76,7 @@ public sealed class SiteHostTenantResolveTests : IAsyncLifetime
                             options.UpdatePolicy = Policy;
                             options.DeletePolicy = Policy;
                         });
+                        endpoints.MapGroup("/tenants").MapTenantDiscovery();
                     });
                 }))
             .StartAsync();

@@ -52,7 +52,7 @@
 <!--#if (SpaFrontend)-->
 - 前端页面与静态资源；
 <!--#endif-->
-- `/api`：业务接口；第三方回调放在 `/api/v1/webhooks/{provider}/`（匿名，靠签名或路由键鉴权），入口可单独为它设置来源与限流；
+- `/api`：业务接口；匿名接口只在三个前缀下（路由约定测试把关）：`/api/v1/public/`（未登录访客）、`/api/v1/auth/`（认证前动作）、`/api/v1/webhooks/{provider}/`（第三方回调，靠签名或路由键鉴权），入口可按前缀单独设置来源与限流；
 <!--#if (IncludeRealTime || IncludeNotifications)-->
 - `/hubs`：实时连接；
 <!--#endif-->
@@ -192,7 +192,7 @@ docker build --build-arg APP_VERSION=1.4.0 --build-arg APP_REVISION="$(git rev-p
 
 部署后按两处核对，不按镜像标签推断：
 
-- 运行中的 API 返回自己的版本：`GET /api/v1/service-info` 的 `version`（程序集版本，`APP_VERSION` 补齐为四段）。
+- 运行中的 API 返回自己的版本：`GET /api/v1/public/service-info` 的 `version`（程序集版本，`APP_VERSION` 补齐为四段）。
 - 镜像记录源码提交：`docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' <容器或镜像>`。为空说明镜像不是由流水线按上面的方式构建的。
 
 只有项目已经确定真实环境和运维流程时，才在本目录新增或更新文档。先参考最新同类记录，没有可参考内容时与负责人确认最小必要信息，不创建服务器配置或部署报告模板。

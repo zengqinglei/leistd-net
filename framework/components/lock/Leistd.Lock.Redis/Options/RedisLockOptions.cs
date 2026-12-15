@@ -8,7 +8,7 @@ public sealed class RedisLockOptions
 
     /// <summary>锁键前缀，默认空串；<see langword="null"/> 归一化为空串。</summary>
     /// <remarks>
-    /// 多个应用共用一个 Redis 实例时必须设置，否则同名业务键会互相阻塞。推荐应用名加环境，如 <c>acme-shop:prod:</c>；
+    /// 多个应用共用一个 Redis 实例时必须设置，否则同名业务键会互相阻塞。推荐按应用区分，如 <c>acme-shop:lock:</c>；
     /// 不会自动补分隔符。
     /// </remarks>
     public string KeyPrefix

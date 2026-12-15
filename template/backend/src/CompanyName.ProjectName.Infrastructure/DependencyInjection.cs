@@ -14,7 +14,6 @@ using Leistd.MultiTenancy.Management.Provisioning;
 using Leistd.BackgroundJobs.EntityFrameworkCore;
 using Leistd.Ddd.Infrastructure;
 using Leistd.Lock.Redis;
-using Leistd.Lock.Redis.Options;
 using Leistd.Lock.Memory;
 using Microsoft.Extensions.Caching.StackExchangeRedis;
 using Microsoft.EntityFrameworkCore;
@@ -204,9 +203,8 @@ public static class DependencyInjection
             services.AddOptions<RedisCacheOptions>().Configure<IServiceProvider>((options, provider) =>
                 options.ConnectionMultiplexerFactory = () => Task.FromResult(provider.GetRequiredService<IConnectionMultiplexer>()));
 
-            // 先于组件注册登记，组件随后绑定的 Leistd:Lock:Redis 配置节仍可覆盖它
-            services.AddOptions<RedisLockOptions>().Configure(options => options.KeyPrefix = keyPrefix + "lock:");
-            services.AddRedisDistributedLock(redisConnStr);
+            // 经编程式配置传入：它在配置节绑定之后应用，旧部署残留的 Leistd:Lock:Redis:KeyPrefix 不会让各进程的锁键分叉
+            services.AddRedisDistributedLock(redisConnStr, options => options.KeyPrefix = keyPrefix + "lock:");
         }
         else
         {

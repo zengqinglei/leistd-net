@@ -20,15 +20,11 @@ public static class TenantManagementEndpoints
 
     /// <summary>
     /// 映射租户管理：<c>GET /</c>、<c>GET /{id}</c>、<c>POST /</c>、<c>PUT /{id}</c>、<c>PUT /{id}/activation</c>、
-    /// <c>DELETE /{id}</c>，以及匿名的 <c>GET /by-host</c> 与 <c>POST /by-email-domain</c>。
+    /// <c>DELETE /{id}</c>；全部需要授权，匿名的租户发现端点由 <see cref="MapTenantDiscovery"/> 另行映射。
     /// </summary>
     /// <remarks>
-    /// <para>创建请求体按 <typeparamref name="TCreateInput"/> 绑定：宿主派生 <see cref="CreateTenantInputDto"/>
-    /// 携带开通需要的更多信息，开通器从上下文里取回。</para>
-    /// <para>匿名端点有两条。<c>by-host</c> 复用中间件对本请求的解析结论，回答“这个请求会落在哪个租户”，只回租户名。
-    /// <c>by-email-domain</c> 按请求体里的邮箱域名段返回登记了它的启用租户（名称与显示名，按名称排序）；域名不合法或未登记一律返回空列表，
-    /// 不查用户表，可用 <see cref="TenantManagementEndpointOptions.MapEmailDomainDiscovery"/> 关闭。
-    /// 不提供按租户名或账号查租户的匿名端点，避免暴露启用状态与账号归属。</para>
+    /// 创建请求体按 <typeparamref name="TCreateInput"/> 绑定：宿主派生 <see cref="CreateTenantInputDto"/>
+    /// 携带开通需要的更多信息，开通器从上下文里取回。
     /// </remarks>
     /// <example>
     /// <code>
@@ -106,6 +102,45 @@ public static class TenantManagementEndpoints
             .WithName(NamePrefix + "DeleteTenant")
             .RequireAuthorization(options.DeletePolicy);
 
+        return group;
+    }
+
+    /// <summary>用 <see cref="CreateTenantInputDto"/> 作为创建请求体映射租户管理，见 <see cref="MapTenantManagement{TCreateInput}"/>。</summary>
+    /// <param name="endpoints">路由构建器（通常是宿主的路由组）。</param>
+    /// <param name="configure">授权口径。</param>
+    /// <returns>承载这组端点的路由组。</returns>
+    public static RouteGroupBuilder MapTenantManagement(
+        this IEndpointRouteBuilder endpoints,
+        Action<TenantManagementEndpointOptions> configure)
+        => endpoints.MapTenantManagement<CreateTenantInputDto>(configure);
+
+    /// <summary>映射匿名的租户发现端点：<c>GET /by-host</c> 与 <c>POST /by-email-domain</c>。</summary>
+    /// <remarks>
+    /// <para>与管理端点分开映射，宿主可以把它们挂在匿名接口的统一前缀下。</para>
+    /// <para><c>by-host</c> 复用中间件对本请求的解析结论，回答“这个请求会落在哪个租户”，只回租户名。
+    /// <c>by-email-domain</c> 按请求体里的邮箱域名段返回登记了它的启用租户（名称与显示名，按名称排序）；域名不合法或未登记一律返回空列表，
+    /// 不查用户表，可用 <see cref="TenantDiscoveryEndpointOptions.MapEmailDomainDiscovery"/> 关闭。
+    /// 不提供按租户名或账号查租户的匿名端点，避免暴露启用状态与账号归属。</para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// app.MapGroup("/api/v1/public/tenants").MapTenantDiscovery();
+    /// </code>
+    /// </example>
+    /// <param name="endpoints">路由构建器（通常是宿主的匿名接口路由组）。</param>
+    /// <param name="configure">可选配置。</param>
+    /// <returns>承载这组端点的路由组。</returns>
+    public static RouteGroupBuilder MapTenantDiscovery(
+        this IEndpointRouteBuilder endpoints,
+        Action<TenantDiscoveryEndpointOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+
+        var options = new TenantDiscoveryEndpointOptions();
+        configure?.Invoke(options);
+
+        var group = endpoints.MapGroup(string.Empty);
+
         group.MapGet("by-host", async (HttpContext httpContext, ITenantResolver resolver, ICurrentTenant currentTenant) =>
             {
                 // 取中间件本请求的结论而不是另起域名贡献者：宿主定制解析方式时，探测与真实请求必须给出同一个答案。
@@ -156,15 +191,6 @@ public static class TenantManagementEndpoints
 
         return group;
     }
-
-    /// <summary>用 <see cref="CreateTenantInputDto"/> 作为创建请求体映射租户管理，见 <see cref="MapTenantManagement{TCreateInput}"/>。</summary>
-    /// <param name="endpoints">路由构建器（通常是宿主的路由组）。</param>
-    /// <param name="configure">授权口径。</param>
-    /// <returns>承载这组端点的路由组。</returns>
-    public static RouteGroupBuilder MapTenantManagement(
-        this IEndpointRouteBuilder endpoints,
-        Action<TenantManagementEndpointOptions> configure)
-        => endpoints.MapTenantManagement<CreateTenantInputDto>(configure);
 
     /// <summary>
     /// 映射租户连接的管理端点：<c>GET /{tenantId}</c>、<c>PUT /{tenantId}/{name}</c>、<c>DELETE /{tenantId}/{name}?expectedVersion=</c>。
