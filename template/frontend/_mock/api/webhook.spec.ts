@@ -167,7 +167,9 @@ describe('webhook mock', () => {
 
   it('rejects a time range without a time zone, malformed or reversed', () => {
     const fieldsOf = (queryParams: Record<string, string>) => {
-      const error = rejectionOf(() => call('GET /api/v1/outbound-webhooks/deliveries', { queryParams }));
+      const error = rejectionOf(() =>
+        call('GET /api/v1/outbound-webhooks/deliveries', { queryParams }),
+      );
       expect(error.status).toBe(400);
       return error.error.errors.map((item: { field: string }) => item.field);
     };
@@ -232,9 +234,12 @@ describe('webhook mock', () => {
         params: { id: erp.id },
       },
     );
-    const page = call<PagedResultDto<WebhookDeliveryOutputDto>>('GET /api/v1/outbound-webhooks/deliveries', {
-      queryParams: { subscriptionId: erp.id, limit: 1 },
-    });
+    const page = call<PagedResultDto<WebhookDeliveryOutputDto>>(
+      'GET /api/v1/outbound-webhooks/deliveries',
+      {
+        queryParams: { subscriptionId: erp.id, limit: 1 },
+      },
+    );
 
     expect(delivery.eventType).toBe('webhook.test');
     expect(delivery.status).toBe('succeeded');

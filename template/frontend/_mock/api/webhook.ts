@@ -533,7 +533,8 @@ export const WEBHOOK_API = {
     requirePermission(PERMISSIONS.webhooks.default);
     return WEBHOOK_EVENT_TYPES;
   },
-  'GET /api/v1/outbound-webhooks/statistics': (req: MockRequest) => getWebhookStatistics(req.queryParams),
+  'GET /api/v1/outbound-webhooks/statistics': (req: MockRequest) =>
+    getWebhookStatistics(req.queryParams),
   'GET /api/v1/outbound-webhooks/subscriptions': (req: MockRequest) => getSubscriptions(req),
   'GET /api/v1/outbound-webhooks/subscriptions/:id': (req: MockRequest) => {
     requirePermission(PERMISSIONS.webhooks.default);
@@ -541,10 +542,14 @@ export const WEBHOOK_API = {
   },
   'POST /api/v1/outbound-webhooks/subscriptions': (req: MockRequest) => createSubscription(req),
   'PUT /api/v1/outbound-webhooks/subscriptions/:id': (req: MockRequest) => updateSubscription(req),
-  'DELETE /api/v1/outbound-webhooks/subscriptions/:id': (req: MockRequest) => deleteSubscription(req),
-  'POST /api/v1/outbound-webhooks/subscriptions/:id/enable': (req: MockRequest) => enableSubscription(req),
-  'POST /api/v1/outbound-webhooks/subscriptions/:id/disable': (req: MockRequest) => disableSubscription(req),
-  'POST /api/v1/outbound-webhooks/subscriptions/:id/rotate-secret': (req: MockRequest) => rotateSecret(req),
+  'DELETE /api/v1/outbound-webhooks/subscriptions/:id': (req: MockRequest) =>
+    deleteSubscription(req),
+  'POST /api/v1/outbound-webhooks/subscriptions/:id/enable': (req: MockRequest) =>
+    enableSubscription(req),
+  'POST /api/v1/outbound-webhooks/subscriptions/:id/disable': (req: MockRequest) =>
+    disableSubscription(req),
+  'POST /api/v1/outbound-webhooks/subscriptions/:id/rotate-secret': (req: MockRequest) =>
+    rotateSecret(req),
   'POST /api/v1/outbound-webhooks/subscriptions/:id/test': (req: MockRequest) => sendTestEvent(req),
   'GET /api/v1/outbound-webhooks/deliveries': (req: MockRequest) => getDeliveries(req),
   'GET /api/v1/outbound-webhooks/deliveries/:id': (req: MockRequest) => {
