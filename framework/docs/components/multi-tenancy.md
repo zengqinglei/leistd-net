@@ -357,7 +357,8 @@ app.MapGroup("/internal/v1/tenant-connections").MapTenantConnectionMachineReads(
 
 ```csharp
 builder.Services.AddRemoteTenantConnectionResolution();
-IHttpClientBuilder controlPlane = builder.Services.AddRemoteTenantConnectionStore("Identity");
+IHttpClientBuilder controlPlane = builder.Services.AddRemoteTenantConnectionStore(
+    "IdentityTenantConnections", configSectionPath: "Leistd:ServiceClients:Identity");
 ```
 
 只有带 `Tenant:NotFound` 错误码的 404 翻成“租户不存在”（`null`，由解析器失败关闭）；路由配错之类的其它 404 与其它错误原样抛出。

@@ -30,6 +30,8 @@
 
 同轮并入另一条反馈：用户表行内按钮的 `hlmTooltip` 与 `aria-describedby` 同挂一元素，Brain Tooltip 收起时删掉该属性，禁用原因丢失；改为把原因并进按钮的可访问名称（同 status-badge），规范补一句。全模板只此两处。
 
+同轮并入：远端租户连接存储的客户端名由裸 `Identity` 改为 `IdentityTenantConnections`，共用配置节 `Leistd:ServiceClients:Identity`，避免与 Identity 自家客户端包的默认服务名冲突；`service-client.md` 写明「服务+用途」命名规则。
+
 不做：路径大小写守卫；健康检查输出缓存与超时；客户端包覆盖率的自动检查。
 
 ## 2. 方案
@@ -58,3 +60,4 @@
 - 模板三场景（standalone、resource、identity-all-features）`-warnaserror` 零警告，单元与集成测试全部通过；用户表 spec 39 例通过，lint 通过；check-all 与读取成本闸门通过。
 - 匿名写白名单之外只有框架的 `POST /api/v1/tenants/by-email-domain`：只读查询，用 POST 让输入不进 URL，登记为带理由的例外。
 - 子 agent 新增类型：`ServerPaths`（Api/Hosting，服务端前缀常量）、`SpaServerPathFallbackTests`（仅 SpaFrontend），已核对命名。
+- 客户端改名后 resource、resource-workspace 构建零警告，单元 207/212、集成 284/326 通过。

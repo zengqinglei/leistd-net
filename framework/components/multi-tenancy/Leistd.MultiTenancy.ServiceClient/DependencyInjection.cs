@@ -29,8 +29,8 @@ public static class DependencyInjection
     /// <example>
     /// <code>
     /// builder.Services.AddRemoteTenantConnectionResolution();
-    /// builder.Services.AddRemoteTenantConnectionStore("Identity")
-    ///     .AddClientCredentials()
+    /// builder.Services.AddRemoteTenantConnectionStore("IdentityTenantConnections", configSectionPath: "Leistd:ServiceClients:Identity")
+    ///     .AddClientCredentials(configSectionPath: "Leistd:ServiceClients:Identity")
     ///     .AddStandardResilienceHandler();
     /// </code>
     /// </example>
