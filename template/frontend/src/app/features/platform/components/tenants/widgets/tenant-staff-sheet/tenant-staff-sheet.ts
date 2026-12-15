@@ -179,13 +179,13 @@ export class TenantStaffSheet {
       id: 'linkedUsername',
       accessorKey: 'linkedUsername',
       enableSorting: false,
-      ...columnType('text', { priority: 'secondary', detail: true }),
+      ...columnType('text', { priority: 'tertiary', detail: true }),
     },
     {
       id: 'roles',
       accessorKey: 'roles',
       enableSorting: false,
-      ...columnType('summary', { priority: 'secondary', detail: true }),
+      ...columnType('text', { priority: 'secondary', detail: true }),
     },
     {
       id: 'status',

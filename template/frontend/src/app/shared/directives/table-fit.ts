@@ -136,7 +136,7 @@ export interface ColumnShare {
 
 /**
  * 余量按权重分给各列：先都取下限，余量按权重摊开，到上限的列封顶后把多出的部分再分给其余列。
- * 全部封顶后仍有余量（不应出现，主列外的列不封顶）时留给浏览器按比例摊开。
+ * 能放大的列全部封顶后仍有余量（如窄屏只剩主列与操作列）时，上限不再生效，余量按权重继续分给它们。
  */
 export function growColumns(columns: readonly ColumnShare[], total: number): number[] {
   const widths = columns.map((column) => column.min);
@@ -156,6 +156,12 @@ export function growColumns(columns: readonly ColumnShare[], total: number): num
       widths[index] = columns[index].max;
     }
     open = open.filter((index) => !capped.includes(index));
+  }
+  // 能放大的列都到了上限仍有余量：上限只是让位给其他列，没有其他列可让时按权重继续放大
+  const growing = columns.map((_, index) => index).filter((index) => columns[index].grow > 0);
+  const weight = growing.reduce((sum, index) => sum + columns[index].grow, 0);
+  if (spare > 0.01 && weight > 0) {
+    for (const index of growing) widths[index] += (spare * columns[index].grow) / weight;
   }
   return widths;
 }

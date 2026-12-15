@@ -168,6 +168,10 @@ describe('growColumns', () => {
     expect(growColumns([column(100, 3, 200), column(100, 1)], 500)).toEqual([200, 300]);
   });
 
+  it('lets capped columns keep growing when nothing else can', () => {
+    expect(growColumns([column(100, 3, 200), column(48, 0)], 400)).toEqual([352, 48]);
+  });
+
   it('never grows a zero-weight column', () => {
     expect(growColumns([column(48, 0), column(100, 1)], 300)).toEqual([48, 252]);
   });
