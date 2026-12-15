@@ -153,6 +153,7 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
 <!--#else-->
 - 未配置 `ConnectionStrings:Redis` 不阻止单实例启动（此时须配 `DataProtection:KeysPath`），分布式锁回落到进程内并输出 Warning；纯 API 为机密设置注册 Data Protection，不注册浏览器会话。多副本必须配置 Redis。
 <!--#endif-->
+- Redis 只用默认库（集群模式不支持选库），应用之间靠 `Redis:KeyPrefix` 区分，默认取应用名、原样使用：缓存与认证票据在 `{前缀}` 下，锁 `{前缀}lock:`，实时背板 `{前缀}signalr:`，Data Protection 密钥 `{前缀}data-protection-keys`。共用一个 Redis 的服务前缀必须各不相同；同一服务的 API、Worker 与所有迁移、恢复作业必须同值；同一份代码起的不同宿主各自覆盖。环境之间用独立的 Redis 实例，前缀不带环境名。
 - TLS 在网关、ingress 或负载均衡终结时，所有形态（含 Standalone）都须在 `ForwardedHeaders:KnownProxies` / `KnownNetworks` 登记 API 实际看到的紧邻一跳，否则转发头被忽略（默认只信环回）。优先登记代理的确切地址或代理专用网段（同机反向代理经环回转发不用配置；云负载均衡直连 Pod 时是它所在的子网，可能不在 RFC1918 内，不要按私网猜）。登记的网段里还有其他能直连 API 的实例时（Docker 子网、Pod 网段、与云主机共用的负载均衡子网），先用防火墙、安全组或 NetworkPolicy 把 API 入站限定给代理，否则这些实例都能自报协议、地址与主机。来源不确定时把 `Logging:LogLevel:Microsoft.AspNetCore.HttpOverrides` 调到 `Debug`，按 "Unknown proxy" 日志里的地址登记。
   - 只信紧邻一跳（`KnownNetworks` 填 `0.0.0.0/0` 与 `::/0`）仅在以下都成立时使用：API 端口只有紧邻代理能访问；代理对 `X-Forwarded-For` 追加而不是透传；代理覆盖 `X-Forwarded-Proto` 与 `X-Forwarded-Host`。
   - `X-Forwarded-Host` 决定请求主机（子域名解析与生成的绝对地址），API 的每条入站路径上都要有代理覆盖或剥离客户端自带的值。直接接收浏览器请求的 Nginx 写 `proxy_set_header X-Forwarded-Host $http_host`（保留外部端口，否则非默认端口下浏览器写请求的来源校验会失败）；不处理该头的负载均衡（如 AWS ALB）前面再加一层会覆盖它的代理，并限制负载均衡只接收这层代理的请求。
@@ -224,7 +225,7 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
   配置里的开关与保留天数是基线，界面上的设置优先，归档任务每轮读取；执行时刻与批大小只在配置里。
   归档逐个进入宿主库与每个独立库，某个库失败只记错误、最迟在下一个调度时段重做（按截止时间扫描，积压会一并搬走）；
   多副本部署经分布式锁每轮只跑一份，要求配置 Redis，否则每个副本各跑一遍。
-- **多个服务共用一个 Redis 时，每个服务的 `Leistd:Lock:Redis:KeyPrefix` 必须互不相同**（默认取应用名，由代码给出；追加环境时由部署侧覆盖，同一服务的 API 与所有迁移、恢复作业必须同值）。
+- **多个服务共用一个 Redis 时，每个服务的 `Redis:KeyPrefix` 必须互不相同**（见上文部署环境的必填项）。
   周期任务的锁键是固定的作业名（如 `operation-records.archive`），前缀相同的两个服务会互相抢同一把锁——
   抢不到的那个当轮直接跳过自己的库，而两边日志各自都正常。
 - 「只增不减」由应用契约保证。需要数据库层也保证时，把 Runtime Secret 对 `OperationRecords` 表的权限收敛到 INSERT／SELECT；
@@ -232,7 +233,7 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
 - 操作记录表增长到按时间范围查询变慢时，再按时间分区（数据库层 DDL，由 `DbMigrator` 的 DDL 身份执行），不预先做。
 <!--#else-->
 - 安全行为写入 `Leistd.OperationRecords` 结构化日志。成功事件在真实事务提交后输出，失败事件立即输出；必须保留 Information 级别并配置生产日志采集与保留策略。提交后、输出前进程退出仍可能丢失记录，日志模式不提供数据库模式的同事务持久化保证。
-- 多个服务共用 Redis 时，各服务的 `Leistd:Lock:Redis:KeyPrefix` 必须互不相同，避免周期任务相互抢锁；默认取应用名，覆盖时同一服务的 API 与所有迁移、恢复作业必须同值。
+- 多个服务共用 Redis 时，各服务的 `Redis:KeyPrefix` 必须互不相同，避免周期任务相互抢锁（见上文部署环境的必填项）。
 <!--#endif-->
 <!--#if (LocalIdentity)-->
 - 原始 IP 保存在三处，各有各的期限，合规评估按这三处分别写明：

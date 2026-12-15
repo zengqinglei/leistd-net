@@ -100,7 +100,7 @@ public class OrderService(IDistributedLock distributedLock)
 
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
-| `KeyPrefix` | 空 | 锁 key 前缀。**多个应用共用一个 Redis 实例时必须设置**：没有前缀时锁 key 就是业务键，两个不相关的应用键名撞上就会互相阻塞，而两边日志各自都正常。推荐 `应用名:环境:` |
+| `KeyPrefix` | 空 | 锁 key 前缀。**多个应用共用一个 Redis 实例时必须设置**：没有前缀时锁 key 就是业务键，两个不相关的应用键名撞上就会互相阻塞，而两边日志各自都正常。推荐由应用级前缀派生（如 `acme-shop:lock:`），与缓存等其他用途共用同一个应用前缀；环境之间用独立的 Redis 实例，前缀不带环境名，也不靠库编号（集群模式不支持选库） |
 | `Expiry` | `00:00:30` | 租约时长。句柄按租约三分之一自动续期，因此本值实际决定的是「持有者进程异常终止后锁最多被占多久」 |
 | `RetryInterval` | `00:00:00.05` | 抢锁失败后的重试间隔。本实现按轮询抢锁（不要求宿主开启 `notify-keyspace-events`）；高并发争抢同一把锁时应适当放大 |
 
@@ -108,7 +108,7 @@ public class OrderService(IDistributedLock distributedLock)
 
 ```json
 {
-  "Leistd": { "Lock": { "Redis": { "KeyPrefix": "acme-shop:prod:", "Expiry": "00:01:00" } } }
+  "Leistd": { "Lock": { "Redis": { "KeyPrefix": "acme-shop:lock:", "Expiry": "00:01:00" } } }
 }
 ```
 

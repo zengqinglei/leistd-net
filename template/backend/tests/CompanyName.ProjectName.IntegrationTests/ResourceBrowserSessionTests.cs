@@ -1193,7 +1193,7 @@ public sealed class ResourceBrowserSessionTests
         public byte[]? Get(string key) => _inner.Get(key);
         public Task<byte[]?> GetAsync(string key, CancellationToken token = default)
         {
-            if (key.StartsWith("CompanyName.ProjectName:AuthTicket:", StringComparison.Ordinal)) Interlocked.Increment(ref _ticketReads);
+            if (key.StartsWith("auth-ticket:", StringComparison.Ordinal)) Interlocked.Increment(ref _ticketReads);
             return _inner.GetAsync(key, token);
         }
         public void Refresh(string key) => _inner.Refresh(key);

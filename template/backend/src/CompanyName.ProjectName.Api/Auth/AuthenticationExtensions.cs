@@ -52,7 +52,7 @@ public static class AuthenticationExtensions
     {
         builder.Services.AddMyProjectDataProtection(builder.Configuration, builder.Environment);
         builder.Services.AddDistributedTicketStore(AuthenticationSchemeNames.SessionCookie,
-            options => options.KeyPrefix = "CompanyName.ProjectName:AuthTicket:");
+            options => options.KeyPrefix = "auth-ticket:");
         builder.Services.AddOptions<SessionCookieOptions>()
             .BindConfiguration(SessionCookieOptions.SectionName)
 #if (RemoteTokenAuth)

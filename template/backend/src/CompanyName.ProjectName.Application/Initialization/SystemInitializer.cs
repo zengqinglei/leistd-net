@@ -68,7 +68,7 @@ public class SystemInitializer(
     /// 启动初始化与 DbMigrator 的管理员引导共用这把锁：两个入口都会首次创建角色，必须互斥。
 #endif
     /// </remarks>
-    public const string InitializationLockKey = "MyProject:system-initialization";
+    public const string InitializationLockKey = "system-initialization";
 
     /// <remarks>
     /// 初始化在 <see cref="IDistributedLock"/> 内串行执行，避免多实例并发创建角色、用户、
