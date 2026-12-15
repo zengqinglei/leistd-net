@@ -65,6 +65,7 @@ import {
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
+import { TableColumnImports } from '../../../../../../shared/directives/table-column';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { TruncatedTooltip } from '../../../../../../shared/directives/truncated-tooltip';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
@@ -73,11 +74,9 @@ import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
 import {
-  ACTIONS_COLUMN_META,
+  columnType,
   hiddenDetailColumns,
   tableColumnVisibility,
-  TITLE_COLUMN_META,
-  TITLE_CONTENT_CLASS,
 } from '../../../../../../shared/utils/table-column-meta';
 import {
   injectAppTable,
@@ -108,6 +107,7 @@ type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
     ReadonlyListPopover,
     StatusBadge,
     TableFit,
+    ...TableColumnImports,
     TruncatedTooltip,
     TableLoading,
     TableLoadingBody,
@@ -224,8 +224,6 @@ export class UserTable {
   protected readonly tableViewport = tableViewportSignal();
   /** 达到 `sm` 时操作列平铺；菜单里的窄屏副本按它渲染，键盘焦点不会落到隐藏项。 */
   protected readonly smViewport = smViewportSignal();
-  /** 主列内容外层：最窄一档下长名称截断，不撑宽表格（见 TITLE_COLUMN_META）。 */
-  protected readonly titleContentClass = TITLE_CONTENT_CLASS;
   private readonly tableFit = viewChild(TableFit);
   /** 实际折叠档位：视口给上限，容器放不下再降一档（见 TableFit，与容器上的 data-table-fit 同值）。 */
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
@@ -235,46 +233,55 @@ export class UserTable {
       id: 'select',
       enableSorting: false,
       enableHiding: false,
-      meta: { priority: 'primary', locked: true, headClass: 'w-10 ps-4', cellClass: 'w-10 ps-4' },
+      ...columnType('control', { headClass: 'ps-4', cellClass: 'ps-4' }),
     },
     {
       accessorKey: 'username',
       id: 'username',
       enableHiding: false,
-      meta: { ...TITLE_COLUMN_META, weight: 3 },
+      ...columnType('title'),
     },
     // 用户列已有显示名与用户名可供识别，邮箱先让位；平板宽度留着"最近登录"，便于发现长期不用的账号
-    { accessorKey: 'email', id: 'email', meta: { weight: 2, priority: 'tertiary', detail: true } },
+    {
+      accessorKey: 'email',
+      id: 'email',
+      ...columnType('text', { priority: 'tertiary', detail: true }),
+    },
     {
       accessorKey: 'roles',
       id: 'roles',
       enableSorting: false,
-      meta: { weight: 2, priority: 'secondary', detail: true },
+      ...columnType('text', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'isActive',
       id: 'status',
       enableSorting: false,
       enableHiding: false,
-      meta: { weight: 1, priority: 'primary', locked: true },
+      ...columnType('status', { priority: 'primary', locked: true }),
     },
     //#if (LocalIdentity)
     {
       accessorKey: 'lastLoginTime',
       id: 'lastLoginTime',
-      meta: { weight: 1, priority: 'secondary', detail: true },
+      ...columnType('datetime', { priority: 'secondary', detail: true }),
     },
     //#endif
     {
       accessorKey: 'creationTime',
       id: 'creationTime',
-      meta: { weight: 1, priority: 'tertiary', detail: true },
+      ...columnType('datetime', { priority: 'tertiary', detail: true }),
     },
     {
       id: 'actions',
       enableSorting: false,
       enableHiding: false,
-      meta: ACTIONS_COLUMN_META,
+      // 平铺的行内按钮加「…」
+      //#if (LocalIdentity)
+      ...columnType('actions', { slots: 3 }),
+      //#else
+      ...columnType('actions', { slots: 2 }),
+      //#endif
     },
   ];
 

@@ -1,5 +1,13 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+  output,
+  viewChild,
+} from '@angular/core';
 //#if (IncludeLocalization)
 import { TranslocoDirective } from '@jsverse/transloco';
 //#endif
@@ -19,6 +27,8 @@ import {
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
+import { TableColumnImports } from '../../../../../../shared/directives/table-column';
+import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { TruncatedTooltip } from '../../../../../../shared/directives/truncated-tooltip';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
@@ -26,6 +36,7 @@ import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
 import {
+  columnType,
   hiddenDetailColumns,
   tableColumnVisibility,
 } from '../../../../../../shared/utils/table-column-meta';
@@ -60,6 +71,8 @@ import { injectOperationActionSentence } from './operation-action-sentence';
     TablePaginator,
     ...HlmTableImports,
     ...HlmTooltipImports,
+    TableFit,
+    ...TableColumnImports,
     TruncatedTooltip,
     //#if (IncludeLocalization)
     TranslocoDirective,
@@ -97,7 +110,8 @@ export class OperationRecordTable {
 
   readonly paginationChange = output<PaginationState>();
 
-  private readonly tableViewport = tableViewportSignal();
+  protected readonly tableViewport = tableViewportSignal();
+  private readonly tableFit = viewChild(TableFit);
 
   /**
    * 四列：时间、操作人、操作内容、结果。句子不含操作人，避免同一名字在一行出现两遍；成败独立成列
@@ -109,33 +123,33 @@ export class OperationRecordTable {
       id: 'creationTime',
       enableSorting: false,
       enableHiding: false,
-      meta: { priority: 'primary', locked: true },
+      // 展开箭头在时间列：链路标识与主体标识从不占列，各档位都有内容要展开
+      ...columnType('datetime', { expander: true }),
     },
     {
       accessorKey: 'actorName',
       id: 'actor',
       enableSorting: false,
-      meta: { priority: 'secondary', detail: true },
+      ...columnType('text', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'action',
       id: 'action',
       enableSorting: false,
       enableHiding: false,
-      // 按可用余宽省略；不让长句的固有宽度撑开整张表。
-      meta: { priority: 'primary', locked: true, cellClass: '@xl:w-full @xl:max-w-0' },
+      ...columnType('title'),
     },
     {
       accessorKey: 'outcome',
       id: 'outcome',
       enableSorting: false,
-      enableHiding: false,
-      meta: { priority: 'primary', locked: true },
+      // 最窄一档时间列（含展开箭头）已占约 208px，结果让位进展开详情，给操作内容留宽
+      ...columnType('status', { priority: 'secondary', detail: true }),
     },
   ];
 
   private readonly columnVisibility = computed(() =>
-    tableColumnVisibility(this.columns, this.tableViewport()),
+    tableColumnVisibility(this.columns, this.tableFit()?.level() ?? this.tableViewport()),
   );
 
   protected readonly table = injectAppTable(() => ({

@@ -44,6 +44,7 @@ import {
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
+import { TableColumnImports } from '../../../../../../shared/directives/table-column';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { TruncatedTooltip } from '../../../../../../shared/directives/truncated-tooltip';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
@@ -52,11 +53,9 @@ import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
 import {
-  ACTIONS_COLUMN_META,
+  columnType,
   hiddenDetailColumns,
   tableColumnVisibility,
-  TITLE_COLUMN_META,
-  TITLE_CONTENT_CLASS,
 } from '../../../../../../shared/utils/table-column-meta';
 import {
   injectAppTable,
@@ -90,6 +89,7 @@ type BadgeVariant = 'secondary' | 'outline';
     ColumnValue,
     ReadonlyListPopover,
     TableFit,
+    ...TableColumnImports,
     TableLoading,
     TableLoadingBody,
     TruncatedTooltip,
@@ -165,8 +165,6 @@ export class OpenApplicationTable {
   readonly resetSecret = output<string>();
 
   protected readonly tableViewport = tableViewportSignal();
-  /** 主列内容外层：最窄一档下长名称截断，不撑宽表格（见 TITLE_COLUMN_META）。 */
-  protected readonly titleContentClass = TITLE_CONTENT_CLASS;
   private readonly tableFit = viewChild(TableFit);
   /** 实际折叠档位：视口给上限，容器放不下再降一档（见 TableFit，与容器上的 data-table-fit 同值）。 */
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
@@ -176,43 +174,43 @@ export class OpenApplicationTable {
       accessorKey: 'clientId',
       id: 'clientId',
       enableHiding: false,
-      meta: { ...TITLE_COLUMN_META, weight: 3 },
+      ...columnType('title'),
     },
     {
       accessorKey: 'applicationType',
       id: 'type',
       enableSorting: false,
       enableHiding: false,
-      meta: { weight: 1, priority: 'primary', locked: true },
+      ...columnType('text', { priority: 'primary', locked: true }),
     },
     {
       accessorKey: 'permissions',
       id: 'permissions',
       enableSorting: false,
-      meta: { weight: 2, priority: 'secondary', detail: true },
+      ...columnType('summary', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'redirectUris',
       id: 'redirectUris',
       enableSorting: false,
-      meta: { weight: 2, priority: 'tertiary', detail: true },
+      ...columnType('text', { priority: 'tertiary', detail: true }),
     },
     {
       accessorKey: 'requirements',
       id: 'security',
       enableSorting: false,
-      meta: { weight: 1, priority: 'secondary', detail: true },
+      ...columnType('text', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'creationTime',
       id: 'creationTime',
-      meta: { weight: 1, priority: 'tertiary', detail: true },
+      ...columnType('datetime', { priority: 'tertiary', detail: true }),
     },
     {
       id: 'actions',
       enableSorting: false,
       enableHiding: false,
-      meta: ACTIONS_COLUMN_META,
+      ...columnType('actions', { slots: 3 }),
     },
   ];
 

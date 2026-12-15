@@ -11,24 +11,34 @@ import {
   signal,
 } from '@angular/core';
 
-import { TableViewport } from '../utils/table-column-meta';
+import {
+  COLUMN_PRESETS,
+  ColumnPreset,
+  isColumnShown,
+  TableViewport,
+} from '../utils/table-column-meta';
+
+import type { TableColumnPriority, TableColumnType } from '../utils/table-features';
 
 /** 列折叠档位从宽到窄：desktop 显示全部列，tablet 收起 tertiary，mobile 只留 primary。 */
 const LEVELS: readonly TableViewport[] = ['desktop', 'tablet', 'mobile'];
 
+/** 没有声明列类型的弹性列（手写表格漏写 `appColumn`）按 `text` 的宽度计下限。 */
+const UNDECLARED_MIN = 144;
+
 interface FitBasis {
   width: number;
   ceiling: TableViewport;
-  content: unknown;
-  lang: string;
 }
 
 /**
- * 按表格容器的实际宽度决定列折叠档位，挂在包住表格的容器上。视口档位（`tableViewportSignal()`）
- * 给出上限，容器放不下全部可见列时再降一档，降下的列进展开详情：表格宽度还取决于列内容与侧栏状态。
+ * 按表格容器的实际宽度决定列折叠档位并分配列宽，挂在包住表格的容器上。视口档位（`tableViewportSignal()`）
+ * 给出上限，容器放不下当前档位的列时再降一档，降下的列进展开详情。
  *
- * 容器宽度、视口上限、表格数据或界面语言变化时，先回到上限再逐档降到放得下，在同一轮渲染里完成。
- * 实际档位写在容器的 `data-table-fit` 上；最窄一档时主列（`TITLE_COLUMN_META`）占满剩余宽度并截断。
+ * 「放得下」只看列类型（`th[appColumn]`）：可见定宽列的宽度加弹性列的下限之和不超过容器宽，与内容和语言无关。
+ * 容器变宽或视口上限变化时从上限重新判断；可见列由外部改变（如勾选列随批量操作出现）时同样重新判断。
+ * 放得下时余量按类型权重分给各列，主列到上限后让给其他列（`growColumns`），写进表头的 `--column-flex-width`；
+ * 表格下限写进 `--table-min-width`。最窄一档仍放不下时保住各列下限，表格在容器内横向滚动，页面本身不溢出。实际档位写在容器的 `data-table-fit` 上。
  */
 @Directive({
   selector: '[appTableFit]',
@@ -41,8 +51,6 @@ export class TableFit {
    * 视图首次检查时绑定可能还没写入，必填输入此时会抛 NG0950。
    */
   readonly ceiling = input<TableViewport>('desktop', { alias: 'appTableFit' });
-  /** 表格数据：换数据后被收起的列也可能变宽或变窄，须从上限重新判断。 */
-  readonly content = input<unknown>(undefined, { alias: 'appTableFitContent' });
 
   private readonly host: HTMLElement = inject(ElementRef).nativeElement;
   private readonly fitted = signal<TableViewport>('desktop');
@@ -50,13 +58,22 @@ export class TableFit {
   private width = 0;
   /** 上一次判断所依据的事实；与当前不同就从上限重新判断。 */
   private basis: FitBasis | undefined;
-  private measuredTable?: HTMLTableElement;
+  /** 上一次检查时的档位与可见列；档位没变而列变了，是外部改了可见列。 */
+  private lastLevel: TableViewport | undefined;
+  private lastColumns = '';
+  private laidOutTable: HTMLTableElement | undefined;
+  private layoutKey = '';
 
   /** 实际采用的档位：视口上限与容器能容纳的档位取较窄的一个。 */
   readonly level = computed(() => narrower(this.ceiling(), this.fitted()));
 
+  /** 手写表格按列优先级决定列是否渲染，与 `tableColumnVisibility` 同一规则。 */
+  shows(priority: TableColumnPriority | undefined): boolean {
+    return isColumnShown(priority, this.level());
+  }
+
   constructor() {
-    // 容器尺寸与界面语言的变化不一定引起 Angular 渲染，这里安排一次，交给下面的检查
+    // 容器尺寸变化不一定引起 Angular 渲染，这里安排一次，交给下面的检查
     const changeDetector = inject(ChangeDetectorRef);
     const resize = new ResizeObserver(([entry]) => {
       if (entry.contentRect.width !== this.width) {
@@ -64,69 +81,45 @@ export class TableFit {
         changeDetector.markForCheck();
       }
     });
-    const language = new MutationObserver(() => changeDetector.markForCheck());
-    afterNextRender(() => {
-      resize.observe(this.host);
-      language.observe(document.documentElement, { attributeFilter: ['lang'] });
-    });
-    inject(DestroyRef).onDestroy(() => {
-      resize.disconnect();
-      language.disconnect();
-    });
+    afterNextRender(() => resize.observe(this.host));
+    inject(DestroyRef).onDestroy(() => resize.disconnect());
 
-    // 唯一的检查入口，每次渲染后一次：表格在 @defer 块里晚于容器出现，换数据、换语言也只表现为
-    // 一次普通渲染。改了档位会再渲染一轮，下一次检查读到的才是按新档位排好的表格——
-    // 同一阶段里再检查一遍会读到旧宽度，多降一档。
+    // 唯一的检查入口，每次渲染后一次：表格在 @defer 块里晚于容器出现，可见列变化也只表现为一次普通渲染。
+    // 改了档位会再渲染一轮，下一次检查读到的才是按新档位排好的表格。
     afterEveryRender({ mixedReadWrite: () => this.check() });
   }
 
   private check(): void {
     const table = this.host.querySelector('table');
-    const scroller = table?.parentElement;
-    const available = scroller?.clientWidth ?? 0;
+    const available = table?.parentElement?.clientWidth ?? 0;
     if (!table || !available) {
       return;
     }
 
-    const basis: FitBasis = {
-      width: this.width,
-      ceiling: this.ceiling(),
-      content: this.content(),
-      lang: document.documentElement.lang,
-    };
-    const changed = this.basis !== undefined && !sameBasis(this.basis, basis);
+    const heads = Array.from(table.tHead?.rows[0]?.cells ?? []);
+    const columns = heads.map((cell) => cell.dataset['columnType'] ?? '').join();
+    const level = this.level();
+    const external = level === this.lastLevel && columns !== this.lastColumns;
+    this.lastLevel = level;
+    this.lastColumns = columns;
+
+    // 依据量到的可用宽度而不是观察器记下的宽度：两者在同一轮里可能还没对齐
+    const basis: FitBasis = { width: available, ceiling: this.ceiling() };
+    const changed = external || (this.basis !== undefined && !sameBasis(this.basis, basis));
     this.basis = basis;
-    // 常规渲染（例如悬停提示）不应反复清空列宽并强制浏览器重新排版。
-    if (!changed && table === this.measuredTable && table.scrollWidth <= available) return;
-    this.measuredTable = undefined;
     if (changed && this.fitted() !== 'desktop') {
       this.fitted.set('desktop');
       return;
     }
 
-    const headers = Array.from(table.querySelectorAll<HTMLElement>('thead th'));
-    const weights = headers.map((cell) => Number(cell.dataset['weight']) || 0);
-    const total = weights.reduce((sum, weight) => sum + weight, 0);
-    if (total) {
-      // 解除上轮分配，由浏览器按表头和正文共同求出每列最小宽度。
-      for (const header of headers) header.style.removeProperty('width');
-      table.style.width = 'min-content';
-    }
-    const overflow = table.scrollWidth > available;
-    if (total) {
-      const widths = headers.map((header) => header.getBoundingClientRect().width);
-      const extra = available - table.getBoundingClientRect().width;
-      table.style.removeProperty('width');
-      if (!overflow) this.measuredTable = table;
-      if (!overflow && extra > 0) {
-        // 原生表格共用列轨道，表头宽度同时约束正文，不需要逐行写样式。
-        headers.forEach((header, index) => {
-          header.style.width = `${widths[index] + (extra * weights[index]) / total}px`;
-        });
-      }
-    }
-    if (overflow) {
-      const next = LEVELS[LEVELS.indexOf(this.level()) + 1];
+    // 同一宽度、同一组列已经排过就不再量：量宽要先撤掉弹性列宽，会强制一次排版
+    const layoutKey = `${available}|${level}|${columns}`;
+    if (table === this.laidOutTable && layoutKey === this.layoutKey) return;
+    const fits = applyColumnWidths(table, heads, available);
+    this.laidOutTable = table;
+    this.layoutKey = layoutKey;
+    if (!fits) {
+      const next = LEVELS[LEVELS.indexOf(level) + 1];
       if (next) {
         this.fitted.set(next);
       }
@@ -134,10 +127,91 @@ export class TableFit {
   }
 }
 
+/** 一列的分宽参数：下限、权重、上限（px，已按根字号缩放）。 */
+export interface ColumnShare {
+  min: number;
+  grow: number;
+  max: number;
+}
+
+/**
+ * 余量按权重分给各列：先都取下限，余量按权重摊开，到上限的列封顶后把多出的部分再分给其余列。
+ * 能放大的列全部封顶后仍有余量（如窄屏只剩主列与操作列）时，上限不再生效，余量按权重继续分给它们。
+ */
+export function growColumns(columns: readonly ColumnShare[], total: number): number[] {
+  const widths = columns.map((column) => column.min);
+  let spare = total - widths.reduce((sum, value) => sum + value, 0);
+  let open = columns.map((_, index) => index).filter((index) => columns[index].grow > 0);
+  while (spare > 0.01 && open.length) {
+    const weight = open.reduce((sum, index) => sum + columns[index].grow, 0);
+    const capped = open.filter(
+      (index) => widths[index] + (spare * columns[index].grow) / weight >= columns[index].max,
+    );
+    if (!capped.length) {
+      for (const index of open) widths[index] += (spare * columns[index].grow) / weight;
+      return widths;
+    }
+    for (const index of capped) {
+      spare -= columns[index].max - widths[index];
+      widths[index] = columns[index].max;
+    }
+    open = open.filter((index) => !capped.includes(index));
+  }
+  // 能放大的列都到了上限仍有余量：上限只是让位给其他列，没有其他列可让时按权重继续放大
+  const growing = columns.map((_, index) => index).filter((index) => columns[index].grow > 0);
+  const weight = growing.reduce((sum, index) => sum + columns[index].grow, 0);
+  if (spare > 0.01 && weight > 0) {
+    for (const index of growing) widths[index] += (spare * columns[index].grow) / weight;
+  }
+  return widths;
+}
+
+/** 写入各列宽度与表格下限，返回当前档位是否放得下。 */
+function applyColumnWidths(
+  table: HTMLTableElement,
+  heads: readonly HTMLTableCellElement[],
+  available: number,
+): boolean {
+  // 下限按 16px 根字号声明，随根字号缩放；定宽列的下限取渲染宽度（含展开控件、操作列按槽数）
+  const scale = (Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16;
+  const isFlexible = (cell: HTMLTableCellElement) =>
+    cell.dataset['columnMin'] !== undefined || !cell.dataset['columnType'];
+  // 先撤掉上一轮写入的列宽：所有列都有宽度而总和小于表宽时，浏览器会把差额按比例摊给各列，量到的就不是声明宽度
+  for (const cell of heads) cell.style.removeProperty('--column-flex-width');
+  table.style.removeProperty('--table-min-width');
+  const shares = heads.map((cell): ColumnShare => {
+    const type = cell.dataset['columnType'] as TableColumnType | undefined;
+    const preset: ColumnPreset | undefined = type ? COLUMN_PRESETS[type] : undefined;
+    const min = isFlexible(cell)
+      ? (Number(cell.dataset['columnMin']) || UNDECLARED_MIN) * scale
+      : cell.getBoundingClientRect().width;
+    return {
+      min,
+      grow: preset?.grow ?? 2,
+      max: preset?.maxSize ? Math.max(min, preset.maxSize * scale) : Infinity,
+    };
+  });
+  const required = shares.reduce((sum, share) => sum + share.min, 0);
+  // 各档都保住下限：最窄档仍放不下时表格在容器内横向滚动，不把主列压没
+  setProperty(table, '--table-min-width', `${Math.ceil(required)}px`);
+  const layout = Math.max(available, required);
+  const widths = growColumns(shares, layout);
+  heads.forEach((cell, index) => {
+    if (shares[index].grow > 0 || isFlexible(cell)) {
+      setProperty(cell, '--column-flex-width', `${((widths[index] / layout) * 100).toFixed(4)}%`);
+    }
+  });
+  return available >= required - 0.5;
+}
+
+function setProperty(element: HTMLElement, name: string, value: string): void {
+  if (element.style.getPropertyValue(name) !== value) {
+    element.style.setProperty(name, value);
+  }
+}
+
 function sameBasis(a: FitBasis, b: FitBasis): boolean {
-  return (
-    a.width === b.width && a.ceiling === b.ceiling && a.content === b.content && a.lang === b.lang
-  );
+  return a.width === b.width && a.ceiling === b.ceiling;
 }
 
 function narrower(a: TableViewport, b: TableViewport): TableViewport {

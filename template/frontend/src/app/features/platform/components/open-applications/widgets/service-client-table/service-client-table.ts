@@ -39,6 +39,7 @@ import {
   TableLoadingBody,
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
+import { TableColumnImports } from '../../../../../../shared/directives/table-column';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { TruncatedTooltip } from '../../../../../../shared/directives/truncated-tooltip';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
@@ -47,11 +48,9 @@ import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
 import {
-  ACTIONS_COLUMN_META,
+  columnType,
   hiddenDetailColumns,
   tableColumnVisibility,
-  TITLE_COLUMN_META,
-  TITLE_CONTENT_CLASS,
 } from '../../../../../../shared/utils/table-column-meta';
 import {
   injectAppTable,
@@ -76,6 +75,7 @@ import { ServiceClientOutputDto } from '../../../../dtos/open-application.dto';
     ColumnValue,
     ReadonlyListPopover,
     TableFit,
+    ...TableColumnImports,
     TableLoading,
     TableLoadingBody,
     TruncatedTooltip,
@@ -125,7 +125,6 @@ export class ServiceClientTable {
 
   protected readonly tableViewport = tableViewportSignal();
   protected readonly smViewport = smViewportSignal();
-  protected readonly titleContentClass = TITLE_CONTENT_CLASS;
   private readonly tableFit = viewChild(TableFit);
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
 
@@ -134,30 +133,30 @@ export class ServiceClientTable {
       accessorKey: 'clientId',
       id: 'client',
       enableHiding: false,
-      meta: { ...TITLE_COLUMN_META, weight: 3 },
+      ...columnType('title'),
     },
     {
       accessorKey: 'kind',
       id: 'kind',
       enableHiding: false,
-      meta: { weight: 1, priority: 'primary', locked: true },
+      ...columnType('text', { priority: 'primary', locked: true }),
     },
     {
       accessorKey: 'scopes',
       id: 'scopes',
-      meta: { weight: 2, priority: 'secondary', detail: true },
+      ...columnType('summary', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'tokenExchange',
       id: 'exchange',
-      meta: { weight: 1, priority: 'secondary', detail: true },
+      ...columnType('text', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'creationTime',
       id: 'creationTime',
-      meta: { weight: 1, priority: 'tertiary', detail: true },
+      ...columnType('datetime', { priority: 'tertiary', detail: true }),
     },
-    { id: 'actions', enableHiding: false, meta: ACTIONS_COLUMN_META },
+    { id: 'actions', enableHiding: false, ...columnType('actions', { slots: 3 }) },
   ];
 
   protected readonly columnLabelKeys: Readonly<Record<string, string>> = {

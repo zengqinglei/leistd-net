@@ -12,7 +12,6 @@
       [columns]="table.getVisibleLeafColumns().length"
       [rowHeight]="57"
       [appTableFit]="tableViewport()"
-      [appTableFitContent]="deliveries()"
     >
       @defer {
         <div hlmTableContainer class="w-full overflow-x-auto" [attr.aria-busy]="loading()">
@@ -23,7 +22,7 @@
                   @for (header of headerGroup.headers; track header.id) {
                     <th
                       hlmTh
-                      [attr.data-weight]="header.column.columnDef.meta?.weight"
+                      [appColumn]="header.column"
                       [class]="header.column.columnDef.meta?.headClass ?? 'first:ps-4'"
                     >
                       @if (header.column.id === 'actions') {
@@ -56,11 +55,15 @@
                     (click)="onRowClick($event, delivery.id)"
                   >
                     @for (cell of row.getVisibleCells(); track cell.id) {
-                      <td hlmTd [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'">
+                      <td
+                        hlmTd
+                        [appColumn]="cell.column"
+                        [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'"
+                      >
                         @switch (cell.column.id) {
                           @case ('event') {
                             <!-- 事件类型、事件 ID 与订阅名截断时才提示全文并成为 Tab 停靠点 -->
-                            <div class="flex min-w-0 flex-col" [class]="titleContentClass">
+                            <div class="flex min-w-0 flex-col">
                               <span
                                 #eventTypeText
                                 #eventTypeTip="appTruncatedTooltip"
@@ -73,7 +76,7 @@
                               <span
                                 #eventIdText
                                 #eventIdTip="appTruncatedTooltip"
-                                class="text-muted-foreground focus-visible:ring-ring/50 max-w-[12rem] truncate rounded-sm font-mono text-xs outline-none focus-visible:ring-[3px]"
+                                class="text-muted-foreground focus-visible:ring-ring/50 truncate rounded-sm font-mono text-xs outline-none focus-visible:ring-[3px]"
                                 [hlmTooltip]="delivery.eventId"
                                 [appTruncatedTooltip]="eventIdText"
                                 [attr.tabindex]="eventIdTip.truncated() ? 0 : null"
@@ -85,7 +88,7 @@
                             <span
                               #subscriptionText
                               #subscriptionTip="appTruncatedTooltip"
-                              class="focus-visible:ring-ring/50 block max-w-[16rem] truncate rounded-sm outline-none focus-visible:ring-[3px]"
+                              class="focus-visible:ring-ring/50 block truncate rounded-sm outline-none focus-visible:ring-[3px]"
                               [hlmTooltip]="delivery.subscriptionName"
                               [appTruncatedTooltip]="subscriptionText"
                               [attr.tabindex]="subscriptionTip.truncated() ? 0 : null"

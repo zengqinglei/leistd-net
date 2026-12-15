@@ -459,3 +459,94 @@ body {
     @apply bg-muted/70 rounded-lg p-4;
   }
 }
+
+/*
+ * 表格列宽与对齐（列类型见 shared/utils/table-column-meta.ts 的 COLUMN_PRESETS）。th/td[appColumn] 写入
+ * data-column-type 等属性与宽度变量，TableFit 写各列分到的宽度与表格下限。固定表格布局：声明宽度是下限，
+ * TableFit 按类型权重分余量；未挂 TableFit 的子表定宽列按声明宽度，弹性列由浏览器均分。不放进 @layer，才能盖过
+ * Spartan 单元格上的 text-start、whitespace-nowrap 等工具类。
+ */
+table:has(> thead > tr > th[data-column-type]) {
+  table-layout: fixed;
+  min-width: var(--table-min-width, 0);
+}
+
+th[data-column-type] {
+  width: var(--column-flex-width, var(--column-size, auto));
+}
+
+/* 操作列：内边距 + 左分隔线 + 每槽一个 icon-sm 按钮（粗指针 44px），按钮间距 2px；<sm 全部收进菜单，只剩一槽。 */
+th[data-column-type='actions'] {
+  --action-slot: calc(var(--spacing) * 8);
+
+  width: calc(
+    var(--spacing) * 4 + 1px + var(--action-slots, var(--column-slots, 1)) *
+      (var(--action-slot) + 2px) - 2px
+  );
+}
+
+@media (pointer: coarse) {
+  th[data-column-type='actions'] {
+    --action-slot: calc(var(--spacing) * 11);
+  }
+}
+
+@media (width < 40rem) {
+  /* 槽数由指令写在行内样式上，媒体查询盖不过，另用一个变量覆盖 */
+  th[data-column-type='actions'] {
+    --action-slots: 1;
+  }
+}
+
+:is(th, td)[data-column-type]:not(
+    [data-column-type='actions'],
+    [data-column-type='control'],
+    [data-column-type='wrap']
+  ) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 允许折行的列：不截断，长串（地址、标识）也在格内折行。 */
+:is(th, td)[data-column-type='wrap'] {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* 排序按钮不超出列宽，标签在按钮内截断 */
+th[data-column-type] > button {
+  max-width: 100%;
+}
+
+/* 对齐来自列类型：表头与数据同向；金额、比率、计数右对齐，统计指标居中，数字等宽。 */
+:is(th, td)[data-align='end'] {
+  text-align: end;
+}
+
+:is(th, td)[data-align='center'] {
+  text-align: center;
+}
+
+:is(th, td)[data-numeric] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 表头排序按钮默认用起始侧负外边距对齐文字；右对齐列改为贴结束侧，居中列不偏移。 */
+th[data-align='end'] > button {
+  margin-inline: 0 calc(var(--spacing) * -2.5 - 1px);
+}
+
+th[data-align='center'] > button {
+  margin-inline: 0;
+}
+
+/* 右对齐列后紧接左对齐列：两边内容各贴一侧，只隔单元格内边距，后一列左侧多留一段 */
+:is(th, td)[data-align='end'] + :is(th, td)[data-align='start'] {
+  padding-inline-start: calc(var(--spacing) * 8);
+}
+
+/* 行内操作按钮靠右 */
+td[data-column-type='actions'] > * {
+  justify-content: flex-end;
+}

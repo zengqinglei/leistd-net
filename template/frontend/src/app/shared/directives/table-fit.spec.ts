@@ -2,40 +2,43 @@ import { ChangeDetectionStrategy, Component, computed, signal, viewChild } from 
 import { TestBed } from '@angular/core/testing';
 
 import { TableViewport } from '../utils/table-column-meta';
-import { TableFit } from './table-fit';
+import { TableColumnImports } from './table-column';
+import { growColumns, TableFit } from './table-fit';
 
-/** 每档显示的列数：模拟优先级折叠，前四列是 tablet 档仍显示的列。 */
-const COLUMNS: Record<TableViewport, number> = { desktop: 6, tablet: 4, mobile: 2 };
+import type { TableColumnType } from '../utils/table-features';
+
+/**
+ * 每档显示的列：模拟优先级折叠。下限之和 desktop 856px（144+200+128+112+96+176）、tablet 584px。
+ * `extra` 模拟由外部加入的勾选列（48px）。
+ */
+const COLUMNS: Record<TableViewport, TableColumnType[]> = {
+  desktop: ['title', 'summary', 'date', 'status', 'count', 'datetime'],
+  tablet: ['title', 'summary', 'date', 'status'],
+  mobile: ['title', 'status'],
+};
 
 @Component({
-  imports: [TableFit],
+  imports: [TableFit, TableColumnImports],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div [appTableFit]="ceiling()" [appTableFitContent]="data()" [style.width.px]="width()">
+    <div [appTableFit]="ceiling()" [style.width.px]="width()">
       @defer (when shown()) {
         <div style="overflow-x: auto">
           <table style="width: 100%; border-collapse: collapse">
-            @if (weighted()) {
-              <thead>
-                <tr>
-                  @for (column of columns(); track column) {
-                    <th [attr.data-weight]="column === 0 ? 3 : column === 1 ? 1 : null">x</th>
-                  }
-                </tr>
-              </thead>
-            }
-            <tr>
-              @for (column of columns(); track column) {
-                <td
-                  [style.min-width.px]="
-                    (column < 4 ? data().visible : data().hidden) - narrowedBy()
-                  "
-                  style="padding: 0"
-                >
-                  x
-                </td>
-              }
-            </tr>
+            <thead>
+              <tr>
+                @for (type of columns(); track $index) {
+                  <th [appColumn]="type">{{ text() }}</th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                @for (type of columns(); track $index) {
+                  <td [appColumn]="type">{{ text() }}</td>
+                }
+              </tr>
+            </tbody>
           </table>
         </div>
       }
@@ -43,170 +46,133 @@ const COLUMNS: Record<TableViewport, number> = { desktop: 6, tablet: 4, mobile: 
   `,
 })
 class Host {
-  readonly weighted = signal(false);
   readonly ceiling = signal<TableViewport>('desktop');
   readonly width = signal(1400);
-  /** 表格数据：各列内容需要的宽度随数据变化，前四列与被收起的后两列分开给。 */
-  readonly data = signal({ visible: 200, hidden: 200 });
   readonly shown = signal(true);
-  /** 数据不变、只是渲染出的文字变窄（例如换了界面语言）。 */
-  readonly narrowedBy = signal(0);
+  readonly extra = signal(false);
+  readonly text = signal('x');
   readonly fit = viewChild.required(TableFit);
-  readonly columns = computed(() =>
-    Array.from({ length: COLUMNS[this.fit().level()] }, (_, i) => i),
-  );
+  readonly columns = computed<TableColumnType[]>(() => [
+    ...(this.extra() ? (['control'] as const) : []),
+    ...COLUMNS[this.fit().level()],
+  ]);
 }
 
 /**
- * 真实布局下的折叠档位：Vitest 浏览器模式有真实的 ResizeObserver 与排版，
- * 这里断言的是"放不下就降、事实一变就从上限重来"，而不是某个固定断点。
+ * 真实布局下的列宽与折叠档位：Vitest 浏览器模式有真实的 ResizeObserver、排版与全局样式。
  */
 describe('TableFit', () => {
-  const lang = document.documentElement.lang;
-
-  afterEach(() => (document.documentElement.lang = lang));
-
-  /** 等首轮测量落定：ResizeObserver 的第一次回调晚于首帧，过早改状态会和它混在一起。 */
   async function settle(): Promise<void> {
     for (let frame = 0; frame < 3; frame++) {
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     }
   }
 
-  function create(setup: (host: Host) => void = () => undefined): Host {
+  function create(setup: (host: Host) => void = () => undefined): {
+    host: Host;
+    widths: () => number[];
+  } {
     const fixture = TestBed.createComponent(Host);
     setup(fixture.componentInstance);
     fixture.autoDetectChanges();
-    return fixture.componentInstance;
+    const element = fixture.nativeElement as HTMLElement;
+    return {
+      host: fixture.componentInstance,
+      widths: () =>
+        [...element.querySelectorAll('th')].map((cell) =>
+          Math.round(cell.getBoundingClientRect().width),
+        ),
+    };
   }
 
-  it('distributes only spare width across the visible columns and keeps controls at minimum width', async () => {
-    const fixture = TestBed.createComponent(Host);
-    const host = fixture.componentInstance;
-    host.weighted.set(true);
-    fixture.autoDetectChanges();
-    const widths = (selector: string) =>
-      [...(fixture.nativeElement as HTMLElement).querySelectorAll(selector)].map((cell) =>
-        Math.round(cell.getBoundingClientRect().width),
-      );
+  it('spreads the spare width by type weight and caps the main columns', async () => {
+    const { host, widths } = create();
     for (const [width, expected] of [
-      [1400, [350, 250, 200, 200, 200, 200]],
-      [1000, [350, 250, 200, 200]],
-      [500, [275, 225]],
-      [1600, [500, 300, 200, 200, 200, 200]],
+      [1400, [325, 381, 188, 172, 96, 236]],
+      [1920, [480, 480, 277, 261, 96, 325]],
+      [900, [159, 215, 133, 117, 96, 181]],
     ] as const) {
       host.width.set(width);
-      await expect.poll(() => widths('th')).toEqual(expected);
-      expect(widths('td')).toEqual(expected);
+      await expect.poll(() => widths()).toEqual(expected);
     }
   });
 
-  it('keeps every column when the container is wide enough', async () => {
-    const host = create();
-
+  it('folds down a level at a time once the column floors no longer fit', async () => {
+    const { host, widths } = create();
     await expect.poll(() => host.fit().level()).toBe('desktop');
-  });
-
-  it('folds down a level at a time until the columns fit', async () => {
-    const host = create();
-    await expect.poll(() => host.fit().level()).toBe('desktop');
-
-    host.width.set(900);
+    host.width.set(800);
     await expect.poll(() => host.fit().level()).toBe('tablet');
-
+    await expect.poll(() => widths()).toEqual([225, 281, 155, 139]);
     host.width.set(500);
     await expect.poll(() => host.fit().level()).toBe('mobile');
   });
 
-  it('restores the wider level once the container grows again', async () => {
-    const host = create();
-    await expect.poll(() => host.fit().level()).toBe('desktop');
-    host.width.set(900);
-    await expect.poll(() => host.fit().level()).toBe('tablet');
+  it('keeps the column floors at the narrowest level and scrolls inside the container', async () => {
+    const { host, widths } = create((h) => h.width.set(250));
+    await expect.poll(() => host.fit().level()).toBe('mobile');
+    await expect.poll(() => widths()).toEqual([144, 112]);
+    const scroller = document.querySelector<HTMLElement>('[style*="overflow-x"]')!;
+    expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+  });
 
-    host.width.set(1300);
+  it('restores the wider level once the container grows again', async () => {
+    const { host } = create();
+    await settle();
+    host.width.set(800);
+    await expect.poll(() => host.fit().level()).toBe('tablet');
+    host.width.set(1400);
     await expect.poll(() => host.fit().level()).toBe('desktop');
   });
 
   it('never goes wider than the viewport ceiling', async () => {
-    const host = create();
-    host.ceiling.set('mobile');
-
+    const { host } = create((h) => h.ceiling.set('mobile'));
     await expect.poll(() => host.fit().level()).toBe('mobile');
   });
 
   it('measures a table that appears after the container was observed', async () => {
-    // 平台表格都在 @defer 里：容器先渲染、表格后出现，出现那一刻也要检查
-    const host = create((h) => {
+    const { host } = create((h) => {
       h.shown.set(false);
-      h.width.set(900);
+      h.width.set(800);
     });
-
+    await settle();
     host.shown.set(true);
     await expect.poll(() => host.fit().level()).toBe('tablet');
   });
 
-  it('folds when new data is wider while the container stays the same', async () => {
-    const host = create((h) => {
-      h.width.set(900);
-      h.data.set({ visible: 100, hidden: 100 });
-    });
+  it('judges again when a column is added from outside at the same level', async () => {
+    const { host } = create((h) => h.width.set(900));
     await expect.poll(() => host.fit().level()).toBe('desktop');
-
-    host.data.set({ visible: 250, hidden: 250 });
-    await expect.poll(() => host.fit().level()).toBe('mobile');
-  });
-
-  it('unfolds when only a collapsed column gets shorter with new data', async () => {
-    // 被收起的列不在页面上，量不到；换了数据就得从上限重新判断
-    const host = create((h) => {
-      h.width.set(900);
-      h.data.set({ visible: 100, hidden: 400 });
-    });
+    host.extra.set(true);
     await expect.poll(() => host.fit().level()).toBe('tablet');
+    host.extra.set(false);
+    await expect.poll(() => host.fit().level()).toBe('desktop');
+  });
+
+  it('does not depend on the cell text', async () => {
+    const { host } = create((h) => h.width.set(900));
+    await expect.poll(() => host.fit().level()).toBe('desktop');
+    host.text.set('a very long label '.repeat(20));
     await settle();
+    expect(host.fit().level()).toBe('desktop');
+  });
+});
 
-    host.data.set({ visible: 100, hidden: 100 });
-    await expect.poll(() => host.fit().level()).toBe('desktop');
+describe('growColumns', () => {
+  const column = (min: number, grow: number, max = Infinity) => ({ min, grow, max });
+
+  it('spreads the spare width by weight on top of the floors', () => {
+    expect(growColumns([column(100, 3), column(100, 1)], 400)).toEqual([250, 150]);
   });
 
-  it('re-evaluates after a language switch', async () => {
-    const host = create((h) => h.width.set(900));
-    await expect.poll(() => host.fit().level()).toBe('tablet');
-    await settle();
-
-    // 数据没变，换语言后文字宽度变了（含被收起的列）；语言本身就是重新判断的依据
-    document.documentElement.lang = 'xx-test';
-    host.narrowedBy.set(100);
-    await expect.poll(() => host.fit().level()).toBe('desktop');
+  it('hands what a capped column cannot take to the others', () => {
+    expect(growColumns([column(100, 3, 200), column(100, 1)], 500)).toEqual([200, 300]);
   });
 
-  it('reaches a level it never rendered after opening narrow and widening', async () => {
-    // 窄屏首开时 desktop 从未渲染过，放大后仍要能升上去
-    const host = create((h) => {
-      h.ceiling.set('tablet');
-      h.width.set(700);
-    });
-    await expect.poll(() => host.fit().level()).toBe('mobile');
-
-    host.ceiling.set('desktop');
-    host.width.set(1400);
-    await expect.poll(() => host.fit().level()).toBe('desktop');
+  it('lets capped columns keep growing when nothing else can', () => {
+    expect(growColumns([column(100, 3, 200), column(48, 0)], 400)).toEqual([352, 48]);
   });
 
-  it('recovers after the viewport passes through the mobile ceiling and widens again', async () => {
-    const host = create((h) => {
-      h.ceiling.set('tablet');
-      h.width.set(700);
-    });
-    await expect.poll(() => host.fit().level()).toBe('mobile');
-
-    host.ceiling.set('mobile');
-    host.width.set(500);
-    await expect.poll(() => host.fit().level()).toBe('mobile');
-
-    host.ceiling.set('desktop');
-    host.width.set(1400);
-    await expect.poll(() => host.fit().level()).toBe('desktop');
+  it('never grows a zero-weight column', () => {
+    expect(growColumns([column(48, 0), column(100, 1)], 300)).toEqual([48, 252]);
   });
 });

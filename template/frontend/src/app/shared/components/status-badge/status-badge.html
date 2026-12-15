@@ -4,12 +4,12 @@
       hlmBadge
       appStatusDot
       class="whitespace-nowrap"
-      [class.max-w-full]="truncate()"
-      [class.min-w-0]="truncate()"
-      [class.shrink]="truncate()"
+      [class.max-w-full]="truncated()"
+      [class.min-w-0]="truncated()"
+      [class.shrink]="truncated()"
       [variant]="variant()"
     >
-      <span [class.truncate]="truncate()">{{ label() }}</span>
+      <span [class.truncate]="truncated()">{{ label() }}</span>
       <ng-icon name="lucideInfo" data-icon="inline-end" aria-hidden="true" />
     </span>
   </ng-template>
@@ -19,8 +19,8 @@
       align="start"
       [sideOffset]="4"
       [autoFocus]="false"
-      [class.min-w-0]="truncate()"
-      [class.max-w-full]="truncate()"
+      [class.min-w-0]="truncated()"
+      [class.max-w-full]="truncated()"
     >
       <button
         type="button"
@@ -61,11 +61,11 @@
   }
   <!-- 截断时原因提示先给全文状态 -->
   <ng-template #fullLabel>
-    @if (truncate()) {
+    @if (truncated()) {
       <span class="block font-medium">{{ label() }}</span>
     }
   </ng-template>
-} @else if (truncate()) {
+} @else if (truncated()) {
   <span
     #badgeTip="appTruncatedTooltip"
     hlmBadge

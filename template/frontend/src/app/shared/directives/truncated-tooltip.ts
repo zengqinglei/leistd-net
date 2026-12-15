@@ -10,7 +10,8 @@ import {
 import { BrnTooltip } from '@spartan-ng/brain/tooltip';
 
 /**
- * 标签被截断或主动缩写时才提示全文：挂在带 `hlmTooltip` 的可聚焦元素上，传入做单行省略的文字元素；
+ * 标签被截断或主动缩写时才提示全文：挂在带 `hlmTooltip` 的可聚焦元素上，传入一个或多个做省略的文字元素
+ * （单行省略或限定行数，任一放不下即提示）；
  * 放得下时不提示，不重复可见文字。文字宽度随字体就绪、容器尺寸与文案（切换语言）而变，三者变化时重量，
  * 每次悬停或聚焦按最新结果决定是否提示；已经显示的提示照常在移开或失焦时收起。
  * 由本指令控制提示开关，同一元素上不再绑 `tooltipDisabled`。
@@ -24,9 +25,14 @@ import { BrnTooltip } from '@spartan-ng/brain/tooltip';
  *   #idTip="appTruncatedTooltip" [attr.tabindex]="idTip.truncated() ? 0 : null">{{ value }}</span>
  * ```
  */
-@Directive({ selector: '[appTruncatedTooltip]', exportAs: 'appTruncatedTooltip' })
+@Directive({
+  selector: '[appTruncatedTooltip]',
+  exportAs: 'appTruncatedTooltip',
+  // 标出自带全文入口的元素，表格单元格测量截断时跳过它们，避免两层提示
+  host: { 'data-truncated-tooltip': '' },
+})
 export class TruncatedTooltip {
-  readonly appTruncatedTooltip = input.required<HTMLElement>();
+  readonly appTruncatedTooltip = input.required<HTMLElement | readonly HTMLElement[]>();
 
   readonly appTruncatedTooltipShortened = input(false);
 
@@ -40,15 +46,24 @@ export class TruncatedTooltip {
     void inject(DOCUMENT).fonts?.ready.then(() => this.fontsLoaded.set(true));
     afterRenderEffect((onCleanup) => {
       this.fontsLoaded();
-      const text = this.appTruncatedTooltip();
+      const target = this.appTruncatedTooltip();
+      const texts = target instanceof HTMLElement ? [target] : target;
       const shortened = this.appTruncatedTooltipShortened();
       const measure = () =>
-        this.tooltip.mutableTooltipDisabled.set(!shortened && text.scrollWidth <= text.clientWidth);
+        this.tooltip.mutableTooltipDisabled.set(
+          !shortened &&
+            texts.every(
+              (text) =>
+                text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight,
+            ),
+        );
       measure();
       const resize = new ResizeObserver(measure);
-      resize.observe(text);
       const mutation = new MutationObserver(measure);
-      mutation.observe(text, { characterData: true, childList: true, subtree: true });
+      for (const text of texts) {
+        resize.observe(text);
+        mutation.observe(text, { characterData: true, childList: true, subtree: true });
+      }
       onCleanup(() => {
         resize.disconnect();
         mutation.disconnect();

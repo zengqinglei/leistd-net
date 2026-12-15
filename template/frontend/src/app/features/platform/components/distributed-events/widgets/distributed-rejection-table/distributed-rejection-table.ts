@@ -24,8 +24,8 @@ export class DistributedRejectionTable extends DistributedEventTable {
       ...this.selectionColumns(),
       this.titleColumn(),
       this.statusColumn(),
-      this.dataColumn('attempts', 'secondary'),
-      this.dataColumn('time'),
+      this.dataColumn('attempts', 'count', 'secondary'),
+      this.dataColumn('time', 'datetime'),
       this.actionsColumn(),
     ];
   }

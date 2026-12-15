@@ -12,6 +12,7 @@
       [columns]="table.getVisibleLeafColumns().length"
       [rowHeight]="49"
       [compactRowHeight]="57"
+      [appTableFit]="tableViewport()"
     >
       @defer {
         <div hlmTableContainer class="w-full overflow-x-auto" [attr.aria-busy]="loading()">
@@ -20,7 +21,11 @@
               @for (headerGroup of table.getHeaderGroups(); track headerGroup.id) {
                 <tr hlmTr class="text-sm font-medium">
                   @for (header of headerGroup.headers; track header.id) {
-                    <th hlmTh [class]="header.column.columnDef.meta?.headClass ?? 'first:ps-4'">
+                    <th
+                      hlmTh
+                      [appColumn]="header.column"
+                      [class]="header.column.columnDef.meta?.headClass ?? 'first:ps-4'"
+                    >
                       <!-- 表头与展开详情取同一份列标签 -->
                       <span class="whitespace-nowrap">{{
                         t(columnLabelKeys[header.column.id])
@@ -38,7 +43,11 @@
                 @for (row of table.getRowModel().rows; track row.original.id) {
                   <tr hlmTr class="group text-sm hover:bg-muted/50 transition-colors">
                     @for (cell of row.getVisibleCells(); track cell.id) {
-                      <td hlmTd [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'">
+                      <td
+                        hlmTd
+                        [appColumn]="cell.column"
+                        [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'"
+                      >
                         @switch (cell.column.id) {
                           @case ('creationTime') {
                             <!-- 展开箭头在每行首个数据列开头，与用户、角色等列表同一位置。本表常驻，不像那些列表只在窄屏出现：
@@ -70,10 +79,8 @@
                             </div>
                           }
                           @case ('action') {
-                            <!-- 手机宽度下句子折行（长邮箱等无空格的串也断开）：本表没有吸附列，三列必显，单行的长句会把整表撑出横向滚动。 -->
-                            <div
-                              class="flex min-w-0 items-center gap-2 whitespace-normal @xl:whitespace-nowrap"
-                            >
+                            <!-- 句子按列宽省略，自带全文提示（含被缩写的参数） -->
+                            <div class="flex min-w-0 items-center gap-2">
                               <!-- 句子整条来自语言包，不含操作人（独立成列）；未登记的动作码降级为裸码，见 actionSentence。 -->
                               @if (recordTexts().get(row.original.id)?.sentence; as sentence) {
                                 @let summary =
@@ -85,7 +92,7 @@
                                 <span
                                   #actionText
                                   #tip="appTruncatedTooltip"
-                                  class="text-sm text-foreground wrap-anywhere @xl:truncate focus-visible:ring-ring/50 rounded-sm outline-none focus-visible:ring-[3px]"
+                                  class="text-sm text-foreground truncate focus-visible:ring-ring/50 rounded-sm outline-none focus-visible:ring-[3px]"
                                   [hlmTooltip]="full"
                                   [appTruncatedTooltip]="actionText"
                                   [appTruncatedTooltipShortened]="
@@ -189,8 +196,8 @@
             @case ('actor') {
               <div class="flex min-w-0 flex-col">
                 <span
-                  class="text-sm text-foreground wrap-anywhere whitespace-normal"
-                  [class]="mode === 'cell' ? '@xl:truncate' : ''"
+                  class="text-sm text-foreground"
+                  [class]="mode === 'cell' ? 'truncate' : 'wrap-anywhere'"
                   >{{ actorOf(record) ?? t('operationRecords.table.unknownActor') }}</span
                 >
                 <!-- 模拟登录时与操作人名同格显示真实操作人，否则责任会指向被模拟的用户。 -->
@@ -201,7 +208,7 @@
                     }}</span>
                   } @else {
                     <span
-                      class="flex items-center gap-1 text-xs text-warning wrap-anywhere whitespace-normal @xl:truncate"
+                      class="flex items-center gap-1 text-xs text-warning truncate"
                       [attr.title]="t('operationRecords.table.impersonatedBy', { name })"
                     >
                       <ng-icon name="lucideUserPen" class="text-xs shrink-0" />
@@ -212,9 +219,13 @@
               </div>
             }
             @case ('creationTime') {
-              <span class="text-xs text-muted-foreground whitespace-normal @xl:whitespace-nowrap">{{
-                record.creationTime | appDate: 'full' : displayTimeZone() : displayLocale()
-              }}</span>
+              <span
+                class="text-xs text-muted-foreground"
+                [class]="mode === 'cell' ? 'truncate' : ''"
+                >{{
+                  record.creationTime | appDate: 'full' : displayTimeZone() : displayLocale()
+                }}</span
+              >
             }
           }
         </ng-template>

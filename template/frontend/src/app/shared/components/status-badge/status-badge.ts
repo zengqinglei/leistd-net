@@ -1,12 +1,15 @@
 import { BreakpointObserver } from '@angular/cdk/layout';
 import { NgTemplateOutlet } from '@angular/common';
 import {
+  afterNextRender,
   booleanAttribute,
   ChangeDetectionStrategy,
   Component,
   computed,
+  ElementRef,
   inject,
   input,
+  signal,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NgIcon, provideIcons } from '@ng-icons/core';
@@ -41,6 +44,7 @@ let nextReasonId = 0;
  * 状态徽章，带状态圆点；`tone` 给档位，组件换算成徽章变体。非正常状态有记录原因时传 `reason`：整枚徽章变成可聚焦按钮，尾部带 i 图标，
  * 悬停或聚焦显示 Tooltip（原因并进按钮的可访问名称），触屏点按打开 Popover（经 `aria-describedby` 关联）；读屏都读得到同一段文字。
  * 窄列加 `truncate`：徽章随容器收窄、文字单行省略，截断时可聚焦并经 Tooltip 显示全文（有原因时全文并进原因提示）。
+ * 放在表格列单元格（`td[appColumn]`）里时自动截断，长译文不越出列宽。
  */
 @Component({
   selector: 'app-status-badge',
@@ -58,9 +62,9 @@ let nextReasonId = 0;
   templateUrl: './status-badge.html',
   host: {
     class: 'inline-flex align-middle',
-    '[class.shrink-0]': '!truncate()',
-    '[class.min-w-0]': 'truncate()',
-    '[class.max-w-full]': 'truncate()',
+    '[class.shrink-0]': '!truncated()',
+    '[class.min-w-0]': 'truncated()',
+    '[class.max-w-full]': 'truncated()',
   },
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -71,6 +75,15 @@ export class StatusBadge {
   readonly reason = input<string | null>();
   /** 窄列单行截断，截断时提示全文。 */
   readonly truncate = input(false, { transform: booleanAttribute });
+  /** 单元格内容常经值模板（`ngTemplateOutlet`）渲染，注入不到单元格组件，按 DOM 位置判断。 */
+  private readonly inTableCell = signal(false);
+  /** 实际是否截断：显式要求，或位于表格列单元格里。 */
+  protected readonly truncated = computed(() => this.truncate() || this.inTableCell());
+
+  constructor() {
+    const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    afterNextRender(() => this.inTableCell.set(host.closest('td[data-column-type]') !== null));
+  }
   protected readonly coarsePointer = toSignal(
     inject(BreakpointObserver)
       .observe(COARSE_POINTER)

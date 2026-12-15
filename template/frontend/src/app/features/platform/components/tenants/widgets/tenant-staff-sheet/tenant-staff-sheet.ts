@@ -51,17 +51,16 @@ import {
   TableLoadingBody,
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
+import { TableColumnImports } from '../../../../../../shared/directives/table-column';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
 import {
-  ACTIONS_COLUMN_META,
-  TITLE_COLUMN_META,
-  TITLE_CONTENT_CLASS,
-  tableColumnVisibility,
+  columnType,
   hiddenDetailColumns,
+  tableColumnVisibility,
 } from '../../../../../../shared/utils/table-column-meta';
 import {
   injectAppTable,
@@ -91,6 +90,7 @@ import { TenantStaffEditDialog } from './widgets/tenant-staff-edit-dialog/tenant
     ColumnValue,
     StatusBadge,
     TableFit,
+    ...TableColumnImports,
     AppDate,
     TenantStaffEditDialog,
     ReauthenticateDialog,
@@ -173,33 +173,38 @@ export class TenantStaffSheet {
       accessorKey: 'username',
       enableSorting: false,
       enableHiding: false,
-      meta: { ...TITLE_COLUMN_META, weight: 3 },
+      ...columnType('title'),
     },
     {
       id: 'linkedUsername',
       accessorKey: 'linkedUsername',
       enableSorting: false,
-      meta: { weight: 2, priority: 'secondary', detail: true },
+      ...columnType('text', { priority: 'tertiary', detail: true }),
     },
     {
       id: 'roles',
       accessorKey: 'roles',
       enableSorting: false,
-      meta: { weight: 2, priority: 'secondary', detail: true },
+      ...columnType('text', { priority: 'secondary', detail: true }),
     },
     {
       id: 'status',
       accessorKey: 'isActive',
       enableSorting: false,
-      meta: { weight: 1, priority: 'secondary', detail: true },
+      ...columnType('status', { priority: 'secondary', detail: true }),
     },
     {
       id: 'creationTime',
       accessorKey: 'creationTime',
       enableSorting: false,
-      meta: { weight: 1, priority: 'tertiary', detail: true },
+      ...columnType('datetime', { priority: 'tertiary', detail: true }),
     },
-    { id: 'actions', enableSorting: false, enableHiding: false, meta: ACTIONS_COLUMN_META },
+    {
+      id: 'actions',
+      enableSorting: false,
+      enableHiding: false,
+      ...columnType('actions', { slots: 2 }),
+    },
   ];
   /** 列标签的词条键：表头与展开详情共用。 */
   protected readonly columnLabelKeys: Readonly<Record<string, string>> = {
@@ -209,7 +214,6 @@ export class TenantStaffSheet {
     status: 'tenants.staff.status',
     creationTime: 'tenants.staff.creationTime',
   };
-  protected readonly titleContentClass = TITLE_CONTENT_CLASS;
   readonly hasCollapsedColumns = computed(() => this.detailColumns().length > 0);
   readonly table = injectAppTable(() => ({
     data: this.filtered(),

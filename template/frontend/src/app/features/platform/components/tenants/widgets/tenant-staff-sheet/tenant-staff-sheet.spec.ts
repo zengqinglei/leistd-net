@@ -134,15 +134,13 @@ describe('TenantStaffSheet', () => {
     expect(summary.classList).toContain('text-xs');
     expect(summary.textContent?.trim()).toBe('Acme Corp · 2 granted');
 
-    // 抽屉 672px 放不下全部列：按优先级先收起授予时间，其余列按定义顺序
-    expect(headers()).toEqual(LABELS.slice(0, 4));
+    // 抽屉 672px 放不下全部列：关联账号与授予时间收进展开详情，角色与状态留在行内
+    expect(headers()).toEqual(['Person', 'Roles', 'Account status']);
     expect(fixture.componentInstance.hasCollapsedColumns()).toBe(true);
     const first = content().querySelector('tbody tr')!;
     expect(first.textContent).toContain('Alice');
     expect(first.textContent).toContain('alice');
-    expect(first.querySelector('[data-testid="staff-linked-username"]')?.textContent?.trim()).toBe(
-      'platform.alice-old',
-    );
+    expect(first.querySelector('[data-testid="staff-linked-username"]')).toBeNull();
     const badges = [...first.querySelectorAll('app-readonly-list-popover [hlmBadge]')];
     expect(badges.map((badge) => badge.textContent?.trim())).toEqual([
       'Administrator',

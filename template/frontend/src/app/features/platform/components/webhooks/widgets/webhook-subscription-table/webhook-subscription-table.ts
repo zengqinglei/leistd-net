@@ -42,6 +42,7 @@ import {
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
+import { TableColumnImports } from '../../../../../../shared/directives/table-column';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { TruncatedTooltip } from '../../../../../../shared/directives/truncated-tooltip';
 import { AppDate, formatAppDate } from '../../../../../../shared/pipes/app-date-pipe';
@@ -50,11 +51,9 @@ import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
 import {
-  ACTIONS_COLUMN_META,
+  columnType,
   hiddenDetailColumns,
   tableColumnVisibility,
-  TITLE_COLUMN_META,
-  TITLE_CONTENT_CLASS,
 } from '../../../../../../shared/utils/table-column-meta';
 import {
   injectAppTable,
@@ -88,6 +87,7 @@ import {
     NgTemplateOutlet,
     ColumnValue,
     TableFit,
+    ...TableColumnImports,
     TableLoading,
     TableLoadingBody,
     AppDate,
@@ -164,7 +164,6 @@ export class WebhookSubscriptionTable {
   protected readonly tableViewport = tableViewportSignal();
   /** 达到 `sm` 时操作列平铺；菜单里的窄屏副本按它渲染，键盘焦点不会落到隐藏项。 */
   protected readonly smViewport = smViewportSignal();
-  protected readonly titleContentClass = TITLE_CONTENT_CLASS;
   private readonly tableFit = viewChild(TableFit);
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
 
@@ -173,40 +172,45 @@ export class WebhookSubscriptionTable {
       accessorKey: 'name',
       id: 'name',
       enableSorting: false,
-      meta: { ...TITLE_COLUMN_META, weight: 3 },
+      ...columnType('title'),
     },
     {
       accessorKey: 'eventTypes',
       id: 'eventTypes',
       enableSorting: false,
-      meta: { weight: 2, priority: 'secondary', detail: true },
+      ...columnType('summary', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'isEnabled',
       id: 'status',
       enableSorting: false,
       enableHiding: false,
-      meta: { weight: 1, priority: 'primary', locked: true },
+      ...columnType('status', { priority: 'primary', locked: true }),
     },
     {
       accessorKey: 'successRateLast7Days',
       id: 'successRate',
       enableSorting: false,
-      meta: { weight: 1, priority: 'tertiary', detail: true },
+      ...columnType('percent', { priority: 'tertiary', detail: true }),
     },
     {
       accessorKey: 'lastDelivery',
       id: 'lastDelivery',
       enableSorting: false,
-      meta: { weight: 1, priority: 'secondary', detail: true },
+      ...columnType('datetime', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'creationTime',
       id: 'creationTime',
       enableSorting: false,
-      meta: { weight: 1, priority: 'tertiary', detail: true },
+      ...columnType('datetime', { priority: 'tertiary', detail: true }),
     },
-    { id: 'actions', enableSorting: false, enableHiding: false, meta: ACTIONS_COLUMN_META },
+    {
+      id: 'actions',
+      enableSorting: false,
+      enableHiding: false,
+      ...columnType('actions', { slots: 2 }),
+    },
   ];
 
   private readonly columnVisibility = computed(() =>

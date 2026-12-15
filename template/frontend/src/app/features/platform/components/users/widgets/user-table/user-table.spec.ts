@@ -663,7 +663,9 @@ describe('UserTable', () => {
       .toBe('mobile');
     await expect.poll(() => scroller.scrollWidth <= scroller.clientWidth).toBe(true);
 
-    const name = host.querySelector<HTMLElement>('tbody span.truncate')!;
+    const name = host.querySelector<HTMLElement>(
+      'tbody td[data-column-type="title"] .truncate:not([data-truncated-tooltip])',
+    )!;
     expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
     const status = host.querySelector<HTMLElement>('tbody [hlmBadge]')!;
     const actions = host.querySelector<HTMLElement>('tbody td:last-child')!;

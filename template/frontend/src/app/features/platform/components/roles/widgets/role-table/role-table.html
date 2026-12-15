@@ -12,7 +12,6 @@
       [columns]="table.getVisibleLeafColumns().length"
       [rowHeight]="53"
       [appTableFit]="tableViewport()"
-      [appTableFitContent]="roles()"
     >
       @defer {
         <div hlmTableContainer class="w-full overflow-x-auto" [attr.aria-busy]="loading()">
@@ -23,7 +22,7 @@
                   @for (header of headerGroup.headers; track header.id) {
                     <th
                       hlmTh
-                      [attr.data-weight]="header.column.columnDef.meta?.weight"
+                      [appColumn]="header.column"
                       [class]="header.column.columnDef.meta?.headClass ?? 'first:ps-4'"
                       [attr.aria-sort]="sortAria(header.column.id)"
                     >
@@ -66,13 +65,14 @@
                 @for (row of table.getRowModel().rows; track row.original.id) {
                   <tr hlmTr class="group text-sm hover:bg-muted/50 transition-colors">
                     @for (cell of row.getVisibleCells(); track cell.id) {
-                      <td hlmTd [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'">
+                      <td
+                        hlmTd
+                        [appColumn]="cell.column"
+                        [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'"
+                      >
                         @switch (cell.column.id) {
                           @case ('displayName') {
-                            <div
-                              class="flex min-w-0 items-center gap-3"
-                              [class]="titleContentClass"
-                            >
+                            <div class="flex min-w-0 items-center gap-3">
                               @if (hasCollapsedColumns()) {
                                 <button
                                   hlmBtn

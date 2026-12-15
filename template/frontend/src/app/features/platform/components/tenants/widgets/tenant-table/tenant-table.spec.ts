@@ -113,7 +113,7 @@ describe('TenantTable', () => {
     onTestFinished(() => document.querySelector('.cdk-overlay-container')?.remove());
 
     const cell = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
-      'tbody tr span[tabindex="0"].whitespace-nowrap',
+      'tbody tr td[data-column-type="datetime"] span[tabindex="0"].whitespace-nowrap',
     );
     expect(cell).not.toBeNull();
     expect(cell!.textContent).not.toMatch(/\d:\d{2}:\d{2}/);

@@ -26,16 +26,15 @@ import {
   TableLoadingBody,
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
+import { TableColumnImports } from '../../../../../../shared/directives/table-column';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
 import {
-  ACTIONS_COLUMN_META,
+  columnType,
   hiddenDetailColumns,
   tableColumnVisibility,
-  TITLE_COLUMN_META,
-  TITLE_CONTENT_CLASS,
 } from '../../../../../../shared/utils/table-column-meta';
 import {
   injectAppTable,
@@ -56,6 +55,7 @@ import { ServiceApiOutputDto } from '../../../../dtos/open-application.dto';
     NgTemplateOutlet,
     ColumnValue,
     TableFit,
+    ...TableColumnImports,
     TableLoading,
     TableLoadingBody,
     NgIcon,
@@ -91,7 +91,6 @@ export class ServiceApiTable {
 
   protected readonly tableViewport = tableViewportSignal();
   protected readonly smViewport = smViewportSignal();
-  protected readonly titleContentClass = TITLE_CONTENT_CLASS;
   private readonly tableFit = viewChild(TableFit);
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
 
@@ -100,35 +99,35 @@ export class ServiceApiTable {
       accessorKey: 'name',
       id: 'name',
       enableHiding: false,
-      meta: { ...TITLE_COLUMN_META, weight: 3 },
+      ...columnType('title'),
     },
     {
       accessorKey: 'audience',
       id: 'audience',
-      meta: { weight: 2, priority: 'secondary', detail: true },
+      ...columnType('code', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'ownerClientId',
       id: 'owner',
-      meta: { weight: 1, priority: 'secondary', detail: true },
+      ...columnType('code', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'external',
       id: 'external',
-      meta: { weight: 1, priority: 'tertiary', detail: true },
+      ...columnType('status', { priority: 'tertiary', detail: true }),
     },
     {
       accessorKey: 'exchangeTarget',
       id: 'exchangeTarget',
-      meta: { weight: 1, priority: 'tertiary', detail: true },
+      ...columnType('status', { priority: 'tertiary', detail: true }),
     },
     {
       accessorKey: 'disabled',
       id: 'status',
       enableHiding: false,
-      meta: { weight: 1, priority: 'primary', locked: true },
+      ...columnType('status', { priority: 'primary', locked: true }),
     },
-    { id: 'actions', enableHiding: false, meta: ACTIONS_COLUMN_META },
+    { id: 'actions', enableHiding: false, ...columnType('actions', { slots: 1 }) },
   ];
 
   protected readonly columnLabelKeys: Readonly<Record<string, string>> = {

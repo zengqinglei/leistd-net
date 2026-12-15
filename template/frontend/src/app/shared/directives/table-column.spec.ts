@@ -1,0 +1,137 @@
+import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { HlmTableImports } from '@spartan-ng/helm/table';
+
+import { focusWithKeyboard } from '../utils/keyboard-focus.testing';
+import { columnType } from '../utils/table-column-meta';
+import { TableColumnImports, type ColumnLike } from './table-column';
+
+import type { TableColumnType } from '../utils/table-features';
+
+/** TanStack 列的最小替身：`getSize()` 取列定义的 `size`。 */
+function column(definition: ReturnType<typeof columnType>): ColumnLike {
+  return { getSize: () => definition.size, columnDef: definition };
+}
+
+@Component({
+  imports: [TableColumnImports, HlmTableImports],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div [style.width.px]="width()">
+      <table hlmTable style="width: 100%">
+        <thead>
+          <tr>
+            <th hlmTh appColumn="title">Name</th>
+            <th hlmTh [appColumn]="amount">Amount</th>
+            <th hlmTh appColumn="date" appColumnExpander>Date</th>
+            <th hlmTh [appColumn]="actions">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td hlmTd appColumn="title">
+              <span data-testid="title">{{ name() }}</span>
+            </td>
+            <td hlmTd [appColumn]="amount">12.50</td>
+            <td hlmTd appColumn="date">2026-12-15</td>
+            <td hlmTd [appColumn]="actions"><button type="button">Edit</button></td>
+          </tr>
+          <tr>
+            <td hlmTd appColumn="title">
+              <div class="flex min-w-0 flex-col">
+                <span class="truncate" data-testid="inner">{{ inner() }}</span>
+              </div>
+            </td>
+            <td hlmTd [appColumn]="amount">1</td>
+            <td hlmTd appColumn="date">2026-12-15</td>
+            <td hlmTd [appColumn]="actions"></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  `,
+})
+class Host {
+  readonly width = signal(800);
+  readonly name = signal('Short');
+  readonly inner = signal('Short');
+  readonly amount = column(columnType('amount'));
+  readonly actions = column(columnType('actions', { slots: 3 }));
+}
+
+describe('TableColumn', () => {
+  function create() {
+    const fixture = TestBed.createComponent(Host);
+    fixture.autoDetectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const heads = () => [...element.querySelectorAll<HTMLElement>('th')];
+    const cells = () => [...element.querySelectorAll<HTMLElement>('td')];
+    return { fixture, element, heads, cells };
+  }
+
+  it('renders type, alignment and size from a TanStack column or a type name', async () => {
+    const { heads } = create();
+    await expect.poll(() => heads()[1].dataset['columnType']).toBe('amount');
+    const [title, amount, date, actions] = heads();
+    expect(title.dataset['columnMin']).toBe('144');
+    expect(title.style.getPropertyValue('--column-size')).toBe('');
+    expect(amount.dataset['align']).toBe('end');
+    expect(amount.hasAttribute('data-numeric')).toBe(true);
+    expect(getComputedStyle(amount).textAlign).toBe('end');
+    expect(Math.round(amount.getBoundingClientRect().width)).toBe(128);
+    expect(Math.round(date.getBoundingClientRect().width)).toBe(160);
+    expect(actions.style.getPropertyValue('--column-slots')).toBe('3');
+  });
+
+  it('measures text that truncates itself inside the cell without any marker', async () => {
+    const { fixture, element } = create();
+    const wrapper = () =>
+      element
+        .querySelector<HTMLElement>('[data-testid="inner"]')
+        ?.closest<HTMLElement>('[data-truncated-tooltip]');
+    await expect.poll(() => wrapper()?.getAttribute('tabindex')).toBeNull();
+    fixture.componentInstance.inner.set('A very long name '.repeat(20));
+    await expect.poll(() => wrapper()?.getAttribute('tabindex')).toBe('0');
+  });
+
+  it('keeps the actions column the same width with or without rows', async () => {
+    const { heads, fixture } = create();
+    await expect.poll(() => heads()[3].getBoundingClientRect().width).toBeGreaterThan(0);
+    const before = heads()[3].getBoundingClientRect().width;
+    (fixture.nativeElement as HTMLElement).querySelector('tbody')!.remove();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    expect(heads()[3].getBoundingClientRect().width).toBe(before);
+  });
+
+  it('offers the full text only when the cell is cut', async () => {
+    const { fixture, cells } = create();
+    const wrapper = () => cells()[0].querySelector<HTMLElement>(':scope > span')!;
+    await expect.poll(() => wrapper()).not.toBeNull();
+    await expect.poll(() => wrapper().getAttribute('tabindex')).toBeNull();
+
+    fixture.componentInstance.name.set('A very long name that cannot fit '.repeat(10));
+    fixture.componentInstance.width.set(400);
+    await expect.poll(() => wrapper().getAttribute('tabindex')).toBe('0');
+    await focusWithKeyboard(wrapper());
+    await expect
+      .poll(() => document.querySelector('[role="tooltip"]')?.textContent)
+      .toContain('A very long name');
+  });
+
+  it('does not wrap control-like cells', async () => {
+    const { cells } = create();
+    await expect.poll(() => cells()[3].dataset['columnType']).toBe('actions');
+    expect(cells()[3].querySelector(':scope > span')).toBeNull();
+    expect(cells()[3].querySelector(':scope > button')).not.toBeNull();
+  });
+});
+
+/** 手写表格与 TanStack 列走同一份换算。 */
+it.each<TableColumnType>(['count', 'percent', 'amount', 'rate'])(
+  'right-aligns %s columns with tabular numbers',
+  (type) => {
+    const { meta } = columnType(type);
+    expect(meta.align).toBe('end');
+    expect(meta.numeric).toBe(true);
+  },
+);

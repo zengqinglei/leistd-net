@@ -53,7 +53,6 @@
           [columns]="table.getVisibleLeafColumns().length"
           [rowHeight]="53"
           [appTableFit]="viewport()"
-          [appTableFitContent]="filtered()"
           class="rounded-xl border border-border overflow-hidden"
         >
           <div hlmTableContainer [attr.aria-busy]="loading()">
@@ -63,7 +62,7 @@
                   @for (column of table.getVisibleLeafColumns(); track column.id) {
                     <th
                       hlmTh
-                      [attr.data-weight]="column.columnDef.meta?.weight"
+                      [appColumn]="column"
                       [class]="column.columnDef.meta?.headClass ?? 'first:ps-4'"
                     >
                       @if (column.id === 'actions') {
@@ -83,10 +82,14 @@
                   @for (row of table.getRowModel().rows; track row.id) {
                     <tr hlmTr class="group text-sm hover:bg-muted/50">
                       @for (cell of row.getVisibleCells(); track cell.id) {
-                        <td hlmTd [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'">
+                        <td
+                          hlmTd
+                          [appColumn]="cell.column"
+                          [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'"
+                        >
                           @switch (cell.column.id) {
                             @case ('person') {
-                              <div class="flex items-center gap-1" [class]="titleContentClass">
+                              <div class="flex items-center gap-1">
                                 @if (hasCollapsedColumns()) {
                                   <button
                                     hlmBtn
