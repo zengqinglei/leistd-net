@@ -39,13 +39,13 @@ export interface ColumnPreset {
  * | `text` 短文本 / `code` 短编号 | 144 / 120 | 2 | 左 |
  * | `status` 状态 | 112 | 1 | 左 |
  * | `date` 日期 / `datetime` 日期时间 | 128 / 176 | 1 | 左 |
- * | `count` 数量 / `percent` 百分比 | 96 / 96 | 1 | 右，等宽数字 |
- * | `amount` 金额、余额、盈亏 / `rate` 汇率 | 128 / 128 | 1 | 右，等宽数字 |
+ * | `count` 数量 / `percent` 百分比 | 96 / 96 | 不放大 | 右，等宽数字 |
+ * | `amount` 金额、余额、盈亏 / `rate` 汇率 | 128 / 128 | 不放大 | 右，等宽数字 |
  * | `control` 勾选 | 48 | 不放大 | 左 |
  * | `actions` 行操作 | 按平铺按钮数（`slots`），`<sm` 一个 | 不放大 | 右 |
  *
  * 下限之和决定放不放得下（`TableFit`）；放得下时余量按权重分给各列，主列到上限后让给其他列，
- * 宽屏下各列一起变宽而不是只拉长首列。最窄档放不下时定宽列保持下限，只压缩弹性列。
+ * 宽屏下各列一起变宽而不是只拉长首列。数字列不放大：变宽只会让数字离表头更远、与右侧列更挤。最窄档放不下时定宽列保持下限，只压缩弹性列。
  */
 export const COLUMN_PRESETS: Readonly<Record<TableColumnType, ColumnPreset>> = {
   title: { minSize: 180, align: 'start', grow: 3, maxSize: 480 },
@@ -57,10 +57,10 @@ export const COLUMN_PRESETS: Readonly<Record<TableColumnType, ColumnPreset>> = {
   status: { size: 112, minSize: 112, align: 'start', grow: 1 },
   date: { size: 128, minSize: 128, align: 'start', grow: 1 },
   datetime: { size: 176, minSize: 176, align: 'start', grow: 1 },
-  count: { size: 96, minSize: 96, align: 'end', numeric: true, grow: 1 },
-  percent: { size: 96, minSize: 96, align: 'end', numeric: true, grow: 1 },
-  amount: { size: 128, minSize: 128, align: 'end', numeric: true, grow: 1 },
-  rate: { size: 128, minSize: 128, align: 'end', numeric: true, grow: 1 },
+  count: { size: 96, minSize: 96, align: 'end', numeric: true, grow: 0 },
+  percent: { size: 96, minSize: 96, align: 'end', numeric: true, grow: 0 },
+  amount: { size: 128, minSize: 128, align: 'end', numeric: true, grow: 0 },
+  rate: { size: 128, minSize: 128, align: 'end', numeric: true, grow: 0 },
   control: { size: 48, minSize: 48, align: 'start', grow: 0 },
   // 宽度由 CSS 按槽数算（随粗指针与 `sm` 断点变化），这里的数只作 TanStack 的占位
   actions: { size: 48, minSize: 48, align: 'end', grow: 0 },

@@ -88,9 +88,9 @@ describe('TableFit', () => {
   it('spreads the spare width by type weight and caps the main columns', async () => {
     const { host, widths } = create();
     for (const [width, expected] of [
-      [1400, [332, 352, 179, 163, 147, 227]],
-      [1920, [480, 480, 240, 224, 208, 288]],
-      [900, [182, 202, 129, 113, 97, 177]],
+      [1400, [349, 369, 184, 168, 96, 232]],
+      [1920, [480, 480, 277, 261, 96, 325]],
+      [900, [183, 203, 129, 113, 96, 177]],
     ] as const) {
       host.width.set(width);
       await expect.poll(() => widths()).toEqual(expected);

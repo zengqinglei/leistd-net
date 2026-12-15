@@ -25,7 +25,7 @@
 | # | 决定 | 做法 |
 | --- | --- | --- |
 | 1 | 采纳，改进 | 注册 TanStack 官方 `columnSizingFeature`，`size`/`minSize` 成为正式列定义属性，`column.getSize()` 取值（参考实现未注册，属性只被自家代码读取）。`columnType(<类型>, meta?)` 产出 `size`/`minSize`/`meta`（含 `type`、`align`、`numeric`）；主列、控件、操作列也走 `columnType('title' \| 'control' \| 'actions')`，替代 `TITLE_COLUMN_META`/`ACTIONS_COLUMN_META`，入口只有一个。手写表用 `th[appColumn]="<类型>"`/`td[appColumn]`，与 TanStack 列同一指令。 |
-| 2 | 采纳 | 有 `th[data-column-type]` 的表 `table-layout: fixed`。各类型的声明宽度是下限，「放得下」按下限之和判断；放得下时 `TableFit` 把余量按类型权重（主列/摘要/折行 3、短文本/编号 2、其余 1，勾选与操作列 0）分给各列，`title`/`summary` 到 480px 封顶后让给其他列。最窄档放不下时定宽列保持下限，弹性列按下限比例压缩。（用户评审后由「短字段定宽、余量只给主列」改为此做法：参照浏览器自动布局、Ant Design、MUI DataGrid 的按权重分配，避免宽屏下只有首列被拉长。）不需要显式标记属性：样式按 `th[data-column-type]` 生效，未挂 `TableFit` 的子表弹性列由浏览器均分余量。宽度按 16px 根字号的 px 声明，渲染成 rem，随浏览器默认字号缩放。 |
+| 2 | 采纳 | 有 `th[data-column-type]` 的表 `table-layout: fixed`。各类型的声明宽度是下限，「放得下」按下限之和判断；放得下时 `TableFit` 把余量按类型权重（主列/摘要/折行 3、短文本/编号 2、日期/状态/指标 1；数字列、勾选与操作列 0，不放大）分给各列，`title`/`summary` 到 480px 封顶后让给其他列。最窄档放不下时定宽列保持下限，弹性列按下限比例压缩。（用户评审后由「短字段定宽、余量只给主列」改为此做法：参照浏览器自动布局、Ant Design、MUI DataGrid 的按权重分配，避免宽屏下只有首列被拉长。）不需要显式标记属性：样式按 `th[data-column-type]` 生效，未挂 `TableFit` 的子表弹性列由浏览器均分余量。宽度按 16px 根字号的 px 声明，渲染成 rem，随浏览器默认字号缩放。 |
 | 3 | 采纳，改进 | 收列只用 `columnVisibility`（手写表 `fit.shows(priority)`）。「放得下」= 可见固定列的渲染宽度 + 弹性列 `minSize` 之和 ≤ 容器宽，与内容、语言无关，因此删去 `appTableFitContent`、语言观察器与 `weight`。可见列集合由外部改变（如勾选列随批量操作出现）时从视口上限重新判断。最窄档不设表格下限，弹性列分剩余宽度。 |
 | 4 | 采纳，改法不同 | `columnType('actions', { slots })` 声明 ≥`sm` 平铺的最多按钮数（含「…」），列宽按槽数定，`<sm` 固定一槽（与全部收进菜单的规则同一断点）。不按 DOM 数按钮：无行时数不到按钮，宽度仍会在数据返回时跳。 |
 | 5 | 采纳 | `columnType(<固定类型>, { expander: true })` 在 `size`/`minSize` 上加展开控件宽度（2rem），并强制 `primary` + `locked`；手写表 `th[appColumn][appColumnExpander]`。弹性列下限已容得下箭头，不加宽。操作记录表改挂 `appTableFit`。 |
@@ -79,7 +79,7 @@
   - 状态徽章在 `td[appColumn]` 内自动截断；用户表的状态列允许多枚徽章换行。
   - 用户邮箱与角色、应用回调地址改为定宽 `text` 列，避免 1440 宽度下过早收列。
   - `columnType` 不接收 `align`/`numeric`，对齐只由类型决定。
-- 用户评审后改为按权重分配余量、主列 480px 封顶（见 §1.2 第 2 项）；判断档位改用量到的可用宽度，修掉 CI 上偶发的「变宽后不回到宽档」。
+- 用户评审后改为按权重分配余量、主列 480px 封顶（见 §1.2 第 2 项）；数字列不放大，右对齐列后接左对齐列时后一列左侧多留 32px，避免两列内容贴在一起；状态列多枚徽章在 1440 下换行，按评审保留（提高下限会让 1440 少一列）；判断档位改用量到的可用宽度，修掉 CI 上偶发的「变宽后不回到宽档」。
 - 测量前先撤掉上一轮的弹性列宽，否则浏览器会把差额摊给定宽列，导致误判收列。
 - 验证情况：
   - `identity-all-features` 场景下，shared 与 platform 的 69 个文件、709 个用例通过，eslint 与两份 tsc 通过，读取成本闸门通过。

@@ -542,6 +542,11 @@ th[data-align='center'] > button {
 }
 
 /* 行内操作按钮靠右 */
+/* 右对齐列后紧接左对齐列：两边内容各贴一侧，只隔单元格内边距，后一列左侧多留一段 */
+:is(th, td)[data-align='end'] + :is(th, td)[data-align='start'] {
+  padding-inline-start: calc(var(--spacing) * 8);
+}
+
 td[data-column-type='actions'] > * {
   justify-content: flex-end;
 }
