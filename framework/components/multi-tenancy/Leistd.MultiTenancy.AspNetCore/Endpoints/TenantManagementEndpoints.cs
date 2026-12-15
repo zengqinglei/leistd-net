@@ -239,7 +239,7 @@ public static class TenantManagementEndpoints
     /// </remarks>
     /// <example>
     /// <code>
-    /// app.MapGroup("/api/v1/internal/tenant-connections").MapTenantConnectionMachineReads(options =&gt;
+    /// app.MapGroup("/internal/v1/tenant-connections").MapTenantConnectionMachineReads(options =&gt;
     /// {
     ///     options.RuntimeReadPolicy = "TenantConnection.RuntimeRead";
     ///     options.MigrationReadPolicy = "TenantConnection.MigrationRead";

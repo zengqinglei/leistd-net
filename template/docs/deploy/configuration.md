@@ -108,7 +108,7 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
 
 自建 Collector 建议仅集群内可达；托管端点按服务商要求配置认证与网络。进入 Prometheus 可经 Collector 转换或使用其 [OTLP 接收能力](https://prometheus.io/docs/guides/opentelemetry/)。本项目不暴露 `/metrics`；确需拉取时自行采用 [Prometheus ASP.NET Core 导出器](https://github.com/open-telemetry/opentelemetry-dotnet/blob/core-1.20.1/src/OpenTelemetry.Exporter.Prometheus.AspNetCore/README.md)，端点放单独内部端口，网关不转发，预发布包的维护由项目承担；Worker 不使用仅面向开发内循环的 HttpListener 导出器。
 
-健康端点 `/api/health/live`、`/api/health/ready` 不导出服务端 span，也不计入 `http.server.request.duration`；活动请求数与 Kestrel 连接指标不在排除范围内。业务采集命名与 Worker 接入见 [后端规范 §7](../standards/coding-backend.md#7-异常与日志)。
+健康端点 `/healthz/live`、`/healthz/ready` 不导出服务端 span，也不计入 `http.server.request.duration`；活动请求数与 Kestrel 连接指标不在排除范围内。业务采集命名与 Worker 接入见 [后端规范 §7](../standards/coding-backend.md#7-异常与日志)。
 
 ## 配置与机密的分层
 
@@ -136,6 +136,8 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
 | 生产 | `Production` | 环境变量与 `appsettings.Production.json`（只放非机密） | 密钥管理系统，经环境变量或挂载文件注入 |
 
 ## 部署环境的必填项
+
+新版本必须能在旧部署配置上启动（只换镜像的发布不会同步部署配置）：只在宿主设置里提供的值不做启动期校验；新增或改名的必填部署键要么给代码默认值，要么在发布说明里写明需要先同步部署配置。启动测试覆盖「Production、只给 `.env.example` 必填键、不填任何设置」能通过启动校验。
 
 开发环境以外，下列只在单机上成立的回落缺配即启动失败：
 
@@ -170,7 +172,7 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
 - 在「系统设置 → 注册设置」开启邮箱验证前必须提供 `Leistd:Security:VerificationCodes:Key`（compose 的 `VERIFICATION_CODES_KEY`）：Base64、至少 32 字节，所有实例相同且跨重启不变，可用 `openssl rand -base64 32` 生成。缺失时界面开启被拒绝；非空无效密钥始终在启动时失败。若直接配置 `UserRegistration:EnableEmailVerification=true`，缺失密钥也会启动失败并报出键名。
 <!--#endif-->
 <!--#if (ExternalLogin)-->
-- 外部登录提供商（`ExternalAuth:Github`、`ExternalAuth:Google`）默认关闭，`Enabled`（compose 的 `GITHUB_LOGIN_ENABLED`、`GOOGLE_LOGIN_ENABLED`）打开且 `ClientId`、`ClientSecret` 都提供时才生效；缺一项不阻止启动，只是不提供该入口并记警告日志。宿主管理员也可在「系统设置 → 外部登录」运行期覆盖开关与凭据，清除覆盖值即回到这里的部署配置。从只填凭据的旧版本升级时，要显式打开开关才会继续提供入口。提供商后台登记的回调地址是 `https://<站点对外地址>/api/v1/external-auth/{github,google}/signin`，设置页的状态部件按当前请求地址显示。
+- 外部登录提供商（`ExternalAuth:Github`、`ExternalAuth:Google`）默认关闭，`Enabled`（compose 的 `GITHUB_LOGIN_ENABLED`、`GOOGLE_LOGIN_ENABLED`）打开且 `ClientId`、`ClientSecret` 都提供时才生效；缺一项不阻止启动，只是不提供该入口并记警告日志。宿主管理员也可在「系统设置 → 外部登录」运行期覆盖开关与凭据，清除覆盖值即回到这里的部署配置。从只填凭据的旧版本升级时，要显式打开开关才会继续提供入口。提供商后台登记的回调地址是 `https://<站点对外地址>/api/v1/auth/external/{github,google}/signin`，设置页的状态部件按当前请求地址显示。
 <!--#endif-->
 <!--#if (LocalIdentity)-->
 - 通行密钥的依赖方在 `Passkeys`：`RelyingPartyId` 是站点的可注册域名（不含协议与端口），`Origins` 列出浏览器页面的来源（协议 + 域名 + 端口，须落在 RP ID 之下，除环回地址外只收 https）；compose 的 `PASSKEY_RP_ID`、`PASSKEY_ORIGIN`。两项都不填时通行密钥不可用、照常启动；填了却不合法即启动失败并指出键名。登记过的通行密钥绑定 RP ID，部署后改它会让已登记的全部失效；多租户按子域名部署时 RP ID 取共同的父域；配置 `Leistd:MultiTenancy:DomainFormat` 后，每次仪式在静态 `Origins` 上加入当前租户的来源，协议与端口取各配置来源。仅当前租户的子域有效，不接受通配域；多项静态来源可用 `Passkeys__Origins__N` 配置。
@@ -203,7 +205,7 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
 - 初始化新环境时，完成 Identity 与 Resource 的迁移后，Identity 内置管理员首次进入 Resource 即获得同一作用域的 Admin。自定义首位管理员及恢复命令见[后端说明](../../backend/README.md#资源管理员首次授予)。
 - `IDENTITY_API_RESOURCE` 填 Identity 的 `OAuth:Resource`。Compose 用它配置 Resource API 的机器 scope 和 Token Exchange 目标。启用多租户时，DbMigrator 的机器 scope 也使用该值。
 - readiness 是启动门禁：首次成功解析发现文档、精确比对 issuer 并取得非空 JWKS 后锁存成功。
-  冷实例在 Identity 不可达时 `/api/health/ready` 返回 503，`/api/health/live` 仍为 200；
+  冷实例在 Identity 不可达时 `/healthz/ready` 返回 503，`/healthz/live` 仍为 200；
   日志指出发现文档或签名密钥依赖（探针请求时健康检查与请求日志各记一条），Identity 恢复后自动重试并进入就绪。
   热实例保持就绪；只有 OpenIddict 验证器已缓存所需密钥时，才能在 Identity 停机期间继续本地验签。
   该探针不表示 Identity 持续可达，也不检查租户路由。

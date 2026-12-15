@@ -72,8 +72,8 @@ public static class ComponentEndpoints
 #if (OpenIddictServer)
 
         // 共享给其他服务只读的租户设置（IsShared，如敏感操作二次验证策略）：资源服务以机器身份按租户读取。
-        // 与其他机器端点一样只在签发令牌的形态下映射、挂在 internal 下
-        api.MapGroup("internal/shared-settings").MapSharedSettings(options => options.Policy = ApiPolicies.IdentityMachine);
+        // 与其他机器端点一样只在签发令牌的形态下映射、挂在 /internal/v1 下
+        app.MapGroup("/internal/v1/shared-settings").MapSharedSettings(options => options.Policy = ApiPolicies.IdentityMachine);
 #endif
 
         api.MapGroup("permissions")
@@ -124,7 +124,7 @@ public static class ComponentEndpoints
 
         // 订阅的写操作留痕：成功记录由订阅变更事件的处理器在提交后写（见 WebhookSubscriptionChangedAuditHandler），
         // 被拒与业务拒绝由端点上的动作码补记失败。测试事件与手动重发不改变"谁能收到、凭什么验签"，不记
-        api.MapGroup("webhooks")
+        api.MapGroup("outbound-webhooks")
             .MapWebhooks(options =>
             {
                 options.ReadPolicy = PermissionConstant.Webhooks.Default;
@@ -162,8 +162,8 @@ public static class ComponentEndpoints
 #if (OpenIddictServer)
 
         // 机器端点只在签发令牌的形态下映射：不签发令牌时不可能存在机器主体，永远无人可用的内部端点只是攻击面。
-        // 挂在 internal 下，边缘按前缀统一拦截（部署 README「对外暴露」）
-        api.MapGroup("internal/tenant-connections").MapTenantConnectionMachineReads(options =>
+        // 挂在 /internal/v1 下，入口不转发这个前缀（部署 README「对外暴露」）
+        app.MapGroup("/internal/v1/tenant-connections").MapTenantConnectionMachineReads(options =>
         {
             options.RuntimeReadPolicy = ApiPolicies.IdentityMachine;
             options.MigrationReadPolicy = ApiPolicies.IdentityMachine;

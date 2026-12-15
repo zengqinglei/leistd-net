@@ -51,7 +51,7 @@ public sealed class SharedSettingReaderTests : IAsyncDisposable
         Assert.False(await reader.GetAsync<bool>(Provider, "Security.StepUp.Enabled"));
 
         var request = Assert.Single(_remote.Requests);
-        Assert.Equal("/api/v1/internal/shared-settings/host", request.Path);
+        Assert.Equal("/internal/v1/shared-settings/host", request.Path);
         Assert.Null(request.IfNoneMatch);
     }
 
@@ -69,7 +69,7 @@ public sealed class SharedSettingReaderTests : IAsyncDisposable
             Assert.Equal("true", (await reader.GetAsync(Provider, "Security.StepUp.Enabled")).Value);
         }
 
-        Assert.Equal(["/api/v1/internal/shared-settings/host", $"/api/v1/internal/shared-settings/{tenant}"],
+        Assert.Equal(["/internal/v1/shared-settings/host", $"/internal/v1/shared-settings/{tenant}"],
             _remote.Requests.Select(request => request.Path));
     }
 
@@ -84,7 +84,7 @@ public sealed class SharedSettingReaderTests : IAsyncDisposable
 
         Assert.Equal(new SharedSettingValue("true", SharedSettingSource.Current),
             await reader.GetAsync(Provider, "Security.StepUp.Enabled", cancellation.Token));
-        Assert.Equal($"/api/v1/internal/shared-settings/{tenant}", Assert.Single(_remote.Requests).Path);
+        Assert.Equal($"/internal/v1/shared-settings/{tenant}", Assert.Single(_remote.Requests).Path);
     }
 
     /// <summary>
@@ -113,7 +113,7 @@ public sealed class SharedSettingReaderTests : IAsyncDisposable
         Assert.Equal("false", await ReadAsync(first));
         Assert.Equal("true", await ReadAsync(second));
         Assert.Equal("false", await ReadAsync(first));
-        Assert.Equal([$"/api/v1/internal/shared-settings/{first}", $"/api/v1/internal/shared-settings/{second}"],
+        Assert.Equal([$"/internal/v1/shared-settings/{first}", $"/internal/v1/shared-settings/{second}"],
             _remote.Requests.Select(request => request.Path));
     }
 

@@ -327,16 +327,16 @@ export class AccountService {
 
   /** 部署已配置的外部登录提供商；登录页据此决定显示哪些入口。 */
   getExternalLoginProviders(): Observable<ExternalLoginProvidersOutputDto> {
-    return this.http.get<ExternalLoginProvidersOutputDto>('/api/v1/external-auth/providers');
+    return this.http.get<ExternalLoginProvidersOutputDto>('/api/v1/auth/external/providers');
   }
 
   getExternalLogins(): Observable<ExternalLoginsOutputDto> {
-    return this.http.get<ExternalLoginsOutputDto>('/api/v1/external-auth/links');
+    return this.http.get<ExternalLoginsOutputDto>('/api/v1/auth/external/links');
   }
 
   /** "绑定外部账号"的授权地址（与登录用的互不通用）。 */
   getExternalLinkUrl(provider: string): string {
-    return `/api/v1/external-auth/${encodeURIComponent(provider)}/link/challenge`;
+    return `/api/v1/auth/external/${encodeURIComponent(provider)}/link/challenge`;
   }
 
   /**
@@ -344,13 +344,13 @@ export class AccountService {
    */
   linkExternalLogin(provider: string): Observable<void> {
     return this.http
-      .post(`/api/v1/external-auth/${provider}/link/complete`, {})
+      .post(`/api/v1/auth/external/${provider}/link/complete`, {})
       .pipe(map(() => undefined));
   }
 
   /** 解绑；要求近期验证。 */
   unlinkExternalLogin(id: string): Observable<void> {
-    return this.http.delete(`/api/v1/external-auth/links/${id}`).pipe(map(() => undefined));
+    return this.http.delete(`/api/v1/auth/external/links/${id}`).pipe(map(() => undefined));
   }
 
   getExternalLoginUrl(
@@ -367,12 +367,12 @@ export class AccountService {
     //#endif
     if (returnUrl) query.set('returnUrl', returnUrl);
     if (keepSignedIn) query.set('keepSignedIn', 'true');
-    return `/api/v1/external-auth/${provider}/challenge${query.size ? `?${query}` : ''}`;
+    return `/api/v1/auth/external/${provider}/challenge${query.size ? `?${query}` : ''}`;
   }
 
   /** 外部登录回调；还要第二步时不下发会话，只写待完成登录的临时 Cookie 并返回可用方式。 */
   externalLoginCallback(provider: string): Observable<SessionLoginOutputDto> {
-    return this.http.post<SessionLoginOutputDto>(`/api/v1/external-auth/${provider}/complete`, {});
+    return this.http.post<SessionLoginOutputDto>(`/api/v1/auth/external/${provider}/complete`, {});
   }
   //#endif
 }

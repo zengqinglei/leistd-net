@@ -161,15 +161,8 @@
                              规则见 docs/standards/frontend-lists.md §2。 -->
                             <div class="flex items-center justify-end gap-0.5">
                               <!-- 内置超管行（他人查看）：行内按钮置灰。禁用按钮收不到悬停与焦点，
-                               原因提示挂在外层（Spartan 官方做法），外层此时可聚焦供键盘查看；读屏经 aria-describedby 读到。 -->
-                              @if (isOtherSuperAdmin(row.original)) {
-                                <span
-                                  [id]="'user-super-admin-inline-' + row.original.id"
-                                  data-testid="user-super-admin-inline-reason"
-                                  class="sr-only"
-                                  >{{ t('users.tooltip.superAdminNoManage') }}</span
-                                >
-                              }
+                               原因提示挂在外层（Spartan 官方做法），外层此时可聚焦供键盘查看；读屏经并进按钮名称的原因读到
+                               （弹出提示的元素不挂自己的 aria-describedby：Brain Tooltip 收起时会删掉它）。 -->
                               <!--#if (LocalIdentity)-->
                               @if (canUpdate() && !isPlatformAccount(row.original)) {
                                 <span
@@ -184,11 +177,12 @@
                                     size="icon-sm"
                                     [disabled]="isOtherSuperAdmin(row.original)"
                                     [hlmTooltip]="t('common.edit')"
-                                    [attr.aria-label]="t('common.edit')"
-                                    [attr.aria-describedby]="
+                                    [attr.aria-label]="
                                       isOtherSuperAdmin(row.original)
-                                        ? 'user-super-admin-inline-' + row.original.id
-                                        : null
+                                        ? t('common.edit') +
+                                          ' ' +
+                                          t('users.tooltip.superAdminNoManage')
+                                        : t('common.edit')
                                     "
                                     (click)="edit.emit(row.original.id)"
                                   >
@@ -211,11 +205,12 @@
                                     size="icon-sm"
                                     [disabled]="isOtherSuperAdmin(row.original)"
                                     [hlmTooltip]="t('users.actions.manageRoles')"
-                                    [attr.aria-label]="t('users.actions.manageRoles')"
-                                    [attr.aria-describedby]="
+                                    [attr.aria-label]="
                                       isOtherSuperAdmin(row.original)
-                                        ? 'user-super-admin-inline-' + row.original.id
-                                        : null
+                                        ? t('users.actions.manageRoles') +
+                                          ' ' +
+                                          t('users.tooltip.superAdminNoManage')
+                                        : t('users.actions.manageRoles')
                                     "
                                     (click)="manageRoles.emit(row.original)"
                                   >

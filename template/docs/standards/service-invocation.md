@@ -29,7 +29,7 @@ builder.Services.AddBillingClient().AddTokenExchange();
 
 ## 被其他服务调用
 
-路由前缀按调用主体划分：只允许机器主体调用的端点（要求下文的机器 scope 策略）放在 `/api/v1/internal/` 下，边缘可按这一个前缀拦截；员工、用户以及代表用户的交换令牌调用的端点放在 `/api/v1/` 下。同一端点不同时服务两类主体。路由约定测试双向检查：机器策略端点必须在 internal 下，internal 下的端点必须要求机器策略。
+路由前缀按调用主体划分：只允许机器主体调用的端点（要求下文的机器 scope 策略）放在 `/internal/v1/` 下，不挂在 `/api` 下，入口只转发 `/api` 时天然到不了；员工、用户以及代表用户的交换令牌调用的端点放在 `/api/v1/` 下。同一端点不同时服务两类主体。路由约定测试双向检查：机器策略端点必须在 `/internal/v1/` 下，该前缀下的端点必须要求机器策略。提供方发布客户端包时，`/internal/v1` 下的端点都由它覆盖，调用方不各自手写接口，改路径只改一处。
 
 接收端验证令牌签名、issuer、audience 和有效期，再从同一个主体读取用户与租户。旧的用户/租户委托头不参与认证与租户判定；机器令牌即使附带伪造头，也不能通过要求自然人的默认策略。纯工作负载端点单独声明机器策略。命名策略不叠加默认策略，带权限策略的控制器仍在类上标 `[Authorize]`；机器端点不能放进类上标了 `[Authorize]` 的控制器，否则会与默认策略叠加成“既是自然人又是机器”，一律被拒。机器调用不会自动转发环境租户，租户须作为路由或请求参数显式传递；机器端点校验调用权限及租户有效性。
 
@@ -43,7 +43,7 @@ services.AddMachineScopePolicy(OrderPolicies.Machine, "orders-api");
 
 ```csharp
 [Authorize(Policy = OrderPolicies.Machine)]   // 控制器类上不再标 [Authorize]
-[Route("api/v1/internal/orders")]
+[Route("internal/v1/orders")]
 public sealed class InternalOrderController : ControllerBase
 ```
 
@@ -61,7 +61,7 @@ Identity 自身 API 的标识是 OAuth:Resource，同名登记为只读的内置
 
 <!--#if (OpenIddictServer || ResourceBrowserSession)-->
 - 为带浏览器会话的资源服务登记依赖方：web/confidential、开启会话绑定、authorization code、refresh token、退出端点（ept:end_session）、PKCE；只授予 openid/profile/email/roles/offline_access 与自己的 API scope，登记本服务对外源下完整的 /api/v1/auth/signin、/api/v1/auth/signout 回调，不申请下游 scope。第三方 public client 仍可单独登记。会话绑定客户端只在用户请求中刷新，后台离线刷新使用未绑定的客户端。
-- 要出现在系统切换中，浏览器应用还须登记绝对 HTTPS 首页地址并勾选「显示在系统切换中」（开发环境允许 HTTP 回环地址）。两项分别存入 OpenIddict `Properties` 的 `home_uri`、`show_in_switcher`，名称沿用 `DisplayNames` 的当前语言值。首页地址仅补空的建议回调，登记后的回调仍显式保存。Identity 的 `GET /api/v1/systems` 对本人会话开放，资源服务回源读同一份目录用机器入口 `GET /api/v1/internal/systems`（Identity 服务级 scope）；Identity 自身按 `OAuth:Issuer` 排第一。
+- 要出现在系统切换中，浏览器应用还须登记绝对 HTTPS 首页地址并勾选「显示在系统切换中」（开发环境允许 HTTP 回环地址）。两项分别存入 OpenIddict `Properties` 的 `home_uri`、`show_in_switcher`，名称沿用 `DisplayNames` 的当前语言值。首页地址仅补空的建议回调，登记后的回调仍显式保存。Identity 的 `GET /api/v1/systems` 对本人会话开放，资源服务回源读同一份目录用机器入口 `GET /internal/v1/systems`（Identity 服务级 scope）；Identity 自身按 `OAuth:Issuer` 排第一。
 <!--#endif-->
 - 调用方是「机器客户端」页签里的内部服务，且是来源服务 API（例如 orders-api）的所属客户端；开启令牌交换并勾选交换目标 billing-api，落盘为 Token Exchange grant、ept:token、aud:billing-api、scp:billing-api。subject 令牌必须面向 orders-api，但无需带 billing-api scope；目标权限取调用方应用的登记值。只接受单跳访问令牌，不支持 actor_token 和请求覆盖身份。
 - 工作负载在「机器客户端」页签登记为内部服务：勾选 Identity 的内置服务 API（`OAuth:Resource` 的值）并允许直接调用（client credentials），即可调用 Identity 的全部机器接口；交换客户端需要机器回源时同样打开。外部合作方只能勾选对外开放的 API，不能交换，也不能作所属客户端。
@@ -101,7 +101,7 @@ Identity 自身 API 的标识是 OAuth:Resource，同名登记为只读的内置
       },
 <!--#endif-->
       "Billing": {
-        "BaseAddress": "https://billing.example.com/",
+        "BaseAddress": "http://billing-api/",
         "TokenExchange": { "Audience": "billing-api", "Scope": "billing-api" }
       }
     }
@@ -109,7 +109,8 @@ Identity 自身 API 的标识是 OAuth:Resource，同名登记为只读的内置
 }
 ```
 
-工作负载身份全局注册一次，客户端配置名与注册名一致；示例中的 Billing 经 AddTokenExchange 注册。同一下游有多个客户端时用 `configSectionPath` 共用地址节，认证节按客户端名各自配置。
+工作负载身份全局注册一次，客户端配置名与注册名一致；示例中的 Billing 经 AddTokenExchange 注册。
+对等服务地址在基础 `appsettings.json` 里写集群服务名（不带端口），`localhost` 只写在 Development 配置；部署配置只放指向 Identity 的启动引导地址，其余地址与约定不一致时再覆盖。同一下游有多个客户端时用 `configSectionPath` 共用地址节，认证节按客户端名各自配置。
 TokenExchange 的 Audience 与 Scope 都必须显式填写，Scope 填签发方为目标资源登记的那一个 scope，只能一个值；Token Exchange 只接受单个 scope、映射单个资源，填空格分隔的多值会被拒绝（按远端故障默认 502）：含未登记的 scope 答 invalid_scope，有未获授的答 invalid_request，都已登记且获授时按单 scope 约束答 invalid_target。机器调用的 Scope 才可以是空格分隔的多值。交换被拒为 invalid_grant 表示 Identity 不再接受本人凭据（会话结束、账号停用），框架抛 `AuthenticationRequiredException`，默认 401，前端整页重新登录；业务代码不要捕获它。
 <!--#if (RemoteTokenAuth)-->
 Resource 已注册用户访问令牌适配器。

@@ -134,7 +134,7 @@ export interface WebhookSuccessRateDto {
   series?: (number | null)[] | null;
 }
 
-/** `GET /api/v1/webhooks/statistics` 的响应，统计当前作用域；带 `subscriptionId` 时只统计该订阅。 */
+/** `GET /api/v1/outbound-webhooks/statistics` 的响应，统计当前作用域；带 `subscriptionId` 时只统计该订阅。 */
 export interface WebhookStatisticsOutputDto {
   range: StatisticsRangeDto;
   /** 各桶起点的 UTC ISO 串，升序。 */

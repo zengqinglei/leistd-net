@@ -364,9 +364,7 @@ describe('UserTable', () => {
       expect(button.getAttribute('aria-describedby')).toBe(reason.id);
     }
 
-    // 桌面端行内按钮：读屏经 aria-describedby 读到原因，悬停外层可见同一句提示
-    const inlineReason = host().querySelector('[data-testid="user-super-admin-inline-reason"]')!;
-    expect(inlineReason.textContent).toMatch(SUPER_ADMIN_REASON);
+    // 桌面端行内按钮：原因并进按钮名称（不挂 aria-describedby，Brain Tooltip 收起时会删掉它），悬停外层可见同一句提示
     const inline = inlineButtons();
     //#if (LocalIdentity)
     expect(inline.length).toBe(2);
@@ -375,7 +373,8 @@ describe('UserTable', () => {
     //#endif
     for (const button of inline) {
       expect(button.disabled).toBe(true);
-      expect(button.getAttribute('aria-describedby')).toBe(inlineReason.id);
+      expect(button.getAttribute('aria-label')).toMatch(SUPER_ADMIN_REASON);
+      expect(button.hasAttribute('aria-describedby')).toBe(false);
       expect(button.parentElement!.getAttribute('tabindex')).toBe('0');
     }
     // 外层可聚焦：键盘聚焦即弹出原因提示（鼠标悬停走同一提示），并由提示自身补 aria-describedby

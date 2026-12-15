@@ -234,7 +234,7 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
 
         // 敏感操作二次验证：开关只管「管理他人」的敏感操作，本人账户安全、机器客户端与这组设置本身始终要求。
         // 只认多因素：会话带多因素标记且认证时刻在有效期内；本人没有第二因子时只看认证时刻。
-        // 两项共享给其他服务只读（经 /api/v1/internal/shared-settings）：资源服务按同一份策略判定 [RequireStepUp]
+        // 两项共享给其他服务只读（经 /internal/v1/shared-settings）：资源服务按同一份策略判定 [RequireStepUp]
         var recentVerificationEnabled = context.Add(
             SettingConstant.Security.RecentVerificationEnabled,
             defaultValue: "true",

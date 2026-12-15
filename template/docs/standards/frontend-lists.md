@@ -24,7 +24,7 @@
 - 骨架用 `app-table-loading`，传实际行高。暂无、筛选无匹配、失败用 `app-list-empty`，暂无态可投影动作；表格放跨列格（仅此用 `h-(--table-placeholder-height)`），非表格三态同容器定高，不够加骨架行；`clearFilters` 由所属页面或面板清空筛选。时间列用 `appDate` 的 `short`，`full` 放可聚焦 Tooltip；审计表按秒对时用 `full`。
 - 操作常用在前；桌面 ≤3 项平铺图标按钮，>3 留两项，余进「…」，`<sm` 全收。破坏性项（删除、停用、重置凭据、移除访问）用 `destructive`，菜单里放分隔线后（前无项不画）。
 - 只读溢出用 `readonly-list-popover`；摘要全可点、数量完整，浮层可聚焦并按视口限高。仅此处条目单行截断可免键盘与触屏全文入口。
-- 禁用原因跟随控件，以 `aria-describedby` 关联，挂在不弹提示的元素上；置灰按钮的 Tooltip 挂外层，菜单说明放该项下方（`text-xs text-muted-foreground`）。原因不进数据格；身份列保留两行，姓名截断、「你」徽章 `shrink-0`。
+- 禁用原因跟随控件，以 `aria-describedby` 关联；自身弹 Tooltip 的元素（会改写它）并进可访问名称；置灰按钮的 Tooltip 挂外层，菜单说明放该项下方（`text-xs text-muted-foreground`）。原因不进数据格；身份列保留两行，姓名截断、「你」徽章 `shrink-0`。
 
 ## 3. 后台列表页
 

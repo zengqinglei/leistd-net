@@ -10,7 +10,7 @@ import { WORKSPACE_SCOPE } from './http-context-tokens';
 
 export const workspaceInterceptor: HttpInterceptorFn = (request, next) => {
   if (!request.url.includes('/api/')) return next(request);
-  const own = /\/(?:auth|external-auth)(?:\/|$)|\/connect\//.test(request.url);
+  const own = /\/auth(?:\/|$)|\/connect\//.test(request.url);
   if (own) return next(request);
   const workspace = inject(WorkspaceContextService);
   const scope = request.context.get(WORKSPACE_SCOPE);

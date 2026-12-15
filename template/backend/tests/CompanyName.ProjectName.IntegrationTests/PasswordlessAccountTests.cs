@@ -199,11 +199,11 @@ public sealed class PasswordlessAccountTests
         context.Provider.User = External("gh-last-link");
         using var session = await context.SignInExternallyAsync();
         context.Clock.Advance(StaleSessionAge);
-        using var links = JsonDocument.Parse(await session.GetStringAsync("/api/v1/external-auth/links"));
+        using var links = JsonDocument.Parse(await session.GetStringAsync("/api/v1/auth/external/links"));
         var linkId = links.RootElement.GetProperty("providers").EnumerateArray()
             .Single(p => p.GetProperty("provider").GetString() == "github").GetProperty("link").GetProperty("id").GetGuid();
 
-        using var rejected = await session.DeleteAsync($"/api/v1/external-auth/links/{linkId}");
+        using var rejected = await session.DeleteAsync($"/api/v1/auth/external/links/{linkId}");
 
         Assert.Equal("ExternalAuth:LastSignInMethod", await ErrorCodeAsync(rejected));
     }
@@ -343,7 +343,7 @@ public sealed class PasswordlessAccountTests
             using var client = ProjectWebApplicationFactory.CreateProjectClient(Host);
             var (_, cookie) = await ExternalOAuthBackchannel.StartAsync(client);
             client.DefaultRequestHeaders.Add("Cookie", cookie);
-            return await client.PostAsJsonAsync("/api/v1/external-auth/github/complete", new { });
+            return await client.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { });
         }
 
         private static string CookieOf(HttpResponseMessage response) =>

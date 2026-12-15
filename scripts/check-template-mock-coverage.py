@@ -606,7 +606,7 @@ def collect_backend(backend_src: Path, framework_dir: Path, root: Path) -> list[
                 line = src.count("\n", 0, match.start()) + 1
                 route = join_route(prefix, _route_argument(match.group(3), src))
                 routes.append(Endpoint(match.group(2).upper(), normalize_path(route), f"{rel}:{line}"))
-    return [route for route in routes if route.path[:1] == ("api",)]
+    return [route for route in routes if route.path[:1] in (("api",), ("internal",))]
 
 
 # ---------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 namespace CompanyName.ProjectName.Infrastructure.Settings;
 
 /// <summary>Identity 共享给本服务只读的设置：提供方名与设置名，设置名与 Identity 的定义一致。</summary>
-/// <remarks>Identity 经 <c>/api/v1/internal/shared-settings/{tenant}</c> 提供；本服务不定义这些设置，也不能写。</remarks>
+/// <remarks>Identity 经 <c>/internal/v1/shared-settings/{tenant}</c> 提供；本服务不定义这些设置，也不能写。</remarks>
 public static class IdentitySharedSettings
 {
     /// <summary>提供方名：读取时传给 <c>ISharedSettingReader</c>，也是命名客户端名。</summary>

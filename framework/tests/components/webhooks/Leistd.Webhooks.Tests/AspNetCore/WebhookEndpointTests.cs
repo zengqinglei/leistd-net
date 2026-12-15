@@ -65,7 +65,7 @@ public sealed class WebhookEndpointTests : IAsyncLifetime
                     app.UseRouting();
                     app.UseAuthentication();
                     app.UseAuthorization();
-                    app.UseEndpoints(endpoints => endpoints.MapGroup("/api/v1/webhooks").MapWebhooks(options =>
+                    app.UseEndpoints(endpoints => endpoints.MapGroup("/api/v1/outbound-webhooks").MapWebhooks(options =>
                     {
                         options.ReadPolicy = ReadPolicy;
                         options.ManagePolicy = ManagePolicy;
@@ -280,7 +280,7 @@ public sealed class WebhookEndpointTests : IAsyncLifetime
 
     private Task<HttpResponseMessage> SendAsync(string method, string route, string? permission, string? body = null)
     {
-        var request = new HttpRequestMessage(new HttpMethod(method), "/api/v1/webhooks/" + route);
+        var request = new HttpRequestMessage(new HttpMethod(method), "/api/v1/outbound-webhooks/" + route);
         if (permission is not null)
         {
             request.Headers.Add("X-Permission", permission);

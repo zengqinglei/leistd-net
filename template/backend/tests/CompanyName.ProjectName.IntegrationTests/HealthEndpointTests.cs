@@ -12,8 +12,8 @@ public sealed class HealthEndpointTests(ProjectWebApplicationFactory factory)
     public async Task Live_and_ready_endpoints_should_be_available()
     {
         using var client = factory.CreateProjectClient();
-        var live = await client.GetAsync("/api/health/live");
-        var ready = await client.GetAsync("/api/health/ready");
+        var live = await client.GetAsync("/healthz/live");
+        var ready = await client.GetAsync("/healthz/ready");
 
         Assert.Equal(HttpStatusCode.OK, live.StatusCode);
         Assert.Equal(HttpStatusCode.OK, ready.StatusCode);
@@ -39,8 +39,8 @@ public sealed class HealthEndpointTests(ProjectWebApplicationFactory factory)
                     tags: ["ready"])));
         using var client = ProjectWebApplicationFactory.CreateProjectClient(host);
 
-        var live = await client.GetAsync("/api/health/live");
-        var ready = await client.GetAsync("/api/health/ready");
+        var live = await client.GetAsync("/healthz/live");
+        var ready = await client.GetAsync("/healthz/ready");
 
         Assert.Equal(HttpStatusCode.OK, live.StatusCode);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, ready.StatusCode);

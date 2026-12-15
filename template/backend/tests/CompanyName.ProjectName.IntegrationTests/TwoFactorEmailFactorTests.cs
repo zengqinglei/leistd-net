@@ -365,7 +365,7 @@ public sealed class TwoFactorEmailFactorTests(ProjectWebApplicationFactory facto
             using var client = ProjectWebApplicationFactory.CreateProjectClient(emailOnly.Host);
             var flow = await ExternalOAuthBackchannel.StartAsync(client);
             client.DefaultRequestHeaders.Add("Cookie", flow.Cookie);
-            using var complete = await client.PostAsJsonAsync("/api/v1/external-auth/github/complete", new { });
+            using var complete = await client.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { });
             Assert.Equal("Auth:TwoFactorIndependentFactorRequired", await ErrorCodeAsync(complete));
         }
     }
@@ -399,7 +399,7 @@ public sealed class TwoFactorEmailFactorTests(ProjectWebApplicationFactory facto
         using var client = ProjectWebApplicationFactory.CreateProjectClient(host);
         var flow = await ExternalOAuthBackchannel.StartAsync(client);
         client.DefaultRequestHeaders.Add("Cookie", flow.Cookie);
-        using var complete = await client.PostAsJsonAsync("/api/v1/external-auth/github/complete", new { });
+        using var complete = await client.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { });
         Assert.True(complete.IsSuccessStatusCode, await complete.Content.ReadAsStringAsync());
         var body = await complete.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(body.GetProperty("requiresTwoFactor").GetBoolean());

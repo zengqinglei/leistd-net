@@ -129,7 +129,7 @@ public sealed class InternalAdministratorTests(ProjectWebApplicationFactory fact
         return user.Id;
     }
 
-    private static string Path(string tenant, Guid user) => $"/api/v1/internal/administrators/{tenant}/{user}";
+    private static string Path(string tenant, Guid user) => $"/internal/v1/administrators/{tenant}/{user}";
 
     private static async Task<bool> IsAdministratorAsync(HttpClient machine, string tenant, Guid user)
         => (await machine.GetFromJsonAsync<AdministratorStatusOutputDto>(Path(tenant, user)))!.IsAdministrator;

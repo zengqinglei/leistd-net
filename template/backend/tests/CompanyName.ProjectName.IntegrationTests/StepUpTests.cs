@@ -169,7 +169,7 @@ public sealed class StepUpTests(ProjectWebApplicationFactory factory)
         var client = await CreatePublicClientAsync(host);
         using var admin = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
         using var machine = await CreateMachineClientAsync(host, admin.Client, ApiScope);
-        var path = $"/api/v1/internal/users/host/{user.Id}/second-factor";
+        var path = $"/internal/v1/users/host/{user.Id}/second-factor";
 
         // 不要求多因素：照常签发，访问令牌带认证时刻、没有 acr 与 amr
         var plain = await RedeemAsync(host, client, await AuthorizeAsync(host, session.Cookie, AuthorizationUrl(client, "")));
@@ -185,7 +185,7 @@ public sealed class StepUpTests(ProjectWebApplicationFactory factory)
         Assert.False(await HasSecondFactorAsync(machine, path));
         using (var human = await admin.Client.GetAsync(path))
             Assert.Equal(HttpStatusCode.Unauthorized, human.StatusCode);
-        using (var missing = await machine.GetAsync($"/api/v1/internal/users/{Guid.CreateVersion7()}/{user.Id}/second-factor"))
+        using (var missing = await machine.GetAsync($"/internal/v1/users/{Guid.CreateVersion7()}/{user.Id}/second-factor"))
             Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
 
         await EnableAuthenticatorAsync(session.Client, clock);
@@ -231,7 +231,7 @@ public sealed class StepUpTests(ProjectWebApplicationFactory factory)
             Assert.StartsWith("/auth/step-up?returnUrl=", await AuthorizeAsync(host, session.Cookie, AuthorizationUrl(client, MultiFactor)));
             using var refused = await session.Client.GetAsync("/api/v1/auth/step-up");
             Assert.Equal("Auth:EmailVerificationUnavailable", await ErrorCodeAsync(refused));
-            Assert.True(await HasSecondFactorAsync(machine, $"/api/v1/internal/users/host/{user.Id}/second-factor"));
+            Assert.True(await HasSecondFactorAsync(machine, $"/internal/v1/users/host/{user.Id}/second-factor"));
         }
         finally
         {

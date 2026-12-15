@@ -32,7 +32,7 @@
   Data Protection 密钥改用文件目录（`DataProtection:KeysPath`）而不是 Redis 时，挂载的目录要对它可写。
 - **前端静态资源**：API 托管的构建产物里，根目录的 `.js`、`.css` 按请求的 `Accept-Encoding` 返回 Brotli 或 Gzip（经 HTTPS 入口同样压缩），不论是否压缩都带 `Vary: Accept-Encoding`，缓存仍是一年不可变；`index.html`、`public/` 下的文件与 API 响应不压缩。
 <!--#endif-->
-- **Kubernetes**：非机密配置放 ConfigMap，机密放 Secret，以环境变量（`Section__Key`）注入，证书类文件以卷挂载。`DbMigrator` 作为发布前的一次性 Job（带 `--apply`），成功后再滚动发布 API；就绪与存活探针分别指向 `/api/health/ready` 与 `/api/health/live`。多副本必须配置 Redis：分布式缓存与分布式锁依赖它。
+- **Kubernetes**：非机密配置放 ConfigMap，机密放 Secret，以环境变量（`Section__Key`）注入，证书类文件以卷挂载。`DbMigrator` 作为发布前的一次性 Job（带 `--apply`），成功后再滚动发布 API；就绪与存活探针分别指向 `/healthz/ready` 与 `/healthz/live`。多副本必须配置 Redis：分布式缓存与分布式锁依赖它。
 <!--#if (SpaFrontend)-->
   Data Protection 密钥默认保存在 Redis 中；各副本还须使用一致的应用名。
 <!--#endif-->
@@ -47,12 +47,12 @@
 
 ## 对外暴露
 
-公网入口（网关、ingress、负载均衡）只转发对外的路径，其余只在集群内可达：
+公网入口按白名单只转发对外的路径：
 
 <!--#if (SpaFrontend)-->
 - 前端页面与静态资源；
 <!--#endif-->
-- `/api`：业务接口；
+- `/api`：业务接口；第三方回调放在 `/api/v1/webhooks/{provider}/`（匿名，靠签名或路由键鉴权），入口可单独为它设置来源与限流；
 <!--#if (IncludeRealTime || IncludeNotifications)-->
 - `/hubs`：实时连接；
 <!--#endif-->
@@ -60,37 +60,51 @@
 - `/connect`、`/.well-known`：OIDC 协议端点，客户端与资源服务按发现文档访问。
 <!--#endif-->
 
-`/api` 下有两组路径不对外，生产在边缘拦截：
+不对外的两组路径不在 `/api` 下：
 
-- `/api/v1/internal/`：机器接口（服务间调用），只给持有机器令牌的服务使用。服务间调用走对方的集群内地址，不经公网入口回绕。
-- `/api/health/`：探针由编排平台在集群内直接访问。
+- `/internal/v1/`：机器接口，只给持有机器令牌的服务使用。服务间调用用对方的集群服务名（`http://<服务名>/`，不带端口），不经公网入口回绕；集群外的调用方由运维另建只对私网开放的入口。
+- `/healthz/live`、`/healthz/ready`：只给编排平台的探针在集群内访问。
 
-指标不经 HTTP 暴露，遥测走 OTLP 推送（见[配置参考](configuration.md)）。新增接口时机器接口放在 `/api/v1/internal/` 下，路由约定测试会检查。
+指标不经 HTTP 暴露，遥测走 OTLP 推送（见[配置参考](configuration.md)）。新增机器接口放在 `/internal/v1/` 下，路由约定测试会检查。
 
-应用的路由不区分大小写（`/API/V1/Internal/...` 同样命中），边缘规则也要不区分大小写，否则换个大小写就能绕过。
+<!--#if (SpaFrontend)-->
+前端与 API 同进程托管，入口要转发 `/` 全路径，所以对 `/internal/`、`/healthz/` 加一条拒绝规则。边缘规则区分大小写，应用路由不区分，`/INTERNAL/v1/...` 能绕过拒绝规则；机器接口本身要求机器令牌，健康检查只返回状态，需要更严时由项目在边缘或应用里统一路径大小写。
 
-ingress-nginx：给这两组路径单独建一个 Ingress，用正则路径（ingress-nginx 的正则匹配不区分大小写；注意 `use-regex` 会让同一 host 下所有 Ingress 的路径都按正则匹配，已有站点先核对该 host 下的现有规则），以拒绝全部来源的注解拦截，不依赖默认关闭的 snippet：
+ALB（AWS Load Balancer Controller）：前缀路径按长度排序，拒绝规则先于 `/` 生效：
 
 ```yaml
-apiVersion: networking.k8s.io/v1
-kind: Ingress
 metadata:
-  name: api-internal-deny
   annotations:
-    nginx.ingress.kubernetes.io/use-regex: "true"
-    nginx.ingress.kubernetes.io/denylist-source-range: "0.0.0.0/0,::/0"
+    alb.ingress.kubernetes.io/actions.deny: >
+      {"type":"fixed-response","fixedResponseConfig":{"contentType":"text/plain","statusCode":"404"}}
 spec:
-  ingressClassName: nginx
+  ingressClassName: alb
   rules:
     - host: app.example.com
       http:
         paths:
-          - { path: /api/v1/internal/.*, pathType: ImplementationSpecific, backend: { service: { name: api, port: { number: 8080 } } } }
-          - { path: /api/health/.*, pathType: ImplementationSpecific, backend: { service: { name: api, port: { number: 8080 } } } }
+          - { path: /internal, pathType: Prefix, backend: { service: { name: deny, port: { name: use-annotation } } } }
+          - { path: /healthz, pathType: Prefix, backend: { service: { name: deny, port: { name: use-annotation } } } }
+          - { path: /, pathType: Prefix, backend: { service: { name: api, port: { number: 8080 } } } }
 ```
 
-Gateway API：`PathPrefix` 区分大小写，正则匹配的支持与它和前缀规则的优先级由各实现决定，规范不保证拒绝规则先于兜底转发生效，因此不给通用示例；用 Gateway API 时按所用实现确认的方式拦截，或在网关前的反向代理上做上述不区分大小写的拦截。
+Gateway API：最长前缀优先；不带 `backendRefs` 的规则按规范返回 500 而不是 404，作用相同：
 
+```yaml
+kind: HTTPRoute
+spec:
+  parentRefs: [{ name: public-gateway }]
+  hostnames: [app.example.com]
+  rules:
+    - matches: [{ path: { type: PathPrefix, value: /internal } }, { path: { type: PathPrefix, value: /healthz } }]
+    - backendRefs: [{ name: api, port: 8080 }]
+```
+
+<!--#endif-->
+<!--#if (!SpaFrontend)-->
+入口只转发上面的前缀时，这两组路径天然到不了，不需要拒绝规则。
+
+<!--#endif-->
 <!--#if (IncludeMultiTenancy)-->
 ## 私有化与默认租户
 

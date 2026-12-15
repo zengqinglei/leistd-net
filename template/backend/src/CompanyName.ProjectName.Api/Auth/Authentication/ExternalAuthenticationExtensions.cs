@@ -22,7 +22,7 @@ internal static class ExternalAuthenticationExtensions
 
     /// <summary>提供方的回调路径。认证注册与系统设置的状态端点共用：后者要给管理员显示回调地址，
     /// 不能为此去取（可能不可用的）OAuth 命名选项——一取就会触发官方的必填校验。</summary>
-    internal static string CallbackPath(string provider) => $"/api/v1/external-auth/{provider}/signin";
+    internal static string CallbackPath(string provider) => $"/api/v1/auth/external/{provider}/signin";
 
     public static void AddExternalAuthentication(this IServiceCollection services)
     {

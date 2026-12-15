@@ -27,7 +27,7 @@ using Microsoft.Extensions.Options;
 
 namespace CompanyName.ProjectName.Api.Controllers;
 
-[Route("api/v1/external-auth")]
+[Route("api/v1/auth/external")]
 public sealed class ExternalAuthController(
     IExternalAuthAppService externalAuthAppService,
     IAuthenticationSchemeProvider schemes,

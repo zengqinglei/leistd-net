@@ -43,7 +43,7 @@ Identity 的授权与退出端点启用 OpenIddict 请求缓存并保留 passthr
 
 Google、GitHub 的真实登录有机器人检测，不做自动化；协议细节由上表的集成测试承担。改动外部登录（处理器配置、回调地址、资料映射、绑定规则）后，在可访问的部署上手工走一遍：
 
-1. 提供商控制台登记的回调与 `https://<站点>/api/v1/external-auth/<provider>/signin` 逐字一致；部署配置打开 `ExternalAuth:Google:Enabled`（或 `ExternalAuth:Github:Enabled`），并给出 ClientId 与 ClientSecret。
+1. 提供商控制台登记的回调与 `https://<站点>/api/v1/auth/external/<provider>/signin` 逐字一致；部署配置打开 `ExternalAuth:Google:Enabled`（或 `ExternalAuth:Github:Enabled`），并给出 ClientId 与 ClientSecret。
 2. 从依赖方发起登录，在登录页点提供商按钮，授权后回到依赖方原页面，顶栏显示的是本地投影的用户。
 3. 已开启两步验证的账号再走一次：外部登录后进入第二步，用验证码或恢复码完成后接续原授权请求。
 4. 在浏览器开发者工具里确认：Cookie 只有会话引用，本地存储、会话存储与地址栏里都没有令牌。

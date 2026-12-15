@@ -1009,7 +1009,7 @@ describe('Login', () => {
       await setUp();
       const externalLogin = vi
         .spyOn(TestBed.inject(AccountService), 'getExternalLoginUrl')
-        .mockReturnValue('/api/v1/external-auth/github/challenge');
+        .mockReturnValue('/api/v1/auth/external/github/challenge');
 
       const github = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
         '[data-testid="external-login-github"]',

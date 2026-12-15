@@ -30,7 +30,7 @@ public class ControllerAuthorizationConventionTests
         new(ExemptionKind.AnonymousProtocol, "POST api/v1/auth/register", "自助注册"),
         new(ExemptionKind.AnonymousProtocol, "POST api/v1/auth/password-reset/send-code", "忘记口令时发验证码，对任意邮箱同一响应"),
         new(ExemptionKind.AnonymousProtocol, "POST api/v1/auth/password-reset", "凭邮箱验证码设置新口令，不签发会话"),
-        new(ExemptionKind.AnonymousProtocol, "POST api/v1/external-auth/{provider}/complete", "外部登录回调完成登录"),
+        new(ExemptionKind.AnonymousProtocol, "POST api/v1/auth/external/{provider}/complete", "外部登录回调完成登录"),
         new(ExemptionKind.AnonymousProtocol, "POST connect/authorize", "OIDC 授权端点，由 OpenIddict 校验请求"),
         new(ExemptionKind.AnonymousProtocol, "POST connect/logout", "OIDC 注销端点"),
         new(ExemptionKind.AnonymousProtocol, "POST connect/token", "OAuth 令牌端点，凭客户端凭据或授权码认证"),
@@ -40,8 +40,8 @@ public class ControllerAuthorizationConventionTests
         new(ExemptionKind.SelfService, "POST api/v1/auth/step-up", "本人的二次验证，只收本人的第二因子"),
         new(ExemptionKind.SelfService, "POST api/v1/auth/step-up/**", "本人的二次验证：取通行密钥选项、发邮箱验证码"),
         new(ExemptionKind.SelfService, "POST api/v1/auth/end-impersonation", "结束模拟，回到发起人本人"),
-        new(ExemptionKind.SelfService, "POST api/v1/external-auth/{provider}/link/complete", "绑定本人的外部账号"),
-        new(ExemptionKind.SelfService, "DELETE api/v1/external-auth/links/{id:guid}", "解绑本人的外部账号"),
+        new(ExemptionKind.SelfService, "POST api/v1/auth/external/{provider}/link/complete", "绑定本人的外部账号"),
+        new(ExemptionKind.SelfService, "DELETE api/v1/auth/external/links/{id:guid}", "解绑本人的外部账号"),
     ];
 
     /// <summary>Api 程序集里的控制器全部满足约定。</summary>

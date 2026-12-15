@@ -15,8 +15,8 @@ type Api = typeof WEBHOOK_API;
 
 function request(overrides: Partial<MockRequest> = {}): MockRequest {
   return {
-    original: new HttpRequest('GET', '/api/v1/webhooks'),
-    url: '/api/v1/webhooks',
+    original: new HttpRequest('GET', '/api/v1/outbound-webhooks'),
+    url: '/api/v1/outbound-webhooks',
     headers: new HttpHeaders(),
     queryParams: {},
     body: null,
@@ -63,12 +63,12 @@ describe('webhook mock', () => {
   it('requires the read permission for the list', () => {
     setMockSessionUserId('user_demo');
 
-    expect(rejectionOf(() => call('GET /api/v1/webhooks/subscriptions')).status).toBe(403);
+    expect(rejectionOf(() => call('GET /api/v1/outbound-webhooks/subscriptions')).status).toBe(403);
   });
 
   it('reports every invalid field at once without a business code', () => {
     const error = rejectionOf(() =>
-      call('POST /api/v1/webhooks/subscriptions', {
+      call('POST /api/v1/outbound-webhooks/subscriptions', {
         body: { name: ' ', url: 'ftp://example.com', eventTypes: [], headers: {} },
       }),
     );
@@ -84,7 +84,7 @@ describe('webhook mock', () => {
 
   it('rejects custom headers that override component headers', () => {
     const error = rejectionOf(() =>
-      call('POST /api/v1/webhooks/subscriptions', {
+      call('POST /api/v1/outbound-webhooks/subscriptions', {
         body: {
           name: 'Spec',
           url: 'https://spec.example.test/hook',
@@ -100,7 +100,7 @@ describe('webhook mock', () => {
   it('rejects the test event, "*" mixed with other types, and malformed or duplicate headers', () => {
     const fieldOf = (body: Record<string, unknown>) =>
       rejectionOf(() =>
-        call('POST /api/v1/webhooks/subscriptions', {
+        call('POST /api/v1/outbound-webhooks/subscriptions', {
           body: { name: 'Spec', url: 'https://spec.example.test/hook', eventTypes: ['*'], ...body },
         }),
       ).error.errors[0].field;
@@ -114,7 +114,7 @@ describe('webhook mock', () => {
   });
 
   it('does not list the built-in test event among the subscribable event types', () => {
-    const types = call<{ name: string }[]>('GET /api/v1/webhooks/event-types');
+    const types = call<{ name: string }[]>('GET /api/v1/outbound-webhooks/event-types');
 
     expect(types.map((type) => type.name)).not.toContain('webhook.test');
   });
@@ -122,7 +122,7 @@ describe('webhook mock', () => {
   it('matches an event id only in full and event types case-insensitively', () => {
     const sample = WEBHOOK_DELIVERIES[0];
     const search = (keyword: string) =>
-      call<PagedResultDto<WebhookDeliveryOutputDto>>('GET /api/v1/webhooks/deliveries', {
+      call<PagedResultDto<WebhookDeliveryOutputDto>>('GET /api/v1/outbound-webhooks/deliveries', {
         queryParams: { keyword, limit: 1000 },
       }).items.map((item) => item.id);
 
@@ -133,7 +133,7 @@ describe('webhook mock', () => {
 
   it('filters the delivery log by creation time with both ends included', () => {
     const list = (queryParams: Record<string, string>) =>
-      call<PagedResultDto<WebhookDeliveryOutputDto>>('GET /api/v1/webhooks/deliveries', {
+      call<PagedResultDto<WebhookDeliveryOutputDto>>('GET /api/v1/outbound-webhooks/deliveries', {
         queryParams: { limit: '1000', ...queryParams },
       });
     // 投递按创建时间倒序：取中间两条做边界，范围内只剩它们之间（含）的投递
@@ -167,7 +167,9 @@ describe('webhook mock', () => {
 
   it('rejects a time range without a time zone, malformed or reversed', () => {
     const fieldsOf = (queryParams: Record<string, string>) => {
-      const error = rejectionOf(() => call('GET /api/v1/webhooks/deliveries', { queryParams }));
+      const error = rejectionOf(() =>
+        call('GET /api/v1/outbound-webhooks/deliveries', { queryParams }),
+      );
       expect(error.status).toBe(400);
       return error.error.errors.map((item: { field: string }) => item.field);
     };
@@ -181,13 +183,13 @@ describe('webhook mock', () => {
 
   it('returns the plain secret only in the create response', () => {
     const created = call<WebhookSubscriptionSecretOutputDto>(
-      'POST /api/v1/webhooks/subscriptions',
+      'POST /api/v1/outbound-webhooks/subscriptions',
       {
         body: { name: 'Spec', url: 'https://spec.example.test/hook', eventTypes: ['*'] },
       },
     );
     const listed = call<PagedResultDto<WebhookSubscriptionOutputDto>>(
-      'GET /api/v1/webhooks/subscriptions',
+      'GET /api/v1/outbound-webhooks/subscriptions',
       { queryParams: { limit: 100 } },
     ).items.find((item) => item.id === created.subscription.id)!;
 
@@ -198,7 +200,7 @@ describe('webhook mock', () => {
 
   it('matches subscriptions to all events when filtering by an event type', () => {
     const page = call<PagedResultDto<WebhookSubscriptionOutputDto>>(
-      'GET /api/v1/webhooks/subscriptions',
+      'GET /api/v1/outbound-webhooks/subscriptions',
       { queryParams: { eventType: 'webhook.test', limit: 100 } },
     );
 
@@ -211,14 +213,14 @@ describe('webhook mock', () => {
     );
     expect(pending.length).toBeGreaterThan(0);
 
-    call('POST /api/v1/webhooks/subscriptions/:id/disable', { params: { id: erp.id } });
+    call('POST /api/v1/outbound-webhooks/subscriptions/:id/disable', { params: { id: erp.id } });
 
     expect(pending.every((item) => item.status === 'failed' && !item.nextAttemptAt)).toBe(true);
   });
 
   it('refuses a test event to a disabled subscription', () => {
     const error = rejectionOf(() =>
-      call('POST /api/v1/webhooks/subscriptions/:id/test', { params: { id: portal.id } }),
+      call('POST /api/v1/outbound-webhooks/subscriptions/:id/test', { params: { id: portal.id } }),
     );
 
     expect(error.status).toBe(409);
@@ -227,14 +229,17 @@ describe('webhook mock', () => {
 
   it('delivers a test event and lists it first in the delivery log', () => {
     const delivery = call<WebhookDeliveryOutputDto>(
-      'POST /api/v1/webhooks/subscriptions/:id/test',
+      'POST /api/v1/outbound-webhooks/subscriptions/:id/test',
       {
         params: { id: erp.id },
       },
     );
-    const page = call<PagedResultDto<WebhookDeliveryOutputDto>>('GET /api/v1/webhooks/deliveries', {
-      queryParams: { subscriptionId: erp.id, limit: 1 },
-    });
+    const page = call<PagedResultDto<WebhookDeliveryOutputDto>>(
+      'GET /api/v1/outbound-webhooks/deliveries',
+      {
+        queryParams: { subscriptionId: erp.id, limit: 1 },
+      },
+    );
 
     expect(delivery.eventType).toBe('webhook.test');
     expect(delivery.status).toBe('succeeded');
@@ -247,7 +252,7 @@ describe('webhook mock', () => {
     )!;
 
     const error = rejectionOf(() =>
-      call('POST /api/v1/webhooks/deliveries/:id/retry', { params: { id: pending.id } }),
+      call('POST /api/v1/outbound-webhooks/deliveries/:id/retry', { params: { id: pending.id } }),
     );
 
     expect(error.error.code).toBe('Webhook:DeliveryNotRetryable');
@@ -259,14 +264,14 @@ describe('webhook mock', () => {
     )!;
     const eventId = failed.eventId;
 
-    call('POST /api/v1/webhooks/deliveries/:id/retry', { params: { id: failed.id } });
+    call('POST /api/v1/outbound-webhooks/deliveries/:id/retry', { params: { id: failed.id } });
 
     expect(failed.eventId).toBe(eventId);
     expect(failed.attempts[0].trigger).toBe('manual');
   });
 
   it('resends failed deliveries when enabling with retryFailed', () => {
-    call('POST /api/v1/webhooks/subscriptions/:id/enable', {
+    call('POST /api/v1/outbound-webhooks/subscriptions/:id/enable', {
       params: { id: portal.id },
       queryParams: { retryFailed: 'true' },
     });
@@ -280,7 +285,7 @@ describe('webhook mock', () => {
   });
 
   it('deletes the delivery log together with the subscription', () => {
-    call('DELETE /api/v1/webhooks/subscriptions/:id', { params: { id: erp.id } });
+    call('DELETE /api/v1/outbound-webhooks/subscriptions/:id', { params: { id: erp.id } });
 
     expect(WEBHOOK_DELIVERIES.some((item) => item.subscriptionId === erp.id)).toBe(false);
   });

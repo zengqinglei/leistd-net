@@ -145,9 +145,9 @@ export const WORKSPACE_API = {
   },
   //#endif
   //#if (OpenIddictServer)
-  'GET /api/v1/internal/workspace-tenants/:id': (req: MockRequest) =>
+  'GET /internal/v1/workspace-tenants/:id': (req: MockRequest) =>
     TENANTS.find((t) => t.id === req.params.id) ?? new MockResponse({ status: 204 }),
-  'GET /api/v1/internal/workspace-tenants/by-name/:name': (req: MockRequest) => {
+  'GET /internal/v1/workspace-tenants/by-name/:name': (req: MockRequest) => {
     const tenant = TENANTS.find((t) => t.name.toLowerCase() === req.params.name.toLowerCase());
     return tenant
       ? { ...toTenantOutput(tenant), normalizedName: tenant.name.toUpperCase() }

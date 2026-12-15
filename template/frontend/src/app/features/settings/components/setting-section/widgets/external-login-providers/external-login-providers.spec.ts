@@ -48,7 +48,7 @@ function provider(
     hasClientId: false,
     hasClientSecret: false,
     active: false,
-    callbackUrl: 'https://id.example.test/api/v1/external-auth/github/signin',
+    callbackUrl: 'https://id.example.test/api/v1/auth/external/github/signin',
     ...overrides,
   };
 }
@@ -331,7 +331,7 @@ describe('ExternalLoginProviders', () => {
     await settle();
 
     expect(host().querySelector('[data-testid="external-login-status-error"]')).toBeNull();
-    expect(callbackOf('github')).toBe('https://id.example.test/api/v1/external-auth/github/signin');
+    expect(callbackOf('github')).toBe('https://id.example.test/api/v1/auth/external/github/signin');
   });
 
   // 重试在途时只有加载态：上一次的失败说明先撤下，不与状态骨架同屏
@@ -358,7 +358,7 @@ describe('ExternalLoginProviders', () => {
     expect(hintOf('github')).toBeNull();
     // 回调地址落在自己的节上
     expect(callbackOf('google')).toBe('https://cb/google');
-    expect(callbackOf('github')).toBe('https://id.example.test/api/v1/external-auth/github/signin');
+    expect(callbackOf('github')).toBe('https://id.example.test/api/v1/auth/external/github/signin');
   });
 
   // 缺凭据不在节内另起说明，写在各凭据行名后面（见下方用例）
@@ -460,7 +460,7 @@ describe('ExternalLoginProviders', () => {
 
   // 回调地址是只读输入组：单行省略，悬停看全文，复制按钮在框内右侧
   it('shows the callback URL on one line with its full text on hover', async () => {
-    const url = 'https://id.example.test/api/v1/external-auth/github/signin';
+    const url = 'https://id.example.test/api/v1/auth/external/github/signin';
     await render({ providers: [provider()] });
 
     const value = cardOf('github').querySelector<HTMLElement>(

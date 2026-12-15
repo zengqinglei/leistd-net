@@ -56,7 +56,7 @@ public sealed class ExternalLoginLinkTests
         using var external = ProjectWebApplicationFactory.CreateProjectClient(host);
         var (state, cookie) = await StartAsync(external, "login");
         external.DefaultRequestHeaders.Add("Cookie", cookie);
-        using var callback = await external.PostAsJsonAsync("/api/v1/external-auth/github/complete", new { });
+        using var callback = await external.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { });
         Assert.Equal(HttpStatusCode.OK, callback.StatusCode);
         using var signedIn = ProjectWebApplicationFactory.CreateProjectClient(host);
         signedIn.DefaultRequestHeaders.Add("Cookie", CookieOf(callback));
@@ -76,7 +76,7 @@ public sealed class ExternalLoginLinkTests
         // 登录 state → 绑定端点
         var (loginState, loginCookie) = await StartAsync(session.Client, "login");
         using (var misuse = await PostWithCookiesAsync(host, $"{session.Cookie}; {loginCookie}",
-                   "/api/v1/external-auth/github/link/complete", new { }))
+                   "/api/v1/auth/external/github/link/complete", new { }))
         {
             Assert.Equal(HttpStatusCode.BadRequest, misuse.StatusCode);
         }
@@ -84,7 +84,7 @@ public sealed class ExternalLoginLinkTests
         // 绑定 state → 登录回调
         var (linkState, linkCookie) = await StartAsync(session.Client, "link");
         using (var misuse = await PostWithCookiesAsync(host, linkCookie,
-                   "/api/v1/external-auth/github/complete", new { }))
+                   "/api/v1/auth/external/github/complete", new { }))
         {
             Assert.Equal(HttpStatusCode.BadRequest, misuse.StatusCode);
         }
@@ -101,7 +101,7 @@ public sealed class ExternalLoginLinkTests
 
         var (_, linkCookie) = await StartAsync(initiator.Client, "link");
         using var misuse = await PostWithCookiesAsync(host, $"{other.Cookie}; {linkCookie}",
-            "/api/v1/external-auth/github/link/complete", new { });
+            "/api/v1/auth/external/github/link/complete", new { });
 
         Assert.Equal(HttpStatusCode.BadRequest, misuse.StatusCode);
         var links = await ReadLinksAsync(other.Client);
@@ -138,14 +138,14 @@ public sealed class ExternalLoginLinkTests
         using var external = ProjectWebApplicationFactory.CreateProjectClient(host);
         var (state, cookie) = await StartAsync(external, "login");
         external.DefaultRequestHeaders.Add("Cookie", cookie);
-        using var callback = await external.PostAsJsonAsync("/api/v1/external-auth/github/complete", new { });
+        using var callback = await external.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { });
         using var externalOnly = ProjectWebApplicationFactory.CreateProjectClient(host);
         externalOnly.DefaultRequestHeaders.Add("Cookie", CookieOf(callback));
 
         var links = await ReadLinksAsync(externalOnly);
         Assert.False(links.GetProperty("hasPassword").GetBoolean());
         var linkId = LinkIdOf(links);
-        using (var rejected = await externalOnly.DeleteAsync($"/api/v1/external-auth/links/{linkId}"))
+        using (var rejected = await externalOnly.DeleteAsync($"/api/v1/auth/external/links/{linkId}"))
         {
             Assert.Equal("ExternalAuth:LastSignInMethod", await ErrorCodeAsync(rejected));
         }
@@ -160,7 +160,7 @@ public sealed class ExternalLoginLinkTests
         }
 
         var stampBefore = await ReadSecurityStampAsync(host, username);
-        using var unlink = await withPassword.Client.DeleteAsync($"/api/v1/external-auth/links/{LinkIdOf(await ReadLinksAsync(withPassword.Client))}");
+        using var unlink = await withPassword.Client.DeleteAsync($"/api/v1/auth/external/links/{LinkIdOf(await ReadLinksAsync(withPassword.Client))}");
         Assert.Equal(HttpStatusCode.OK, unlink.StatusCode);
         Assert.Equal(JsonValueKind.Undefined, GithubLink(await ReadLinksAsync(withPassword.Client)).ValueKind);
         // 解绑是凭据变化：安全版本随之轮换并落库，凭这个外部账号完成第一步、尚未完成的登录挑战随之作废
@@ -200,7 +200,7 @@ public sealed class ExternalLoginLinkTests
         using var external = ProjectWebApplicationFactory.CreateProjectClient(host);
         var (state, cookie) = await StartAsync(external, "login");
         external.DefaultRequestHeaders.Add("Cookie", cookie);
-        using var callback = await external.PostAsJsonAsync("/api/v1/external-auth/github/complete", new { });
+        using var callback = await external.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { });
 
         using var session = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
         var link = GithubLink(await ReadLinksAsync(session.Client));
@@ -543,7 +543,7 @@ public sealed class ExternalLoginLinkTests
         await SetPasswordAsync(host, "alice");
         using var session = ProjectWebApplicationFactory.CreateProjectClient(host);
         session.DefaultRequestHeaders.Add("Cookie", CookieOf(first));
-        using var unlink = await session.DeleteAsync($"/api/v1/external-auth/links/{LinkIdOf(await ReadLinksAsync(session))}");
+        using var unlink = await session.DeleteAsync($"/api/v1/auth/external/links/{LinkIdOf(await ReadLinksAsync(session))}");
         Assert.Equal(HttpStatusCode.OK, unlink.StatusCode);
 
         // 同一个外部账号重新登录：连接已不在，于是新建用户，占位邮箱必须与被遗弃的那个不同
@@ -567,8 +567,8 @@ public sealed class ExternalLoginLinkTests
         using var restricted = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
         var me = await restricted.Client.GetFromJsonAsync<JsonElement>("/api/v1/auth/me");
         Assert.True(me.GetProperty("twoFactorSetupRequired").GetBoolean());
-        using var challenge = await restricted.Client.GetAsync("/api/v1/external-auth/github/link/challenge");
-        using var complete = await restricted.Client.PostAsJsonAsync("/api/v1/external-auth/github/link/complete", new { });
+        using var challenge = await restricted.Client.GetAsync("/api/v1/auth/external/github/link/challenge");
+        using var complete = await restricted.Client.PostAsJsonAsync("/api/v1/auth/external/github/link/complete", new { });
         foreach (var response in new[] { challenge, complete })
         {
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
@@ -600,8 +600,8 @@ public sealed class ExternalLoginLinkTests
         { ["grant_type"] = "client_credentials", ["client_id"] = clientId, ["client_secret"] = secret, ["scope"] = scopeName }));
         Assert.True(token.IsSuccessStatusCode, await token.Content.ReadAsStringAsync());
         machine.DefaultRequestHeaders.Authorization = new("Bearer", (await token.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString());
-        using var challenge = await machine.GetAsync("/api/v1/external-auth/github/link/challenge");
-        using var complete = await machine.PostAsJsonAsync("/api/v1/external-auth/github/link/complete", new { });
+        using var challenge = await machine.GetAsync("/api/v1/auth/external/github/link/challenge");
+        using var complete = await machine.PostAsJsonAsync("/api/v1/auth/external/github/link/complete", new { });
         Assert.Equal(HttpStatusCode.Forbidden, challenge.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, complete.StatusCode);
     }
@@ -626,7 +626,7 @@ public sealed class ExternalLoginLinkTests
         provider.User = External("gh-link-reauth");
         var (_, stateCookie) = await StartAsync(session.Client, "link");
         var cookies = $"{session.Cookie}; {stateCookie}";
-        const string url = "/api/v1/external-auth/github/link/complete";
+        const string url = "/api/v1/auth/external/github/link/complete";
         using (var bare = await PostWithCookiesAsync(host, cookies, url, new { }))
             Assert.Equal("Auth:ReauthenticationRequired", await ErrorCodeAsync(bare));
         using (var wrong = await session.Client.PostAsJsonAsync(ReverifyUrl, new { Password = Password + "x" }))
@@ -707,7 +707,7 @@ public sealed class ExternalLoginLinkTests
         var (_, stateCookie) = await StartAsync(session.Client, "link");
         Interlocked.Exchange(ref acquisitions, 0);
         gate.Arm();
-        var link = PostWithCookiesAsync(host, $"{session.Cookie}; {stateCookie}", "/api/v1/external-auth/github/link/complete", new { });
+        var link = PostWithCookiesAsync(host, $"{session.Cookie}; {stateCookie}", "/api/v1/auth/external/github/link/complete", new { });
         await gate.Entered;
         clock.Advance(TimeSpan.FromMinutes(2));
         gate.Release();
@@ -782,16 +782,16 @@ public sealed class ExternalLoginLinkTests
         var stamp = await ReadSecurityStampAsync(host, username);
         clock.Advance(TimeSpan.FromMinutes(16));
 
-        using (var missing = await session.Client.DeleteAsync($"/api/v1/external-auth/links/{Guid.NewGuid()}"))
+        using (var missing = await session.Client.DeleteAsync($"/api/v1/auth/external/links/{Guid.NewGuid()}"))
             Assert.Equal(HttpStatusCode.OK, missing.StatusCode);
-        using (var bare = await session.Client.DeleteAsync($"/api/v1/external-auth/links/{linkId}"))
+        using (var bare = await session.Client.DeleteAsync($"/api/v1/auth/external/links/{linkId}"))
             Assert.Equal("Auth:ReauthenticationRequired", await ErrorCodeAsync(bare));
         Assert.Equal(linkId, LinkIdOf(await ReadLinksAsync(session.Client)));
         Assert.Equal(stamp, await ReadSecurityStampAsync(host, username));
 
         using (var verified = await session.Client.PostAsJsonAsync(ReverifyUrl, new { Password }))
             Assert.True(verified.IsSuccessStatusCode, await verified.Content.ReadAsStringAsync());
-        using (var unlinked = await session.Client.DeleteAsync($"/api/v1/external-auth/links/{linkId}"))
+        using (var unlinked = await session.Client.DeleteAsync($"/api/v1/auth/external/links/{linkId}"))
             Assert.Equal(HttpStatusCode.OK, unlinked.StatusCode);
         Assert.Equal(JsonValueKind.Undefined, GithubLink(await ReadLinksAsync(session.Client)).ValueKind);
     }
@@ -823,7 +823,7 @@ public sealed class ExternalLoginLinkTests
         clock.Advance(TimeSpan.FromMinutes(16));
         provider.User = External("gh-link-code");
         var (_, stateCookie) = await StartAsync(session.Client, "link");
-        const string url = "/api/v1/external-auth/github/link/complete";
+        const string url = "/api/v1/auth/external/github/link/complete";
 
         using (var challenged = await PostWithCookiesAsync(host, $"{session.Cookie}; {stateCookie}", url, new { }))
             Assert.Equal("Auth:RecentVerificationRequired", await ErrorCodeAsync(challenged));
@@ -943,7 +943,7 @@ public sealed class ExternalLoginLinkTests
         using var client = ProjectWebApplicationFactory.CreateProjectClient(host);
         var (state, cookie) = await StartAsync(client, "login");
         client.DefaultRequestHeaders.Add("Cookie", cookie);
-        return await client.PostAsJsonAsync("/api/v1/external-auth/github/complete", new { });
+        return await client.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { });
     }
 
     private static async Task<string> ReadSecurityStampAsync(WebApplicationFactory<Program> host, string username)
@@ -961,7 +961,7 @@ public sealed class ExternalLoginLinkTests
     {
         var (state, stateCookie) = await StartAsync(session.Client, "link");
         return await PostWithCookiesAsync(host, $"{session.Cookie}; {stateCookie}",
-            "/api/v1/external-auth/github/link/complete", new { });
+            "/api/v1/auth/external/github/link/complete", new { });
     }
 
     private static string CodeAt(string secret, FakeTimeProvider clock) =>
@@ -981,7 +981,7 @@ public sealed class ExternalLoginLinkTests
 
     private static async Task<JsonElement> ReadLinksAsync(HttpClient client)
     {
-        using var body = JsonDocument.Parse(await client.GetStringAsync("/api/v1/external-auth/links"));
+        using var body = JsonDocument.Parse(await client.GetStringAsync("/api/v1/auth/external/links"));
         return body.RootElement.Clone();
     }
 

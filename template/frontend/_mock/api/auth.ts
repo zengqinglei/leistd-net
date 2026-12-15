@@ -2125,12 +2125,12 @@ export const AUTH_API = {
   'POST /api/v1/auth/me/password': (req: MockRequest) => setPassword(req),
   //#endif
   //#if (ExternalLogin)
-  'POST /api/v1/external-auth/:provider/complete': (req: MockRequest) => externalLoginCallback(req),
-  'POST /api/v1/external-auth/:provider/link/complete': (req: MockRequest) =>
+  'POST /api/v1/auth/external/:provider/complete': (req: MockRequest) => externalLoginCallback(req),
+  'POST /api/v1/auth/external/:provider/link/complete': (req: MockRequest) =>
     completeExternalLink(req),
   // 可用的提供方由部署基线叠加宿主设置决定（见 data/settings.ts），在设置页关掉即从这里消失
-  'GET /api/v1/external-auth/providers': () => ({ providers: availableExternalProviders() }),
-  'GET /api/v1/external-auth/links': () => getExternalLinks(),
-  'DELETE /api/v1/external-auth/links/:id': (req: MockRequest) => unlinkExternalLogin(req),
+  'GET /api/v1/auth/external/providers': () => ({ providers: availableExternalProviders() }),
+  'GET /api/v1/auth/external/links': () => getExternalLinks(),
+  'DELETE /api/v1/auth/external/links/:id': (req: MockRequest) => unlinkExternalLogin(req),
   //#endif
 };
