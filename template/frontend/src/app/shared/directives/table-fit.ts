@@ -179,6 +179,9 @@ function applyColumnWidths(
   // 先撤掉上一轮写入的列宽：所有列都有宽度而总和小于表宽时，浏览器会把差额按比例摊给各列，量到的就不是声明宽度
   for (const cell of heads) cell.style.removeProperty('--column-flex-width');
   table.style.removeProperty('--table-min-width');
+  // 量宽期间把表宽压到 0：固定布局下表宽大于各列声明宽度之和时，浏览器把差额摊进定宽列（全是定宽列的表最明显）
+  const width = table.style.width;
+  table.style.width = '0';
   const shares = heads.map((cell): ColumnShare => {
     const type = cell.dataset['columnType'] as TableColumnType | undefined;
     const preset: ColumnPreset | undefined = type ? COLUMN_PRESETS[type] : undefined;
@@ -191,6 +194,7 @@ function applyColumnWidths(
       max: preset?.maxSize ? Math.max(min, preset.maxSize * scale) : Infinity,
     };
   });
+  table.style.width = width;
   const required = shares.reduce((sum, share) => sum + share.min, 0);
   // 各档都保住下限：最窄档仍放不下时表格在容器内横向滚动，不把主列压没
   setProperty(table, '--table-min-width', `${Math.ceil(required)}px`);

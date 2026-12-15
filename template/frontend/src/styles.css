@@ -464,8 +464,28 @@ body {
  * 表格列宽与对齐（列类型见 shared/utils/table-column-meta.ts 的 COLUMN_PRESETS）。th/td[appColumn] 写入
  * data-column-type 等属性与宽度变量，TableFit 写各列分到的宽度与表格下限。固定表格布局：声明宽度是下限，
  * TableFit 按类型权重分余量；未挂 TableFit 的子表定宽列按声明宽度，弹性列由浏览器均分。不放进 @layer，才能盖过
- * Spartan 单元格上的 text-start、whitespace-nowrap 等工具类。
+ * Spartan 单元格上的 text-start、whitespace-nowrap 等工具类。宽度变量注册为不继承，展开行里的子表不会拿到外层表的值。
  */
+@property --table-min-width {
+  inherits: false;
+  syntax: '*';
+}
+
+@property --column-flex-width {
+  inherits: false;
+  syntax: '*';
+}
+
+@property --column-size {
+  inherits: false;
+  syntax: '*';
+}
+
+@property --column-slots {
+  inherits: false;
+  syntax: '*';
+}
+
 table:has(> thead > tr > th[data-column-type]) {
   table-layout: fixed;
   min-width: var(--table-min-width, 0);

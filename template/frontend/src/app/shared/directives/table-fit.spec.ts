@@ -50,11 +50,13 @@ class Host {
   readonly width = signal(1400);
   readonly shown = signal(true);
   readonly extra = signal(false);
+  /** 全是定宽列的表（下限之和 336px），各档相同。 */
+  readonly fixedOnly = signal(false);
   readonly text = signal('x');
   readonly fit = viewChild.required(TableFit);
   readonly columns = computed<TableColumnType[]>(() => [
     ...(this.extra() ? (['control'] as const) : []),
-    ...COLUMNS[this.fit().level()],
+    ...(this.fixedOnly() ? (['date', 'status', 'count'] as const) : COLUMNS[this.fit().level()]),
   ]);
 }
 
@@ -146,6 +148,14 @@ describe('TableFit', () => {
     await expect.poll(() => host.fit().level()).toBe('tablet');
     host.extra.set(false);
     await expect.poll(() => host.fit().level()).toBe('desktop');
+  });
+
+  it('measures declared widths when every column is fixed', async () => {
+    const { host } = create((h) => h.fixedOnly.set(true));
+    await expect.poll(() => host.fit().level()).toBe('desktop');
+    // 下限之和是声明宽度 128+112+96，而不是浏览器摊满表宽后的 1400
+    const table = document.querySelector('table')!;
+    await expect.poll(() => table.style.getPropertyValue('--table-min-width')).toBe('336px');
   });
 
   it('does not depend on the cell text', async () => {
