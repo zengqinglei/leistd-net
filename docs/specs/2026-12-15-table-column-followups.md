@@ -1,4 +1,4 @@
-# 表格列宽补充修复（下游 CRM 反馈 A–C）
+# 表格列宽补充修复（下游反馈 A–C）
 
 - 状态：已完成
 - 风险档：中
@@ -19,7 +19,7 @@
 ## 2. 方案
 
 - A：`[appColumn]` 接受 TanStack `Column`、`columnType(...)` 的结果或类型名，三者走同一换算；删除 `appColumnExpander`，入口只剩一个。
-- B：量宽期间把表格内联宽度临时设为 0，固定布局下表宽即各列声明宽度之和，量完恢复（采纳 CRM 做法）。
+- B：量宽期间把表格内联宽度临时设为 0，固定布局下表宽即各列声明宽度之和，量完恢复（采纳下游做法）。
 - C：用 CSS `@property` 把 `--table-min-width`、`--column-flex-width`、`--column-size`、`--column-slots` 注册为不继承，子表无需逐个重置。
 
 ## 3. 计划
