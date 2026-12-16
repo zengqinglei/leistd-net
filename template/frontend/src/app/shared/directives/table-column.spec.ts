@@ -38,8 +38,12 @@ function column(definition: ReturnType<typeof columnType>): ColumnLike {
           </tr>
           <tr>
             <td hlmTd appColumn="title">
-              <div class="flex min-w-0 flex-col">
-                <span class="truncate" data-testid="inner">{{ inner() }}</span>
+              <div class="flex min-w-0 items-center gap-2">
+                <span aria-hidden="true">AB</span>
+                <div class="flex min-w-0 flex-col">
+                  <span class="truncate" data-testid="inner">{{ inner() }}</span>
+                  <span class="truncate">alice</span>
+                </div>
               </div>
             </td>
             <td hlmTd [appColumn]="amount">1</td>
@@ -104,13 +108,22 @@ describe('TableColumn', () => {
         .querySelector<HTMLElement>('[data-testid="inner"]')
         ?.closest<HTMLElement>('[data-truncated-tooltip]');
     await expect.poll(() => wrapper()?.getAttribute('tabindex')).toBeNull();
-    fixture.componentInstance.inner.set('A very long name '.repeat(20));
+    const long = 'A very long name '.repeat(20).trim();
+    fixture.componentInstance.inner.set(long);
     await expect.poll(() => wrapper()?.getAttribute('tabindex')).toBe('0');
+    // 提示只含会截断的文字，按顺序分隔，不混入头像首字母
+    await focusWithKeyboard(wrapper()!);
+    await expect
+      .poll(() => document.querySelector('[role="tooltip"]')?.textContent?.trim())
+      .toBe(`${long} · alice`);
+    fixture.componentInstance.inner.set('Short');
+    await expect.poll(() => wrapper()?.getAttribute('tabindex')).toBeNull();
   });
 
-  it('keeps the actions column the same width with or without rows', async () => {
+  it('sizes the actions column by its slots, with or without rows', async () => {
     const { heads, fixture } = create();
-    await expect.poll(() => heads()[3].getBoundingClientRect().width).toBeGreaterThan(0);
+    // 细指针、sm 及以上：内边距 16 + 分隔线 1 + 3 槽 × (32 + 2) − 2
+    await expect.poll(() => Math.round(heads()[3].getBoundingClientRect().width)).toBe(117);
     const before = heads()[3].getBoundingClientRect().width;
     (fixture.nativeElement as HTMLElement).querySelector('tbody')!.remove();
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));

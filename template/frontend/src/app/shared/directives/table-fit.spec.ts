@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, signal, viewChild } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
-import { TableViewport } from '../utils/table-column-meta';
-import { TableColumnImports } from './table-column';
+import { columnType, TableViewport } from '../utils/table-column-meta';
+import { TableColumnImports, type ColumnInput } from './table-column';
 import { growColumns, TableFit } from './table-fit';
 
 import type { TableColumnType } from '../utils/table-features';
@@ -27,15 +27,15 @@ const COLUMNS: Record<TableViewport, TableColumnType[]> = {
           <table style="width: 100%; border-collapse: collapse">
             <thead>
               <tr>
-                @for (type of columns(); track $index) {
-                  <th [appColumn]="type">{{ text() }}</th>
+                @for (column of columns(); track $index) {
+                  <th [appColumn]="column">{{ text() }}</th>
                 }
               </tr>
             </thead>
             <tbody>
               <tr>
-                @for (type of columns(); track $index) {
-                  <td [appColumn]="type">{{ text() }}</td>
+                @for (column of columns(); track $index) {
+                  <td [appColumn]="column">{{ text() }}</td>
                 }
               </tr>
             </tbody>
@@ -54,7 +54,21 @@ class Host {
   readonly fixedOnly = signal(false);
   readonly text = signal('x');
   readonly fit = viewChild.required(TableFit);
-  readonly columns = computed<TableColumnType[]>(() => [
+  /** 大于 0 时改用「主列 + 日期（desktop）+ 操作列」，操作列按此槽数定宽。 */
+  readonly slots = signal(0);
+  readonly columns = computed<ColumnInput[]>(() => {
+    const slots = this.slots();
+    if (slots > 0) {
+      const level = this.fit().level();
+      return [
+        'title',
+        ...(level === 'desktop' ? (['date'] as const) : []),
+        columnType('actions', { slots }),
+      ];
+    }
+    return this.typed();
+  });
+  private readonly typed = computed<TableColumnType[]>(() => [
     ...(this.extra() ? (['control'] as const) : []),
     ...(this.fixedOnly() ? (['date', 'status', 'count'] as const) : COLUMNS[this.fit().level()]),
   ]);
@@ -156,6 +170,19 @@ describe('TableFit', () => {
     // 下限之和是声明宽度 128+112+96，而不是浏览器摊满表宽后的 1400
     const table = document.querySelector('table')!;
     await expect.poll(() => table.style.getPropertyValue('--table-min-width')).toBe('336px');
+  });
+
+  it('judges again when a column of the same type changes its declared width', async () => {
+    // 下限 144 + 128 + 操作列：1 槽 49 放得下 350，3 槽 117 放不下
+    const { host } = create((h) => {
+      h.width.set(350);
+      h.slots.set(1);
+    });
+    await expect.poll(() => host.fit().level()).toBe('desktop');
+    host.slots.set(3);
+    await expect.poll(() => host.fit().level()).toBe('tablet');
+    host.slots.set(1);
+    await expect.poll(() => host.fit().level()).toBe('desktop');
   });
 
   it('does not depend on the cell text', async () => {

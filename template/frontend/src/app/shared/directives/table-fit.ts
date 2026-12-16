@@ -97,7 +97,8 @@ export class TableFit {
     }
 
     const heads = Array.from(table.tHead?.rows[0]?.cells ?? []);
-    const columns = heads.map((cell) => cell.dataset['columnType'] ?? '').join();
+    // 类型之外还看声明的下限、宽度与槽数：同类型列改了 slots、expander 也要重新判断
+    const columns = heads.map(columnSignature).join();
     const level = this.level();
     const external = level === this.lastLevel && columns !== this.lastColumns;
     this.lastLevel = level;
@@ -220,4 +221,12 @@ function sameBasis(a: FitBasis, b: FitBasis): boolean {
 
 function narrower(a: TableViewport, b: TableViewport): TableViewport {
   return LEVELS.indexOf(a) >= LEVELS.indexOf(b) ? a : b;
+}
+
+/** 表头声明的列宽来源：类型、弹性列下限、定宽列宽度与操作列槽数（不含 TableFit 自己写入的分配结果）。 */
+function columnSignature(cell: HTMLTableCellElement): string {
+  const { columnType = '', columnMin = '' } = cell.dataset;
+  const size = cell.style.getPropertyValue('--column-size');
+  const slots = cell.style.getPropertyValue('--column-slots');
+  return `${columnType}:${columnMin}:${size}:${slots}`;
 }

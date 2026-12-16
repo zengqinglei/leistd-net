@@ -133,18 +133,23 @@ export class TableColumnCell {
   }
 
   private read(cell: HTMLElement): void {
-    this.text.set(cell.textContent?.replace(/\s+/g, ' ').trim() ?? '');
-    const inner = cell.querySelectorAll<HTMLElement>(CELL_TEXT_SELECTOR);
-    const targets = [
-      cell,
-      ...Array.from(inner).filter((el) => el.closest('[data-truncated-tooltip]') === cell),
-    ];
+    const inner = Array.from(cell.querySelectorAll<HTMLElement>(CELL_TEXT_SELECTOR)).filter(
+      (el) => el.closest('[data-truncated-tooltip]') === cell,
+    );
+    // 复合单元格（头像、名称、徽章、次要标识）只提示会截断的文字，按顺序分隔；纯文本单元格提示全文
+    const texts = (inner.length ? inner : [cell]).map(flatText).filter(Boolean);
+    this.text.set(texts.join(' · '));
+    const targets = [cell, ...inner];
     // 内容变化不一定换测量元素；同一组元素不重建观察器
     const current = this.targets();
     if (targets.length !== current.length || targets.some((el, i) => el !== current[i])) {
       this.targets.set(targets);
     }
   }
+}
+
+function flatText(element: HTMLElement): string {
+  return element.textContent?.replace(/\s+/g, ' ').trim() ?? '';
 }
 
 export const TableColumnImports = [TableColumnHead, TableColumnCell] as const;

@@ -45,7 +45,7 @@ export interface ColumnPreset {
  * | `actions` 行操作 | 按平铺按钮数（`slots`），`<sm` 一个 | 不放大 | 右 |
  *
  * 下限之和决定放不放得下（`TableFit`）；放得下时余量按权重分给各列，主列到上限后让给其他列，
- * 宽屏下各列一起变宽而不是只拉长首列。数字列不放大：变宽只会让数字离表头更远、与右侧列更挤。最窄档放不下时定宽列保持下限，只压缩弹性列。
+ * 宽屏下各列一起变宽而不是只拉长首列。数字列不放大：变宽只会让数字离表头更远、与右侧列更挤。最窄档仍放不下时各列保持下限，表格在容器内横向滚动。
  */
 export const COLUMN_PRESETS: Readonly<Record<TableColumnType, ColumnPreset>> = {
   title: { minSize: 144, align: 'start', grow: 3, maxSize: 480 },
@@ -71,7 +71,7 @@ export const EXPANDER_SIZE = 32;
 
 const FLEXIBLE: ReadonlySet<TableColumnType> = new Set(['title', 'summary', 'wrap', 'metric']);
 
-/** 弹性列（没有声明宽度，放不下时可压缩）还是定宽列。 */
+/** 弹性列（只声明下限，余量按权重放大）还是定宽列。 */
 export function isFlexibleColumn(type: TableColumnType): boolean {
   return FLEXIBLE.has(type);
 }
