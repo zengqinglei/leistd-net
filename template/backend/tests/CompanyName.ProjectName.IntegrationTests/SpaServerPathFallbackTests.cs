@@ -18,14 +18,17 @@ public sealed class SpaServerPathFallbackTests : IDisposable
             builder.UseSetting(WebHostDefaults.WebRootKey, webRoot.FullName));
         using var client = ProjectWebApplicationFactory.CreateProjectClient(host);
 
-        var statuses = new Dictionary<string, HttpStatusCode>();
+        var responses = new Dictionary<string, (HttpStatusCode Status, string? MediaType)>();
         foreach (var path in new[] { "/api/x", "/internal/x", "/healthz/x", "/hubs/x", "/connect/x", "/.well-known/x", "/workspace/x" })
         {
-            statuses[path] = (await client.GetAsync(path)).StatusCode;
+            using var response = await client.GetAsync(path);
+            responses[path] = (response.StatusCode, response.Content.Headers.ContentType?.MediaType);
         }
 
-        Assert.Equal(HttpStatusCode.OK, statuses["/workspace/x"]);
-        Assert.All(statuses.Where(pair => pair.Key != "/workspace/x"), pair => Assert.Equal(HttpStatusCode.NotFound, pair.Value));
+        Assert.Equal(HttpStatusCode.OK, responses["/workspace/x"].Status);
+        Assert.All(responses.Where(pair => pair.Key != "/workspace/x"), pair => Assert.Equal(HttpStatusCode.NotFound, pair.Value.Status));
+        // 接口、内部接口与探针前缀的未知路径带问题详情响应体
+        Assert.All(new[] { "/api/x", "/internal/x", "/healthz/x" }, path => Assert.Equal("application/problem+json", responses[path].MediaType));
     }
 
     public void Dispose() => webRoot.Delete(recursive: true);

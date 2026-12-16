@@ -379,7 +379,7 @@ public sealed class PasskeySignInTests(ProjectWebApplicationFactory factory)
         {
             using var anonymous = ProjectWebApplicationFactory.CreateProjectClient(host);
             anonymous.BaseAddress = new Uri(origin);
-            Assert.Equal("acme", (await anonymous.GetFromJsonAsync<JsonElement>("/api/v1/tenants/by-host")).GetProperty("tenant").GetProperty("name").GetString());
+            Assert.Equal("acme", (await anonymous.GetFromJsonAsync<JsonElement>("/api/v1/public/tenants/by-host")).GetProperty("tenant").GetProperty("name").GetString());
             var config = await anonymous.GetFromJsonAsync<JsonElement>("/api/v1/auth/security-config");
             using var login = await anonymous.PostAsJsonAsync("/api/v1/auth/session-login", new { UsernameOrEmail = "admin", Password });
             Assert.Equal(HttpStatusCode.OK, login.StatusCode);

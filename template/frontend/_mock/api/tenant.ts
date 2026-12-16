@@ -397,8 +397,9 @@ export function impersonateTenant(id: string): 'ok' {
 export const TENANT_API = {
   'GET /api/v1/tenants': (req: MockRequest) => getTenants(req.queryParams),
   // by-host 必须排在 :id 之前，否则会被当成一个 id 走到按 id 查询那条上。
-  'GET /api/v1/tenants/by-host': () => getTenantByHost(),
-  'POST /api/v1/tenants/by-email-domain': (req: MockRequest) => findTenantsByEmailDomain(req.body),
+  'GET /api/v1/public/tenants/by-host': () => getTenantByHost(),
+  'POST /api/v1/public/tenants/by-email-domain': (req: MockRequest) =>
+    findTenantsByEmailDomain(req.body),
   'GET /api/v1/tenants/:id': (req: MockRequest) => getTenantById(req.params.id),
   'POST /api/v1/tenants': (req: MockRequest) => createTenant(req.body),
   'PUT /api/v1/tenants/:id/activation': (req: MockRequest) =>

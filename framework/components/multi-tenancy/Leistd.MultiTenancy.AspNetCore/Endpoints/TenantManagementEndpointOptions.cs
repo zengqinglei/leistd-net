@@ -16,9 +16,6 @@ public sealed class TenantManagementEndpointOptions
     /// <summary>删除租户所需的策略名。</summary>
     public string DeletePolicy { get; set; } = string.Empty;
 
-    /// <summary>是否映射匿名的 <c>POST by-email-domain</c>（按登录邮箱域名发现租户），默认 <see langword="true"/>。</summary>
-    public bool MapEmailDomainDiscovery { get; set; } = true;
-
     // 缺必填项抛 ArgumentException，ParamName 即属性名
     internal void Validate()
     {
@@ -27,6 +24,13 @@ public sealed class TenantManagementEndpointOptions
         ArgumentException.ThrowIfNullOrWhiteSpace(UpdatePolicy);
         ArgumentException.ThrowIfNullOrWhiteSpace(DeletePolicy);
     }
+}
+
+/// <summary>匿名租户发现端点的配置。</summary>
+public sealed class TenantDiscoveryEndpointOptions
+{
+    /// <summary>是否映射 <c>POST by-email-domain</c>（按登录邮箱域名发现租户），默认 <see langword="true"/>。</summary>
+    public bool MapEmailDomainDiscovery { get; set; } = true;
 }
 
 /// <summary>租户连接管理端点的授权口径。</summary>
