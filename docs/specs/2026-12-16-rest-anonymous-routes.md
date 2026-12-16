@@ -21,6 +21,8 @@
 
 - Given 业务控制器动作返回无泛型 `Task`/`ValueTask`/`void` 且成功，Then 答 204、接口文档只登记 204；控制器写法不变。动作自己改过状态码或已开始写响应时不动。前端 Mock 无返回值时同样答 204。`api.md` §2.2、§3 同步。
 
+- Given 起止日期列（如有效期），Then 列类型 `dateRange`（定宽 224px，实测最长写法含法语月份缩写放得下）一行写 `起 ~ 止`，与日期区间筛选同一写法；不拆两行。业界：微软/Material 用 en dash 单列一行，Ant Design 用两侧带空格的 `~`；`Intl.DateTimeFormat.formatRange` 在中文下按 CLDR 写斜杠，与模板中文日期写法不一致，不采用。
+
 同轮审视（用户确认）：创建返回 200+DTO、`POST /{resource}/{id}/{action}`、租户发现 `by-host`/`by-email-domain`（匿名发现、邮箱不进 URL，理由在框架多租户文档）、`/auth/*` 维持现状。
 
 ### 1.2 不做

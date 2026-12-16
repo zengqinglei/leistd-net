@@ -65,7 +65,56 @@ class Host {
   readonly actions = columnType('actions', { slots: 3 });
 }
 
+@Component({
+  imports: [TableColumnImports, HlmTableImports],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <!-- 容器压到 1px：固定布局下列宽只取声明宽度，不吃视口余量 -->
+    <div style="width: 1px">
+      <table hlmTable>
+        <thead>
+          <tr>
+            <th hlmTh appColumn="dateRange">Period</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (text of samples; track text) {
+            <tr>
+              <td hlmTd appColumn="dateRange">{{ text }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  `,
+})
+class DateRangeHost {
+  // 各语言日期写法里较长的几种（英文月份名、带点缩写、斜杠数字）
+  readonly samples = [
+    '2026-09-28 ~ 2027-12-31',
+    'Sep 28, 2026 ~ Dec 28, 2027',
+    '28 sept. 2026 ~ 28 déc. 2027',
+  ];
+}
+
 describe('TableColumn', () => {
+  it('fits a start ~ end date range on one line in a dateRange column', async () => {
+    const fixture = TestBed.createComponent(DateRangeHost);
+    fixture.autoDetectChanges();
+    const cells = [...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('td')];
+    await expect.poll(() => cells[0].dataset['columnType']).toBe('dateRange');
+    // 单元格截断时自身的 scrollWidth 不变：用 Range 量文字本身的宽度，与格内可用宽度比
+    for (const cell of cells) {
+      const style = getComputedStyle(cell);
+      const available =
+        cell.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const text = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT).nextNode()!;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      expect(range.getBoundingClientRect().width).toBeLessThanOrEqual(available);
+    }
+  });
+
   function create() {
     const fixture = TestBed.createComponent(Host);
     fixture.autoDetectChanges();
