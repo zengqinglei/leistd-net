@@ -67,8 +67,8 @@ public static class SpaExtensions
                 .UseResponseCompression());
 
     /// <summary>
-    /// 前端外壳的回落路由：排除服务端前缀（/api、/internal、/healthz 等），这些路径上的未知地址没有端点，
-    /// 在授权前答 404；用错方法或媒体类型时由路由的拒绝端点答 405 / 415，不被回落吞掉。
+    /// 前端外壳的回落路由：排除服务端前缀（/api、/internal、/healthz 等），这些路径上的未知地址不落到前端外壳，
+    /// 用错方法或媒体类型时由路由的拒绝端点答 405 / 415，不被回落吞掉。
     /// </summary>
     public static readonly string SpaFallbackPattern =
         "{*path:nonfile:regex(^(?!(" + string.Join('|', ServerPaths.All.Select(prefix => prefix.TrimStart('/').Replace(".", "[.]"))) + ")(/|$)))}";

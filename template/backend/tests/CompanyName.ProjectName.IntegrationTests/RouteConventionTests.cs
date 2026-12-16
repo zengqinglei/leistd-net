@@ -54,32 +54,38 @@ public sealed class RouteConventionTests(ProjectWebApplicationFactory factory)
         Assert.Contains(policy.Requirements, requirement => requirement is DenyAnonymousAuthorizationRequirement);
     }
 
-    /// <summary>兜底策略不把未知路径变成 401：未登录请求不存在的接口或文件（含带扩展名的路径）仍答 404。</summary>
+    /// <summary>未知路径（含带扩展名的路径）也受兜底策略约束：未登录答 401（ASP.NET Core 的设计），登录后答 404。</summary>
     [Theory]
     [InlineData("/api/v1/route-convention-missing")]
     [InlineData("/api/v1/route-convention-missing.json")]
     [InlineData("/route-convention-missing.js")]
-    public async Task Unknown_paths_answer_404_without_login(string path)
+    public async Task Unknown_paths_challenge_anonymous_requests_and_answer_404_after_login(string path)
     {
-        using var client = factory.CreateClient();
+        using var anonymous = factory.CreateClient();
+        using var session = await ProjectWebApplicationFactory.SignInAsync(factory);
 
-        using var response = await client.GetAsync(path);
+        using var challenged = await anonymous.GetAsync(path);
+        using var notFound = await session.Client.GetAsync(path);
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, challenged.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, notFound.StatusCode);
     }
 
-    /// <summary>匿名端点用错方法或媒体类型：路由的拒绝端点不经兜底授权，匿名请求也答 405 / 415 而非 401。</summary>
+    /// <summary>用错方法或媒体类型：路由的拒绝端点同样受兜底策略约束，未登录答 401，登录后答 405 / 415。</summary>
     [Fact]
-    public async Task Method_and_media_type_mismatches_answer_405_and_415_without_login()
+    public async Task Method_and_media_type_mismatches_answer_405_and_415_after_login()
     {
         using var host = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services => services
             .AddControllers().AddApplicationPart(typeof(RouteConventionProbeController).Assembly)));
-        using var client = host.CreateClient();
+        using var anonymous = host.CreateClient();
+        using var session = await ProjectWebApplicationFactory.SignInAsync(host);
 
-        using var wrongMethod = await client.DeleteAsync("/api/v1/route-convention-probe");
-        using var wrongMediaType = await client.PostAsync("/api/v1/route-convention-probe",
+        using var challenged = await anonymous.DeleteAsync("/api/v1/route-convention-probe");
+        using var wrongMethod = await session.Client.DeleteAsync("/api/v1/route-convention-probe");
+        using var wrongMediaType = await session.Client.PostAsync("/api/v1/route-convention-probe",
             new StringContent("probe", System.Text.Encoding.UTF8, "text/plain"));
 
+        Assert.Equal(HttpStatusCode.Unauthorized, challenged.StatusCode);
         Assert.Equal(HttpStatusCode.MethodNotAllowed, wrongMethod.StatusCode);
         Assert.Equal(HttpStatusCode.UnsupportedMediaType, wrongMediaType.StatusCode);
     }
