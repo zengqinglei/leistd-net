@@ -3,6 +3,8 @@ using Leistd.ServiceClient.OAuth.Handlers;
 using Leistd.ServiceClient.OAuth.Options;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Http.Resilience;
+using Polly;
 using Microsoft.Extensions.Options;
 using OpenIddict.Client;
 
@@ -45,7 +47,8 @@ public static class DependencyInjection
         services.AddOpenIddict().AddClient(client =>
         {
             client.AllowClientCredentialsFlow().AllowTokenExchangeFlow().DisableTokenStorage();
-            client.UseSystemNetHttp();
+            // OpenIddict 默认管道在暂时故障之外还重试 404；改用官方 HTTP 重试默认值：响应只重试 408、429、5xx，传输异常按官方判据
+            client.UseSystemNetHttp().SetHttpResiliencePipeline(pipeline => pipeline.AddRetry(new HttpRetryStrategyOptions()));
             // 官方处理器把读取失败与非成功响应一律拒绝为 server_error、7.x 还把取消当成 JSON 不合法：前置接手解析与状态校验，保留真实状态与来源。
             foreach (var descriptor in ResponseFailureGuard.Descriptors) client.AddEventHandler(descriptor);
             // 官方发送处理器把调用方取消记成网络故障（6182 Error），换成取消照常抛出的同序处理器。

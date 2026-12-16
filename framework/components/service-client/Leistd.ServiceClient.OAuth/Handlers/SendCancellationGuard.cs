@@ -1,3 +1,4 @@
+using Leistd.ServiceClient.Exceptions;
 using Microsoft.Extensions.Logging;
 using OpenIddict.Client;
 using OpenIddict.Client.SystemNetHttp;
@@ -9,7 +10,7 @@ namespace Leistd.ServiceClient.OAuth.Handlers;
 // OpenIddict 7.x 发送请求时宽泛捕获异常：调用方主动取消也记事件 6182 Error 并拒绝为 server_error，
 // 入站请求被放弃（导航、关闭页面）就留下网络故障式的错误日志，取消也被当成远端故障向上报告。
 // 这里替换官方发送处理器：调用方令牌已取消时照常抛出取消；
-// 超时、连接失败仍记事件 6182 Error，原始异常向外传播，由令牌缓存按传输来源分类。
+// 超时、连接失败仍记事件 6182（重试耗尽后的最终结果：不可达或超时记 Warning，其余 Error），原始异常向外传播，由令牌缓存按传输来源分类。
 // 升级 OpenIddict 时同时复核取消传播、事件 6182 与真实失败来源的契约。
 internal static class SendCancellationGuard
 {
@@ -61,7 +62,9 @@ internal static class SendCancellationGuard
             {
                 // 事件号与日志文本保持官方原值（ID6182），按 6182 排查网络故障的诊断不受影响；
                 // 传输异常只含地址与底层原因，不含响应正文
-                context.Logger.LogError(6182, exception, "A network error occured while communicating with the remote HTTP server.");
+                context.Logger.Log(ServiceClientFailureClassifier.Classify(exception)
+                        is ServiceClientFailureKind.Unavailable or ServiceClientFailureKind.Timeout ? LogLevel.Warning : LogLevel.Error,
+                    6182, exception, "A network error occured while communicating with the remote HTTP server.");
                 throw;
             }
 
