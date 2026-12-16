@@ -34,7 +34,7 @@
 - 兜底策略：`options.FallbackPolicy = options.DefaultPolicy`，与 `[Authorize]` 同一口径（各形态的认证方案与自然人判定一致），不另造策略。
 - 现状探查（identity-all-features、resource-api-webhooks、standalone 实际映射的端点）：业务端点都已显式声明授权或匿名；无元数据的只有 SPA 回落与 `ServerPaths` 兜底，补 `AllowAnonymous`。
 - 未匹配路径与拒绝端点（下游反馈后修订）：兜底策略作用于没有端点的请求，也作用于路由匹配阶段生成的 405 / 415 拒绝端点（不是 `RouteEndpoint`、不带元数据），匿名请求一律 401。这是 ASP.NET Core 的设计：dotnet/aspnetcore#35922 判为 working as intended，aspnet-api-versioning#1131 维护者确认 404/405/415 对匿名答 401 更安全、不改；官方没有让匿名请求得到 404/405 的推荐做法。最初在授权前加过「无端点答 404、拒绝端点直接执行」的中间件，用户复盘后撤销，回到官方行为：匿名 401，登录后 404 / 405 / 415；`auth.md` 写明测试须带登录态。
-- 同进程托管前端时，服务端前缀原由全方法的兜底路由答 404，错方法时匹配到兜底，登录用户的 405 / 415 也被吞成 404。改为 SPA 回落路由用正则约束排除服务端前缀、删去这些兜底路由。路由约定测试加探针端点验证：匿名 401，登录后 405 / 415。测试夹具的替身认证同时替换兜底策略（生产里兜底策略就是默认策略对象）。
+- 同进程托管前端时，服务端前缀原由全方法的兜底路由答 404，错方法时匹配到兜底，登录用户的 405 / 415 也被吞成 404。改为 SPA 回落路由用正则约束排除服务端前缀、删去这些兜底路由。路由约定测试加探针端点验证：匿名 401，登录后 405 / 415。测试夹具的替身认证同时替换兜底策略（生产里兜底策略就是默认策略对象）。已知限制：GET / HEAD 打到只有其他方法的服务端路径时，方法策略选中前端回落所在分支，回落再被正则排除，答 404 而非 405（DELETE、PUT、415 正确）。官方 .NET 7 把 `MapFallbackToFile` 限定为 GET / HEAD 时注明只部分解决（破坏性变更 Fallback file endpoints、dotnet/aspnetcore#41060 仍 open），接受此限制，不自造匹配策略；路由约定测试按形态记录现状。生产托管前端用 `MapFallbackToFile` 与官方 SPA 模板一致，开发期才用 Angular 代理。
 - 操作列（同轮下游反馈）：`td[data-column-type=actions] > *` 的 `justify-content: flex-end` 作用到直放的按钮上，图标贴按钮右缘。收窄为 `> :not(button, a)`：包裹容器整组靠右，直放按钮由列的 `data-align='end'` 靠右、自身仍居中。不加「按钮必须包 div」的闸门与文档规则：两种写法都正确。
 - 204：宿主登记应用模型约定 `NoContentConvention`，给无返回对象的动作加 204 响应元数据与结果过滤器（`EmptyResult` → `NoContentResult`），一处覆盖全部控制器。
 - 文档：`template/docs/standards/auth.md` 写明默认拒绝与新端点须显式声明；`api.md` §2.2、§3 改为 204；部署 README 的匿名前缀清单改为按用途描述；框架 XML 与 `multi-tenancy.md` 示例改为 `/api/v1/tenants`。

@@ -213,12 +213,12 @@ public sealed class ExternalLoginSettingsTests
 
         await WriteAsync(admin.Client, SettingConstant.ExternalLogin.GithubEnabled, "false");
 
-        // 已跳到提供方、停用后才回调：方案已移除，回调路径落到 /api 的兜底
+        // 已跳到提供方、停用后才回调：方案已移除，回调路径没有端点，未登录请求由兜底授权策略答 401
         using var callback = new HttpRequestMessage(HttpMethod.Get,
             $"/api/v1/auth/external/github/signin?code={Guid.NewGuid():N}&state={Uri.EscapeDataString(state)}");
         callback.Headers.Add("Cookie", ExternalOAuthBackchannel.Cookies(redirect));
         using (var response = await pending.SendAsync(callback))
-            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         using (var response = await pending.GetAsync("/api/v1/auth/external/github/challenge"))
             Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
 

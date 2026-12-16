@@ -90,7 +90,8 @@ public sealed class WorkspaceAuthenticationTests(ProjectWebApplicationFactory fa
         {
             Assert.Contains("platform.admin", await response.Content.ReadAsStringAsync());
             using var removedEndpoint = await session.Client.PostAsync($"/api/v1/tenants/{tenantId}/impersonate", null);
-            Assert.Equal(HttpStatusCode.NotFound, removedEndpoint.StatusCode);
+            // 同一路径只剩其他方法的端点
+            Assert.Equal(HttpStatusCode.MethodNotAllowed, removedEndpoint.StatusCode);
 #if (IncludeOperationRecords)
             Guid targetId;
             Guid memberId;

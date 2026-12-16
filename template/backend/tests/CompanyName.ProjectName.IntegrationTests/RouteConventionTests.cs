@@ -72,6 +72,10 @@ public sealed class RouteConventionTests(ProjectWebApplicationFactory factory)
     }
 
     /// <summary>用错方法或媒体类型：路由的拒绝端点同样受兜底策略约束，未登录答 401，登录后答 405 / 415。</summary>
+    /// <remarks>
+    /// 同进程托管前端时，GET / HEAD 会选中前端回落所在的方法分支，回落再被服务端前缀排除，结果是 404 而非 405。
+    /// 官方把回落限定为 GET / HEAD 时说明只部分解决（.NET 7 破坏性变更 "Fallback file endpoints"），这里记录现状。
+    /// </remarks>
     [Fact]
     public async Task Method_and_media_type_mismatches_answer_405_and_415_after_login()
     {
@@ -81,12 +85,21 @@ public sealed class RouteConventionTests(ProjectWebApplicationFactory factory)
         using var session = await ProjectWebApplicationFactory.SignInAsync(host);
 
         using var challenged = await anonymous.DeleteAsync("/api/v1/route-convention-probe");
+        using var challengedMediaType = await anonymous.PostAsync("/api/v1/route-convention-probe",
+            new StringContent("probe", System.Text.Encoding.UTF8, "text/plain"));
         using var wrongMethod = await session.Client.DeleteAsync("/api/v1/route-convention-probe");
+        using var wrongGet = await session.Client.GetAsync("/api/v1/route-convention-probe");
         using var wrongMediaType = await session.Client.PostAsync("/api/v1/route-convention-probe",
             new StringContent("probe", System.Text.Encoding.UTF8, "text/plain"));
 
         Assert.Equal(HttpStatusCode.Unauthorized, challenged.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, challengedMediaType.StatusCode);
         Assert.Equal(HttpStatusCode.MethodNotAllowed, wrongMethod.StatusCode);
+#if (SpaFrontend)
+        Assert.Equal(HttpStatusCode.NotFound, wrongGet.StatusCode);
+#else
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, wrongGet.StatusCode);
+#endif
         Assert.Equal(HttpStatusCode.UnsupportedMediaType, wrongMediaType.StatusCode);
     }
 
