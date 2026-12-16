@@ -64,9 +64,9 @@ public sealed class RouteConventionTests(ProjectWebApplicationFactory factory)
     {
         var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints;
 
-        // 防空转：登录入口一定是匿名端点
+        // 防空转：服务信息在所有形态下都是匿名端点
         Assert.Contains(endpoints.OfType<RouteEndpoint>(), endpoint => IsAnonymous(endpoint) &&
-            endpoint.RoutePattern.RawText?.TrimStart('/').StartsWith("api/v1/auth/", StringComparison.Ordinal) == true);
+            endpoint.RoutePattern.RawText?.TrimStart('/') == "api/v1/public/service-info");
         Assert.Empty(FindAnonymousViolations(endpoints));
     }
 
