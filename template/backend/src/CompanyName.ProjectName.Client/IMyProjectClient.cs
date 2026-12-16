@@ -11,7 +11,7 @@ public interface IMyProjectClient
 {
     /// <summary>获取服务基础信息（匿名端点，可用于探活与联调）。</summary>
     /// <param name="cancellationToken">取消令牌</param>
-    [Get("/api/v1/public/service-info")]
+    [Get("/api/v1/service-info")]
     Task<ServiceInfoDto> GetServiceInfoAsync(CancellationToken cancellationToken = default);
 
     /// <summary>

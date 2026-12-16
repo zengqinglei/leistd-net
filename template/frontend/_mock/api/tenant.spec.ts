@@ -106,12 +106,12 @@ describe('tenant mock', () => {
   it('registers the by-host probe and the three connection routes, with the probe before the by-id lookup', () => {
     const routes = Object.keys(TENANT_API);
 
-    expect(routes).toContain('GET /api/v1/public/tenants/by-host');
-    expect(routes).toContain('POST /api/v1/public/tenants/by-email-domain');
+    expect(routes).toContain('GET /api/v1/tenants/by-host');
+    expect(routes).toContain('POST /api/v1/tenants/by-email-domain');
     expect(routes).toContain('GET /api/v1/tenant-connections/:tenantId');
     expect(routes).toContain('PUT /api/v1/tenant-connections/:tenantId/:name');
     expect(routes).toContain('DELETE /api/v1/tenant-connections/:tenantId/:name');
-    expect(routes.indexOf('GET /api/v1/public/tenants/by-host')).toBeLessThan(
+    expect(routes.indexOf('GET /api/v1/tenants/by-host')).toBeLessThan(
       routes.indexOf('GET /api/v1/tenants/:id'),
     );
   });

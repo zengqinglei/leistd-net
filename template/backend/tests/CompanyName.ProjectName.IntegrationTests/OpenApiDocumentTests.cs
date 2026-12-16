@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -75,6 +76,7 @@ public sealed class OpenApiDocumentTests
 }
 
 [ApiController]
+[AllowAnonymous]
 [Route("__tests/custom-page")]
 public sealed class CustomPageController : ControllerBase
 {

@@ -240,8 +240,8 @@ app.MapGroup("/api/v1/tenants").MapTenantManagement<CreateTenantWithAdminInputDt
     options.DeletePolicy = "App.Tenants.Delete";
 });
 
-// 登录前的匿名发现单独映射，可与其他匿名接口挂在同一前缀下
-app.MapGroup("/api/v1/public/tenants").MapTenantDiscovery();
+// 登录前的匿名发现单独映射（端点自带 AllowAnonymous），可与管理端点挂在同一资源路径下
+app.MapGroup("/api/v1/tenants").MapTenantDiscovery();
 ```
 
 `ITenantManagementService.CreateAsync` 的顺序固定：

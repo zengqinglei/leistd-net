@@ -115,6 +115,9 @@ public static class DependencyInjection
             // 组件不套宿主默认策略，要求什么必须写在映射处，见 ApiPolicies.CurrentUser
             options.AddPolicy(ApiPolicies.CurrentUser, currentUser);
 #endif
+            // 默认拒绝：没有声明任何授权元数据的端点按默认策略要求登录（未匹配端点的请求在授权前答 404，见 Program）；
+            // 匿名端点必须显式 AllowAnonymous，路径不承担"是否需要登录"的语义
+            options.FallbackPolicy = options.DefaultPolicy;
         });
 #if (OpenIddictServer)
 

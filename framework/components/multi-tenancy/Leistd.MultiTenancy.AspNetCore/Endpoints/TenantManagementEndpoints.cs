@@ -124,10 +124,10 @@ public static class TenantManagementEndpoints
     /// </remarks>
     /// <example>
     /// <code>
-    /// app.MapGroup("/api/v1/public/tenants").MapTenantDiscovery();
+    /// app.MapGroup("/api/v1/tenants").MapTenantDiscovery();
     /// </code>
     /// </example>
-    /// <param name="endpoints">路由构建器（通常是宿主的匿名接口路由组）。</param>
+    /// <param name="endpoints">路由构建器（通常是宿主的租户资源路由组）。</param>
     /// <param name="configure">可选配置。</param>
     /// <returns>承载这组端点的路由组。</returns>
     public static RouteGroupBuilder MapTenantDiscovery(

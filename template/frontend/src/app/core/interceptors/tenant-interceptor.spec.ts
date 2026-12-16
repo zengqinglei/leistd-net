@@ -60,10 +60,7 @@ describe('tenantInterceptor', () => {
    * 按主机名、按邮箱域名查租户都不附租户头：失效租户头会让探测先被拒，而登录页在探测失败时锁住租户区，形成死锁；
    * 邮箱域名查询本就是宿主级的，带上旧租户头会被解析成该租户。
    */
-  for (const url of [
-    '/api/v1/public/tenants/by-host',
-    '/api/v1/public/tenants/by-email-domain',
-  ] as const) {
+  for (const url of ['/api/v1/tenants/by-host', '/api/v1/tenants/by-email-domain'] as const) {
     it(`adds no tenant header to the tenant probe endpoint: ${url}`, () => {
       context.set(tenantName);
 

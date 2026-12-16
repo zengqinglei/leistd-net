@@ -3,7 +3,9 @@ using CompanyName.ProjectName.Api.Auth.Authorization;
 using Leistd.Security.Claims;
 #endif
 using CompanyName.ProjectName.Api.Hosting;
+using System.Net;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
@@ -11,7 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CompanyName.ProjectName.IntegrationTests;
 
-/// <summary>路由约定：业务端点以 <c>/api/v1/</c> 开头（api.md §6），机器端点与 <c>/internal/v1/</c> 一一对应（服务调用规范），匿名端点只在白名单前缀下。</summary>
+/// <summary>路由约定：业务端点以 <c>/api/v1/</c> 开头（api.md §6），机器端点与 <c>/internal/v1/</c> 一一对应（服务调用规范），未声明授权的端点默认要求登录。</summary>
 /// <remarks>
 /// 判定在宿主实际映射出的端点上做，控制器与组件的 Minimal API 端点一起覆盖；
 /// 协议与基础设施端点的路径由外部约定决定，列入带理由的白名单。
@@ -33,20 +35,6 @@ public sealed class RouteConventionTests(ProjectWebApplicationFactory factory)
         }),
     ];
 
-    /// <summary>允许匿名访问的路由，每项写明理由；匿名端点归到少数前缀下，入口才能统一处置（限流等），范围必须是有意划定的。</summary>
-    private static readonly RouteExemption[] AnonymousPrefixes =
-    [
-        new("/api/v1/public/", "公开接口：面向未登录访客"),
-        new("/api/v1/webhooks/", "第三方回调：由提供方签名验证，不是登录会话"),
-        new("/api/v1/auth/", "登录、注册、找回口令等认证前动作"),
-        new("/connect/", "OIDC 协议端点"),
-        new("/.well-known/", "协议发现文档"),
-        new("/healthz/", "部署探针，入口不转发"),
-        new("/openapi/", "接口文档，只在开发环境映射"),
-        new("/{*path:nonfile}", "SPA 回落：前端外壳"),
-        .. ServerPaths.All.SelectMany(prefix => new RouteExemption[] { new(prefix, "服务端路径兜底：只答 404"), new(prefix + "/{**path}", "同上") }),
-    ];
-
     /// <summary>宿主映射的端点全部满足约定。</summary>
     [Fact]
     public void Mapped_endpoints_are_versioned_or_exempted()
@@ -58,36 +46,28 @@ public sealed class RouteConventionTests(ProjectWebApplicationFactory factory)
         Assert.Empty(FindViolations(endpoints, Exemptions));
     }
 
-    /// <summary>匿名端点（读写都算）只出现在白名单前缀下。</summary>
+    /// <summary>默认拒绝：兜底授权策略要求登录，没有声明授权元数据的端点不会被匿名访问。</summary>
     [Fact]
-    public void Anonymous_endpoints_are_confined_to_the_allowed_prefixes()
+    public async Task Fallback_policy_requires_an_authenticated_user()
     {
-        var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints;
+        var policy = await factory.Services.GetRequiredService<IAuthorizationPolicyProvider>().GetFallbackPolicyAsync();
 
-        // 防空转：服务信息在所有形态下都是匿名端点
-        Assert.Contains(endpoints.OfType<RouteEndpoint>(), endpoint => IsAnonymous(endpoint) &&
-            endpoint.RoutePattern.RawText?.TrimStart('/') == "api/v1/public/service-info");
-        Assert.Empty(FindAnonymousViolations(endpoints));
+        Assert.NotNull(policy);
+        Assert.Contains(policy.Requirements, requirement => requirement is DenyAnonymousAuthorizationRequirement);
     }
 
-    /// <summary>逐端点判定：白名单外的匿名端点被报出，未声明授权的端点按匿名算，需要登录的端点不报。</summary>
-    [Fact]
-    public void Anonymous_endpoints_outside_the_allowed_prefixes_are_reported_per_endpoint()
+    /// <summary>兜底策略不把未知路径变成 401：未登录请求不存在的接口或文件（含带扩展名的路径）仍答 404。</summary>
+    [Theory]
+    [InlineData("/api/v1/route-convention-missing")]
+    [InlineData("/api/v1/route-convention-missing.json")]
+    [InlineData("/route-convention-missing.js")]
+    public async Task Unknown_paths_answer_404_without_login(string path)
     {
-        Endpoint[] endpoints =
-        [
-            Route("/api/v1/auth/session-login", "POST", anonymous: true),
-            Route("/api/v1/public/service-info", "GET", anonymous: true),
-            Route("/api/v1/orders", "POST", anonymous: true),
-            Route("/api/v1/orders", "GET", anonymous: true),
-            Route("/api/v1/orders/{id}", "DELETE", anonymous: false),
-            new RouteEndpoint(_ => Task.CompletedTask, RoutePatternFactory.Parse("/api/v1/carts"), order: 0,
-                new EndpointMetadataCollection(new HttpMethodMetadata(["POST"])), "/api/v1/carts"),
-        ];
+        using var client = factory.CreateClient();
 
-        var violations = FindAnonymousViolations(endpoints);
+        using var response = await client.GetAsync(path);
 
-        Assert.Equal(["POST /api/v1/orders", "GET /api/v1/orders", "POST /api/v1/carts"], violations.Select(v => v.Split(':')[0]));
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     /// <summary>合规、违规与白名单的端点各一：只有不带版本前缀且不在白名单的被报出。</summary>
@@ -197,24 +177,6 @@ public sealed class RouteConventionTests(ProjectWebApplicationFactory factory)
             .Distinct()
             .Select(path => $"{path}: route is not under /api/v1/ or /internal/v1/ and has no exemption")
             .ToList();
-
-    // 宿主没有兜底授权策略：既没放行也没声明授权的端点同样可以匿名访问
-    private static bool IsAnonymous(Endpoint endpoint) =>
-        endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null ||
-        endpoint.Metadata.GetMetadata<IAuthorizeData>() is null;
-
-    private static List<string> FindAnonymousViolations(IEnumerable<Endpoint> endpoints) =>
-        endpoints.OfType<RouteEndpoint>()
-            .Where(IsAnonymous)
-            .Select(endpoint => (Endpoint: endpoint, Path: "/" + endpoint.RoutePattern.RawText?.TrimStart('/')))
-            .Where(entry => !AnonymousPrefixes.Any(prefix => prefix.Covers(entry.Path)))
-            .SelectMany(entry => (entry.Endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["*"])
-                .Select(method => $"{method} {entry.Path}: anonymous endpoint outside the allowed prefixes"))
-            .ToList();
-
-    private static RouteEndpoint Route(string pattern, string method, bool anonymous) =>
-        new(_ => Task.CompletedTask, RoutePatternFactory.Parse(pattern), order: 0,
-            new EndpointMetadataCollection(anonymous ? new AllowAnonymousAttribute() : new AuthorizeAttribute(), new HttpMethodMetadata([method])), pattern);
 
     private static RouteEndpoint Route(string pattern) =>
         new(_ => Task.CompletedTask, RoutePatternFactory.Parse(pattern), order: 0, EndpointMetadataCollection.Empty, pattern);
