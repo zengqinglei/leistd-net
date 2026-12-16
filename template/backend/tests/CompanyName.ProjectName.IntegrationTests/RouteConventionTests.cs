@@ -2,7 +2,9 @@
 using CompanyName.ProjectName.Api.Auth.Authorization;
 using Leistd.Security.Claims;
 #endif
+#if (SpaFrontend)
 using CompanyName.ProjectName.Api.Hosting;
+#endif
 using System.Net;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Infrastructure;
