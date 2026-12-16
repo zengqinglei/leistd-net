@@ -12,7 +12,8 @@ namespace Leistd.ServiceClient.OAuth.Handlers;
 
 // 在官方处理器之前接手响应解析与状态校验：官方把读取失败、非成功且无 OAuth 错误、内容类型不支持一律拒绝为
 // server_error，这里保留真实远端状态与错误来源（RemoteServiceException / ServiceClientException），供令牌缓存分类；
-// 调用方取消照常抛出（7.x 官方会把它当成 JSON 不合法）。日志只记状态、类型与长度，不记正文。
+// 调用方取消照常抛出（7.x 官方会把它当成 JSON 不合法）。日志只记状态、类型与长度，不记正文；
+// 级别按最终结果：暂时故障（IsUnavailable）记 Warning，其余记 Error。
 // 升级 OpenIddict 时一并复核取消传播与真实失败来源的契约。
 internal static class ResponseFailureGuard
 {
@@ -30,6 +31,10 @@ internal static class ResponseFailureGuard
     // 与官方 OpenIddictHelpers.IsFatal（7.8.0）同一判据，取反：致命异常照常向外抛，不能被转写成一次普通的协议失败。
     // 内层异常与聚合异常逐个检查，包在 HttpRequestException 里的内存耗尽同样算致命。
     internal static bool IsRecoverable(Exception exception) => !IsFatal(exception);
+
+    // 对端停机、限流等会自行恢复的失败记 Warning；凭据、范围、地址等配置性错误记 Error
+    internal static LogLevel LevelOf(ServiceClientException exception) =>
+        ServiceClientFailureClassifier.IsUnavailable(exception) ? LogLevel.Warning : LogLevel.Error;
 
     private static bool IsFatal(Exception exception)
     {
@@ -69,26 +74,28 @@ internal static class ResponseFailureGuard
             catch (Exception exception) when (IsRecoverable(exception) &&
                 (exception is not OperationCanceledException || !context.CancellationToken.IsCancellationRequested))
             {
+                ServiceClientException failure = !response.IsSuccessStatusCode
+                    ? new RemoteServiceException("The token dependency returned an error response.", (int)response.StatusCode)
+                    : new ServiceClientException("The remote server returned an invalid JSON response.",
+                        failureKind: ServiceClientFailureKind.InvalidResponse);
                 // 异常消息可能带出负载片段，只记类型（JsonException 是正文不合法，其余是读取正文时的 I/O、编码或超时故障）。
-                context.Logger.LogError("The remote server returned a response that could not be read as JSON " +
+                context.Logger.Log(LevelOf(failure), "The remote server returned a response that could not be read as JSON " +
                     "(status {StatusCode}, content type {ContentType}, {Length} bytes, {ExceptionType}).",
                     (int) response.StatusCode, response.Content.Headers.ContentType?.MediaType,
                     response.Content.Headers.ContentLength, exception.GetType().Name);
-                if (!response.IsSuccessStatusCode)
-                    throw new RemoteServiceException("The token dependency returned an error response.", (int)response.StatusCode);
-                throw new ServiceClientException("The remote server returned an invalid JSON response.",
-                    failureKind: ServiceClientFailureKind.InvalidResponse);
+                throw failure;
             }
             if (!response.IsSuccessStatusCode || !string.IsNullOrEmpty(context.Transaction.Response?.Error))
             {
                 var error = context.Transaction.Response?.Error;
                 var oauthError = context is ExtractTokenResponseContext && !string.IsNullOrEmpty(error);
-                // 令牌端点的 invalid_grant 是用户凭据失效（会话结束、令牌过期），属于预期情况，不按故障告警
-                context.Logger.Log(oauthError && error == OpenIddictConstants.Errors.InvalidGrant ? LogLevel.Information : LogLevel.Error,
-                    "The remote server returned HTTP {StatusCode} ({Error}).", (int)response.StatusCode, error);
-                throw new RemoteServiceException($"The remote server returned HTTP {(int)response.StatusCode} ({error}).",
+                var failure = new RemoteServiceException($"The remote server returned HTTP {(int)response.StatusCode} ({error}).",
                     (int)response.StatusCode, error)
                 { IsOAuthError = oauthError };
+                // 令牌端点的 invalid_grant 是用户凭据失效（会话结束、令牌过期），属于预期情况，不按故障告警
+                context.Logger.Log(oauthError && error == OpenIddictConstants.Errors.InvalidGrant ? LogLevel.Information : LevelOf(failure),
+                    "The remote server returned HTTP {StatusCode} ({Error}).", (int)response.StatusCode, error);
+                throw failure;
             }
         }
 
@@ -115,12 +122,13 @@ internal static class ResponseFailureGuard
             ArgumentNullException.ThrowIfNull(context);
             if (context.Transaction.GetHttpResponseMessage() is not { } response) return ValueTask.CompletedTask;
             if (response.IsSuccessStatusCode && context.Transaction.Response is not null) return ValueTask.CompletedTask;
-            context.Logger.LogError("The remote server returned HTTP {StatusCode} with an unsupported response (content type {ContentType}, {Length} bytes).",
+            ServiceClientException failure = !response.IsSuccessStatusCode
+                ? new RemoteServiceException("The remote server returned an error response.", (int)response.StatusCode)
+                : new ServiceClientException("The remote server returned an unsupported response.",
+                    failureKind: ServiceClientFailureKind.InvalidResponse);
+            context.Logger.Log(LevelOf(failure), "The remote server returned HTTP {StatusCode} with an unsupported response (content type {ContentType}, {Length} bytes).",
                 (int)response.StatusCode, response.Content.Headers.ContentType?.MediaType, response.Content.Headers.ContentLength);
-            if (!response.IsSuccessStatusCode)
-                throw new RemoteServiceException("The remote server returned an error response.", (int)response.StatusCode);
-            throw new ServiceClientException("The remote server returned an unsupported response.",
-                failureKind: ServiceClientFailureKind.InvalidResponse);
+            throw failure;
         }
     }
 }
