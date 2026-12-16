@@ -18,12 +18,12 @@ HTTP 200：Controller 返回 `Task<TOutputDto>`，无 I/O 时可同步返回 DTO
 
 ### 2.2 空响应
 
-无返回对象的操作（删除、启用/禁用、登出等）使用无泛型 `Task`，成功时返回 HTTP 204（宿主约定 `NoContentConvention` 统一转换并登记到接口文档）。普通业务 Controller 不使用 `IActionResult` 表达成功结果；只有下面两种情形才使用它：
+无返回对象的操作（删除、启用/禁用、登出等）使用无泛型 `Task`，成功时返回 HTTP 204（`NoContentConvention` 统一转换）。普通业务 Controller 不使用 `IActionResult` 表达成功结果；只有下面两种情形才使用它：
 
 1. 端点返回 `Challenge`、`SignIn`、`Redirect` 等**协议结果**（含 `/connect/*`，一种或多种）；
 2. 端点返回**文件下载**（如 CSV 导出）：应用服务返回**字节与元数据**（内容、媒体类型、建议文件名），由 Controller 包成 `File(...)`，应用层不依赖 MVC 返回类型。
 
-框架组件端点（见[后端开发规范 §3.7](./coding-backend.md#37-controller-与组件端点)）同样返回 **HTTP 204**。
+组件端点（[后端开发规范 §3.7](./coding-backend.md#37-controller-与组件端点)）同样返回 204。
 
 ### 2.3 分页响应
 
