@@ -613,7 +613,8 @@ function Invoke-PureApiContainerSmoke([string]$Scenario, [string]$ApiImage, [str
         }
         if (-not $healthy) { throw 'Pure API container did not start successfully.' }
         $root = Invoke-WebRequest "http://127.0.0.1:$port/" -SkipHttpErrorCheck
-        if ($root.StatusCode -ne 404) { throw 'Pure API container unexpectedly serves a frontend.' }
+        # 前端回落允许匿名，托管前端时根路径答 200；纯 API 没有端点，按兜底授权策略答 401
+        if ($root.StatusCode -ne 401) { throw "Pure API container unexpectedly serves a frontend (status $($root.StatusCode))." }
         Write-Host 'Pure API container: real migration, API startup, liveness and absent SPA passed.'
     }
     catch {
