@@ -204,6 +204,7 @@ public sealed class ResponseFailureTests : IAsyncLifetime
     [Theory]
     [InlineData(404, null, 1, LogLevel.Error)]
     [InlineData(400, "server_error", 1, LogLevel.Warning)]
+    [InlineData(408, null, 4, LogLevel.Warning)]
     [InlineData(429, null, 4, LogLevel.Warning)]
     [InlineData(503, "invalid_client", 4, LogLevel.Error)]
     public async Task Only_transient_token_failures_are_retried_and_the_final_failure_is_logged_by_its_kind(

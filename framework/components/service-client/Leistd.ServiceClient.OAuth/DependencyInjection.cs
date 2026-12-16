@@ -47,7 +47,7 @@ public static class DependencyInjection
         services.AddOpenIddict().AddClient(client =>
         {
             client.AllowClientCredentialsFlow().AllowTokenExchangeFlow().DisableTokenStorage();
-            // OpenIddict 默认管道在暂时故障之外还重试 404；改用官方 HTTP 重试默认值：只重试连接失败、超时、408、429、5xx
+            // OpenIddict 默认管道在暂时故障之外还重试 404；改用官方 HTTP 重试默认值：响应只重试 408、429、5xx，传输异常按官方判据
             client.UseSystemNetHttp().SetHttpResiliencePipeline(pipeline => pipeline.AddRetry(new HttpRetryStrategyOptions()));
             // 官方处理器把读取失败与非成功响应一律拒绝为 server_error、7.x 还把取消当成 JSON 不合法：前置接手解析与状态校验，保留真实状态与来源。
             foreach (var descriptor in ResponseFailureGuard.Descriptors) client.AddEventHandler(descriptor);
