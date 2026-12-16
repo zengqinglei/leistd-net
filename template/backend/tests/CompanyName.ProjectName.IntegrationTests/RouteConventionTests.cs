@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -27,12 +28,9 @@ public sealed class RouteConventionTests(ProjectWebApplicationFactory factory)
         new("/connect/", "OIDC 协议端点，路径由客户端配置与发现文档约定"),
         new("/hubs/", "实时连接端点，不是版本化的资源接口"),
         new("/healthz/", "部署探针，路径由编排配置引用"),
-        new("/{*path:nonfile}", "SPA 回落：未命中接口与静态文件的路径交给前端路由"),
-        .. ServerPaths.All.SelectMany(prefix => new RouteExemption[]
-        {
-            new(prefix, "SPA 回落前的服务端路径兜底：未知路径答 404，不落到前端页面"),
-            new(prefix + "/{**path}", "同上，覆盖该前缀下的任意未知路径"),
-        }),
+#if (SpaFrontend)
+        new("/" + SpaExtensions.SpaFallbackPattern, "SPA 回落：服务端前缀之外、未命中静态文件的路径交给前端路由"),
+#endif
     ];
 
     /// <summary>宿主映射的端点全部满足约定。</summary>
@@ -68,6 +66,22 @@ public sealed class RouteConventionTests(ProjectWebApplicationFactory factory)
         using var response = await client.GetAsync(path);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    /// <summary>匿名端点用错方法或媒体类型：路由的拒绝端点不经兜底授权，匿名请求也答 405 / 415 而非 401。</summary>
+    [Fact]
+    public async Task Method_and_media_type_mismatches_answer_405_and_415_without_login()
+    {
+        using var host = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services => services
+            .AddControllers().AddApplicationPart(typeof(RouteConventionProbeController).Assembly)));
+        using var client = host.CreateClient();
+
+        using var wrongMethod = await client.DeleteAsync("/api/v1/route-convention-probe");
+        using var wrongMediaType = await client.PostAsync("/api/v1/route-convention-probe",
+            new StringContent("probe", System.Text.Encoding.UTF8, "text/plain"));
+
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, wrongMethod.StatusCode);
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, wrongMediaType.StatusCode);
     }
 
     /// <summary>合规、违规与白名单的端点各一：只有不带版本前缀且不在白名单的被报出。</summary>
@@ -187,4 +201,16 @@ public sealed class RouteConventionTests(ProjectWebApplicationFactory factory)
             ? path.StartsWith(Route, StringComparison.Ordinal)
             : path == Route;
     }
+}
+
+/// <summary>只收 JSON 的匿名写端点，供方法与媒体类型不符的用例匹配。</summary>
+[AllowAnonymous]
+[ApiController]
+[Route("api/v1/route-convention-probe")]
+public sealed class RouteConventionProbeController : ControllerBase
+{
+    /// <summary>只接受 application/json。</summary>
+    [HttpPost]
+    [Consumes("application/json")]
+    public IActionResult Post([FromBody] object body) => NoContent();
 }

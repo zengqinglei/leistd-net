@@ -15,7 +15,7 @@
 - Given 租户发现，Then 路径为 `GET /api/v1/tenants/by-host`、`POST /api/v1/tenants/by-email-domain`，与租户管理同在 `tenants` 资源下（管理路由带 `{id:guid}` 约束，不冲突）；框架 `MapTenantDiscovery` / `MapTenantManagement` 仍分开映射。前端、Mock、租户拦截器同步。
 - Given `/api/v1/auth/`、`/api/v1/webhooks/{provider}/`、`/connect/`，Then 不变：按功能或协议命名，不是登录标记。
 - Given 宿主，Then 兜底授权策略取默认策略（要求登录的自然人）：没有任何授权元数据的端点按此策略处理。
-- Given 免登录的基础设施端点（SPA 回落、服务端路径兜底、健康探针、开发环境接口文档），Then 显式 `AllowAnonymous`；未匹配路径（含带扩展名的缺失文件）仍答 404（同进程托管前端与纯 API 形态都一样），不变成 401。
+- Given 免登录的基础设施端点（SPA 回落、健康探针、开发环境接口文档），Then 显式 `AllowAnonymous`；未匹配路径（含带扩展名的缺失文件）仍答 404（同进程托管前端与纯 API 形态都一样），不变成 401。
 - Given 路由约定测试，Then 去掉匿名前缀白名单相关测试；新增断言兜底策略存在且要求已认证用户；版本前缀与机器/内部前缀的约定测试保留。
 - Given 按邮箱域名查租户，Then 仍为 POST：邮箱不进 URL 与访问日志，文档写明这是有意偏离。
 
@@ -34,7 +34,7 @@
 - 兜底策略：`options.FallbackPolicy = options.DefaultPolicy`，与 `[Authorize]` 同一口径（各形态的认证方案与自然人判定一致），不另造策略。
 - 现状探查（identity-all-features、resource-api-webhooks、standalone 实际映射的端点）：业务端点都已显式声明授权或匿名；无元数据的只有 SPA 回落与 `ServerPaths` 兜底，补 `AllowAnonymous`。
 - 未匹配端点的请求（纯 API 的未知路径、SPA 下带扩展名的缺失文件）到授权中间件时没有端点，会按兜底策略被挑战成 401。授权前加一段「无端点即答 404」：授权之后没有不经端点的处理，与原来走到管道末尾的结果相同。不用全方法 `MapFallback`：它会吞掉路由生成的 405。
-- 已知路径、错误方法：路由生成的 405 端点没有授权元数据，匿名请求先得 401，已登录仍得 405。接受此差异。
+- 已知路径、错误方法或媒体类型（下游反馈后修订）：路由匹配阶段生成的 405 / 415 拒绝端点不是 `RouteEndpoint`、没有授权元数据，原先匿名请求被挑战成 401。授权前的同一段中间件改为：`RouteEndpoint` 走授权，其余端点直接执行（答 405 / 415），无端点答 404。同进程托管前端时，服务端前缀原由全方法的兜底路由答 404，它同样吞掉 405 / 415（错方法时匹配到兜底）；改为 SPA 回落路由用正则约束排除服务端前缀、删去这些兜底路由，前缀下的未知路径没有端点，由该中间件答 404。路由约定测试加探针端点验证匿名 405 / 415。
 - 204：宿主登记应用模型约定 `NoContentConvention`，给无返回对象的动作加 204 响应元数据与结果过滤器（`EmptyResult` → `NoContentResult`），一处覆盖全部控制器。
 - 文档：`template/docs/standards/auth.md` 写明默认拒绝与新端点须显式声明；`api.md` §2.2、§3 改为 204；部署 README 的匿名前缀清单改为按用途描述；框架 XML 与 `multi-tenancy.md` 示例改为 `/api/v1/tenants`。
 

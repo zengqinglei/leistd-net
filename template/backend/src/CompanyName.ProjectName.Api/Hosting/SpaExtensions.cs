@@ -66,25 +66,18 @@ public static class SpaExtensions
                 })
                 .UseResponseCompression());
 
+    /// <summary>
+    /// 前端外壳的回落路由：排除服务端前缀（/api、/internal、/healthz 等），这些路径上的未知地址没有端点，
+    /// 在授权前答 404；用错方法或媒体类型时由路由的拒绝端点答 405 / 415，不被回落吞掉。
+    /// </summary>
+    public static readonly string SpaFallbackPattern =
+        "{*path:nonfile:regex(^(?!(" + string.Join('|', ServerPaths.All.Select(prefix => prefix.TrimStart('/').Replace(".", "[.]"))) + ")(/|$)))}";
+
     public static IEndpointRouteBuilder MapMyProjectSpaFallback(this WebApplication app)
     {
-        // 未匹配的服务端路径（/api、/internal、/healthz 等）返回 404，不落到前端外壳
-        foreach (var prefix in ServerPaths.All)
-        {
-            var pattern = prefix.TrimStart('/');
-            app.Map(pattern, ReturnServerPathNotFoundAsync).WithDisplayName("ServerPathNotFoundFallback").AllowAnonymous();
-            app.Map(pattern + "/{**path}", ReturnServerPathNotFoundAsync).WithDisplayName("ServerPathNotFoundFallback").AllowAnonymous();
-        }
-
-        // 兜底授权策略要求登录：前端外壳与未知路径的 404 都必须匿名可达
-        app.MapFallbackToFile("index.html", CreateSpaStaticFileOptions()).AllowAnonymous();
+        // 兜底授权策略要求登录：前端外壳必须匿名可达
+        app.MapFallbackToFile(SpaFallbackPattern, "index.html", CreateSpaStaticFileOptions()).AllowAnonymous();
 
         return app;
-    }
-
-    private static Task ReturnServerPathNotFoundAsync(HttpContext context)
-    {
-        context.Response.StatusCode = StatusCodes.Status404NotFound;
-        return Task.CompletedTask;
     }
 }
