@@ -261,18 +261,6 @@ app.UseMiddleware<ResourceUserProvisioningMiddleware>();
 // 受限会话（租户要求两步验证而本人未启用）只放行完成设置所需的接口；受限与否由会话 Cookie 校验逐请求判定
 app.UseMiddleware<TwoFactorSetupEnforcementMiddleware>();
 #endif
-// 兜底授权策略要求登录：未匹配任何端点的请求（如缺失的静态文件、带扩展名的未知路径）在授权前直接答 404，
-// 不被挑战成 401。授权之后没有不经端点的处理，提前答复与走到管道末尾的结果相同
-app.Use((context, next) =>
-{
-    if (context.GetEndpoint() is not null)
-    {
-        return next(context);
-    }
-
-    context.Response.StatusCode = StatusCodes.Status404NotFound;
-    return Task.CompletedTask;
-});
 app.UseAuthorization();
 app.UseOperationFailureRecording();
 

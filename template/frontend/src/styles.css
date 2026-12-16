@@ -566,7 +566,7 @@ th[data-align='center'] > button {
   padding-inline-start: calc(var(--spacing) * 8);
 }
 
-/* 行内操作按钮靠右 */
-td[data-column-type='actions'] > * {
+/* 行内操作按钮靠右：包裹容器整组靠结束侧；直放的按钮由列的 data-align='end' 靠右，不改它自身的居中 */
+td[data-column-type='actions'] > :not(button, a) {
   justify-content: flex-end;
 }

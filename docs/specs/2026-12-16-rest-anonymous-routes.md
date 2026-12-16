@@ -15,7 +15,7 @@
 - Given 租户发现，Then 路径为 `GET /api/v1/tenants/by-host`、`POST /api/v1/tenants/by-email-domain`，与租户管理同在 `tenants` 资源下（管理路由带 `{id:guid}` 约束，不冲突）；框架 `MapTenantDiscovery` / `MapTenantManagement` 仍分开映射。前端、Mock、租户拦截器同步。
 - Given `/api/v1/auth/`、`/api/v1/webhooks/{provider}/`、`/connect/`，Then 不变：按功能或协议命名，不是登录标记。
 - Given 宿主，Then 兜底授权策略取默认策略（要求登录的自然人）：没有任何授权元数据的端点按此策略处理。
-- Given 免登录的基础设施端点（SPA 回落、服务端路径兜底、健康探针、开发环境接口文档），Then 显式 `AllowAnonymous`；未匹配路径（含带扩展名的缺失文件）仍答 404（同进程托管前端与纯 API 形态都一样），不变成 401。
+- Given 免登录的基础设施端点（SPA 回落、健康探针、开发环境接口文档），Then 显式 `AllowAnonymous`。未匹配路径与路由的 405 / 415 拒绝端点同受兜底策略约束：未登录答 401，登录后答 404 / 405 / 415（下游反馈后修订，见 §2）。
 - Given 路由约定测试，Then 去掉匿名前缀白名单相关测试；新增断言兜底策略存在且要求已认证用户；版本前缀与机器/内部前缀的约定测试保留。
 - Given 按邮箱域名查租户，Then 仍为 POST：邮箱不进 URL 与访问日志，文档写明这是有意偏离。
 
@@ -33,8 +33,9 @@
 
 - 兜底策略：`options.FallbackPolicy = options.DefaultPolicy`，与 `[Authorize]` 同一口径（各形态的认证方案与自然人判定一致），不另造策略。
 - 现状探查（identity-all-features、resource-api-webhooks、standalone 实际映射的端点）：业务端点都已显式声明授权或匿名；无元数据的只有 SPA 回落与 `ServerPaths` 兜底，补 `AllowAnonymous`。
-- 未匹配端点的请求（纯 API 的未知路径、SPA 下带扩展名的缺失文件）到授权中间件时没有端点，会按兜底策略被挑战成 401。授权前加一段「无端点即答 404」：授权之后没有不经端点的处理，与原来走到管道末尾的结果相同。不用全方法 `MapFallback`：它会吞掉路由生成的 405。
-- 已知路径、错误方法：路由生成的 405 端点没有授权元数据，匿名请求先得 401，已登录仍得 405。接受此差异。
+- 未匹配路径与拒绝端点（下游反馈后修订）：兜底策略作用于没有端点的请求，也作用于路由匹配阶段生成的 405 / 415 拒绝端点（不是 `RouteEndpoint`、不带元数据），匿名请求一律 401。这是 ASP.NET Core 的设计：dotnet/aspnetcore#35922 判为 working as intended，aspnet-api-versioning#1131 维护者确认 404/405/415 对匿名答 401 更安全、不改；官方没有让匿名请求得到 404/405 的推荐做法。最初在授权前加过「无端点答 404、拒绝端点直接执行」的中间件，用户复盘后撤销，回到官方行为：匿名 401，登录后 404 / 405 / 415；`auth.md` 写明测试须带登录态。
+- 同进程托管前端时，服务端前缀原由全方法的兜底路由答 404，错方法时匹配到兜底，登录用户的 405 / 415 也被吞成 404。改为 SPA 回落路由用正则约束排除服务端前缀、删去这些兜底路由。路由约定测试加探针端点验证：匿名 401，登录后 405 / 415。测试夹具的替身认证同时替换兜底策略（生产里兜底策略就是默认策略对象）。已知限制：GET / HEAD 打到只有其他方法的服务端路径时，方法策略选中前端回落所在分支，回落再被正则排除，答 404 而非 405（DELETE、PUT、415 正确）。官方 .NET 7 把 `MapFallbackToFile` 限定为 GET / HEAD 时注明只部分解决（破坏性变更 Fallback file endpoints、dotnet/aspnetcore#41060 仍 open），接受此限制，不自造匹配策略；路由约定测试按形态记录现状。生产托管前端用 `MapFallbackToFile` 与官方 SPA 模板一致，开发期才用 Angular 代理。
+- 操作列（同轮下游反馈）：`td[data-column-type=actions] > *` 的 `justify-content: flex-end` 作用到直放的按钮上，图标贴按钮右缘。收窄为 `> :not(button, a)`：包裹容器整组靠右，直放按钮由列的 `data-align='end'` 靠右、自身仍居中。不加「按钮必须包 div」的闸门与文档规则：两种写法都正确。
 - 204：宿主登记应用模型约定 `NoContentConvention`，给无返回对象的动作加 204 响应元数据与结果过滤器（`EmptyResult` → `NoContentResult`），一处覆盖全部控制器。
 - 文档：`template/docs/standards/auth.md` 写明默认拒绝与新端点须显式声明；`api.md` §2.2、§3 改为 204；部署 README 的匿名前缀清单改为按用途描述；框架 XML 与 `multi-tenancy.md` 示例改为 `/api/v1/tenants`。
 

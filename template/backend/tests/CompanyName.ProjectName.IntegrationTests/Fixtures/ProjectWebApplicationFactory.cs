@@ -268,6 +268,8 @@ public sealed class ProjectWebApplicationFactory : WebApplicationFactory<Program
                         options.DefaultPolicy.Requirements,
                         [ResourceTestAuthenticationHandler.SchemeName]);
                     options.DefaultPolicy = testPolicy;
+                    // 兜底策略在生产里取的是默认策略对象本身，同样要换，否则未匹配路径与 405 / 415 登录后仍是 401
+                    options.FallbackPolicy = testPolicy;
                     // 组件端点按名字要这条策略（不套默认策略），替身方案必须把它一起换掉，
                     // 否则通知中心、读设置这些自用端点仍然要求生产 Bearer，测试里一律 401
                     options.AddPolicy(ApiPolicies.CurrentUser, testPolicy);
@@ -397,6 +399,14 @@ public sealed class ProjectWebApplicationFactory : WebApplicationFactory<Program
 
         return new AuthenticatedSession(client, string.Empty, headers);
     }
+#endif
+
+    /// <summary>任一已登录主体的会话：本地身份登录默认管理员，资源服务注入测试主体。</summary>
+    public static Task<AuthenticatedSession> SignInAsync(WebApplicationFactory<Program> host) =>
+#if (LocalIdentity)
+        LoginAsync(host, "admin", TestAdminPassword);
+#else
+        Task.FromResult(CreateResourceSession(host, Guid.CreateVersion7(), NewTenantId()));
 #endif
 }
 

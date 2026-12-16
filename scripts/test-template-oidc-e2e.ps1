@@ -1005,10 +1005,11 @@ function Test-S2 {
 
 function Test-PureApiRealtime {
     Assert-Value 'pure-api-no-frontend' $false (Test-Path (Join-Path $runRoot 'generated/billing/frontend'))
-    Assert-Http 'pure-api-no-spa-fallback' 404 ($urls.billing + '/') | Out-Null
     $token = Get-CodeToken $admin 'openid profile billing-api' 'billing-web'
     $subject = (Read-TokenClaims $token).sub
     Invoke-Tool 'dotnet' @($services.billing.Migrator, '--grant-admin', $subject, '--apply') 'pure-api-realtime-admin' -Variables $services.billing.Environment | Out-Null
+    # 未匹配路径受兜底授权策略约束，未登录答 401；带令牌才能区分有没有前端回落
+    Assert-Http 'pure-api-no-spa-fallback' 404 ($urls.billing + '/') -Token $token | Out-Null
     $probe = Join-Path $runRoot 'realtime-client'
     New-Item -ItemType Directory -Path $probe -Force | Out-Null
     $versions = [xml](Get-Content -LiteralPath (Join-Path $runRoot 'generated/billing/backend/Directory.Packages.props') -Raw)
@@ -1211,7 +1212,8 @@ function Test-S10 {
     Assert-Http "solo-bearer-negative" 401 ($urls.solo + "/api/e2e/natural") -Token $token | Out-Null
     foreach ($endpoint in @(@("/connect/authorize", "GET"), @("/connect/token", "POST"), @("/connect/userinfo", "GET"),
             @("/connect/logout", "GET"), @("/.well-known/openid-configuration", "GET"))) {
-        $response = Invoke-Http ($urls.solo + $endpoint[0]) -Method $endpoint[1]
+        # 未匹配路径受兜底授权策略约束，未登录答 401；带登录态才能区分端点是否存在
+        $response = Invoke-Http ($urls.solo + $endpoint[0]) -Method $endpoint[1] -Session $session
         Assert-Value "solo-no-$($endpoint[0])" $true ($response.Status -in @(404, 405)) @{ actualStatus = $response.Status }
     }
 }

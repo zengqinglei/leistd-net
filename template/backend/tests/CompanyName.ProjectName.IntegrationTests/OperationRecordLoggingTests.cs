@@ -27,7 +27,7 @@ public sealed class OperationRecordLoggingTests(ProjectWebApplicationFactory fac
     [Fact]
     public async Task History_storage_reader_and_endpoints_are_absent_while_entity_audit_remains()
     {
-        using var client = factory.CreateProjectClient();
+        using var session = await ProjectWebApplicationFactory.SignInAsync(factory);
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MyProjectDbContext>();
         var tables = await db.Database.SqlQuery<string>(
@@ -36,7 +36,7 @@ public sealed class OperationRecordLoggingTests(ProjectWebApplicationFactory fac
         Assert.DoesNotContain("OperationRecordArchives", tables);
         Assert.Null(scope.ServiceProvider.GetService<IOperationRecordReader>());
         Assert.NotNull(scope.ServiceProvider.GetService<IOperationRecorder>());
-        using var history = await client.GetAsync("/api/v1/operation-records");
+        using var history = await session.Client.GetAsync("/api/v1/operation-records");
         Assert.Equal(HttpStatusCode.NotFound, history.StatusCode);
         var user = db.Model.FindEntityType(typeof(User))!;
         foreach (var field in new[] { "CreationTime", "CreatorId", "LastModificationTime", "LastModifierId", "IsDeleted", "DeletionTime", "DeleterId", "TenantId" })

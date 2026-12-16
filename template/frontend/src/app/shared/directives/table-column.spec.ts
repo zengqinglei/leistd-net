@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 
 import { focusWithKeyboard } from '../utils/keyboard-focus.testing';
@@ -97,7 +98,60 @@ class DateRangeHost {
   ];
 }
 
+@Component({
+  imports: [TableColumnImports, HlmTableImports, HlmButton],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div style="width: 1px">
+      <table hlmTable>
+        <thead>
+          <tr>
+            <th hlmTh [appColumn]="actions">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td hlmTd [appColumn]="actions">
+              <button hlmBtn size="icon" variant="ghost" type="button">
+                <span class="block size-4"></span>
+              </button>
+            </td>
+          </tr>
+          <tr>
+            <td hlmTd [appColumn]="actions">
+              <div class="flex">
+                <button hlmBtn size="icon" variant="ghost" type="button">
+                  <span class="block size-4"></span>
+                </button>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  `,
+})
+class ActionsHost {
+  // 槽位多于按钮数，格内留有余量，靠右才可观察
+  readonly actions = columnType('actions', { slots: 2 });
+}
+
 describe('TableColumn', () => {
+  it('right-aligns action buttons placed directly or wrapped, keeping each icon centered', async () => {
+    const fixture = TestBed.createComponent(ActionsHost);
+    fixture.autoDetectChanges();
+    const cells = [...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('td')];
+    await expect.poll(() => cells[0].dataset['columnType']).toBe('actions');
+    for (const cell of cells) {
+      const button = cell.querySelector('button')!.getBoundingClientRect();
+      const icon = cell.querySelector('span')!.getBoundingClientRect();
+      const contentEnd =
+        cell.getBoundingClientRect().right - parseFloat(getComputedStyle(cell).paddingRight);
+      expect(button.right).toBeCloseTo(contentEnd, 0);
+      expect(icon.left + icon.width / 2).toBeCloseTo(button.left + button.width / 2, 0);
+    }
+  });
+
   it('fits a start ~ end date range on one line in a dateRange column', async () => {
     const fixture = TestBed.createComponent(DateRangeHost);
     fixture.autoDetectChanges();

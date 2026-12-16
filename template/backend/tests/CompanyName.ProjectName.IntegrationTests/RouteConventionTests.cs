@@ -2,12 +2,15 @@
 using CompanyName.ProjectName.Api.Auth.Authorization;
 using Leistd.Security.Claims;
 #endif
+#if (SpaFrontend)
 using CompanyName.ProjectName.Api.Hosting;
+#endif
 using System.Net;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -27,12 +30,9 @@ public sealed class RouteConventionTests(ProjectWebApplicationFactory factory)
         new("/connect/", "OIDC 协议端点，路径由客户端配置与发现文档约定"),
         new("/hubs/", "实时连接端点，不是版本化的资源接口"),
         new("/healthz/", "部署探针，路径由编排配置引用"),
-        new("/{*path:nonfile}", "SPA 回落：未命中接口与静态文件的路径交给前端路由"),
-        .. ServerPaths.All.SelectMany(prefix => new RouteExemption[]
-        {
-            new(prefix, "SPA 回落前的服务端路径兜底：未知路径答 404，不落到前端页面"),
-            new(prefix + "/{**path}", "同上，覆盖该前缀下的任意未知路径"),
-        }),
+#if (SpaFrontend)
+        new("/" + SpaExtensions.SpaFallbackPattern, "SPA 回落：服务端前缀之外、未命中静态文件的路径交给前端路由"),
+#endif
     ];
 
     /// <summary>宿主映射的端点全部满足约定。</summary>
@@ -56,18 +56,53 @@ public sealed class RouteConventionTests(ProjectWebApplicationFactory factory)
         Assert.Contains(policy.Requirements, requirement => requirement is DenyAnonymousAuthorizationRequirement);
     }
 
-    /// <summary>兜底策略不把未知路径变成 401：未登录请求不存在的接口或文件（含带扩展名的路径）仍答 404。</summary>
+    /// <summary>未知路径（含带扩展名的路径）也受兜底策略约束：未登录答 401（ASP.NET Core 的设计），登录后答 404。</summary>
     [Theory]
     [InlineData("/api/v1/route-convention-missing")]
     [InlineData("/api/v1/route-convention-missing.json")]
     [InlineData("/route-convention-missing.js")]
-    public async Task Unknown_paths_answer_404_without_login(string path)
+    public async Task Unknown_paths_challenge_anonymous_requests_and_answer_404_after_login(string path)
     {
-        using var client = factory.CreateClient();
+        using var anonymous = factory.CreateClient();
+        using var session = await ProjectWebApplicationFactory.SignInAsync(factory);
 
-        using var response = await client.GetAsync(path);
+        using var challenged = await anonymous.GetAsync(path);
+        using var notFound = await session.Client.GetAsync(path);
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, challenged.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, notFound.StatusCode);
+    }
+
+    /// <summary>用错方法或媒体类型：路由的拒绝端点同样受兜底策略约束，未登录答 401，登录后答 405 / 415。</summary>
+    /// <remarks>
+    /// 同进程托管前端时，GET / HEAD 会选中前端回落所在的方法分支，回落再被服务端前缀排除，结果是 404 而非 405。
+    /// 官方把回落限定为 GET / HEAD 时说明只部分解决（.NET 7 破坏性变更 "Fallback file endpoints"），这里记录现状。
+    /// </remarks>
+    [Fact]
+    public async Task Method_and_media_type_mismatches_answer_405_and_415_after_login()
+    {
+        using var host = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services => services
+            .AddControllers().AddApplicationPart(typeof(RouteConventionProbeController).Assembly)));
+        using var anonymous = host.CreateClient();
+        using var session = await ProjectWebApplicationFactory.SignInAsync(host);
+
+        using var challenged = await anonymous.DeleteAsync("/api/v1/route-convention-probe");
+        using var challengedMediaType = await anonymous.PostAsync("/api/v1/route-convention-probe",
+            new StringContent("probe", System.Text.Encoding.UTF8, "text/plain"));
+        using var wrongMethod = await session.Client.DeleteAsync("/api/v1/route-convention-probe");
+        using var wrongGet = await session.Client.GetAsync("/api/v1/route-convention-probe");
+        using var wrongMediaType = await session.Client.PostAsync("/api/v1/route-convention-probe",
+            new StringContent("probe", System.Text.Encoding.UTF8, "text/plain"));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, challenged.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, challengedMediaType.StatusCode);
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, wrongMethod.StatusCode);
+#if (SpaFrontend)
+        Assert.Equal(HttpStatusCode.NotFound, wrongGet.StatusCode);
+#else
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, wrongGet.StatusCode);
+#endif
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, wrongMediaType.StatusCode);
     }
 
     /// <summary>合规、违规与白名单的端点各一：只有不带版本前缀且不在白名单的被报出。</summary>
@@ -187,4 +222,16 @@ public sealed class RouteConventionTests(ProjectWebApplicationFactory factory)
             ? path.StartsWith(Route, StringComparison.Ordinal)
             : path == Route;
     }
+}
+
+/// <summary>只收 JSON 的匿名写端点，供方法与媒体类型不符的用例匹配。</summary>
+[AllowAnonymous]
+[ApiController]
+[Route("api/v1/route-convention-probe")]
+public sealed class RouteConventionProbeController : ControllerBase
+{
+    /// <summary>只接受 application/json。</summary>
+    [HttpPost]
+    [Consumes("application/json")]
+    public IActionResult Post([FromBody] object body) => NoContent();
 }
