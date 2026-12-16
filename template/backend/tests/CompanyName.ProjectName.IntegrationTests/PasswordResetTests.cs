@@ -72,7 +72,7 @@ public sealed partial class PasswordResetTests(ProjectWebApplicationFactory fact
 
         var challenge = await RequestCodeAsync(host, anonymous, user.Email);
         using (var reset = await ResetAsync(anonymous, user.Email, challenge, NewPassword))
-            Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await session.Client.GetAsync("/api/v1/auth/me")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await LoginResponseAsync(anonymous, user.Username, Password)).StatusCode);
@@ -98,7 +98,7 @@ public sealed partial class PasswordResetTests(ProjectWebApplicationFactory fact
         var second = await RequestCodeAsync(host, anonymous, user.Email);
 
         using (var reset = await ResetAsync(anonymous, user.Email, first, Password))
-            Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
 
         AssertInvalidCode(await ResetAsync(anonymous, user.Email, second, NewPassword));
         using (await ProjectWebApplicationFactory.LoginAsync(host, user.Username, Password))
@@ -127,7 +127,7 @@ public sealed partial class PasswordResetTests(ProjectWebApplicationFactory fact
         var held = ResetAsync(first, user.Email, a, "PasswordReset!First1");
         await gate.Entered;
         using (var other = await ResetAsync(second, user.Email, b, "PasswordReset!Second1"))
-            Assert.Equal(HttpStatusCode.OK, other.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, other.StatusCode);
         gate.Release();
 
         AssertInvalidCode(await held);
@@ -156,7 +156,7 @@ public sealed partial class PasswordResetTests(ProjectWebApplicationFactory fact
                 NewPassword = "PasswordReset!Self1",
                 ConfirmPassword = "PasswordReset!Self1"
             });
-            Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
         }
         else
         {
@@ -165,7 +165,7 @@ public sealed partial class PasswordResetTests(ProjectWebApplicationFactory fact
             {
                 Password = "PasswordReset!Admin1"
             });
-            Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
         }
 
         AssertInvalidCode(await ResetAsync(anonymous, user.Email, challenge, NewPassword));
@@ -211,7 +211,7 @@ public sealed partial class PasswordResetTests(ProjectWebApplicationFactory fact
             ResetAsync(first, user.Email, challenge, NewPassword),
             ResetAsync(second, user.Email, challenge, "PasswordReset!Other1"));
 
-        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK);
+        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.NoContent);
         Assert.Single(responses, r => r.StatusCode == HttpStatusCode.BadRequest);
         foreach (var response in responses)
         {
@@ -230,7 +230,7 @@ public sealed partial class PasswordResetTests(ProjectWebApplicationFactory fact
 
         var challenge = await RequestCodeAsync(host, anonymous, tempLocked.Email);
         using (var reset = await ResetAsync(anonymous, tempLocked.Email, challenge, NewPassword))
-            Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
         using (await ProjectWebApplicationFactory.LoginAsync(host, tempLocked.Username, NewPassword))
         {
         }
@@ -252,7 +252,7 @@ public sealed partial class PasswordResetTests(ProjectWebApplicationFactory fact
 
         var challenge = await RequestCodeAsync(host, anonymous, user.Email);
         using (var reset = await ResetAsync(anonymous, user.Email, challenge, NewPassword))
-            Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
 
         using var login = await LoginResponseAsync(anonymous, user.Username, NewPassword);
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
@@ -339,7 +339,7 @@ public sealed partial class PasswordResetTests(ProjectWebApplicationFactory fact
 
         AssertInvalidCode(await ResetAsync(tenantClient, user.Email, challenge, NewPassword));
         using (var reset = await ResetAsync(hostClient, user.Email, challenge, NewPassword))
-            Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
     }
 #endif
 

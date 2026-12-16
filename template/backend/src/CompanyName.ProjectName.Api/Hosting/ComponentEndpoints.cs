@@ -158,8 +158,8 @@ public static class ComponentEndpoints
             options.DeletePolicy = PermissionConstant.Tenants.Delete;
         });
 
-        // 登录前的匿名租户发现挂在公开前缀下，与其他匿名接口一起由入口统一处置（限流等）
-        api.MapGroup("public/tenants").MapTenantDiscovery();
+        // 登录前的匿名租户发现（by-host、by-email-domain）与管理端点同属 tenants 资源，单独映射以显式放行匿名
+        api.MapGroup("tenants").MapTenantDiscovery();
 
         api.MapGroup("tenant-connections").MapTenantConnections(options => options.ManagePolicy = PermissionConstant.Tenants.Update);
 #if (OpenIddictServer)

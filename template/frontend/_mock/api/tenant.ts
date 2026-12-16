@@ -350,7 +350,7 @@ export function deleteTenant(id: string) {
  * 复刻后端的拒绝条件：无权限 403、已在模拟中 409、租户不存在 404、已停用 403、
  * 租户里没有已启用的内置 Admin 角色成员 409。Mock 用户不按租户分区，选人规则与后端一致。
  */
-export function impersonateTenant(id: string): 'ok' {
+export function impersonateTenant(id: string): void {
   requirePermission(PERMISSIONS.tenants.impersonation);
   if (getMockImpersonator()) {
     throw new MockException(409, {
@@ -390,16 +390,14 @@ export function impersonateTenant(id: string): 'ok' {
   });
   setMockSessionUserId(admin.id);
   setMockSessionTenantKey(tenant.id);
-  return 'ok';
 }
 
 //#endif
 export const TENANT_API = {
   'GET /api/v1/tenants': (req: MockRequest) => getTenants(req.queryParams),
   // by-host 必须排在 :id 之前，否则会被当成一个 id 走到按 id 查询那条上。
-  'GET /api/v1/public/tenants/by-host': () => getTenantByHost(),
-  'POST /api/v1/public/tenants/by-email-domain': (req: MockRequest) =>
-    findTenantsByEmailDomain(req.body),
+  'GET /api/v1/tenants/by-host': () => getTenantByHost(),
+  'POST /api/v1/tenants/by-email-domain': (req: MockRequest) => findTenantsByEmailDomain(req.body),
   'GET /api/v1/tenants/:id': (req: MockRequest) => getTenantById(req.params.id),
   'POST /api/v1/tenants': (req: MockRequest) => createTenant(req.body),
   'PUT /api/v1/tenants/:id/activation': (req: MockRequest) =>

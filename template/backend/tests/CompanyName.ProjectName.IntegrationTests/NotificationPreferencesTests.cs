@@ -145,7 +145,7 @@ public sealed class NotificationPreferencesTests(ProjectWebApplicationFactory fa
             NewPassword = next,
             ConfirmPassword = next
         });
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
 
     private static async Task<List<JsonElement>> ReadNotificationsAsync(HttpClient client)

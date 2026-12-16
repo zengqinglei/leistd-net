@@ -350,7 +350,7 @@ public sealed partial class EmailVerificationChallengeTests(ProjectWebApplicatio
             Assert.Equal(HttpStatusCode.OK, create.StatusCode);
             var id = (await create.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
             using var delete = await admin.Client.DeleteAsync($"/api/v1/users/{id}");
-            Assert.Equal(HttpStatusCode.OK, delete.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
         }
 
         using (var refused = await SendChallengeResponseAsync(anonymous, email))

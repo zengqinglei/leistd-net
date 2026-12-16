@@ -664,7 +664,7 @@ public sealed class TenancyTests : IClassFixture<ProjectWebApplicationFactory>, 
 
         using var client = ProjectWebApplicationFactory.CreateProjectClient(domainHost);
 
-        using var forged = new HttpRequestMessage(HttpMethod.Get, "/api/v1/public/tenants/by-host");
+        using var forged = new HttpRequestMessage(HttpMethod.Get, "/api/v1/tenants/by-host");
         forged.Headers.Host = "subdomain-a.example.com";
         forged.Headers.TryAddWithoutValidation("X-Forwarded-Host", "subdomain-b.example.com");
 
@@ -708,7 +708,7 @@ public sealed class TenancyTests : IClassFixture<ProjectWebApplicationFactory>, 
 
         using var client = ProjectWebApplicationFactory.CreateProjectClient(domainHost);
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/public/tenants/by-host");
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/tenants/by-host");
         request.Headers.Host = "trusted-a.example.com";
         request.Headers.TryAddWithoutValidation("X-Forwarded-Host", "trusted-b.example.com");
 
@@ -742,7 +742,7 @@ public sealed class TenancyTests : IClassFixture<ProjectWebApplicationFactory>, 
 
         async Task<JsonDocument> ProbeAsync(string host)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/public/tenants/by-host");
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/tenants/by-host");
             request.Headers.Host = host;
             var response = await client.SendAsync(request);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -787,7 +787,7 @@ public sealed class TenancyTests : IClassFixture<ProjectWebApplicationFactory>, 
                 })));
 
         using var client = ProjectWebApplicationFactory.CreateProjectClient(domainHost);
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/public/tenants/by-host");
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/tenants/by-host");
         request.Headers.Host = $"absent-{Guid.NewGuid():N}.example.com";
 
         var response = await client.SendAsync(request);
@@ -872,7 +872,7 @@ public sealed class TenancyTests : IClassFixture<ProjectWebApplicationFactory>, 
         using var anonymous = _factory.CreateProjectClient();
         anonymous.DefaultRequestHeaders.Host = "PORTAL.site-a.test";
         anonymous.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, other.ToString());
-        var probe = await anonymous.GetFromJsonAsync<JsonElement>("/api/v1/public/tenants/by-host");
+        var probe = await anonymous.GetFromJsonAsync<JsonElement>("/api/v1/tenants/by-host");
         Assert.Equal("tenant", probe.GetProperty("decision").GetString());
         Assert.Equal("site-a", probe.GetProperty("tenant").GetProperty("name").GetString());
 
@@ -918,7 +918,7 @@ public sealed class TenancyTests : IClassFixture<ProjectWebApplicationFactory>, 
 
         using var anonymous = _factory.CreateProjectClient();
         anonymous.DefaultRequestHeaders.Host = "portal.shared-site.test";
-        var probe = await anonymous.GetFromJsonAsync<JsonElement>("/api/v1/public/tenants/by-host");
+        var probe = await anonymous.GetFromJsonAsync<JsonElement>("/api/v1/tenants/by-host");
         Assert.Equal("site-claimant", probe.GetProperty("tenant").GetProperty("name").GetString());
     }
 
@@ -934,7 +934,7 @@ public sealed class TenancyTests : IClassFixture<ProjectWebApplicationFactory>, 
 
         using var anonymous = _factory.CreateProjectClient();
         anonymous.DefaultRequestHeaders.Host = "portal.site-dormant.test";
-        using var probe = await anonymous.GetAsync("/api/v1/public/tenants/by-host");
+        using var probe = await anonymous.GetAsync("/api/v1/tenants/by-host");
 
         Assert.Equal(HttpStatusCode.NotFound, probe.StatusCode);
         Assert.Equal(MultiTenancyErrorCodes.NotFound, await ErrorCodeAsync(probe));
@@ -967,7 +967,7 @@ public sealed class TenancyTests : IClassFixture<ProjectWebApplicationFactory>, 
         using var anonymous = _factory.CreateProjectClient();
         async Task<JsonElement> DiscoverAsync(string? domain)
         {
-            using var response = await anonymous.PostAsJsonAsync("/api/v1/public/tenants/by-email-domain", new { domain });
+            using var response = await anonymous.PostAsJsonAsync("/api/v1/tenants/by-email-domain", new { domain });
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("tenants");
         }

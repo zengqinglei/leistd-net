@@ -353,7 +353,7 @@ function confirmCurrentUserEmail(req: MockRequest): UserOutputDto {
 }
 //#endif
 
-function changePassword(req: MockRequest): 'ok' {
+function changePassword(req: MockRequest): void {
   const user = requireCurrentMockUser();
   const body = req.body as ChangePasswordInputDto;
   // 与后端一致：先判近期验证，再比对当前口令（它是改口令本身的输入）
@@ -385,7 +385,6 @@ function changePassword(req: MockRequest): 'ok' {
   rotateSecurityVersion(user);
   // 与服务端一致：改密码后其他设备退出登录
   mockSessions = mockSessions.filter((s) => s.isCurrent);
-  return 'ok';
 }
 //#if (ExternalLogin)
 
@@ -393,7 +392,7 @@ function changePassword(req: MockRequest): 'ok' {
  * 没有本地口令的账号设置第一个口令。已有口令时 409；要求近期验证（有第二因子时用二次验证，没有时只能重新登录）。
  * 与改口令一致，成功后其他设备退出登录。
  */
-function setPassword(req: MockRequest): 'ok' {
+function setPassword(req: MockRequest): void {
   const user = requireCurrentMockUser();
   const body = (req.body ?? {}) as SetPasswordInputDto;
   if (user.password) {
@@ -413,7 +412,6 @@ function setPassword(req: MockRequest): 'ok' {
   user.password = body.newPassword;
   rotateSecurityVersion(user);
   mockSessions = mockSessions.filter((s) => s.isCurrent);
-  return 'ok';
 }
 //#endif
 
@@ -843,7 +841,7 @@ function twoFactorChallengeExpired(): MockException {
  * 登录第二步。入参校验与后端 `TwoFactorLoginInputDto` 一致（400 字段错误、不带业务码）；
  * 凭据不存在、不属于当前租户或已用尽尝试次数一律 401，验证码错误 400。
  */
-function completeTwoFactorLogin(req: MockRequest): 'ok' {
+function completeTwoFactorLogin(req: MockRequest): void {
   const body = (req.body ?? {}) as TwoFactorLoginInputDto;
   const errors = [];
   const passkey = typeof body.passkey === 'object' && body.passkey !== null ? body.passkey : null;
@@ -929,7 +927,6 @@ function completeTwoFactorLogin(req: MockRequest): 'ok' {
   endPendingSignIn();
   setMockSessionUserId(user.id, true);
   setMockSessionTenantKey(challenge.tenantKey);
-  return 'ok';
 }
 
 //#if (Email)
@@ -1081,7 +1078,7 @@ function beginEmailTwoFactorSetup(): EmailVerificationChallengeOutputDto {
   };
 }
 
-function enableEmailTwoFactor(req: MockRequest): 'ok' {
+function enableEmailTwoFactor(req: MockRequest): void {
   const user = requireCurrentMockUser();
   const body = req.body as EmailVerificationInputDto;
   ensureEmailTwoFactorCanBeEnabled(user);
@@ -1106,20 +1103,18 @@ function enableEmailTwoFactor(req: MockRequest): 'ok' {
   user.emailTwoFactorEnabled = true;
   // 与后端一致：本人在会话里开启了第二步，口令不再视为只凭邮箱得来
   user.passwordSetByEmailRecovery = false;
-  return 'ok';
 }
 
-function disableEmailTwoFactor(): 'ok' {
+function disableEmailTwoFactor(): void {
   const user = requireCurrentMockUser();
   if (!user.emailTwoFactorEnabled) {
-    return 'ok';
+    return;
   }
   ensureMockRecentVerification(user, true);
   user.emailTwoFactorEnabled = false;
   if (user.preferredTwoFactorMethod === 'email') {
     user.preferredTwoFactorMethod = undefined;
   }
-  return 'ok';
 }
 
 function ensureEmailTwoFactorCanBeEnabled(user: MockUser): void {
@@ -1136,7 +1131,7 @@ function ensureEmailTwoFactorCanBeEnabled(user: MockUser): void {
 //#endif
 
 /** 指定首选方式：只能是本人已设置的通行密钥、身份验证器或邮箱验证码；恢复码只作备选。 */
-function setPreferredTwoFactorMethod(req: MockRequest): 'ok' {
+function setPreferredTwoFactorMethod(req: MockRequest): void {
   const user = requireCurrentMockUser();
   const method = (req.body as { method?: TwoFactorMethod } | undefined)?.method;
   const configured =
@@ -1147,7 +1142,6 @@ function setPreferredTwoFactorMethod(req: MockRequest): 'ok' {
     throw twoFactorMethodUnavailable();
   }
   user.preferredTwoFactorMethod = method as 'passkey' | 'authenticator' | 'email';
-  return 'ok';
 }
 
 /**
@@ -1203,7 +1197,7 @@ function enableTwoFactor(req: MockRequest): TwoFactorRecoveryCodesOutputDto {
 }
 
 /** 停用身份验证器：要求近期多因素验证。 */
-function disableTwoFactor(): 'ok' {
+function disableTwoFactor(): void {
   const user = requireCurrentMockUser();
   // 与后端一致：组织要求两步验证时不能拆掉最后一个独立因子；还有通行密钥就照常停用
   if (
@@ -1221,7 +1215,6 @@ function disableTwoFactor(): 'ok' {
   }
   releaseRecoveryCodesWithoutIndependentFactor(user);
   mockSessions = mockSessions.filter((s) => s.isCurrent);
-  return 'ok';
 }
 
 /** 重新生成恢复码：要求近期多因素验证，旧的一组随即作废。 */
@@ -1254,7 +1247,7 @@ function beginPasskeySignIn(req: MockRequest): PasskeyOptionsOutputDto {
  * 免口令登录：认出已登记的凭据即签发会话，不再要求第二步，也不看口令是不是经邮件找回的。
  * 仪式只认一次；换了租户、认不出凭据都按失效或验证失败拒绝；停用、锁定的账号不能登录。
  */
-function completePasskeySignIn(req: MockRequest): 'ok' {
+function completePasskeySignIn(req: MockRequest): void {
   const body = (req.body ?? {}) as Partial<PasskeySignInInputDto>;
   const errors = [];
   if (!body.ceremony?.trim()) {
@@ -1282,7 +1275,6 @@ function completePasskeySignIn(req: MockRequest): 'ok' {
   // 通行密钥本身是多因素（持有 + 本人验证）
   setMockSessionUserId(match.user.id, true);
   setMockSessionTenantKey(tenantKey);
-  return 'ok';
 }
 
 function ensureMockUserCanSignIn(user: MockUser): void {
@@ -1306,7 +1298,7 @@ function ensureMockUserCanSignIn(user: MockUser): void {
 /**
  * 没有第二因子的账号用口令确认是本人：通过后刷新会话的认证时刻，仍是单因素；口令不对按改口令的同一个码拒绝。
  */
-function verifyPassword(req: MockRequest): 'ok' {
+function verifyPassword(req: MockRequest): void {
   const user = requireCurrentMockUser();
   const password = String((req.body ?? {}).password ?? '');
   if (!password) {
@@ -1321,7 +1313,6 @@ function verifyPassword(req: MockRequest): 'ok' {
     });
   }
   refreshMockSessionAuthentication(false);
-  return 'ok';
 }
 
 /** 开始添加通行密钥：先判定近期验证（登记第一个因子只看认证时刻），再给出创建选项（排除本人已有的凭据）。 */
@@ -1419,7 +1410,7 @@ function renamePasskey(req: MockRequest): PasskeyOutputDto {
  * 删除：组织要求两步验证、它又是最后一个独立因子时拒绝（先于确认身份）；确认身份后删除。
  * 最后一个独立因子去掉时恢复码作废，指向它的首选回到系统顺序，其他设备随之退出。
  */
-function removePasskey(req: MockRequest): 'ok' {
+function removePasskey(req: MockRequest): void {
   const user = requireCurrentMockUser();
   const passkey = findOwnPasskey(user, String(req.params.id));
   if (
@@ -1436,7 +1427,6 @@ function removePasskey(req: MockRequest): 'ok' {
   }
   releaseRecoveryCodesWithoutIndependentFactor(user);
   mockSessions = mockSessions.filter((s) => s.isCurrent);
-  return 'ok';
 }
 
 function ensurePasskeysAvailable(): void {
@@ -1518,7 +1508,7 @@ function getSessions(): UserSessionOutputDto[] {
   return mockSessions;
 }
 
-function revokeSession(req: MockRequest): 'ok' {
+function revokeSession(req: MockRequest): void {
   requireCurrentMockUser();
   const id = String(req.params.id);
   if (mockSessions.some((s) => s.id === id && s.isCurrent)) {
@@ -1528,7 +1518,6 @@ function revokeSession(req: MockRequest): 'ok' {
     });
   }
   mockSessions = mockSessions.filter((s) => s.id !== id);
-  return 'ok';
 }
 
 function revokeOtherSessions(): number {
@@ -1538,10 +1527,9 @@ function revokeOtherSessions(): number {
   return count;
 }
 
-function logout(): 'ok' {
+function logout(): void {
   setMockSessionUserId(null);
   endPendingSignIn();
-  return 'ok';
 }
 //#if (Impersonation)
 
@@ -1561,7 +1549,7 @@ function getImpersonationStatus(): ImpersonationStatus {
 }
 
 /** 结束模拟：会话切回发起人所在的宿主上下文。不在模拟态时 409，与后端同码。 */
-function endImpersonation(): 'ok' {
+function endImpersonation(): void {
   requireCurrentMockUser();
   const impersonator = getMockImpersonator();
   if (!impersonator) {
@@ -1579,7 +1567,6 @@ function endImpersonation(): 'ok' {
   setMockSessionUserId(impersonator.userId);
   setMockSessionTenantKey(impersonator.tenantKey);
   setMockImpersonator(null);
-  return 'ok';
 }
 //#endif
 //#if (OpenIddictServer)
@@ -1797,7 +1784,7 @@ function sendPasswordResetCode(req: MockRequest): EmailVerificationChallengeOutp
 }
 
 /** 码对之后还要核对目标：仍是同一个用户、安全版本未变（含别的找回挑战已经改过）、仍可投递，否则一律按码无效拒绝。 */
-function resetPassword(req: MockRequest): 'ok' {
+function resetPassword(req: MockRequest): void {
   const body = req.body as ResetPasswordInputDto;
   const email = normalizeEmail(body.email);
   const challenge = emailChallengeStore.get(body.challengeId);
@@ -1839,11 +1826,10 @@ function resetPassword(req: MockRequest): 'ok' {
   if (user.lockoutEnd) {
     user.lockoutEnd = undefined;
   }
-  return 'ok';
 }
 //#endif
 
-function register(req: MockRequest): 'ok' {
+function register(req: MockRequest): UserOutputDto {
   ensureRegistrationOpen(req);
   const body = req.body as RegisterInputDto;
 
@@ -1880,8 +1866,8 @@ function register(req: MockRequest): 'ok' {
   };
   USERS.push(newUser as any);
 
-  // 注册完可按需设置登录态，这里选择不自动登录
-  return 'ok';
+  // 与后端一致：返回新用户；注册完不自动登录
+  return toUserOutput(newUser as MockUser);
 }
 //#if (Email)
 
@@ -1985,7 +1971,7 @@ function getExternalLinks() {
  * 外部授权回来后完成绑定。真实后端还要核对一次性票据，Mock 没有提供商往返，视票据有效；
  * 提供商未登记时按票据无效处理（400 `ExternalAuth:InvalidState`），已绑过同一提供商时 409。
  */
-function completeExternalLink(req: MockRequest): 'ok' {
+function completeExternalLink(req: MockRequest): void {
   const user = requireCurrentMockUser();
   const provider = String(req.params.provider);
   if (!availableExternalProviders().includes(provider)) {
@@ -2011,17 +1997,16 @@ function completeExternalLink(req: MockRequest): 'ok' {
       creationTime: new Date().toISOString(),
     },
   ];
-  return 'ok';
 }
 
 /**
  * 解绑：不存在的绑定幂等成功；没有口令时不能解绑最后一种登录方式（409）；真正删除之前要求近期验证。
  */
-function unlinkExternalLogin(req: MockRequest): 'ok' {
+function unlinkExternalLogin(req: MockRequest): void {
   const user = requireCurrentMockUser();
   const link = mockExternalLinks.find((l) => l.id === String(req.params.id));
   if (!link) {
-    return 'ok';
+    return;
   }
   if (!user.password && mockExternalLinks.length <= 1) {
     throw new MockException(409, {
@@ -2031,7 +2016,6 @@ function unlinkExternalLogin(req: MockRequest): 'ok' {
   }
   ensureMockRecentVerification(user, true);
   mockExternalLinks = mockExternalLinks.filter((l) => l.id !== link.id);
-  return 'ok';
 }
 //#endif
 
@@ -2062,7 +2046,6 @@ export const AUTH_API = {
   'POST /api/v1/auth/two-factor': (req: MockRequest) => completeTwoFactorLogin(req),
   'POST /api/v1/auth/two-factor/cancel': () => {
     endPendingSignIn();
-    return 'ok';
   },
   'POST /api/v1/auth/two-factor/passkey-options': (req: MockRequest) => beginTwoFactorPasskey(req),
   'GET /api/v1/auth/step-up': (req: MockRequest) => beginStepUp(req),

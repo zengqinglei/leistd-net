@@ -134,7 +134,7 @@ public sealed class PendingSignInTests(ProjectWebApplicationFactory factory) : I
 
         Step(clock);
         using var signedIn = await client.PostAsJsonAsync(ContextUrl, new { Code = Code(user.Secret, clock) });
-        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, signedIn.StatusCode);
     }
 
     /// <summary>没有待完成登录时取上下文按已过期拒绝，不写 Cookie。</summary>
@@ -159,7 +159,7 @@ public sealed class PendingSignInTests(ProjectWebApplicationFactory factory) : I
         Step(clock);
         using var client = PendingSignIn.Client(host, pending);
         using var signedIn = await client.PostAsJsonAsync(ContextUrl, new { Code = Code(user.Secret, clock) });
-        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, signedIn.StatusCode);
         Assert.True(PendingSignIn.Deletes(host, signedIn));
         var setCookies = signedIn.Headers.GetValues("Set-Cookie").ToList();
         Assert.Contains(setCookies, value => value.StartsWith(ProjectWebApplicationFactory.SessionCookieName + "=", StringComparison.Ordinal));
@@ -202,7 +202,7 @@ public sealed class PendingSignInTests(ProjectWebApplicationFactory factory) : I
         Step(clock);
         using var fresh = PendingSignIn.Client(host, current!);
         using var signedIn = await fresh.PostAsJsonAsync(ContextUrl, new { Code = Code(user.Secret, clock) });
-        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, signedIn.StatusCode);
     }
 
     /// <summary>放弃（换账号、返回登录）作废挑战并删 Cookie；没有待完成登录时同样成功、什么也不写。</summary>
@@ -217,7 +217,7 @@ public sealed class PendingSignInTests(ProjectWebApplicationFactory factory) : I
         using (var client = PendingSignIn.Client(host, pending))
         using (var cancelled = await client.PostAsync("/api/v1/auth/two-factor/cancel", null))
         {
-            Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, cancelled.StatusCode);
             Assert.True(PendingSignIn.Deletes(host, cancelled));
         }
 
@@ -229,7 +229,7 @@ public sealed class PendingSignInTests(ProjectWebApplicationFactory factory) : I
 
         using var anonymous = ProjectWebApplicationFactory.CreateProjectClient(host);
         using var nothing = await anonymous.PostAsync("/api/v1/auth/two-factor/cancel", null);
-        Assert.Equal(HttpStatusCode.OK, nothing.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, nothing.StatusCode);
         Assert.False(nothing.Headers.Contains("Set-Cookie"));
     }
 
@@ -285,7 +285,7 @@ public sealed class PendingSignInTests(ProjectWebApplicationFactory factory) : I
 
         if (entry == "cancel")
         {
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         }
         else
         {
@@ -372,7 +372,7 @@ public sealed class PendingSignInTests(ProjectWebApplicationFactory factory) : I
         Step(clock);
         using (var signedIn = await browser.PostAsJsonAsync(ContextUrl, new { Code = Code(user.Secret, clock) }))
         {
-            Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, signedIn.StatusCode);
             SetCookie(browser, SessionCookieOf(signedIn));
         }
 
@@ -463,7 +463,7 @@ public sealed class PendingSignInTests(ProjectWebApplicationFactory factory) : I
         Step(clock);
         using (var signedIn = await browser.PostAsJsonAsync(ContextUrl, new { Code = Code(user.Secret, clock) }))
         {
-            Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, signedIn.StatusCode);
             SetCookie(browser, SessionCookieOf(signedIn));
         }
 
@@ -581,7 +581,7 @@ public sealed class PendingSignInTests(ProjectWebApplicationFactory factory) : I
         Step(clock);
         using (var signedIn = await browser.PostAsJsonAsync(ContextUrl, new { Code = Code(user.Secret, clock) }))
         {
-            Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, signedIn.StatusCode);
             SetCookie(browser, SessionCookieOf(signedIn));
         }
 

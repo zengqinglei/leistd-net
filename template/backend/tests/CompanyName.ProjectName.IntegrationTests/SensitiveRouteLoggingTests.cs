@@ -5,6 +5,7 @@ using CompanyName.ProjectName.Api.Hosting;
 using CompanyName.ProjectName.Api.Options;
 using Leistd.ExceptionHandling;
 using Leistd.Tracing.Constants;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -202,6 +203,7 @@ public sealed class SensitiveRouteLoggingTests(SensitiveRouteLoggingTests.ProbeH
 
 /// <summary>路径含机密的探针端点：声明的三个（成功、业务错误、未处理异常）与一个同形的未声明对照。</summary>
 [ApiController]
+[AllowAnonymous]
 [Route(BasePath)]
 public sealed class SensitiveRouteProbeController(ILogger<SensitiveRouteProbeController> logger) : ControllerBase
 {

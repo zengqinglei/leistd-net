@@ -209,7 +209,7 @@ public sealed class AuthorizationAndAuditingTests(ProjectWebApplicationFactory f
             (await session.Client.GetAsync("/api/v1/users?offset=0&limit=10")).StatusCode);
 
         var disabled = await superAdmin.Client.PatchAsync($"/api/v1/users/{user.Id}/disable", null);
-        Assert.Equal(HttpStatusCode.OK, disabled.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, disabled.StatusCode);
 
         // 登录时会拒绝禁用账号，但已签发的 Cookie 不会因此失效——放行就等于"禁用用户"
         // 只挡新登录，已在线的会话照常畅通。
@@ -580,7 +580,7 @@ public sealed class AuthorizationAndAuditingTests(ProjectWebApplicationFactory f
         Assert.Equal(HttpStatusCode.OK, seeded.StatusCode);
 
         Assert.Equal(
-            HttpStatusCode.OK,
+            HttpStatusCode.NoContent,
             (await superAdmin.Client.DeleteAsync($"/api/v1/roles/{role.Id}")).StatusCode);
 
         // 授予与版本必须跟着角色一起消失：主体没了还留着版本行只会变成永久孤儿，
@@ -767,10 +767,10 @@ public sealed class AuthorizationAndAuditingTests(ProjectWebApplicationFactory f
         var user = await CreateUserAsync(superAdmin.Client, [role.Id]);
         Assert.Equal(1, (await ReadRoleAsync(superAdmin.Client, role.Id)).GetProperty("userCount").GetInt32());
 
-        Assert.Equal(HttpStatusCode.OK, (await superAdmin.Client.DeleteAsync($"/api/v1/users/{user.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await superAdmin.Client.DeleteAsync($"/api/v1/users/{user.Id}")).StatusCode);
         Assert.Equal(0, (await ReadRoleAsync(superAdmin.Client, role.Id)).GetProperty("userCount").GetInt32());
 
-        Assert.Equal(HttpStatusCode.OK, (await superAdmin.Client.DeleteAsync($"/api/v1/roles/{role.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await superAdmin.Client.DeleteAsync($"/api/v1/roles/{role.Id}")).StatusCode);
         await using var scope = Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<MyProjectDbContext>();
         Assert.False(await db.Set<UserRole>().AnyAsync(userRole => userRole.RoleId == role.Id));
@@ -798,7 +798,7 @@ public sealed class AuthorizationAndAuditingTests(ProjectWebApplicationFactory f
             new { expectedVersion = 0, permissionNames = new[] { PermissionConstant.Users.Default } });
         Assert.Equal(HttpStatusCode.OK, seeded.StatusCode);
         var user = await CreateUserAsync(superAdmin.Client, [role.Id]);
-        Assert.Equal(HttpStatusCode.OK, (await superAdmin.Client.DeleteAsync($"/api/v1/users/{user.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await superAdmin.Client.DeleteAsync($"/api/v1/users/{user.Id}")).StatusCode);
 
         Assert.Equal(HttpStatusCode.InternalServerError, (await superAdmin.Client.DeleteAsync($"/api/v1/roles/{role.Id}")).StatusCode);
 
@@ -844,11 +844,11 @@ public sealed class AuthorizationAndAuditingTests(ProjectWebApplicationFactory f
         var user = await CreateUserAsync(superAdmin.Client);
         var targetId = user.Id.ToString();
 
-        Assert.Equal(HttpStatusCode.OK, (await superAdmin.Client.PatchAsync($"/api/v1/users/{user.Id}/disable", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await superAdmin.Client.PatchAsync($"/api/v1/users/{user.Id}/disable", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await superAdmin.Client.PatchAsync($"/api/v1/users/{user.Id}/enable", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await superAdmin.Client.PatchAsync($"/api/v1/users/{user.Id}/enable", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await superAdmin.Client.PostAsJsonAsync(
+        Assert.Equal(HttpStatusCode.NoContent, (await superAdmin.Client.PatchAsync($"/api/v1/users/{user.Id}/disable", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await superAdmin.Client.PatchAsync($"/api/v1/users/{user.Id}/disable", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await superAdmin.Client.PatchAsync($"/api/v1/users/{user.Id}/enable", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await superAdmin.Client.PatchAsync($"/api/v1/users/{user.Id}/enable", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await superAdmin.Client.PostAsJsonAsync(
             $"/api/v1/users/{user.Id}/reset-password", new { Password = "IntegrationTests!Reset1" })).StatusCode);
 
         Assert.Equal(1, await OperationRecordQueries.CountSucceededAsync(Factory, superAdmin.Client, OperationRecordActions.UserDisabled, targetId));
@@ -864,9 +864,9 @@ public sealed class AuthorizationAndAuditingTests(ProjectWebApplicationFactory f
         var user = await CreateUserAsync(superAdmin.Client);
         var neverExisted = Guid.NewGuid();
 
-        Assert.Equal(HttpStatusCode.OK, (await superAdmin.Client.DeleteAsync($"/api/v1/users/{user.Id}")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await superAdmin.Client.DeleteAsync($"/api/v1/users/{user.Id}")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await superAdmin.Client.DeleteAsync($"/api/v1/users/{neverExisted}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await superAdmin.Client.DeleteAsync($"/api/v1/users/{user.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await superAdmin.Client.DeleteAsync($"/api/v1/users/{user.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await superAdmin.Client.DeleteAsync($"/api/v1/users/{neverExisted}")).StatusCode);
 
         Assert.Equal(HttpStatusCode.NotFound, (await superAdmin.Client.GetAsync($"/api/v1/users/{user.Id}")).StatusCode);
         Assert.Equal(1, await OperationRecordQueries.CountSucceededAsync(
@@ -925,8 +925,8 @@ public sealed class AuthorizationAndAuditingTests(ProjectWebApplicationFactory f
             (await superAdmin.Client.PutAsJsonAsync($"/api/v1/open-applications/{id}", body with { DisplayName = "Renamed client" })).StatusCode);
         Assert.Equal(HttpStatusCode.OK,
             (await superAdmin.Client.PostAsync($"/api/v1/open-applications/{id}/reset-secret", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await superAdmin.Client.DeleteAsync($"/api/v1/open-applications/{id}")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await superAdmin.Client.DeleteAsync($"/api/v1/open-applications/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await superAdmin.Client.DeleteAsync($"/api/v1/open-applications/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await superAdmin.Client.DeleteAsync($"/api/v1/open-applications/{id}")).StatusCode);
 
         Assert.Equal(HttpStatusCode.NotFound, (await superAdmin.Client.GetAsync($"/api/v1/open-applications/{id}")).StatusCode);
         foreach (var action in new[]
@@ -1066,13 +1066,13 @@ public sealed class AuthorizationAndAuditingTests(ProjectWebApplicationFactory f
         using var session = await Factory.LoginAsync(user.Username, TestPassword);
 
         Assert.Equal(
-            HttpStatusCode.OK,
+            HttpStatusCode.NoContent,
             (await superAdmin.Client.PatchAsync($"/api/v1/users/{user.Id}/disable", null)).StatusCode);
 
         // 登出是幂等的 Cookie 清理。挂 [Authorize] 时账号一被禁用本人就清不掉服务端 Cookie——
         // 登不出去，浏览器里还留着一张已经没用的票。
         Assert.Equal(
-            HttpStatusCode.OK,
+            HttpStatusCode.NoContent,
             (await session.Client.PostAsync("/api/v1/auth/logout", null)).StatusCode);
     }
 
@@ -1086,7 +1086,7 @@ public sealed class AuthorizationAndAuditingTests(ProjectWebApplicationFactory f
         Assert.Equal(HttpStatusCode.OK, (await session.Client.GetAsync("/api/v1/auth/me")).StatusCode);
 
         Assert.Equal(
-            HttpStatusCode.OK,
+            HttpStatusCode.NoContent,
             (await superAdmin.Client.PatchAsync($"/api/v1/users/{user.Id}/disable", null)).StatusCode);
 
         // 只在权限判定里补检查的话，撤权只覆盖 RBAC 接口，`/auth/me` 这类"仅要求已认证"的端点照常畅通。
@@ -1111,7 +1111,7 @@ public sealed class AuthorizationAndAuditingTests(ProjectWebApplicationFactory f
         Assert.Equal(HttpStatusCode.OK, (await session.Client.PostAsync(Negotiate, null)).StatusCode);
 
         Assert.Equal(
-            HttpStatusCode.OK,
+            HttpStatusCode.NoContent,
             (await superAdmin.Client.PatchAsync($"/api/v1/users/{user.Id}/disable", null)).StatusCode);
 
         // 注意这条测试锁住的是"新连接建不起来"。SignalR 只在握手阶段授权，
@@ -1176,7 +1176,7 @@ public sealed class AuthorizationAndAuditingTests(ProjectWebApplicationFactory f
         Assert.Equal(0, await OperationRecordQueries.CountSucceededAsync(Factory, superAdmin.Client, OperationRecordActions.UserDeleted, targetId));
 
         // 规则只针对本人：另一位管理员照常可以停用他，他的会话随之失效
-        Assert.Equal(HttpStatusCode.OK, (await superAdmin.Client.PatchAsync($"/api/v1/users/{administrator.Id}/disable", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await superAdmin.Client.PatchAsync($"/api/v1/users/{administrator.Id}/disable", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await GetUsersAsync(otherDevice.Client)).StatusCode);
     }
 
@@ -1246,7 +1246,7 @@ public sealed class AuthorizationAndAuditingTests(ProjectWebApplicationFactory f
         }
 
         var deleteResponse = await admin.Client.DeleteAsync($"/api/v1/users/{created.Id}");
-        Assert.Equal(HttpStatusCode.OK, deleteResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
 
         await using (var scope = Factory.Services.CreateAsyncScope())
         {

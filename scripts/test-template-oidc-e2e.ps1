@@ -910,7 +910,7 @@ function Test-Workspace {
     $tenant = $sharedTenant
     $roles = (Assert-Http "workspace-roles" 200 ($urls.idp + "/api/v1/tenants/" + $tenant.id + "/staff/roles") -Session $admin).Data
     $role = @($roles | Where-Object { $_.name -eq "Admin" })[0]
-    Assert-Http "workspace-grant" 200 ($urls.idp + "/api/v1/tenants/" + $tenant.id + "/staff") -Method POST -Body @{ homeUserId = $workspaceHome.id; roleIds = @($role.id) } -Session $admin | Out-Null
+    Assert-Http "workspace-grant" 204 ($urls.idp + "/api/v1/tenants/" + $tenant.id + "/staff") -Method POST -Body @{ homeUserId = $workspaceHome.id; roleIds = @($role.id) } -Session $admin | Out-Null
     $script:sharedSession = $admin
     $cookie = New-ResourceBrowserCookie
     $headers = @{ Cookie = $cookie; "X-Workspace" = $tenant.name }
@@ -1149,7 +1149,7 @@ function Test-S7 {
     Assert-Http "revoke-other-sessions" 200 ($urls.idp + "/api/v1/auth/me/sessions/revoke-others") -Method POST -Body @{} -Session $otherSession | Out-Null
     Assert-Http "revoked-cookie-immediate" 401 ($urls.idp + "/api/v1/auth/me") -Session $session | Out-Null
     Assert-Http "session-revocation-token-idp" 200 ($urls.idp + "/api/e2e/natural") -Token $idpToken | Out-Null
-    Assert-Http "disable-user" 200 ($urls.idp + "/api/v1/users/" + $user.id + "/disable") -Method PATCH -Session $admin | Out-Null
+    Assert-Http "disable-user" 204 ($urls.idp + "/api/v1/users/" + $user.id + "/disable") -Method PATCH -Session $admin | Out-Null
     Assert-Http "disabled-user-idp-immediate" 401 ($urls.idp + "/api/e2e/natural") -Token $idpToken | Out-Null
     foreach ($name in @("orders", "billing")) {
         Assert-Http "disabled-user-resource-window-$name" 200 ($urls[$name] + "/api/e2e/natural") -Token (Get-ServiceToken $token $name) | Out-Null

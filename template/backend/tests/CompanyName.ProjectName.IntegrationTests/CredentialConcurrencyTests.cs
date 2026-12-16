@@ -45,7 +45,7 @@ public sealed class CredentialConcurrencyTests(ProjectWebApplicationFactory fact
 
         using var raced = await signIn;
         using (var changed = await change)
-            Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await raced.GetAsync("/api/v1/auth/me")).StatusCode);
         using (await ProjectWebApplicationFactory.LoginAsync(host, username, NewPassword))
         {
@@ -74,7 +74,7 @@ public sealed class CredentialConcurrencyTests(ProjectWebApplicationFactory fact
 
         using var raced = await signIn;
         using (var done = await reset)
-            Assert.Equal(HttpStatusCode.OK, done.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, done.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await raced.GetAsync("/api/v1/auth/me")).StatusCode);
     }
 
@@ -94,7 +94,7 @@ public sealed class CredentialConcurrencyTests(ProjectWebApplicationFactory fact
         await gate.Entered;
         using (var changed = await current.Client.PostAsJsonAsync(
                    "/api/v1/auth/change-password", new { CurrentPassword = Password, NewPassword, ConfirmPassword = NewPassword }))
-            Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
         gate.Release();
 
         using var rejected = await signIn;

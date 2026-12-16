@@ -39,7 +39,7 @@ public sealed class LoginLockoutTests(ProjectWebApplicationFactory factory) : IC
             Assert.Equal("Auth:UserTemporarilyLockedOut", await LoginErrorCodeAsync(username, Password));
 
             using var unlock = await admin.Client.PostAsync($"/api/v1/users/{locked.GetProperty("id").GetGuid()}/unlock", null);
-            Assert.Equal(HttpStatusCode.OK, unlock.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, unlock.StatusCode);
 
             Assert.False((await FindUserAsync(admin.Client, username)).GetProperty("isLockedOut").GetBoolean());
             using var session = await ProjectWebApplicationFactory.LoginAsync(factory, username, Password);

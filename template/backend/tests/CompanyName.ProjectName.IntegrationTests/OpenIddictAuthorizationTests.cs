@@ -184,7 +184,7 @@ public sealed class OpenIddictAuthorizationTests(ProjectWebApplicationFactory fa
         Assert.Equal(HttpStatusCode.Unauthorized, (await session.Client.GetAsync("/api/v1/auth/me")).StatusCode);
 
         Assert.Equal(
-            HttpStatusCode.OK,
+            HttpStatusCode.NoContent,
             (await superAdmin.Client.PatchAsync($"/api/v1/users/{user.Id}/disable", null)).StatusCode);
 
         // 会话已随停用撤销，请求里只剩那个无效的 Bearer，按它答 invalid_token 的挑战是标准行为
@@ -229,7 +229,7 @@ public sealed class OpenIddictAuthorizationTests(ProjectWebApplicationFactory fa
         Assert.Equal(HttpStatusCode.OK, (await api.GetAsync("/connect/userinfo")).StatusCode);
 
         Assert.Equal(
-            HttpStatusCode.OK,
+            HttpStatusCode.NoContent,
             (await superAdmin.Client.PatchAsync($"/api/v1/users/{user.Id}/disable", null)).StatusCode);
 
         // Cookie、OpenIddict Validation、userinfo 是三条不同的认证路径。撤权承诺覆盖 API 令牌，

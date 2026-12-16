@@ -415,7 +415,7 @@ public sealed class TwoFactorRequirementTests(ProjectWebApplicationFactory facto
 
         using var completed = await secondStep.PostAsJsonAsync("/api/v1/auth/two-factor",
             new { Code = Code(setup.Secret, clock), RememberDevice = true });
-        Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, completed.StatusCode);
         var cookies = SetCookieHeaderValue.ParseList(
             completed.Headers.GetValues("Set-Cookie").ToList());
         var auth = cookies.Single(cookie => cookie.Name.Value!.EndsWith(".Auth", StringComparison.Ordinal));
@@ -445,7 +445,7 @@ public sealed class TwoFactorRequirementTests(ProjectWebApplicationFactory facto
         signedIn.DefaultRequestHeaders.Add("Cookie", $"{auth.Name}={auth.Value}");
         using var changed = await signedIn.PostAsJsonAsync("/api/v1/auth/change-password",
             new { CurrentPassword = Password, NewPassword = Password + "2", ConfirmPassword = Password + "2" });
-        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
         using var afterChange = await returning.PostAsJsonAsync("/api/v1/auth/session-login",
             new { UsernameOrEmail = username, Password = Password + "2" });
         Assert.True((await afterChange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("requiresTwoFactor").GetBoolean());

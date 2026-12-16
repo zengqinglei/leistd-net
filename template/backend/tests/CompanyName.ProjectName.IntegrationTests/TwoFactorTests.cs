@@ -281,7 +281,7 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
         await StepUpAsync(session.Client, new { Code = Code(secret, clock) });
 
         using var disable = await session.Client.PostAsJsonAsync("/api/v1/auth/me/two-factor/disable", new { });
-        Assert.Equal(HttpStatusCode.OK, disable.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, disable.StatusCode);
 
         using var direct = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
         Assert.Equal(HttpStatusCode.OK, (await direct.Client.GetAsync("/api/v1/auth/me")).StatusCode);
@@ -424,7 +424,7 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
         Assert.True(user.GetProperty("isTwoFactorEnabled").GetBoolean());
 
         using var reset = await admin.Client.PostAsJsonAsync($"/api/v1/users/{user.GetProperty("id").GetGuid()}/reset-two-factor", new { });
-        Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
 
         using var direct = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
         Assert.Equal(HttpStatusCode.OK, (await direct.Client.GetAsync("/api/v1/auth/me")).StatusCode);
@@ -517,7 +517,7 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
                    ConfirmPassword = Password + "2"
                }))
         {
-            Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
         }
 
         using var enable = await session.Client.PostAsJsonAsync(
@@ -620,7 +620,7 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
                    "/api/v1/auth/me/reauthentication/password", new { Password = ProjectWebApplicationFactory.TestAdminPassword }))
             Assert.True(verified.IsSuccessStatusCode);
         using var reset = await admin.Client.PostAsJsonAsync($"/api/v1/users/{userId}/reset-two-factor", new { });
-        Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
         Assert.False(await IsTwoFactorEnabledAsync(admin.Client, username));
     }
 
@@ -747,12 +747,12 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
 
         using (var signedIn = await secondStep)
         {
-            Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, signedIn.StatusCode);
             login.DefaultRequestHeaders.Remove("Cookie");
             login.DefaultRequestHeaders.Add("Cookie", CookieOf(signedIn));
         }
         using (var changed = await change)
-            Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await login.GetAsync("/api/v1/auth/me")).StatusCode);
         login.Dispose();
     }
@@ -785,7 +785,7 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
         using var regenerated = await regenerate;
         using var resetResponse = await reset;
         Assert.Equal(HttpStatusCode.OK, regenerated.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, resetResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, resetResponse.StatusCode);
         Assert.False(await IsTwoFactorEnabledAsync(admin.Client, username));
         using var direct = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
         Assert.Equal(HttpStatusCode.OK, (await direct.Client.GetAsync("/api/v1/auth/me")).StatusCode);
@@ -1020,7 +1020,7 @@ public sealed class TwoFactorTests(ProjectWebApplicationFactory factory) : IClas
     {
         var client = PendingSignIn.Client(host, pending);
         using var response = await client.PostAsJsonAsync("/api/v1/auth/two-factor", input);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         client.DefaultRequestHeaders.Remove("Cookie");
         client.DefaultRequestHeaders.Add("Cookie", CookieOf(response));
         return client;

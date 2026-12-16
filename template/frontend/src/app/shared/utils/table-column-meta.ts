@@ -38,7 +38,7 @@ export interface ColumnPreset {
  * | `metric` 统计表同组指标 | 96 | 1 | 居中，等宽数字 |
  * | `text` 短文本 / `code` 短编号 | 144 / 120 | 2 | 左 |
  * | `status` 状态 | 112 | 1 | 左 |
- * | `date` 日期 / `datetime` 日期时间 | 128 / 176 | 1 | 左 |
+ * | `date` 日期 / `datetime` 日期时间 / `dateRange` 起止日期（一行 `起 ~ 止`） | 128 / 176 / 224 | 1 | 左 |
  * | `count` 数量 / `percent` 百分比 | 96 / 96 | 不放大 | 右，等宽数字 |
  * | `amount` 金额、余额、盈亏 / `rate` 汇率 | 128 / 128 | 不放大 | 右，等宽数字 |
  * | `control` 勾选 | 48 | 不放大 | 左 |
@@ -57,6 +57,7 @@ export const COLUMN_PRESETS: Readonly<Record<TableColumnType, ColumnPreset>> = {
   status: { size: 112, minSize: 112, align: 'start', grow: 1 },
   date: { size: 128, minSize: 128, align: 'start', grow: 1 },
   datetime: { size: 176, minSize: 176, align: 'start', grow: 1 },
+  dateRange: { size: 224, minSize: 224, align: 'start', grow: 1 },
   count: { size: 96, minSize: 96, align: 'end', numeric: true, grow: 0 },
   percent: { size: 96, minSize: 96, align: 'end', numeric: true, grow: 0 },
   amount: { size: 128, minSize: 128, align: 'end', numeric: true, grow: 0 },

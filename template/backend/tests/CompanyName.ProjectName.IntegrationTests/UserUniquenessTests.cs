@@ -31,7 +31,7 @@ public sealed class UserUniquenessTests(ProjectWebApplicationFactory factory)
         var id = await CreateAsync(admin, username, email);
         using (var delete = await admin.Client.DeleteAsync($"/api/v1/users/{id}"))
         {
-            Assert.Equal(HttpStatusCode.OK, delete.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
         }
 
         // 同名：数据库仍然占着，必须是业务错误而不是 500
@@ -63,7 +63,7 @@ public sealed class UserUniquenessTests(ProjectWebApplicationFactory factory)
         var id = await CreateAsync(admin, taken, takenEmail);
         using (var delete = await admin.Client.DeleteAsync($"/api/v1/users/{id}"))
         {
-            Assert.Equal(HttpStatusCode.OK, delete.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
         }
 
         await CreateAsync(admin, mine, $"{mine}@example.test");
@@ -104,7 +104,7 @@ public sealed class UserUniquenessTests(ProjectWebApplicationFactory factory)
         var deletedId = await CreateAsync(admin, taken, takenEmail);
         using (var delete = await admin.Client.DeleteAsync($"/api/v1/users/{deletedId}"))
         {
-            Assert.Equal(HttpStatusCode.OK, delete.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
         }
 
         var otherId = await CreateAsync(admin, other, $"{other}@example.test");
@@ -137,7 +137,7 @@ public sealed class UserUniquenessTests(ProjectWebApplicationFactory factory)
         var id = await CreateRoleAsync(admin.Client, name);
         using (var delete = await admin.Client.DeleteAsync($"/api/v1/roles/{id}"))
         {
-            Assert.Equal(HttpStatusCode.OK, delete.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
         }
 
         using (var recreate = await PostRoleAsync(admin.Client, name))
@@ -163,7 +163,7 @@ public sealed class UserUniquenessTests(ProjectWebApplicationFactory factory)
         var hostRoleId = await CreateRoleAsync(admin.Client, name);
         using (var delete = await admin.Client.DeleteAsync($"/api/v1/roles/{hostRoleId}"))
         {
-            Assert.Equal(HttpStatusCode.OK, delete.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
         }
 
         using var tenantAdmin = await LoginTenantAdminAsync(await CreateTenantAsync(admin.Client));

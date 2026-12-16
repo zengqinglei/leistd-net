@@ -69,7 +69,7 @@ public sealed class PasswordRehashTests(ProjectWebApplicationFactory factory) : 
             Assert.True(body.GetProperty("requiresTwoFactor").GetBoolean());
             client.DefaultRequestHeaders.Add("Cookie", PendingSignIn.Read(factory, response));
             using var completion = await client.PostAsJsonAsync("/api/v1/auth/two-factor", new { RecoveryCode });
-            Assert.Equal(HttpStatusCode.OK, completion.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, completion.StatusCode);
         }
     }
 }

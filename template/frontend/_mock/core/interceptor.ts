@@ -78,7 +78,8 @@ export const mockInterceptor: HttpInterceptorFn = (req, next) => {
             headers: explicit.headers,
             body: explicit.body,
           })
-        : new HttpResponse({ status: 200, body: result });
+        : // 与后端一致：无返回对象的成功响应是 204
+          new HttpResponse({ status: result === undefined ? 204 : 200, body: result });
 
       return of(response).pipe(delay(explicit?.delay ?? mockConfig.delay ?? 0));
     }),

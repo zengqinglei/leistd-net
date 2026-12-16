@@ -77,7 +77,7 @@ public sealed class UserSessionTests(ProjectWebApplicationFactory factory) : ICl
 
         using var revoke = await mine.Client.DeleteAsync($"/api/v1/auth/me/sessions/{otherId}");
 
-        Assert.Equal(HttpStatusCode.OK, revoke.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await other.Client.GetAsync("/api/v1/auth/me")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await mine.Client.GetAsync("/api/v1/auth/me")).StatusCode);
     }
@@ -107,7 +107,7 @@ public sealed class UserSessionTests(ProjectWebApplicationFactory factory) : ICl
         using var revoke = await attackerSession.Client.DeleteAsync($"/api/v1/auth/me/sessions/{victimSessionId}");
 
         // 静默成功：不借此透露别人的会话 Id 是否存在；但对方的会话必须还在
-        Assert.Equal(HttpStatusCode.OK, revoke.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await victimSession.Client.GetAsync("/api/v1/auth/me")).StatusCode);
     }
 
@@ -141,7 +141,7 @@ public sealed class UserSessionTests(ProjectWebApplicationFactory factory) : ICl
             ConfirmPassword = Password + "2"
         });
 
-        Assert.Equal(HttpStatusCode.OK, change.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, change.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await other.Client.GetAsync("/api/v1/auth/me")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await mine.Client.GetAsync("/api/v1/auth/me")).StatusCode);
     }
@@ -156,7 +156,7 @@ public sealed class UserSessionTests(ProjectWebApplicationFactory factory) : ICl
         using var admin = await ProjectWebApplicationFactory.LoginAsync(factory, "admin", ProjectWebApplicationFactory.TestAdminPassword);
         using var reset = await admin.Client.PostAsJsonAsync($"/api/v1/users/{targetId}/reset-password", new { Password = Password + "3" });
 
-        Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await target.Client.GetAsync("/api/v1/auth/me")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await admin.Client.GetAsync("/api/v1/auth/me")).StatusCode);
     }
@@ -173,7 +173,7 @@ public sealed class UserSessionTests(ProjectWebApplicationFactory factory) : ICl
 
         using var logout = await mine.Client.PostAsync("/api/v1/auth/logout", null);
 
-        Assert.Equal(HttpStatusCode.OK, logout.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await copy.GetAsync("/api/v1/auth/me")).StatusCode);
     }
 

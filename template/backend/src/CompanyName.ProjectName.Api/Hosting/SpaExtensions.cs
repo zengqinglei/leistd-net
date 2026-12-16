@@ -72,11 +72,12 @@ public static class SpaExtensions
         foreach (var prefix in ServerPaths.All)
         {
             var pattern = prefix.TrimStart('/');
-            app.Map(pattern, ReturnServerPathNotFoundAsync).WithDisplayName("ServerPathNotFoundFallback");
-            app.Map(pattern + "/{**path}", ReturnServerPathNotFoundAsync).WithDisplayName("ServerPathNotFoundFallback");
+            app.Map(pattern, ReturnServerPathNotFoundAsync).WithDisplayName("ServerPathNotFoundFallback").AllowAnonymous();
+            app.Map(pattern + "/{**path}", ReturnServerPathNotFoundAsync).WithDisplayName("ServerPathNotFoundFallback").AllowAnonymous();
         }
 
-        app.MapFallbackToFile("index.html", CreateSpaStaticFileOptions());
+        // 兜底授权策略要求登录：前端外壳与未知路径的 404 都必须匿名可达
+        app.MapFallbackToFile("index.html", CreateSpaStaticFileOptions()).AllowAnonymous();
 
         return app;
     }

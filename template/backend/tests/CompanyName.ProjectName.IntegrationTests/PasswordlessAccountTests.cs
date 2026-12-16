@@ -49,7 +49,7 @@ public sealed class PasswordlessAccountTests
         var stamp = (await context.ReadUserAsync(userId)).SecurityStamp;
 
         using (var set = await SetPasswordAsync(current))
-            Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, set.StatusCode);
 
         Assert.True((await context.MeAsync(current)).GetProperty("hasPassword").GetBoolean());
         Assert.Equal(HttpStatusCode.Unauthorized, (await other.GetAsync("/api/v1/auth/me")).StatusCode);
@@ -72,9 +72,9 @@ public sealed class PasswordlessAccountTests
         var responses = await Task.WhenAll(SetPasswordAsync(session), SetPasswordAsync(session, NewPassword + "2"));
         try
         {
-            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
-            Assert.Equal("Security:PasswordAlreadySet", await ErrorCodeAsync(responses.Single(response => response.StatusCode != HttpStatusCode.OK)));
-            Assert.Equal(HttpStatusCode.Conflict, responses.Single(response => response.StatusCode != HttpStatusCode.OK).StatusCode);
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.NoContent);
+            Assert.Equal("Security:PasswordAlreadySet", await ErrorCodeAsync(responses.Single(response => response.StatusCode != HttpStatusCode.NoContent)));
+            Assert.Equal(HttpStatusCode.Conflict, responses.Single(response => response.StatusCode != HttpStatusCode.NoContent).StatusCode);
         }
         finally
         {
@@ -104,7 +104,7 @@ public sealed class PasswordlessAccountTests
 
         using var again = await context.SignInExternallyAsync();
         using var set = await SetPasswordAsync(again);
-        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, set.StatusCode);
     }
 
     // 开久了但开着两步验证：要的是二次验证（不是重新登录），会话升为多因素后重发即可设置
@@ -123,7 +123,7 @@ public sealed class PasswordlessAccountTests
         using (var stepUp = await session.PostAsJsonAsync(StepUpUrl, new { Code = context.Code(secret) }))
             Assert.True(stepUp.IsSuccessStatusCode, await stepUp.Content.ReadAsStringAsync());
         using var set = await SetPasswordAsync(session);
-        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, set.StatusCode);
     }
 
     // 设置口令轮换安全版本：此前已过第一步、还没完成第二步的登录随之作废
@@ -137,7 +137,7 @@ public sealed class PasswordlessAccountTests
         var token = await context.FirstStepExternallyAsync();
 
         using (var set = await SetPasswordAsync(session))
-            Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, set.StatusCode);
 
         context.Step();
         using var client = PendingSignIn.Client(context.Host, token);
@@ -156,7 +156,7 @@ public sealed class PasswordlessAccountTests
         await context.EnableTwoFactorAsync(session);
 
         using var disabled = await session.PostAsJsonAsync(DisableUrl, new { });
-        Assert.Equal(HttpStatusCode.OK, disabled.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, disabled.StatusCode);
         Assert.False((await context.ReadUserAsync(userId)).TwoFactorEnabled);
     }
 

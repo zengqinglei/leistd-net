@@ -99,7 +99,7 @@ public sealed class PasskeyRegistrationTests(ProjectWebApplicationFactory factor
 
         using (var remove = await session.Client.PostAsJsonAsync($"/api/v1/auth/me/two-factor/passkeys/{id}/remove", new { }))
         {
-            Assert.Equal(HttpStatusCode.OK, remove.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, remove.StatusCode);
         }
 
         var status = await session.Client.GetFromJsonAsync<JsonElement>("/api/v1/auth/me/two-factor");
@@ -147,7 +147,7 @@ public sealed class PasskeyRegistrationTests(ProjectWebApplicationFactory factor
         using (var admin = await ProjectWebApplicationFactory.LoginAsync(factory, "admin", ProjectWebApplicationFactory.TestAdminPassword))
         using (var reset = await admin.Client.PostAsJsonAsync($"/api/v1/users/{userId}/reset-two-factor", new { }))
         {
-            Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
         }
 
         using var again = await ProjectWebApplicationFactory.LoginAsync(factory, username, Password);

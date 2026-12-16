@@ -24,6 +24,7 @@ export type TableColumnType =
   | 'text'
   | 'date'
   | 'datetime'
+  | 'dateRange'
   | 'status'
   | 'code'
   | 'count'
