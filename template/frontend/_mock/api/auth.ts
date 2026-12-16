@@ -1829,7 +1829,7 @@ function resetPassword(req: MockRequest): void {
 }
 //#endif
 
-function register(req: MockRequest): 'ok' {
+function register(req: MockRequest): UserOutputDto {
   ensureRegistrationOpen(req);
   const body = req.body as RegisterInputDto;
 
@@ -1866,8 +1866,8 @@ function register(req: MockRequest): 'ok' {
   };
   USERS.push(newUser as any);
 
-  // 注册完可按需设置登录态，这里选择不自动登录
-  return 'ok';
+  // 与后端一致：返回新用户；注册完不自动登录
+  return toUserOutput(newUser as MockUser);
 }
 //#if (Email)
 

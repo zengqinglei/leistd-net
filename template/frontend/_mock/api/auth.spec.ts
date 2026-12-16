@@ -153,8 +153,13 @@ describe('mock registration occupancy', () => {
   });
 
   it('registers an address that differs from a taken one only by case and keeps its case', () => {
-    register({ headers: new HttpHeaders(), body: registration('spec-case', 'DEMO@Example.com') });
+    const created = register({
+      headers: new HttpHeaders(),
+      body: registration('spec-case', 'DEMO@Example.com'),
+    }) as { username: string; email: string };
 
+    // 与后端一致：返回新用户
+    expect(created).toMatchObject({ username: 'spec-case', email: 'DEMO@Example.com' });
     expect(USERS.find((u) => u.username === 'spec-case')?.email).toBe('DEMO@Example.com');
   });
 
