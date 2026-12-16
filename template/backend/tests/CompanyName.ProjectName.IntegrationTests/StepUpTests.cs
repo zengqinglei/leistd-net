@@ -145,7 +145,7 @@ public sealed class StepUpTests(ProjectWebApplicationFactory factory)
         Assert.False(MultiFactorClaims.IsPresent(SessionCookieTickets.Read(host, cookie).Principal));
 
         using (var passed = await browser.PostAsJsonAsync("/api/v1/auth/step-up", new { Code = Code(secret, clock) }))
-            Assert.Equal(HttpStatusCode.OK, passed.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, passed.StatusCode);
 
         // 通过与登录成功一样清零失败次数
         Assert.Equal(0, await AccessFailedCountAsync(host, user.Id));
@@ -305,7 +305,7 @@ public sealed class StepUpTests(ProjectWebApplicationFactory factory)
         client.DefaultRequestHeaders.Add("Cookie",
             string.Join("; ", first.Headers.GetValues("Set-Cookie").Select(value => value.Split(';', 2)[0])));
         using var second = await client.PostAsJsonAsync("/api/v1/auth/two-factor", new { Code = Code(secret, clock) });
-        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, second.StatusCode);
         clock.Advance(TimeSpan.FromSeconds(30));
         var auth = SetCookieHeaderValue.ParseList(second.Headers.GetValues("Set-Cookie").ToList())
             .Single(cookie => cookie.Name.Value!.EndsWith(".Auth", StringComparison.Ordinal));

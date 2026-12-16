@@ -124,7 +124,6 @@ export const WORKSPACE_API = {
         roleIds: body.roleIds,
         creationTime: new Date().toISOString(),
       });
-    return null;
   },
   'DELETE /api/v1/tenants/:tenantId/staff/:homeUserId': (req: MockRequest) => {
     home();
@@ -141,7 +140,6 @@ export const WORKSPACE_API = {
       );
       if (member) member.workspaceAccessRemoved = true;
     }
-    return null;
   },
   //#endif
   //#if (OpenIddictServer)

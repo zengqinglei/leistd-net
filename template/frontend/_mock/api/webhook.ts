@@ -311,7 +311,6 @@ function deleteSubscription(req: MockRequest) {
       WEBHOOK_DELIVERIES.splice(index, 1);
     }
   }
-  return null;
 }
 
 function enableSubscription(req: MockRequest) {

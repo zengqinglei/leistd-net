@@ -354,7 +354,6 @@ function deleteOpenApplication(req: MockRequest) {
   if (index !== -1) {
     applications.splice(index, 1);
   }
-  return { success: true };
 }
 
 function resetOpenApplicationSecret(req: MockRequest) {
@@ -557,7 +556,6 @@ function deleteServiceClient(req: MockRequest) {
   }
   ensureOperatorReauthenticated();
   SERVICE_CLIENTS.splice(SERVICE_CLIENTS.indexOf(client), 1);
-  return null;
 }
 
 function validateServiceApiOwner(ownerClientId: string) {

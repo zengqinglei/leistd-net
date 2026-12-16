@@ -905,7 +905,7 @@ describe('mock passwordless account', () => {
     expect(only.error.code).toBe('ExternalAuth:LastSignInMethod');
 
     // 不存在或不属于本人的绑定幂等成功
-    expect(unlink({ params: { id: 'missing' } })).toBe('ok');
+    expect(unlink({ params: { id: 'missing' } })).toBeUndefined();
   });
 
   it('turns off two-factor on a recent multi-factor session without a password', () => {

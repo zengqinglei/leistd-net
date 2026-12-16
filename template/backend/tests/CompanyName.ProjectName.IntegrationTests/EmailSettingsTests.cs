@@ -116,7 +116,7 @@ public sealed class EmailSettingsTests(ProjectWebApplicationFactory factory) : I
 
         using var response = await admin.Client.PostAsJsonAsync("/api/v1/settings/email/test", new { To = "someone@example.test" });
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.Contains("someone@example.test", mailbox.Recipients);
         Assert.Equal(recordedBefore + 1, await OperationRecordQueries.CountSucceededAsync(
             host, admin.Client, OperationRecordActions.SettingTestEmailSent, NoTarget));

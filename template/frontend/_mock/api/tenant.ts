@@ -350,7 +350,7 @@ export function deleteTenant(id: string) {
  * 复刻后端的拒绝条件：无权限 403、已在模拟中 409、租户不存在 404、已停用 403、
  * 租户里没有已启用的内置 Admin 角色成员 409。Mock 用户不按租户分区，选人规则与后端一致。
  */
-export function impersonateTenant(id: string): 'ok' {
+export function impersonateTenant(id: string): void {
   requirePermission(PERMISSIONS.tenants.impersonation);
   if (getMockImpersonator()) {
     throw new MockException(409, {
@@ -390,7 +390,6 @@ export function impersonateTenant(id: string): 'ok' {
   });
   setMockSessionUserId(admin.id);
   setMockSessionTenantKey(tenant.id);
-  return 'ok';
 }
 
 //#endif

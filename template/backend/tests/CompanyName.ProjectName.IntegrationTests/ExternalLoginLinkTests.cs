@@ -43,7 +43,7 @@ public sealed class ExternalLoginLinkTests
         provider.User = External("gh-link-ok");
         using (var link = await LinkAsync(host, session))
         {
-            Assert.True(link.StatusCode == HttpStatusCode.OK, await link.Content.ReadAsStringAsync());
+            Assert.True(link.StatusCode == HttpStatusCode.NoContent, await link.Content.ReadAsStringAsync());
             // 绑定没有响应体：结果以随后读取的绑定列表为准
             Assert.Empty(await link.Content.ReadAsByteArrayAsync());
         }
@@ -118,7 +118,7 @@ public sealed class ExternalLoginLinkTests
         using var first = await ProjectWebApplicationFactory.LoginAsync(host, await CreateUserAsync(host, "link_first"), Password);
         using (var link = await LinkAsync(host, first))
         {
-            Assert.True(link.StatusCode == HttpStatusCode.OK, await link.Content.ReadAsStringAsync());
+            Assert.True(link.StatusCode == HttpStatusCode.NoContent, await link.Content.ReadAsStringAsync());
         }
 
         using var second = await ProjectWebApplicationFactory.LoginAsync(host, await CreateUserAsync(host, "link_second"), Password);
@@ -156,12 +156,12 @@ public sealed class ExternalLoginLinkTests
         using var withPassword = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
         using (var link = await LinkAsync(host, withPassword))
         {
-            Assert.True(link.StatusCode == HttpStatusCode.OK, await link.Content.ReadAsStringAsync());
+            Assert.True(link.StatusCode == HttpStatusCode.NoContent, await link.Content.ReadAsStringAsync());
         }
 
         var stampBefore = await ReadSecurityStampAsync(host, username);
         using var unlink = await withPassword.Client.DeleteAsync($"/api/v1/auth/external/links/{LinkIdOf(await ReadLinksAsync(withPassword.Client))}");
-        Assert.Equal(HttpStatusCode.OK, unlink.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, unlink.StatusCode);
         Assert.Equal(JsonValueKind.Undefined, GithubLink(await ReadLinksAsync(withPassword.Client)).ValueKind);
         // 解绑是凭据变化：安全版本随之轮换并落库，凭这个外部账号完成第一步、尚未完成的登录挑战随之作废
         Assert.NotEqual(stampBefore, await ReadSecurityStampAsync(host, username));
@@ -544,7 +544,7 @@ public sealed class ExternalLoginLinkTests
         using var session = ProjectWebApplicationFactory.CreateProjectClient(host);
         session.DefaultRequestHeaders.Add("Cookie", CookieOf(first));
         using var unlink = await session.DeleteAsync($"/api/v1/auth/external/links/{LinkIdOf(await ReadLinksAsync(session))}");
-        Assert.Equal(HttpStatusCode.OK, unlink.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, unlink.StatusCode);
 
         // 同一个外部账号重新登录：连接已不在，于是新建用户，占位邮箱必须与被遗弃的那个不同
         using var again = await SignInExternallyAsync(host);
@@ -636,7 +636,7 @@ public sealed class ExternalLoginLinkTests
         using (var verified = await session.Client.PostAsJsonAsync(ReverifyUrl, new { Password }))
             Assert.True(verified.IsSuccessStatusCode, await verified.Content.ReadAsStringAsync());
         using (var linked = await PostWithCookiesAsync(host, cookies, url, new { }))
-            Assert.True(linked.StatusCode == HttpStatusCode.OK, await linked.Content.ReadAsStringAsync());
+            Assert.True(linked.StatusCode == HttpStatusCode.NoContent, await linked.Content.ReadAsStringAsync());
         Assert.Equal("gh-link-reauth", GithubLink(await ReadLinksAsync(session.Client)).GetProperty("providerAccountLabel").GetString());
         using (var replay = await PostWithCookiesAsync(host, cookies, url, new { }))
             Assert.Equal("ExternalAuth:InvalidState", await ErrorCodeAsync(replay));
@@ -657,7 +657,7 @@ public sealed class ExternalLoginLinkTests
         using var session = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
         provider.User = External("gh-2fa-race");
         using (var link = await LinkAsync(host, session))
-            Assert.Equal(HttpStatusCode.OK, link.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, link.StatusCode);
 
         gate.Arm();
         var signIn = SignInExternallyAsync(host);
@@ -713,7 +713,7 @@ public sealed class ExternalLoginLinkTests
         gate.Release();
 
         using var linked = await link;
-        Assert.True(linked.StatusCode == HttpStatusCode.OK, await linked.Content.ReadAsStringAsync());
+        Assert.True(linked.StatusCode == HttpStatusCode.NoContent, await linked.Content.ReadAsStringAsync());
     }
 
     // 已验证邮箱命中一个已停用的账号：登录被拒，自动关联随之回滚，不留下一种登录方式
@@ -777,13 +777,13 @@ public sealed class ExternalLoginLinkTests
         using var session = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
         provider.User = External("gh-unlink-reauth");
         using (var link = await LinkAsync(host, session))
-            Assert.Equal(HttpStatusCode.OK, link.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, link.StatusCode);
         var linkId = LinkIdOf(await ReadLinksAsync(session.Client));
         var stamp = await ReadSecurityStampAsync(host, username);
         clock.Advance(TimeSpan.FromMinutes(16));
 
         using (var missing = await session.Client.DeleteAsync($"/api/v1/auth/external/links/{Guid.NewGuid()}"))
-            Assert.Equal(HttpStatusCode.OK, missing.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, missing.StatusCode);
         using (var bare = await session.Client.DeleteAsync($"/api/v1/auth/external/links/{linkId}"))
             Assert.Equal("Auth:ReauthenticationRequired", await ErrorCodeAsync(bare));
         Assert.Equal(linkId, LinkIdOf(await ReadLinksAsync(session.Client)));
@@ -792,7 +792,7 @@ public sealed class ExternalLoginLinkTests
         using (var verified = await session.Client.PostAsJsonAsync(ReverifyUrl, new { Password }))
             Assert.True(verified.IsSuccessStatusCode, await verified.Content.ReadAsStringAsync());
         using (var unlinked = await session.Client.DeleteAsync($"/api/v1/auth/external/links/{linkId}"))
-            Assert.Equal(HttpStatusCode.OK, unlinked.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, unlinked.StatusCode);
         Assert.Equal(JsonValueKind.Undefined, GithubLink(await ReadLinksAsync(session.Client)).ValueKind);
     }
 
@@ -831,7 +831,7 @@ public sealed class ExternalLoginLinkTests
         using (var stepUp = await session.Client.PostAsJsonAsync("/api/v1/auth/step-up", new { Code = CodeAt(secret, clock) }))
             Assert.True(stepUp.IsSuccessStatusCode, await stepUp.Content.ReadAsStringAsync());
         using (var retried = await PostWithCookiesAsync(host, $"{session.Cookie}; {stateCookie}", url, new { }))
-            Assert.True(retried.StatusCode == HttpStatusCode.OK, await retried.Content.ReadAsStringAsync());
+            Assert.True(retried.StatusCode == HttpStatusCode.NoContent, await retried.Content.ReadAsStringAsync());
 
         Assert.Equal("gh-link-code", GithubLink(await ReadLinksAsync(session.Client)).GetProperty("providerAccountLabel").GetString());
     }

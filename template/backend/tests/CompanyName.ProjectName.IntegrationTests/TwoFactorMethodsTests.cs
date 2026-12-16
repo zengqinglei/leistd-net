@@ -60,7 +60,7 @@ public sealed class TwoFactorMethodsTests(ProjectWebApplicationFactory factory)
         using (var session = await SignInAsync(host, user, clock))
         using (var set = await session.PutAsJsonAsync("/api/v1/auth/me/two-factor/preferred-method", new { Method = "email" }))
         {
-            Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, set.StatusCode);
             var status = await session.GetFromJsonAsync<JsonElement>("/api/v1/auth/me/two-factor");
             Assert.Equal("email", status.GetProperty("preferredMethod").GetString());
             Assert.Equal("email", status.GetProperty("defaultMethod").GetString());
@@ -331,7 +331,7 @@ public sealed class TwoFactorMethodsTests(ProjectWebApplicationFactory factory)
         using (var session = await SignInAsync(host, both, clock))
         using (var set = await session.PutAsJsonAsync("/api/v1/auth/me/two-factor/preferred-method", new { Method = "email" }))
         {
-            Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, set.StatusCode);
         }
 
         await AllowEmailAsync(host, false);
@@ -432,17 +432,17 @@ public sealed class TwoFactorMethodsTests(ProjectWebApplicationFactory factory)
         var code = await Mailbox(host).NextCodeAsync(user.Email);
         using (var enable = await session.PostAsJsonAsync("/api/v1/auth/me/two-factor/email/enable", new { challengeId, code }))
         {
-            Assert.Equal(HttpStatusCode.OK, enable.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, enable.StatusCode);
         }
 
         using (var prefer = await session.PutAsJsonAsync("/api/v1/auth/me/two-factor/preferred-method", new { Method = "email" }))
         {
-            Assert.Equal(HttpStatusCode.OK, prefer.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, prefer.StatusCode);
         }
 
         using (var disable = await session.PostAsJsonAsync("/api/v1/auth/me/two-factor/email/disable", new { }))
         {
-            Assert.Equal(HttpStatusCode.OK, disable.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, disable.StatusCode);
         }
 
         var status = await session.GetFromJsonAsync<JsonElement>("/api/v1/auth/me/two-factor");
@@ -465,7 +465,7 @@ public sealed class TwoFactorMethodsTests(ProjectWebApplicationFactory factory)
             var managed = await admin.Client.GetFromJsonAsync<JsonElement>($"/api/v1/users?offset=0&limit=10&keyword={user.Username}");
             Assert.True(managed.GetProperty("items")[0].GetProperty("isTwoFactorEnabled").GetBoolean());
             using var reset = await admin.Client.PostAsJsonAsync($"/api/v1/users/{user.Id}/reset-two-factor", new { });
-            Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
         }
 
         using var session = await SignInAsync(host, user, clock);
@@ -543,7 +543,7 @@ public sealed class TwoFactorMethodsTests(ProjectWebApplicationFactory factory)
         var code = await Mailbox(host).NextCodeAsync(user.Email);
         using var enable = await session.PostAsJsonAsync(
             "/api/v1/auth/me/two-factor/email/enable", new { challengeId, code });
-        Assert.Equal(HttpStatusCode.OK, enable.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, enable.StatusCode);
         // 下一次发码（登录第二步）不撞上发送间隔
         clock.Advance(TimeSpan.FromMinutes(1));
     }
@@ -610,7 +610,7 @@ public sealed class TwoFactorMethodsTests(ProjectWebApplicationFactory factory)
     {
         var client = PendingSignIn.Client(host, pending);
         using var response = await client.PostAsJsonAsync("/api/v1/auth/two-factor", input);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         client.DefaultRequestHeaders.Remove("Cookie");
         client.DefaultRequestHeaders.Add("Cookie", string.Join("; ",
             response.Headers.GetValues("Set-Cookie").Select(value => value.Split(';', 2)[0]).Where(pair => !pair.EndsWith('='))));

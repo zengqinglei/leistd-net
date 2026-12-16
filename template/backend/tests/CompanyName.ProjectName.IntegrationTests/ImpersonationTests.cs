@@ -173,7 +173,7 @@ public sealed class ImpersonationTests(ProjectWebApplicationFactory factory)
         Assert.Equal(HttpStatusCode.OK, rename.StatusCode);
 
         using var enter = await hostAdmin.Client.PostAsync($"/api/v1/tenants/{tenantId}/impersonate", null);
-        Assert.Equal(HttpStatusCode.OK, enter.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, enter.StatusCode);
         using var impersonated = ProjectWebApplicationFactory.CreateProjectClient(factory);
         impersonated.DefaultRequestHeaders.Add("Cookie", CookieOf(enter));
 
@@ -223,7 +223,7 @@ public sealed class ImpersonationTests(ProjectWebApplicationFactory factory)
         }
 
         using var enter = await hostAdmin.Client.PostAsync($"/api/v1/tenants/{tenantId}/impersonate", null);
-        Assert.Equal(HttpStatusCode.OK, enter.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, enter.StatusCode);
         using var impersonated = ProjectWebApplicationFactory.CreateProjectClient(factory);
         impersonated.DefaultRequestHeaders.Add("Cookie", CookieOf(enter));
         Assert.Equal(expectedId.ToString(), (await ReadIdentityAsync(impersonated)).Id);
@@ -273,7 +273,7 @@ public sealed class ImpersonationTests(ProjectWebApplicationFactory factory)
 
         // 进入：会话被换成租户管理员，且带上发起人声明
         var enter = await hostAdmin.Client.PostAsync($"/api/v1/tenants/{tenantId}/impersonate", null);
-        Assert.Equal(HttpStatusCode.OK, enter.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, enter.StatusCode);
 
         // 发起人原来那个会话随 Cookie 被换掉而结束：留着的话，设备列表里会多出一个再也用不上的会话，
         // 被复制走的旧 Cookie 也仍然有效
@@ -298,7 +298,7 @@ public sealed class ImpersonationTests(ProjectWebApplicationFactory factory)
 
         // 退出：回到发起人，且不再是模拟态
         var exit = await impersonated.PostAsync("/api/v1/auth/end-impersonation", null);
-        Assert.Equal(HttpStatusCode.OK, exit.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, exit.StatusCode);
 
         var restoredCookie = string.Join("; ", exit.Headers.GetValues("Set-Cookie")
             .Select(value => value.Split(';', 2)[0]));
@@ -330,7 +330,7 @@ public sealed class ImpersonationTests(ProjectWebApplicationFactory factory)
         using var admin = await factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
         var tenantId = await CreateTenantAsync(admin, "own" + Guid.NewGuid().ToString("N")[..8]);
         using var enter = await admin.Client.PostAsync($"/api/v1/tenants/{tenantId}/impersonate", null);
-        Assert.Equal(HttpStatusCode.OK, enter.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, enter.StatusCode);
         using var impersonated = ProjectWebApplicationFactory.CreateProjectClient(factory);
         impersonated.DefaultRequestHeaders.Add("Cookie", CookieOf(enter));
         // 新建角色属于「管理他人」的敏感操作，开关默认开启
@@ -359,11 +359,11 @@ public sealed class ImpersonationTests(ProjectWebApplicationFactory factory)
         }
 
         using var enter = await admin.Client.PostAsync($"/api/v1/tenants/{tenantId}/impersonate", null);
-        Assert.Equal(HttpStatusCode.OK, enter.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, enter.StatusCode);
         using var impersonated = ProjectWebApplicationFactory.CreateProjectClient(host);
         impersonated.DefaultRequestHeaders.Add("Cookie", CookieOf(enter));
         using var exit = await impersonated.PostAsync("/api/v1/auth/end-impersonation", null);
-        Assert.Equal(HttpStatusCode.OK, exit.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, exit.StatusCode);
         using var restored = ProjectWebApplicationFactory.CreateProjectClient(host);
         restored.DefaultRequestHeaders.Add("Cookie", CookieOf(exit));
 
@@ -376,7 +376,7 @@ public sealed class ImpersonationTests(ProjectWebApplicationFactory factory)
                    "/api/v1/auth/me/reauthentication/password", new { Password = ProjectWebApplicationFactory.TestAdminPassword }))
             Assert.True(verified.IsSuccessStatusCode, await verified.Content.ReadAsStringAsync());
         using var afterVerification = await restored.PostAsJsonAsync($"/api/v1/users/{targetId}/reset-two-factor", new { });
-        Assert.Equal(HttpStatusCode.OK, afterVerification.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, afterVerification.StatusCode);
     }
 
     private static async Task<Guid> CreateHostUserAsync(HttpClient admin)
@@ -411,14 +411,14 @@ public sealed class ImpersonationTests(ProjectWebApplicationFactory factory)
         var tenantId = await CreateTenantAsync(hostAdmin, "auditpair");
 
         var enter = await hostAdmin.Client.PostAsync($"/api/v1/tenants/{tenantId}/impersonate", null);
-        Assert.Equal(HttpStatusCode.OK, enter.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, enter.StatusCode);
         using var impersonated = ProjectWebApplicationFactory.CreateProjectClient(factory);
         impersonated.DefaultRequestHeaders.Add("Cookie", string.Join("; ", enter.Headers.GetValues("Set-Cookie")
             .Select(value => value.Split(';', 2)[0])));
         var (tenantAdminId, _) = await ReadIdentityAsync(impersonated);
 
         var exit = await impersonated.PostAsync("/api/v1/auth/end-impersonation", null);
-        Assert.Equal(HttpStatusCode.OK, exit.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, exit.StatusCode);
         using var restored = ProjectWebApplicationFactory.CreateProjectClient(factory);
         restored.DefaultRequestHeaders.Add("Cookie", string.Join("; ", exit.Headers.GetValues("Set-Cookie")
             .Select(value => value.Split(';', 2)[0])));
@@ -453,7 +453,7 @@ public sealed class ImpersonationTests(ProjectWebApplicationFactory factory)
         var hostAdmin = await LoginHostAdminAsync();
         var tenantId = await CreateTenantAsync(hostAdmin, "filterand");
         var enter = await hostAdmin.Client.PostAsync($"/api/v1/tenants/{tenantId}/impersonate", null);
-        Assert.Equal(HttpStatusCode.OK, enter.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, enter.StatusCode);
 
         // 进入模拟后原会话已结束，另开一个宿主会话来读
         var reader = await LoginHostAdminAsync();

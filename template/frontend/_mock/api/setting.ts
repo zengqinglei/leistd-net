@@ -319,14 +319,13 @@ function readBody(req: MockRequest): { name: string; value: string | null } {
   return { name, value: value ?? null };
 }
 
-function write(map: StoredMap, key: string, value: string | null): null {
+function write(map: StoredMap, key: string, value: string | null): void {
   // null 是唯一的清除语义：删除该层级的行，读取回落到下一层。
   if (value === null) {
     map.delete(key);
   } else {
     map.set(key, value);
   }
-  return null;
 }
 
 //#if (ExternalLogin)
@@ -463,7 +462,7 @@ export const SETTING_API = {
   },
 
   // 与后端一致：只要运维分组的子权限（侧别为 Host），读宿主那一行的生效地址；导出开关关着也测。
-  // 结论确定：没有地址为未配置，有地址即通过（200 空正文）。纯探测，不留记录
+  // 结论确定：没有地址为未配置，有地址即通过（204 空正文）。纯探测，不留记录
   'POST /api/v1/settings/telemetry/test': () => {
     requireHeld(PERMISSIONS.settings.operations);
     const endpoint =
@@ -481,7 +480,6 @@ export const SETTING_API = {
   // mock 下不真的发信，只演示界面
   'POST /api/v1/settings/email/test': () => {
     requireHeld(PERMISSIONS.settings.email);
-    return 'ok';
   },
   //#endif
   //#if (ExternalLogin)

@@ -182,10 +182,10 @@ public sealed class OpenApplicationSessionBindingTests(ProjectWebApplicationFact
         switch (end)
         {
             case SessionEnd.SignOut:
-                Assert.Equal(HttpStatusCode.OK, (await other.Client.PostAsync("/api/v1/auth/logout", null)).StatusCode);
+                Assert.Equal(HttpStatusCode.NoContent, (await other.Client.PostAsync("/api/v1/auth/logout", null)).StatusCode);
                 break;
             case SessionEnd.Revoke:
-                Assert.Equal(HttpStatusCode.OK, (await mine.Client.DeleteAsync($"/api/v1/auth/me/sessions/{sessionId}")).StatusCode);
+                Assert.Equal(HttpStatusCode.NoContent, (await mine.Client.DeleteAsync($"/api/v1/auth/me/sessions/{sessionId}")).StatusCode);
                 break;
             case SessionEnd.Idle:
                 await AgeSessionPastIdleTimeoutAsync(sessionId);
@@ -256,7 +256,7 @@ public sealed class OpenApplicationSessionBindingTests(ProjectWebApplicationFact
         var tokens = await AuthorizeAsync(client, session.Cookie);
         Assert.Null(Claim(tokens.IdentityToken, "sid"));
 
-        Assert.Equal(HttpStatusCode.OK, (await session.Client.PostAsync("/api/v1/auth/logout", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await session.Client.PostAsync("/api/v1/auth/logout", null)).StatusCode);
 
         Assert.Equal(HttpStatusCode.OK, (await RefreshAsync(client, tokens.RefreshToken)).Status);
     }
@@ -290,7 +290,7 @@ public sealed class OpenApplicationSessionBindingTests(ProjectWebApplicationFact
         var tokens = await AuthorizeAsync(client, session.Cookie);
 
         await UpdateClientAsync(admin.Client, client, sessionBound: false);
-        Assert.Equal(HttpStatusCode.OK, (await session.Client.PostAsync("/api/v1/auth/logout", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await session.Client.PostAsync("/api/v1/auth/logout", null)).StatusCode);
 
         var rejected = await RefreshAsync(client, tokens.RefreshToken);
         Assert.Equal(HttpStatusCode.BadRequest, rejected.Status);

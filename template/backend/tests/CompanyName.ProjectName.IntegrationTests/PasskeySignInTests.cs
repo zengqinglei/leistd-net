@@ -40,7 +40,7 @@ public sealed class PasskeySignInTests(ProjectWebApplicationFactory factory)
         Assert.Equal(0, options.GetProperty("allowCredentials").GetArrayLength());
         using var signedIn = await CompleteSignInAsync(client, ceremony, passkey.Sign(options));
 
-        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, signedIn.StatusCode);
         AddCookies(client, signedIn);
         var me = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/me");
         Assert.Equal(username, me.GetProperty("username").GetString());
@@ -67,7 +67,7 @@ public sealed class PasskeySignInTests(ProjectWebApplicationFactory factory)
         var (ceremony, options) = await BeginSignInAsync(client);
         using var signedIn = await CompleteSignInAsync(client, ceremony, passkey.Sign(options));
 
-        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, signedIn.StatusCode);
         Assert.True(PendingSignIn.Deletes(host, signedIn));
     }
 
@@ -114,7 +114,7 @@ public sealed class PasskeySignInTests(ProjectWebApplicationFactory factory)
 
         using var firstResponse = await firstCompletion;
         using var secondResponse = await secondCompletion;
-        Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, firstResponse.StatusCode);
         Assert.Equal("Auth:PasskeyCeremonyExpired", await ErrorCodeAsync(secondResponse));
     }
 
@@ -143,7 +143,7 @@ public sealed class PasskeySignInTests(ProjectWebApplicationFactory factory)
             var (first, options) = await BeginSignInAsync(client);
             using (var ok = await CompleteSignInAsync(client, first, passkey.Sign(options)))
             {
-                Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+                Assert.Equal(HttpStatusCode.NoContent, ok.StatusCode);
             }
 
             (first, options) = await BeginSignInAsync(client);
@@ -198,7 +198,7 @@ public sealed class PasskeySignInTests(ProjectWebApplicationFactory factory)
         Assert.Equal(1, options.GetProperty("allowCredentials").GetArrayLength());
 
         using var signedIn = await client.PostAsJsonAsync("/api/v1/auth/two-factor", new { passkey = passkey.Sign(options) });
-        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, signedIn.StatusCode);
     }
 
     [Fact]
@@ -238,7 +238,7 @@ public sealed class PasskeySignInTests(ProjectWebApplicationFactory factory)
         using var client = ProjectWebApplicationFactory.CreateProjectClient(factory);
         var (ceremony, options) = await BeginSignInAsync(client);
         using var signedIn = await CompleteSignInAsync(client, ceremony, passkey.Sign(options));
-        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, signedIn.StatusCode);
     }
 
 #endif
@@ -264,7 +264,7 @@ public sealed class PasskeySignInTests(ProjectWebApplicationFactory factory)
 
             var fresh = await SecondStepOptionsAsync(client);
             using var ok = await client.PostAsJsonAsync("/api/v1/auth/two-factor", new { passkey = passkey.Sign(fresh) });
-            Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, ok.StatusCode);
             using var password = await client.PostAsJsonAsync("/api/v1/auth/session-login", new { UsernameOrEmail = username, Password });
             Assert.Equal(HttpStatusCode.OK, password.StatusCode);
             using var admin = await ProjectWebApplicationFactory.LoginAsync(factory, "admin", ProjectWebApplicationFactory.TestAdminPassword);
