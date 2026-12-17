@@ -7,7 +7,6 @@ using System.Security.Cryptography;
 #endif
 using CompanyName.ProjectName.Application.Permissions.Provider;
 #if (OpenIddictServer && IncludeMultiTenancy)
-using System.Net.Http.Json;
 using CompanyName.ProjectName.Application.Auth.Options;
 #endif
 using Leistd.Authorization.Constants;
