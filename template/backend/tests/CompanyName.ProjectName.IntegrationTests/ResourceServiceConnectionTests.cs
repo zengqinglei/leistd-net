@@ -9,7 +9,6 @@ using CompanyName.ProjectName.Application.Settings.Errors;
 using CompanyName.ProjectName.Application.Settings.Provider;
 using Leistd.Authorization.Constants;
 using Leistd.Authorization.Grants;
-using Leistd.Security.Errors;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
@@ -122,40 +121,26 @@ public sealed class ResourceServiceConnectionTests : IDisposable
     }
 
     /// <summary>
-    /// 先存了新 ClientId、还没存配套密钥时，没有第二因子的管理员再写设置：因子查询用错配的凭据取不到令牌，
-    /// 不答 5xx，而是照常要求二次验证；完成验证后能存进纠正值，之后的写入恢复豁免。
+    /// 服务连接凭据错配或尚未配置时，二次验证的判定不依赖它：无因子豁免与开关都读本人令牌里 Identity 签的声明，
+    /// 没有第二因子的管理员能直接存进凭据，有因子的管理员在 Identity 关闭开关后同样不被挑战；全程不向 Identity 取机器令牌。
     /// </summary>
-    [Fact]
-    public async Task Broken_machine_credentials_still_leave_a_step_up_path_to_fix_them()
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, "false")]
+    public async Task Saving_service_credentials_does_not_depend_on_them_for_step_up(bool hasSecondFactor, string? stepUpEnabled)
     {
-        var identity = new FakeIdentity
-        {
-            AcceptedCredentials = [("resource-test-worker", "resource-test-worker-secret"), ("rotated-worker", "rotated-secret")]
-        };
+        var identity = new FakeIdentity { AcceptedCredentials = [] };
         await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-        {
-            // 用真实的因子查询客户端（经服务连接取机器令牌），不用工厂的替身
-            services.Remove(services.Single(descriptor => descriptor.ImplementationInstance is StubIdentitySecondFactorsApi));
-            services.AddSingleton<IHttpMessageHandlerBuilderFilter>(new RouteToFakeIdentity(identity));
-        }));
-        using var admin = await ManagerSessionAsync(host, multiFactor: false);
-        // 因子查询可用时，没有第二因子的管理员豁免
-        using (var exempt = await WriteAsync(admin.Client, ClientId, "rotated-worker"))
-            Assert.Equal(HttpStatusCode.NoContent, exempt.StatusCode);
+            services.AddSingleton<IHttpMessageHandlerBuilderFilter>(new RouteToFakeIdentity(identity))));
+        using var admin = await ManagerSessionAsync(host);
+        admin.Client.DefaultRequestHeaders.Add(ResourceTestAuthenticationHandler.HasSecondFactorHeader, hasSecondFactor ? "true" : "false");
+        if (stepUpEnabled is not null)
+            admin.Client.DefaultRequestHeaders.Add(ResourceTestAuthenticationHandler.StepUpEnabledHeader, stepUpEnabled);
 
-        using (var challenged = await WriteAsync(admin.Client, ClientSecret, "rotated-secret"))
-        {
-            Assert.Equal(HttpStatusCode.Forbidden, challenged.StatusCode);
-            var problem = await challenged.Content.ReadFromJsonAsync<JsonElement>();
-            Assert.Equal(SecurityErrorCodes.StepUpRequired, problem.GetProperty("code").GetString());
-        }
-        Assert.Contains(("rotated-worker", "resource-test-worker-secret"), identity.TokenRequests);
-
-        // 新标签页完成多因素认证后重发，纠正值存得进去；凭据配套后查询恢复，豁免照旧
-        admin.Client.DefaultRequestHeaders.Add(ResourceTestAuthenticationHandler.MultiFactorHeader, "true");
+        await SaveAsync(admin.Client, ClientId, "rotated-worker");
         await SaveAsync(admin.Client, ClientSecret, "rotated-secret");
-        admin.Client.DefaultRequestHeaders.Remove(ResourceTestAuthenticationHandler.MultiFactorHeader);
-        await SaveAsync(admin.Client, IdentityBaseAddress, "https://identity.test/");
+
+        Assert.Empty(identity.TokenRequests);
     }
 
     // 系统目录的命名客户端：以机器身份调用 Identity，地址取 Leistd:ServiceClients:Identity
@@ -174,7 +159,7 @@ public sealed class ResourceServiceConnectionTests : IDisposable
     }
 
     // 持有系统设置入口与服务连接分组权限的宿主主体；先读一次 /auth/me，让本服务登记这名成员
-    // multiFactor 为真时视为刚完成多因素认证，写入不经因子查询
+    // multiFactor 为真时视为刚完成多因素认证
     private static async Task<AuthenticatedSession> ManagerSessionAsync(WebApplicationFactory<Program> host, bool multiFactor = false)
     {
         var subjectId = Guid.CreateVersion7();
@@ -211,7 +196,7 @@ public sealed class ResourceServiceConnectionTests : IDisposable
     private static JsonElement Find(IEnumerable<JsonElement> group, string name)
         => group.Single(setting => setting.GetProperty("name").GetString() == name);
 
-    /// <summary>把官方 OpenIddict 客户端、系统目录与因子查询客户端的出站请求交给 Identity 替身，其余客户端不动。</summary>
+    /// <summary>把官方 OpenIddict 客户端与系统目录客户端的出站请求交给 Identity 替身，其余客户端不动。</summary>
     private sealed class RouteToFakeIdentity(FakeIdentity identity) : IHttpMessageHandlerBuilderFilter
     {
         private static readonly string OpenIddictClients = typeof(OpenIddictClientSystemNetHttpOptions).Assembly.GetName().Name!;
@@ -219,12 +204,12 @@ public sealed class ResourceServiceConnectionTests : IDisposable
         public Action<HttpMessageHandlerBuilder> Configure(Action<HttpMessageHandlerBuilder> next) => builder =>
         {
             next(builder);
-            if (builder.Name is "IdentitySystems" or "IdentitySecondFactors" || builder.Name?.StartsWith(OpenIddictClients, StringComparison.Ordinal) == true)
+            if (builder.Name is "IdentitySystems" || builder.Name?.StartsWith(OpenIddictClients, StringComparison.Ordinal) == true)
                 builder.PrimaryHandler = identity;
         };
     }
 
-    /// <summary>Identity 替身：发现文档、签名密钥、令牌端点（client_secret_post）与因子查询（一律无因子），其余请求当作业务调用记下。</summary>
+    /// <summary>Identity 替身：发现文档、签名密钥、令牌端点（client_secret_post），其余请求当作业务调用记下。</summary>
     private sealed class FakeIdentity : HttpMessageHandler
     {
         private const string Issuer = "https://identity.test/";
@@ -270,9 +255,6 @@ public sealed class ResourceServiceConnectionTests : IDisposable
                     return new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new { error = "invalid_client" }) };
                 return Json(new { access_token = $"machine-{Interlocked.Increment(ref issued)}", token_type = "Bearer", expires_in = 600 });
             }
-
-            if (uri.AbsolutePath.EndsWith("/second-factor", StringComparison.Ordinal))
-                return Json(new { hasSecondFactor = false });
 
             LastCall = (uri.AbsoluteUri, request.Headers.Authorization?.Parameter);
             var status = RejectNextCall ? HttpStatusCode.Unauthorized : HttpStatusCode.OK;

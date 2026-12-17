@@ -149,13 +149,11 @@ export const httpErrorInterceptor: HttpInterceptorFn = (req, next) => {
 
   // 只差二次验证（服务端在授权阶段拒绝，业务代码未执行）：交给 StepUpService 验证后重发一次。
   // 重发的结果不再经过这里，仍被拒就把错误交回调用方；本人取消时原错误照常抛出。
-  // 工作区拦截器在前，这里读到的就是被拒请求最终带的工作区：验证入口按它取该租户的有效期
+  // 验证入口按被拒响应给出的 maxAge 要求认证时间，与这次判定用的有效期一致。
   return handle().pipe(
     catchError((error: unknown) =>
       error instanceof ApplicationHttpError && error.code === API_ERROR_CODES.stepUpRequired
-        ? injector
-            .get(StepUpService)
-            .retryAfterVerification(error, handle, req.headers.get('X-Workspace'))
+        ? injector.get(StepUpService).retryAfterVerification(error, handle, error.maxAge)
         : throwError(() => error),
     ),
   );

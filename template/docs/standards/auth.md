@@ -57,16 +57,13 @@
 
 高风险端点标注 `[RequireStepUp]`（Minimal API 用 `.RequireStepUp()`），要求近期完成过多因素认证；模板覆盖角色增删改与授权替换、成员启停、换角色与批量分配。判定在授权阶段、业务代码执行之前：访问令牌的 `acr` 等于框架默认 acr（`StepUpOptions.Acr`，即 `mfa`，签发方与资源服务都用默认值）且 `auth_time` 在有效期内即放行。
 
-- 不满足时由 `ApiAuthorizationResultHandler` 按调用方式回应：带 Authorization 头回 RFC 9470 的 401（`WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values=..., max_age=...`），否则回 403 ProblemDetails，`code` 为 `Security:StepUpRequired`。同时缺权限、成员被拒或未登录时按原规则回应，不发二次验证挑战。
-- 无因子豁免：默认 `RequireFactor = false`，本人在 Identity 没有可用的第二因子时放行（经机器客户端查询 `GET /internal/v1/users/{tenant}/{userId}/second-factor`，工作区主体按 `home_sub` 的宿主账号查询）；查询失败不豁免，照常要求二次验证（服务连接改错后仍可经新标签页验证改回）。资金类操作用 `RequireFactor = true`，不豁免。
-- 开关与有效期复用 Identity 的「敏感操作二次验证」设置，本服务不另设：`SharedStepUpPolicyProvider` 经共享设置（`ISharedSettingReader`，读 Identity 的 `/internal/v1/shared-settings/{tenant}`，机器身份与地址沿用 `Leistd:ServiceClients:Identity`）按当前租户读取，工作区请求取工作区租户、宿主请求取 `host`。Identity 改了，新鲜期（`FreshFor`，默认 1 分钟）过后生效；Identity 暂不可达时用缓存的旧值（最长 `MaxStaleness`，默认 1 小时），没有可用旧值时按开启、5 分钟。acr 不做部署配置。开关关闭只放行 `RequireFactor = false` 的端点。
+- 不满足时由 `ApiAuthorizationResultHandler` 按调用方式回应：带 Authorization 头回 RFC 9470 的 401（`WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values=..., max_age=...`），否则回 403 ProblemDetails，`code` 为 `Security:StepUpRequired`，`maxAge` 为同值的有效期（秒）。同时缺权限、成员被拒或未登录时按原规则回应，不发二次验证挑战。
+- 无因子豁免与开关、有效期都读 Identity 签进访问令牌的声明（`StepUpStateClaimTypes`：`has_second_factor`、`step_up_enabled`、`step_up_max_age`），不回查 Identity，判定不依赖服务连接（它本身是要二次验证才能写的设置）。工作区令牌的策略取工作区租户、因子指宿主账号。绑定因子或改策略在本人下一枚令牌生效（访问令牌默认 10 分钟）；令牌没有这些声明时取严：不豁免、开启、5 分钟。acr 不做部署配置。
+- 默认 `RequireFactor = false`：本人没有第二因子、或开关关闭时放行。资金类操作用 `RequireFactor = true`，两者都不放行。
 - 写入或清除敏感设置（见[设置规范](./settings.md#2-定义与分组)）同样要求，由写入端点的过滤器按设置名判定、回应同上；日常设置不要求。与本地身份形态的差异：这里没有第二因子的本人直接放行、开关关闭时放行，本地形态始终要求且要求有效期内登录过。
 <!--#if (ResourceBrowserSession)-->
-- 浏览器：HTTP 错误拦截器把 `Security:StepUpRequired` 交给 `StepUpService`，弹出「确认是你本人」；点「验证」在同一次点击里以命名新标签页打开 `GET /api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete`，回调页经 `BroadcastChannel` 通知发起页后自行关闭（关不掉时提示本人关闭），原请求各自重发一次，页面与表单状态不丢。并发请求共用一次验证；重发仍被拒时错误交回调用方，取消时原错误照常抛出。新标签页被拦截时整页跳转，回到当前页，原操作由本人重做。
-- 登录入口要求已有资源会话，把原会话的用户与租户写进受保护的 OIDC state，挑战带 `max_age` 与多因素 `acr_values`；回调的用户或租户与原会话不同时不签入（落到 `/auth/sign-in-failed`），原会话不变，发起页不重发。
-<!--#if (TenantWorkspace)-->
-- `max_age` 按被拒请求的租户取：拦截器把被拒请求的 `X-Workspace` 交给 `StepUpService`，新标签页与整页回退都带上 `workspace` 参数；登录入口据此解析工作区租户、在该租户下读策略。没有该参数时取会话 Cookie 的租户。参数只影响 `max_age`，回调仍绑定原本人会话，重发时照常按工作区判定。
-<!--#endif-->
+- 浏览器：HTTP 错误拦截器把 `Security:StepUpRequired` 与 `maxAge` 交给 `StepUpService`，弹出「确认是你本人」；点「验证」在同一次点击里以命名新标签页打开 `GET /api/v1/auth/login?stepUp=true&maxAge=...&returnUrl=/auth/step-up-complete`（并发请求取最小的 `maxAge`），回调页经 `BroadcastChannel` 通知发起页后自行关闭（关不掉时提示本人关闭），原请求各自重发一次，页面与表单状态不丢。并发请求共用一次验证；重发仍被拒时错误交回调用方，取消时原错误照常抛出。新标签页被拦截时整页跳转，回到当前页，原操作由本人重做。
+- 登录入口要求已有资源会话，把原会话的用户与租户写进受保护的 OIDC state，挑战带 `max_age`（取 `maxAge`，缺失或不在 1–3600 秒时取 5 分钟）与多因素 `acr_values`；回调的用户或租户与原会话不同时不签入（落到 `/auth/sign-in-failed`），原会话不变，发起页不重发。
 <!--#endif-->
 <!--#endif-->
 
@@ -230,7 +227,7 @@
 
 - 二次验证页复用登录第二步的组件，端点 `GET /api/v1/auth/step-up`（可用方式，开着第二步却一种都用不了时按登录的原因拒绝）、`POST .../step-up/passkey-options`、`POST .../step-up/email-code`、`POST /api/v1/auth/step-up`；只收第二因子，输错计入登录失败与锁定。通过后当前会话就地升为多因素、`auth_time` 取此刻（改写服务端票据，Cookie 与会话期限不变），整页回到授权请求。设置页的登记只把会话升为多因素，不改 `auth_time`。
 - 签发：授权码、刷新、令牌交换与工作区令牌统一按源凭据（会话或被换的令牌）写 `auth_time`（整数秒）、`amr`（字符串数组）与 `acr`（源带 `amr=mfa` 时为配置的多因素值），进访问令牌与 id_token；刷新与交换保留源凭据的认证时刻，不因换令牌而显得刚认证过（`AuthenticationContextClaims`）。
-- 资源服务的无因子豁免查 `GET /internal/v1/users/{tenant}/{userId}/second-factor`（只认机器策略，租户契约同内置管理员查询），口径同上：没有可用方式且没有拒绝原因才回 `hasSecondFactor: false`。
+- 令牌端点的换码、刷新与两种交换另按此刻重算二次验证状态，只进访问令牌（`StepUpStateClaims`）：因子口径同上（没有可用方式且没有拒绝原因才为 false），策略取令牌所属租户。
 
 退出时，`id_token_hint` 中的会话标识（`sid`）与当前 Identity 会话一致才直接退出并回到登记的退出回调；没有 hint、hint 属于别的会话时转到确认页 `/auth/logout-confirm`（RP-Initiated Logout 1.0 §2）。确认页的地址只有 `request_uri` 与受保护的确认凭据，后者绑定该退出请求与当前会话的用户、租户、会话标识，有效 10 分钟。页面经 `GET /api/v1/auth/logout-confirmation` 核对凭据并取得 antiforgery 令牌，确认时整页 POST 到 `/connect/logout`。提交时绑定不符须重新确认。重载页且凭据失效时显示退出失效页，只提供 Identity 首页。旧确认页无法结束新会话。取消会保留 Identity 会话，依赖方已清除的会话不会恢复。没有会话时直接回到退出回调。
 

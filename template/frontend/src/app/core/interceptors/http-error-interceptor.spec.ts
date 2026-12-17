@@ -519,13 +519,10 @@ describe('httpErrorInterceptor', () => {
   //#if (ResourceBrowserSession)
 
   describe('a request that requires step-up', () => {
-    const stepUpRequired = (): HttpErrorResponse =>
-      httpError(403, { code: 'Security:StepUpRequired', detail: 'Confirm it is you.' });
+    const stepUpRequired = (maxAge?: number): HttpErrorResponse =>
+      httpError(403, { code: 'Security:StepUpRequired', detail: 'Confirm it is you.', maxAge });
 
-    function run(
-      responses: (() => Observable<HttpEvent<unknown>>)[],
-      request = new HttpRequest('POST', '/api/test', null),
-    ): {
+    function run(responses: (() => Observable<HttpEvent<unknown>>)[]): {
       caught: unknown;
       value: unknown;
       calls: () => number;
@@ -537,6 +534,7 @@ describe('httpErrorInterceptor', () => {
         value: undefined,
         calls: () => calls,
       };
+      const request = new HttpRequest('POST', '/api/test', null);
       runInInjectionContext(injector, () => httpErrorInterceptor(request, next)).subscribe({
         next: (value) => (outcome.value = value),
         error: (error: unknown) => (outcome.caught = error),
@@ -544,40 +542,32 @@ describe('httpErrorInterceptor', () => {
       return outcome;
     }
 
-    it('verifies through StepUpService and resends the original request once', () => {
+    it('verifies through StepUpService with the rejected maxAge and resends the original request once', () => {
       const verify = vi
         .spyOn(TestBed.inject(StepUpService), 'retryAfterVerification')
         .mockImplementation((_error, retry) => retry());
       const ok = new HttpResponse({ status: 200, body: 'saved' });
 
-      const outcome = run([() => throwError(() => stepUpRequired()), () => of(ok)]);
+      const outcome = run([() => throwError(() => stepUpRequired(120)), () => of(ok)]);
 
-      expect(verify).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.any(Function), null);
+      expect(verify).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.any(Function), 120);
       expect(outcome.calls()).toBe(2);
       expect(outcome.value).toBe(ok);
     });
-    //#if (TenantWorkspace)
 
-    it('verifies with the workspace the rejected request was sent to', () => {
+    it('verifies without a maxAge when the rejection carries none', () => {
       const verify = vi
         .spyOn(TestBed.inject(StepUpService), 'retryAfterVerification')
         .mockImplementation((_error, retry) => retry());
-      const scoped = new HttpRequest('POST', '/api/test', null, {
-        headers: new HttpHeaders({ 'X-Workspace': 'acme' }),
-      });
 
-      run(
-        [() => throwError(() => stepUpRequired()), () => of(new HttpResponse({ status: 200 }))],
-        scoped,
-      );
+      run([() => throwError(() => stepUpRequired()), () => of(new HttpResponse({ status: 200 }))]);
 
       expect(verify).toHaveBeenCalledExactlyOnceWith(
         expect.anything(),
         expect.any(Function),
-        'acme',
+        undefined,
       );
     });
-    //#endif
 
     it('returns a rejected resend to the caller without verifying again', () => {
       const verify = vi

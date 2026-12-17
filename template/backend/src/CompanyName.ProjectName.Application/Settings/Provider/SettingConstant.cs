@@ -219,7 +219,7 @@ public static class SettingConstant
     /// <summary>登录安全策略（租户级）。</summary>
     /// <remarks>
     /// 代码默认值即推荐值，不另设配置节：它们不是部署环境相关的参数。
-    /// 敏感操作二次验证两项共享给其他服务只读（<c>IsShared</c>），资源服务按同名读取，改名要两边一起改。
+    /// 敏感操作二次验证两项在签发本人访问令牌时写进声明，资源服务据此判定（见 <c>StepUpStateClaimTypes</c>）。
     /// </remarks>
     public static class Security
     {

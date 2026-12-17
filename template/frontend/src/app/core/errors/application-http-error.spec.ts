@@ -269,4 +269,17 @@ describe('ApplicationHttpError', () => {
     expect(error.code).toBe('Auth:ReauthenticationRequired');
     expect(error.message).toBe('The request could not be completed.');
   });
+  //#if (ResourceBrowserSession)
+
+  it('keeps the step-up window in whole seconds and drops anything else', () => {
+    const stepUp = (maxAge: unknown) =>
+      errorOf({ code: 'Security:StepUpRequired', detail: 'Confirm it is you.', maxAge }, 403);
+
+    expect(stepUp(120).maxAge).toBe(120);
+    expect(stepUp('120').maxAge).toBeUndefined();
+    expect(stepUp(1.5).maxAge).toBeUndefined();
+    expect(stepUp(0).maxAge).toBeUndefined();
+    expect(stepUp(undefined).maxAge).toBeUndefined();
+  });
+  //#endif
 });

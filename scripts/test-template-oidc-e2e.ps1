@@ -757,8 +757,6 @@ function Initialize-Environment {
             $environment.Leistd__ServiceClients__Identity__TokenExchange__Scope = "e2e-idp-api"
             $environment.Leistd__ServiceAuth__Authority = $urls.idp
             $environment.Leistd__MultiTenancy__Routing__CacheLifetime = "00:00:01"
-            # 二次验证策略读 Identity 的共享设置：新鲜期缩到 1 秒，S15 改了 Identity 的设置后不必等默认的 1 分钟
-            $environment.Leistd__ServiceClients__Identity__FreshFor = "00:00:01"
             if ($IncludeExpiryWait) { $environment.SessionCookie__RefreshGracePeriod = "00:01:00" }
         }
         $services[$name] = @{
@@ -971,13 +969,14 @@ function Test-S2 {
     $machineToken = Get-MachineToken $identityMachine $identityScope
     $machineClaims = Read-TokenClaims $machineToken
     Assert-Value "identity-machine-only-service-scope" $identityScope $machineClaims.scope
+    # 二次验证状态只签给本人令牌，客户端凭据令牌不带
+    Assert-Value "identity-machine-no-step-up-state" $false ($machineClaims.ContainsKey("has_second_factor") -or $machineClaims.ContainsKey("step_up_enabled") -or $machineClaims.ContainsKey("step_up_max_age"))
     $identityPaths = @{
         "system-directory" = "/internal/v1/systems"
         "tenant-runtime" = "/internal/v1/tenant-connections/databases?name=Default&activeOnly=true"
         "tenant-migration" = "/internal/v1/tenant-connections/migration?name=Default"
         "account-preferences" = "/internal/v1/account-preferences/host/$($claims.sub)"
         "administrator" = "/internal/v1/administrators/host/$($claims.sub)"
-        "shared-settings" = "/internal/v1/shared-settings/host"
     }
     foreach ($entry in $identityPaths.GetEnumerator()) {
         Assert-Http "identity-machine-$($entry.Key)" 200 ($urls.idp + $entry.Value) -Token $machineToken | Out-Null
@@ -1384,11 +1383,12 @@ function Test-S14 {
 }
 
 # S15 资源服务二次验证（step-up）：管理员只用口令登录、没有第二因子。
-# Bearer 调用回 RFC 9470 的 401；浏览器会话回 403 加错误码；无因子豁免经机器端点跨进程查询 Identity；
-# 带 stepUp 的登录入口发出 acr_values 与 max_age，Identity 对没有因子的会话转去登记页
+# 判定只读 Identity 签进令牌的二次验证状态，不跨进程回查：Bearer 调用回 RFC 9470 的 401；浏览器会话回 403 加错误码与 maxAge，
+# 带 stepUp 与该 maxAge 的登录入口发出 acr_values 与 max_age，Identity 对没有因子的会话转去登记页
 function Test-S15 {
     $script:sharedSession = (Get-TenantToken $sharedTenant).Session
     $token = Get-CodeToken $admin "openid profile orders-api"
+    Assert-Value "step-up-token-no-factor" $false (Read-TokenClaims $token).has_second_factor
     $bearer = Assert-Http "step-up-bearer" 401 ($urls.orders + "/api/e2e/step-up") -Token $token
     Assert-Value "step-up-bearer-error" $true ($bearer.Authenticate -like '*error="insufficient_user_authentication"*acr_values="mfa"*max_age=300*')
     Assert-Http "step-up-bearer-exempt" 200 ($urls.orders + "/api/e2e/step-up-exempt") -Token $token | Out-Null
@@ -1396,25 +1396,27 @@ function Test-S15 {
     $cookie = New-ResourceBrowserCookie
     $browser = Assert-Http "step-up-browser" 403 ($urls.orders + "/api/e2e/step-up") -Headers @{ Cookie = $cookie }
     Assert-Value "step-up-browser-code" "Security:StepUpRequired" $browser.Data.code
+    Assert-Value "step-up-browser-max-age" 300 $browser.Data.maxAge
     Assert-Http "step-up-browser-exempt" 200 ($urls.orders + "/api/e2e/step-up-exempt") -Headers @{ Cookie = $cookie } | Out-Null
 
-    $challenge = Assert-Http "step-up-challenge" 302 ($urls.orders + "/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete") -Headers @{ Cookie = $cookie }
+    $challenge = Assert-Http "step-up-challenge" 302 ($urls.orders + "/api/v1/auth/login?stepUp=true&maxAge=$($browser.Data.maxAge)&returnUrl=/auth/step-up-complete") -Headers @{ Cookie = $cookie }
     $parameters = Read-Query $challenge.Location
     Assert-Value "step-up-acr-values" "mfa" $parameters.acr_values
     Assert-Value "step-up-max-age" "300" $parameters.max_age
     $authorize = Assert-CachedHttp "step-up-authorize" 302 $challenge.Location -Session $sharedSession
     Assert-Value "step-up-enrollment" "/auth/two-factor-setup" ([Uri]::new([Uri]$urls.idp, $authorize.Location)).AbsolutePath
 
-    # Identity 把宿主的有效期设为 2 分钟：资源服务经共享设置读到（新鲜期 1 秒，见服务环境），宿主请求的挑战随之 max_age=120；
-    # 租户会话按自己租户的策略，仍是默认 5 分钟。直接写 Identity 的宿主设置行（经接口写这一项本身要求多因素），断言后删掉
+    # Identity 把宿主的有效期设为 2 分钟：已签发的令牌仍按签发时的 5 分钟判定，之后签发的令牌带 120 秒，挑战随之 max_age=120。
+    # 直接写 Identity 的宿主设置行（经接口写这一项本身要求多因素），断言后删掉
     $windowRow = '"e2e-idp"."SettingRecord" WHERE "ScopeKey"=''host:t'' AND "Name"=''Security.RecentVerification.WindowMinutes'''
     Invoke-Sql "oidc_shared" ('INSERT INTO "e2e-idp"."SettingRecord" ("Id","ScopeKey","Name","Value") VALUES (gen_random_uuid(), ''host:t'', ''Security.RecentVerification.WindowMinutes'', ''2'');') | Out-Null
     try {
-        Start-Sleep -Milliseconds 1500
-        $shortened = Assert-Http "step-up-bearer-host-window" 401 ($urls.orders + "/api/e2e/step-up") -Token $token
+        $stale = Assert-Http "step-up-bearer-issued-window" 401 ($urls.orders + "/api/e2e/step-up") -Token $token
+        Assert-Value "step-up-max-age-issued-window" $true ($stale.Authenticate -like '*max_age=300*')
+        $reissued = Get-CodeToken $admin "openid profile orders-api"
+        Assert-Value "step-up-token-host-window" 120 (Read-TokenClaims $reissued).step_up_max_age
+        $shortened = Assert-Http "step-up-bearer-host-window" 401 ($urls.orders + "/api/e2e/step-up") -Token $reissued
         Assert-Value "step-up-max-age-host-window" $true ($shortened.Authenticate -like '*max_age=120*')
-        $tenantChallenge = Assert-Http "step-up-challenge-tenant-window" 302 ($urls.orders + "/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete") -Headers @{ Cookie = $cookie }
-        Assert-Value "step-up-max-age-tenant-window" "300" (Read-Query $tenantChallenge.Location).max_age
     }
     finally {
         Invoke-Sql "oidc_shared" ("DELETE FROM " + $windowRow + ";") | Out-Null

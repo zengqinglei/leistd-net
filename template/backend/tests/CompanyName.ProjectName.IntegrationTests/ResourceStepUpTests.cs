@@ -6,8 +6,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using CompanyName.ProjectName.Application.Permissions.Provider;
 using CompanyName.ProjectName.Application.Settings.Provider;
-using CompanyName.ProjectName.Infrastructure.Settings;
-using CompanyName.ProjectName.Infrastructure.Users;
+using CompanyName.ProjectName.Application.Shared;
 using Leistd.Authorization.Constants;
 using Leistd.Authorization.Grants;
 using Leistd.MultiTenancy.Context;
@@ -16,8 +15,6 @@ using Leistd.Security.Errors;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Time.Testing;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
@@ -25,22 +22,24 @@ using OpenIddict.Validation;
 
 namespace CompanyName.ProjectName.IntegrationTests;
 
-/// <summary>资源服务的二次验证：在授权阶段判定，开关与有效期取 Identity 的共享设置（按当前租户），按调用方式回应。</summary>
+/// <summary>资源服务的二次验证：在授权阶段按 Identity 签进令牌的声明判定（无因子豁免、开关、有效期），按调用方式回应。</summary>
 public sealed class ResourceStepUpTests
 {
     private const string Issuer = "https://identity.test/";
     private const string Audience = "resource-api";
 
+    // 与 Identity 的默认策略一致：有第二因子、开启、5 分钟
+    private static readonly (bool, bool, long) WithFactor = (true, true, 300);
+
     [Fact]
-    public async Task A_browser_session_without_recent_multi_factor_gets_the_step_up_code()
+    public async Task A_browser_session_without_recent_multi_factor_gets_the_step_up_code_with_its_max_age()
     {
-        var queried = new List<(string Tenant, Guid UserId)>();
         using var factory = new ProjectWebApplicationFactory();
-        await using var host = WithSecondFactor(factory, true, queried);
         var subjectId = Guid.CreateVersion7();
         var tenantId = ProjectWebApplicationFactory.NewTenantId();
-        await GrantAsync(host.Services, tenantId, subjectId, PermissionConstant.Users.ManageRoles);
-        using var session = ProjectWebApplicationFactory.CreateResourceSession(host, subjectId, tenantId);
+        await GrantAsync(factory.Services, tenantId, subjectId, PermissionConstant.Users.ManageRoles);
+        using var session = SessionWithFactor(factory, subjectId, tenantId);
+        session.Client.DefaultRequestHeaders.Add(ResourceTestAuthenticationHandler.StepUpMaxAgeHeader, "180");
         using (var me = await session.Client.GetAsync("/api/v1/auth/me"))
             Assert.Equal(HttpStatusCode.OK, me.StatusCode);
 
@@ -49,38 +48,16 @@ public sealed class ResourceStepUpTests
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(SecurityErrorCodes.StepUpRequired, problem.GetProperty("code").GetString());
-        // 无因子豁免按本人所在租户查询 Identity
-        Assert.Equal((tenantId?.ToString() ?? "host", subjectId), Assert.Single(queried));
+        // 与 Bearer 挑战头的 max_age 同值，前端交给登录入口
+        Assert.Equal(180, problem.GetProperty("maxAge").GetInt64());
     }
 
-#if (TenantWorkspace)
-    [Fact]
-    public async Task A_workspace_member_is_looked_up_by_the_host_account_that_signed_in()
-    {
-        var queried = new List<(string Tenant, Guid UserId)>();
-        using var factory = new ProjectWebApplicationFactory();
-        await using var host = WithSecondFactor(factory, true, queried);
-        var memberId = Guid.CreateVersion7();
-        var homeId = Guid.CreateVersion7();
-        var tenantId = Guid.NewGuid();
-        await GrantAsync(host.Services, tenantId, memberId, PermissionConstant.Users.ManageRoles);
-        using var session = ProjectWebApplicationFactory.CreateResourceSession(host, memberId, tenantId);
-        session.Client.DefaultRequestHeaders.Add("X-Project-Test-Home", homeId.ToString());
-
-        using var response = await ReplaceRolesAsync(session.Client, memberId);
-
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Equal(("host", homeId), Assert.Single(queried));
-    }
-
-#endif
     [Fact]
     public async Task Missing_the_permission_is_a_plain_forbidden_without_a_step_up_challenge()
     {
         using var factory = new ProjectWebApplicationFactory();
-        await using var host = WithSecondFactor(factory, true);
         var subjectId = Guid.CreateVersion7();
-        using var session = ProjectWebApplicationFactory.CreateResourceSession(host, subjectId, ProjectWebApplicationFactory.NewTenantId());
+        using var session = SessionWithFactor(factory, subjectId, ProjectWebApplicationFactory.NewTenantId());
 
         using var response = await ReplaceRolesAsync(session.Client, subjectId);
 
@@ -92,11 +69,11 @@ public sealed class ResourceStepUpTests
     public async Task A_user_without_a_second_factor_is_exempt()
     {
         using var factory = new ProjectWebApplicationFactory();
-        await using var host = WithSecondFactor(factory, false);
         var subjectId = Guid.CreateVersion7();
         var tenantId = ProjectWebApplicationFactory.NewTenantId();
-        await GrantAsync(host.Services, tenantId, subjectId, PermissionConstant.Users.ManageRoles);
-        using var session = ProjectWebApplicationFactory.CreateResourceSession(host, subjectId, tenantId);
+        await GrantAsync(factory.Services, tenantId, subjectId, PermissionConstant.Users.ManageRoles);
+        using var session = ProjectWebApplicationFactory.CreateResourceSession(factory, subjectId, tenantId);
+        session.Client.DefaultRequestHeaders.Add(ResourceTestAuthenticationHandler.HasSecondFactorHeader, "false");
         using (var me = await session.Client.GetAsync("/api/v1/auth/me"))
             Assert.Equal(HttpStatusCode.OK, me.StatusCode);
 
@@ -106,17 +83,15 @@ public sealed class ResourceStepUpTests
     }
 
     [Fact]
-    // 查询失败按"有第二因子"处理：照常挑战（403 带码），不豁免，也不答 5xx——否则改错的服务连接再也存不回去
-    public async Task A_failed_second_factor_lookup_is_not_treated_as_exempt_and_still_challenges()
+    // 令牌不带因子声明（其他签发方、升级前的旧令牌）：不豁免，照常挑战
+    public async Task A_token_without_the_second_factor_claim_is_not_exempt()
     {
         using var factory = new ProjectWebApplicationFactory();
-        await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-            services.AddSingleton<IIdentitySecondFactorsApi>(new StubIdentitySecondFactorsApi(
-                (_, _, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable))))));
         var subjectId = Guid.CreateVersion7();
         var tenantId = ProjectWebApplicationFactory.NewTenantId();
-        await GrantAsync(host.Services, tenantId, subjectId, PermissionConstant.Users.ManageRoles);
-        using var session = ProjectWebApplicationFactory.CreateResourceSession(host, subjectId, tenantId);
+        await GrantAsync(factory.Services, tenantId, subjectId, PermissionConstant.Users.ManageRoles);
+        using var session = ProjectWebApplicationFactory.CreateResourceSession(factory, subjectId, tenantId);
+        session.Client.DefaultRequestHeaders.Add(ResourceTestAuthenticationHandler.HasSecondFactorHeader, "omit");
 
         using var response = await ReplaceRolesAsync(session.Client, subjectId);
 
@@ -131,21 +106,14 @@ public sealed class ResourceStepUpTests
         using var rsa = RSA.Create(2048);
         var key = new RsaSecurityKey(rsa) { KeyId = "step-up-test" };
         using var production = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
-        await using var host = WithSecondFactor(production, true).WithWebHostBuilder(builder => builder
-            .UseSetting("Authentication:Audience", Audience)
-            .ConfigureTestServices(services => services.Configure<OpenIddictValidationOptions>(options =>
-            {
-                options.Configuration = new OpenIddictConfiguration { Issuer = new Uri(Issuer) };
-                options.Configuration.SigningKeys.Add(key);
-            })));
+        await using var host = ProductionHost(production, key);
         var subjectId = Guid.CreateVersion7();
         var tenantId = ProjectWebApplicationFactory.NewTenantId();
         await GrantAsync(host.Services, tenantId, subjectId, PermissionConstant.Users.ManageRoles);
-        // 有效期取请求所在租户在 Identity 的设置：挑战按它给出 max_age
-        host.Services.GetRequiredService<IdentitySharedSettingsStub>()
-            .Set(tenantId, IdentitySharedSettings.RecentVerificationWindowMinutes, "3");
+        // 有效期取令牌里签发时所属租户的策略：挑战按它给出 max_age
+        var state = (true, true, 180L);
 
-        using var singleFactor = Bearer(host, Token(key, subjectId, tenantId, acr: null));
+        using var singleFactor = Bearer(host, Token(key, subjectId.ToString(), tenantId, acr: null, stepUpState: state));
         using (var me = await singleFactor.GetAsync("/api/v1/auth/me"))
             Assert.Equal(HttpStatusCode.OK, me.StatusCode);
         using (var challenged = await ReplaceRolesAsync(singleFactor, subjectId))
@@ -156,41 +124,27 @@ public sealed class ResourceStepUpTests
                 Assert.Single(challenged.Headers.WwwAuthenticate).ToString());
         }
 
-        using var multiFactor = Bearer(host, Token(key, subjectId, tenantId, acr: "mfa"));
+        using var multiFactor = Bearer(host, Token(key, subjectId.ToString(), tenantId, acr: "mfa", stepUpState: state));
         using var allowed = await ReplaceRolesAsync(multiFactor, subjectId);
         Assert.True(allowed.IsSuccessStatusCode, await allowed.Content.ReadAsStringAsync());
     }
 
     [Fact]
-    public async Task A_bearer_token_carrying_home_sub_is_looked_up_by_the_host_account_and_a_machine_token_is_a_plain_forbidden()
+    // 机器主体没有用户标识，也没有二次验证声明：不豁免，由其余授权要求按原规则拒绝
+    public async Task A_machine_token_is_a_plain_forbidden()
     {
         using var rsa = RSA.Create(2048);
         var key = new RsaSecurityKey(rsa) { KeyId = "step-up-test" };
-        var queried = new List<(string Tenant, Guid UserId)>();
         using var production = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
-        await using var host = WithSecondFactor(production, true, queried).WithWebHostBuilder(builder => builder
-            .UseSetting("Authentication:Audience", Audience)
-            .ConfigureTestServices(services => services.Configure<OpenIddictValidationOptions>(options =>
-            {
-                options.Configuration = new OpenIddictConfiguration { Issuer = new Uri(Issuer) };
-                options.Configuration.SigningKeys.Add(key);
-            })));
+        await using var host = ProductionHost(production, key);
         var memberId = Guid.CreateVersion7();
-        var homeId = Guid.CreateVersion7();
         var tenantId = ProjectWebApplicationFactory.NewTenantId();
         await GrantAsync(host.Services, tenantId, memberId, PermissionConstant.Users.ManageRoles);
 
-        // 上游工作区交换来的令牌：本服务没有工作区功能也按完成认证的宿主账号查询
-        using var exchanged = Bearer(host, Token(key, memberId.ToString(), tenantId, acr: null, homeUserId: homeId));
-        using (var challenged = await ReplaceRolesAsync(exchanged, memberId))
-            Assert.Equal(HttpStatusCode.Unauthorized, challenged.StatusCode);
-        Assert.Equal(("host", homeId), Assert.Single(queried));
-
-        // 机器主体没有用户标识：不查 Identity、不豁免，由其余授权要求按原规则拒绝
         using var machine = Bearer(host, Token(key, "client:orders-machine", tenantId, acr: null));
         using var forbidden = await ReplaceRolesAsync(machine, memberId);
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
-        Assert.Single(queried);
+        Assert.DoesNotContain(SecurityErrorCodes.StepUpRequired, await forbidden.Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
 
     /// <summary>敏感设置（服务连接）的写入要求近期多因素认证；日常设置的写入与读取不受影响，分组照常可管理（界面不会提前藏起设置）。</summary>
@@ -198,10 +152,9 @@ public sealed class ResourceStepUpTests
     public async Task Writing_a_sensitive_setting_requires_step_up_while_everyday_writes_and_reads_do_not()
     {
         using var factory = new ProjectWebApplicationFactory();
-        await using var host = WithSecondFactor(factory, true);
         var subjectId = Guid.CreateVersion7();
-        await GrantSettingsAsync(host.Services, subjectId);
-        using var session = ProjectWebApplicationFactory.CreateResourceSession(host, subjectId, tenantId: null);
+        await GrantSettingsAsync(factory.Services, subjectId);
+        using var session = SessionWithFactor(factory, subjectId, tenantId: null);
         using (var me = await session.Client.GetAsync("/api/v1/auth/me"))
             Assert.Equal(HttpStatusCode.OK, me.StatusCode);
 
@@ -223,6 +176,7 @@ public sealed class ResourceStepUpTests
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(SecurityErrorCodes.StepUpRequired, problem.GetProperty("code").GetString());
+        Assert.Equal(300, problem.GetProperty("maxAge").GetInt64());
     }
 
     /// <summary>没有该分组管理权时按原规则拒绝，不先发二次验证挑战（验证完了也写不进去）。</summary>
@@ -230,10 +184,9 @@ public sealed class ResourceStepUpTests
     public async Task Writing_a_sensitive_setting_without_its_group_permission_is_a_plain_forbidden()
     {
         using var factory = new ProjectWebApplicationFactory();
-        await using var host = WithSecondFactor(factory, true);
         var subjectId = Guid.CreateVersion7();
-        await GrantAsync(host.Services, null, subjectId, PermissionConstant.Settings.Default);
-        using var session = ProjectWebApplicationFactory.CreateResourceSession(host, subjectId, tenantId: null);
+        await GrantAsync(factory.Services, null, subjectId, PermissionConstant.Settings.Default);
+        using var session = SessionWithFactor(factory, subjectId, tenantId: null);
 
         using var response = await WriteSettingAsync(session.Client);
 
@@ -247,17 +200,11 @@ public sealed class ResourceStepUpTests
         using var rsa = RSA.Create(2048);
         var key = new RsaSecurityKey(rsa) { KeyId = "step-up-test" };
         using var production = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
-        await using var host = WithSecondFactor(production, true).WithWebHostBuilder(builder => builder
-            .UseSetting("Authentication:Audience", Audience)
-            .ConfigureTestServices(services => services.Configure<OpenIddictValidationOptions>(options =>
-            {
-                options.Configuration = new OpenIddictConfiguration { Issuer = new Uri(Issuer) };
-                options.Configuration.SigningKeys.Add(key);
-            })));
+        await using var host = ProductionHost(production, key);
         var subjectId = Guid.CreateVersion7();
         await GrantSettingsAsync(host.Services, subjectId);
 
-        using var singleFactor = Bearer(host, Token(key, subjectId, tenantId: null, acr: null));
+        using var singleFactor = Bearer(host, Token(key, subjectId.ToString(), tenantId: null, acr: null, stepUpState: WithFactor));
         using (var read = await singleFactor.GetAsync("/api/v1/settings"))
             Assert.Equal(HttpStatusCode.OK, read.StatusCode);
         using (var challenged = await WriteSettingAsync(singleFactor))
@@ -266,26 +213,24 @@ public sealed class ResourceStepUpTests
             Assert.Contains("error=\"insufficient_user_authentication\"", Assert.Single(challenged.Headers.WwwAuthenticate).ToString());
         }
 
-        using var multiFactor = Bearer(host, Token(key, subjectId, tenantId: null, acr: "mfa"));
+        using var multiFactor = Bearer(host, Token(key, subjectId.ToString(), tenantId: null, acr: "mfa", stepUpState: WithFactor));
         using var allowed = await WriteSettingAsync(multiFactor);
         Assert.Equal(HttpStatusCode.NoContent, allowed.StatusCode);
     }
 
-    /// <summary>Identity 关闭开关后，管理他人的操作与敏感设置写入（都是 <c>RequireFactor = false</c>）不再挑战。</summary>
+    /// <summary>令牌签发时 Identity 已关闭开关：管理他人的操作与敏感设置写入（都是 <c>RequireFactor = false</c>）不再挑战。</summary>
     [Fact]
-    public async Task Turning_the_switch_off_in_Identity_lets_managing_others_and_settings_writes_through()
+    public async Task A_token_issued_with_the_switch_off_lets_managing_others_and_settings_writes_through()
     {
         using var rsa = RSA.Create(2048);
         var key = new RsaSecurityKey(rsa) { KeyId = "step-up-test" };
         using var production = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
-        await using var host = ProductionHost(WithSecondFactor(production, true), key);
+        await using var host = ProductionHost(production, key);
         var subjectId = Guid.CreateVersion7();
         await GrantSettingsAsync(host.Services, subjectId);
         await GrantAsync(host.Services, null, subjectId, PermissionConstant.Users.ManageRoles);
-        host.Services.GetRequiredService<IdentitySharedSettingsStub>()
-            .Set(null, IdentitySharedSettings.RecentVerificationEnabled, "false");
 
-        using var singleFactor = Bearer(host, Token(key, subjectId, tenantId: null, acr: null));
+        using var singleFactor = Bearer(host, Token(key, subjectId.ToString(), tenantId: null, acr: null, stepUpState: (true, false, 300)));
         using (var me = await singleFactor.GetAsync("/api/v1/auth/me"))
             Assert.Equal(HttpStatusCode.OK, me.StatusCode);
         using (var roles = await ReplaceRolesAsync(singleFactor, subjectId))
@@ -294,61 +239,20 @@ public sealed class ResourceStepUpTests
             Assert.Equal(HttpStatusCode.NoContent, settings.StatusCode);
     }
 
-    /// <summary>新鲜期过后 Identity 暂不可达：沿用缓存里的旧值（开关关闭），照常放行。</summary>
+    /// <summary>令牌没有二次验证声明：取严，视为有因子、开启、5 分钟，多因素但已超过 5 分钟的会话同样挑战。</summary>
     [Fact]
-    public async Task A_stale_cached_policy_keeps_applying_while_Identity_is_unreachable()
-    {
-        using var rsa = RSA.Create(2048);
-        var key = new RsaSecurityKey(rsa) { KeyId = "step-up-test" };
-        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        using var production = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
-        // 缓存条目在 MaxStaleness（默认 1 小时）内不会被本地缓存按真实时间逐出，新鲜期由注入的时钟判定
-        await using var host = ProductionHost(WithSecondFactor(production, true), key)
-            .WithWebHostBuilder(builder => builder
-                .UseSetting("Leistd:ServiceClients:Identity:FreshFor", "00:01:00")
-                .ConfigureTestServices(services =>
-                {
-                    services.RemoveAll<TimeProvider>();
-                    services.AddSingleton<TimeProvider>(clock);
-                }));
-        var subjectId = Guid.CreateVersion7();
-        await GrantAsync(host.Services, null, subjectId, PermissionConstant.Users.ManageRoles);
-        var identity = host.Services.GetRequiredService<IdentitySharedSettingsStub>();
-        identity.Set(null, IdentitySharedSettings.RecentVerificationEnabled, "false");
-        using var singleFactor = Bearer(host, Token(key, subjectId, tenantId: null, acr: null));
-        using (var me = await singleFactor.GetAsync("/api/v1/auth/me"))
-            Assert.Equal(HttpStatusCode.OK, me.StatusCode);
-        using (var first = await ReplaceRolesAsync(singleFactor, subjectId))
-            Assert.True(first.IsSuccessStatusCode, await first.Content.ReadAsStringAsync());
-
-        clock.Advance(TimeSpan.FromMinutes(1) + TimeSpan.FromSeconds(1));
-        identity.Unavailable = true;
-        var before = identity.Requests.Count;
-
-        using var stale = await ReplaceRolesAsync(singleFactor, subjectId);
-        Assert.True(stale.IsSuccessStatusCode, await stale.Content.ReadAsStringAsync());
-        // 确实回源过、并且失败了：放行靠的是旧值
-        Assert.True(identity.Requests.Count > before);
-    }
-
-    /// <summary>没有可用缓存且 Identity 不可达：按兜底值（开启、5 分钟）判定，多因素但已超过 5 分钟的会话同样挑战。</summary>
-    [Fact]
-    public async Task Without_a_usable_cache_an_unreachable_Identity_means_on_and_five_minutes()
+    public async Task A_token_without_step_up_claims_means_a_factor_on_and_five_minutes()
     {
         using var rsa = RSA.Create(2048);
         var key = new RsaSecurityKey(rsa) { KeyId = "step-up-test" };
         using var production = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
-        await using var host = ProductionHost(WithSecondFactor(production, true), key);
+        await using var host = ProductionHost(production, key);
         var subjectId = Guid.CreateVersion7();
         await GrantAsync(host.Services, null, subjectId, PermissionConstant.Users.ManageRoles);
-        var identity = host.Services.GetRequiredService<IdentitySharedSettingsStub>();
-        // 关掉的开关读不到：兜底不会比它更松
-        identity.Set(null, IdentitySharedSettings.RecentVerificationEnabled, "false");
-        identity.Unavailable = true;
 
         foreach (var token in new[]
                  {
-                     Token(key, subjectId, tenantId: null, acr: null),
+                     Token(key, subjectId.ToString(), tenantId: null, acr: null),
                      Token(key, subjectId.ToString(), tenantId: null, acr: "mfa", authenticatedAt: DateTimeOffset.UtcNow.AddMinutes(-6))
                  })
         {
@@ -357,7 +261,6 @@ public sealed class ResourceStepUpTests
             Assert.Equal(HttpStatusCode.Unauthorized, challenged.StatusCode);
             Assert.EndsWith("max_age=300", Assert.Single(challenged.Headers.WwwAuthenticate).ToString(), StringComparison.Ordinal);
         }
-        Assert.NotEmpty(identity.Requests);
     }
 
     private static WebApplicationFactory<Program> ProductionHost(WebApplicationFactory<Program> factory, SecurityKey key) =>
@@ -381,14 +284,13 @@ public sealed class ResourceStepUpTests
         await GrantAsync(services, null, subjectId, PermissionConstant.Settings.Operations);
     }
 
-    private static WebApplicationFactory<Program> WithSecondFactor(WebApplicationFactory<Program> factory, bool hasSecondFactor,
-        List<(string Tenant, Guid UserId)>? queried = null) =>
-        factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-            services.AddSingleton<IIdentitySecondFactorsApi>(new StubIdentitySecondFactorsApi((tenant, userId, _) =>
-            {
-                queried?.Add((tenant, userId));
-                return Task.FromResult(StubIdentitySecondFactorsApi.Status(hasSecondFactor));
-            }))));
+    // 浏览器会话（测试主体）带上本人有第二因子的声明
+    private static AuthenticatedSession SessionWithFactor(WebApplicationFactory<Program> host, Guid subjectId, Guid? tenantId)
+    {
+        var session = ProjectWebApplicationFactory.CreateResourceSession(host, subjectId, tenantId);
+        session.Client.DefaultRequestHeaders.Add(ResourceTestAuthenticationHandler.HasSecondFactorHeader, "true");
+        return session;
+    }
 
     private static Task<HttpResponseMessage> ReplaceRolesAsync(HttpClient client, Guid userId) =>
         client.PutAsJsonAsync($"/api/v1/users/{userId}/roles", new { roleIds = Array.Empty<Guid>() });
@@ -410,11 +312,15 @@ public sealed class ResourceStepUpTests
         return client;
     }
 
-    private static string Token(SecurityKey key, Guid subjectId, Guid? tenantId, string? acr) =>
-        Token(key, subjectId.ToString(), tenantId, acr);
-
+    /// <param name="key">签名密钥。</param>
+    /// <param name="subject">主体标识。</param>
+    /// <param name="tenantId">租户声明。</param>
+    /// <param name="acr">认证上下文；null 表示单因素。</param>
+    /// <param name="authenticatedAt">认证时刻，默认此刻。</param>
+    /// <param name="stepUpState">Identity 签进令牌的二次验证状态；null 表示不带这三项声明。</param>
     private static string Token(
-        SecurityKey key, string subject, Guid? tenantId, string? acr, Guid? homeUserId = null, DateTimeOffset? authenticatedAt = null)
+        SecurityKey key, string subject, Guid? tenantId, string? acr, DateTimeOffset? authenticatedAt = null,
+        (bool HasSecondFactor, bool Enabled, long MaxAgeSeconds)? stepUpState = default)
     {
         var claims = new Dictionary<string, object>
         {
@@ -422,7 +328,12 @@ public sealed class ResourceStepUpTests
             ["auth_time"] = (authenticatedAt ?? DateTimeOffset.UtcNow).ToUnixTimeSeconds()
         };
         if (acr is not null) claims["acr"] = acr;
-        if (homeUserId is { } home) claims["home_sub"] = home.ToString();
+        if (stepUpState is { } state)
+        {
+            claims[StepUpStateClaimTypes.HasSecondFactor] = state.HasSecondFactor;
+            claims[StepUpStateClaimTypes.Enabled] = state.Enabled;
+            claims[StepUpStateClaimTypes.MaxAge] = state.MaxAgeSeconds;
+        }
         if (tenantId is { } tenant) claims[CustomClaimTypes.TenantId] = tenant.ToString();
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {

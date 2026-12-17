@@ -11,7 +11,6 @@ using Leistd.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 #endif
 using CompanyName.ProjectName.Application.Shared;
-using CompanyName.ProjectName.Infrastructure.Settings;
 using CompanyName.ProjectName.Api.Auth.Sessions;
 using Leistd.ServiceClient.Abstractions;
 using Microsoft.AspNetCore.Authentication;
@@ -888,16 +887,19 @@ public sealed class ResourceBrowserSessionTests
         using (var anonymous = await Client(host).GetAsync("/api/v1/auth/login?stepUp=true"))
             Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
         var cookie = await LoginAsync(host, issuer);
-        // 有效期取 Identity 的共享设置：宿主会话读 host，Identity 把宿主的有效期设为 2 分钟
-        host.Services.GetRequiredService<IdentitySharedSettingsStub>()
-            .Set(null, IdentitySharedSettings.RecentVerificationWindowMinutes, "2");
 
-        using var challenge = await Client(host, cookie).GetAsync("/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete");
+        // 有效期取被拒请求 403 里的 maxAge；缺失、非法或越界时取 5 分钟
+        using var challenge = await Client(host, cookie).GetAsync("/api/v1/auth/login?stepUp=true&maxAge=120&returnUrl=/auth/step-up-complete");
         using var plain = await Client(host, cookie).GetAsync("/api/v1/auth/login");
 
         var query = AuthorizationRequest(challenge);
         Assert.Equal("mfa", query["acr_values"]);
         Assert.Equal("120", query["max_age"]);
+        foreach (var maxAge in new[] { "", "&maxAge=abc", "&maxAge=0", "&maxAge=3601" })
+        {
+            using var fallback = await Client(host, cookie).GetAsync($"/api/v1/auth/login?stepUp=true{maxAge}&returnUrl=/auth/step-up-complete");
+            Assert.Equal("300", AuthorizationRequest(fallback)["max_age"]);
+        }
         var plainQuery = AuthorizationRequest(plain);
         Assert.False(plainQuery.ContainsKey("acr_values"));
         Assert.False(plainQuery.ContainsKey("max_age"));
@@ -979,25 +981,21 @@ public sealed class ResourceBrowserSessionTests
     }
 
     /// <summary>
-    /// 工作区里被拒的请求带着工作区去验证：<c>max_age</c> 取该工作区租户的有效期（不是会话所在的宿主），
+    /// 工作区里被拒的请求：403 的 <c>maxAge</c> 是工作区令牌里该工作区租户的有效期（不是会话所在的宿主），带给登录入口作 <c>max_age</c>；
     /// 回调仍签入原本人会话，重发同一笔工作区写操作即通过（交换来的工作区令牌带上了新的 acr 与 auth_time）。
     /// </summary>
     [Fact]
     public async Task Step_up_from_a_workspace_uses_that_workspace_window_and_keeps_the_home_session()
     {
         using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
-        using var issuer = new Issuer();
-        // 本人已有第二因子：不豁免，未完成多因素的工作区令牌一定被挑战
-        using var host = WorkspaceHost(factory, issuer, TimeProvider.System).WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-            services.AddSingleton<IIdentitySecondFactorsApi>(new StubIdentitySecondFactorsApi(
-                (_, _, _) => Task.FromResult(StubIdentitySecondFactorsApi.Status(true))))));
+        // 本人已有第二因子：不豁免，未完成多因素的工作区令牌一定被挑战；工作区有效期 3 分钟
+        using var issuer = new Issuer { WorkspaceStepUp = (true, 180) };
+        using var host = WorkspaceHost(factory, issuer, TimeProvider.System);
         var memberId = Guid.Parse(issuer.WorkspaceMemberId);
         await using (var scope = host.Services.CreateAsyncScope())
         using (scope.ServiceProvider.GetRequiredService<ICurrentTenant>().Change(issuer.WorkspaceTenantId))
             await scope.ServiceProvider.GetRequiredService<IPermissionGrantManager>()
                 .GrantAsync(PermissionConstant.Users.ManageRoles, PermissionGrantProviderNames.User, issuer.WorkspaceMemberId);
-        var identity = host.Services.GetRequiredService<IdentitySharedSettingsStub>();
-        identity.Set(issuer.WorkspaceTenantId, IdentitySharedSettings.RecentVerificationWindowMinutes, "3");
         using var browser = host.CreateClient(new WebApplicationFactoryClientOptions
         {
             BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true
@@ -1018,19 +1016,19 @@ public sealed class ResourceBrowserSessionTests
             request.Headers.Add("X-Workspace", "acme");
             return await browser.SendAsync(request);
         }
+        long maxAge;
         using (var rejected = await ReplaceRolesInWorkspaceAsync())
         {
             Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
-            Assert.Equal(SecurityErrorCodes.StepUpRequired,
-                (await rejected.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+            var problem = await rejected.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(SecurityErrorCodes.StepUpRequired, problem.GetProperty("code").GetString());
+            maxAge = problem.GetProperty("maxAge").GetInt64();
         }
+        Assert.Equal(180, maxAge);
 
-        using (var homeChallenge = await browser.GetAsync("/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete"))
-            Assert.Equal("300", AuthorizationRequest(homeChallenge)["max_age"]);
-        using var challenge = await browser.GetAsync("/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete&workspace=acme");
+        using var challenge = await browser.GetAsync($"/api/v1/auth/login?stepUp=true&maxAge={maxAge}&returnUrl=/auth/step-up-complete");
         var stepUp = AuthorizationRequest(challenge);
         Assert.Equal("180", stepUp["max_age"]);
-        Assert.Contains(issuer.WorkspaceTenantId.ToString(), identity.Requests);
 
         // 模拟签发方完成多因素：之后签发的本人令牌带 acr=mfa 与新的 auth_time，工作区交换原样带过去
         issuer.Nonce = stepUp["nonce"];
@@ -1232,6 +1230,8 @@ public sealed class ResourceBrowserSessionTests
         public Guid WorkspaceTenantId { get; } = Guid.NewGuid();
         /// <summary>模拟完成多因素的时刻：设置后签发的本人访问令牌带 <c>acr=mfa</c> 与这一刻的 <c>auth_time</c>。</summary>
         public DateTimeOffset? MultiFactorAt { get; set; }
+        /// <summary>工作区令牌里的二次验证状态（本人有没有第二因子、工作区租户的有效期秒数）；不设时不带这些声明。</summary>
+        public (bool HasSecondFactor, long MaxAgeSeconds)? WorkspaceStepUp { get; set; }
 #endif
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -1261,6 +1261,13 @@ public sealed class ResourceBrowserSessionTests
                     var subjectToken = new JsonWebToken(form["subject_token"].ToString());
                     if (subjectToken.TryGetPayloadValue<string>("acr", out var subjectAcr)) claims["acr"] = subjectAcr;
                     if (subjectToken.TryGetPayloadValue<long>("auth_time", out var authTime)) claims["auth_time"] = authTime;
+                    // 与 Identity 一致：二次验证状态按工作区租户重算，不沿用本人令牌
+                    if (WorkspaceStepUp is { } stepUp)
+                    {
+                        claims["has_second_factor"] = stepUp.HasSecondFactor;
+                        claims["step_up_enabled"] = true;
+                        claims["step_up_max_age"] = stepUp.MaxAgeSeconds;
+                    }
                 }
                 var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
                 {

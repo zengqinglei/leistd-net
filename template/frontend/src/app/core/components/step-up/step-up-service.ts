@@ -18,7 +18,7 @@ const VERIFICATION_URL = '/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up
  *
  * 并发被拒的请求共用同一次验证，完成后各自重发一次；本人取消时原错误照常交回调用方。
  * 验证在新标签页里完成，当前页面与表单状态不动；完成后回调页自行关闭。新标签页被拦截时退回整页跳转，原请求由本人重做。
- * 被拒请求带工作区时，验证入口带上同一个工作区：有效期按该工作区租户的策略取（`max_age`）。
+ * 验证入口带上被拒响应给出的有效期（`maxAge`，秒），作为这次登录的 `max_age`；并发请求取其中最严的一个。
  */
 @Injectable({ providedIn: 'root' })
 export class StepUpService {
@@ -27,34 +27,39 @@ export class StepUpService {
   private readonly entryRoute = inject(EntryRouteService);
   private readonly fullPage = inject(FullPageNavigationService);
   private verification: Observable<boolean> | null = null;
+  /** 本次验证等待中的请求里最小的 `maxAge`；都没有时由登录入口取默认值。 */
+  private maxAge: number | undefined;
 
-  /** 等本人完成验证后重发一次；取消时抛出原错误。`workspace` 是被拒请求最终带的 `X-Workspace`。 */
+  /** 等本人完成验证后重发一次；取消时抛出原错误。`maxAge` 是被拒响应给出的有效期（秒）。 */
   retryAfterVerification<T>(
     error: unknown,
     retry: () => Observable<T>,
-    workspace?: string | null,
+    maxAge?: number,
   ): Observable<T> {
-    return this.verify(workspace).pipe(
+    return this.verify(maxAge).pipe(
       switchMap((done) => (done ? retry() : throwError(() => error))),
     );
   }
 
   /**
    * 打开「确认是你本人」并等待结果（完成为 true、取消为 false）；同一时刻只有一次验证，
-   * 并发被拒的请求共用第一个请求的工作区。
+   * 并发被拒的请求共用它，验证入口取其中最小的 `maxAge`。
    */
-  verify(workspace?: string | null): Observable<boolean> {
+  verify(maxAge?: number): Observable<boolean> {
+    if (maxAge !== undefined) {
+      this.maxAge = this.maxAge === undefined ? maxAge : Math.min(this.maxAge, maxAge);
+    }
     this.verification ??= new Observable<boolean>((subscriber) => {
       const channel = new BroadcastChannel(STEP_UP_CHANNEL);
       const dialogRef = this.dialog.open<boolean, StepUpContext>(StepUpDialog, {
-        context: { openVerification: () => this.openVerification(workspace) },
+        context: { openVerification: () => this.openVerification() },
         showCloseButton: false,
         closeOnOutsidePointerEvents: false,
         contentClass: 'sm:max-w-md',
       });
       channel.onmessage = () => dialogRef.close(true);
       const closed = dialogRef.closed$.subscribe((result) => {
-        this.verification = null;
+        this.reset();
         subscriber.next(result === true);
         subscriber.complete();
       });
@@ -63,21 +68,26 @@ export class StepUpService {
         channel.close();
         // 等待的请求都已取消：收起对话框
         if (dialogRef.open) dialogRef.forceClose();
-        this.verification = null;
+        this.reset();
       };
     }).pipe(share());
     return this.verification;
   }
 
-  private openVerification(workspace?: string | null): boolean {
-    const scope = workspace ? `&workspace=${encodeURIComponent(workspace)}` : '';
+  private reset(): void {
+    this.verification = null;
+    this.maxAge = undefined;
+  }
+
+  private openVerification(): boolean {
+    const maxAgeParam = this.maxAge === undefined ? '' : `&maxAge=${this.maxAge}`;
     // 命名标签页：重复点击复用同一个标签；不加 noopener，回调页才能 window.close() 关闭自己
-    if (this.document.defaultView?.open(VERIFICATION_URL + scope, STEP_UP_CHANNEL)) {
+    if (this.document.defaultView?.open(VERIFICATION_URL + maxAgeParam, STEP_UP_CHANNEL)) {
       return true;
     }
     // 新标签页被浏览器拦截：整页去验证，完成后回到当前页面
     this.fullPage.assign(
-      `/api/v1/auth/login?stepUp=true&returnUrl=${encodeURIComponent(this.entryRoute.url(true))}${scope}`,
+      `/api/v1/auth/login?stepUp=true&returnUrl=${encodeURIComponent(this.entryRoute.url(true))}${maxAgeParam}`,
     );
     return false;
   }
