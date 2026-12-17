@@ -25,7 +25,7 @@ public sealed record StepUpPolicy
 }
 
 /// <summary>提供当前请求适用的二次验证策略。</summary>
-/// <remarks>默认实现读 <see cref="StepUpOptions"/>；需要按租户取值（例如读认证中心的共享设置）时由宿主替换。</remarks>
+/// <remarks>默认实现读 <see cref="StepUpOptions"/>；需要按租户取值（例如读认证中心签进访问令牌的声明）时由宿主替换。</remarks>
 public interface IStepUpPolicyProvider
 {
     /// <summary>取当前请求适用的策略。</summary>
@@ -33,7 +33,7 @@ public interface IStepUpPolicyProvider
 }
 
 /// <summary>查询用户当前是否已有第二因子，用于无因子豁免。</summary>
-/// <remarks>默认实现一律返回 true（不豁免）；需要豁免时由宿主按认证中心的实时状态实现。</remarks>
+/// <remarks>默认实现一律返回 true（不豁免）；需要豁免时由宿主实现，例如读认证中心签进访问令牌的因子状态，状态缺失时返回 true。</remarks>
 public interface ISecondFactorStatus
 {
     /// <summary>该用户当前是否已启用至少一种第二因子。</summary>
