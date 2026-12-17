@@ -69,12 +69,6 @@ public static class ComponentEndpoints
             // 看请求体里的设置名才知道，因此是写入端点上的过滤器，不是授权元数据
             .AddEndpointFilter(SensitiveSettingVerification.InvokeAsync)
             ;
-#if (OpenIddictServer)
-
-        // 共享给其他服务只读的租户设置（IsShared，如敏感操作二次验证策略）：资源服务以机器身份按租户读取。
-        // 与其他机器端点一样只在签发令牌的形态下映射、挂在 /internal/v1 下
-        app.MapGroup("/internal/v1/shared-settings").MapSharedSettings(options => options.Policy = ApiPolicies.IdentityMachine);
-#endif
 
         api.MapGroup("permissions")
             .MapPermissionManagement(options =>

@@ -195,8 +195,10 @@ app.MapPost("/transfers", TransferAsync).RequireStepUp(requireFactor: true);
 
 | 端口 | 默认 | 何时替换 |
 | --- | --- | --- |
-| `IStepUpPolicyProvider` | 读 `StepUpOptions` | 窗口或开关要按租户或运行时取值，例如读认证中心的共享设置 |
-| `ISecondFactorStatus` | 一律视为已有第二因子（不豁免） | 需要无因子豁免时，按认证中心的实时状态查询；查询失败应抛出，不当作豁免 |
+| `IStepUpPolicyProvider` | 读 `StepUpOptions` | 窗口或开关要按租户取值，例如读认证中心签进访问令牌的声明 |
+| `ISecondFactorStatus` | 一律视为已有第二因子（不豁免） | 需要无因子豁免时，读认证中心签进访问令牌的因子状态；状态缺失时不豁免 |
+
+推荐由认证中心在签发时把这些状态写进访问令牌、资源服务本地判定：运行时回查认证中心要用资源服务自己的机器凭据，而写入这份凭据的端点本身就要求二次验证，凭据缺失时会互相卡住。
 
 `StepUpPolicy` 构造时把窗口向上取到整秒；资源侧判定、OIDC 挑战的 `max_age` 与下面的 RFC 9470 挑战头都只用这一个值。
 

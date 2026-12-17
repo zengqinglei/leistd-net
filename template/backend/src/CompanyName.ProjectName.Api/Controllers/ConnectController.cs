@@ -278,6 +278,7 @@ public sealed class ConnectController(
                 return ProtocolError(Errors.InvalidGrant);
 
             AuthenticationContextClaims.Apply(result.Principal, principal, stepUpOptions.Value.Acr);
+            await StepUpStateClaims.ApplyAsync(principal, claimTypes.Value, secondFactors, cancellationToken);
             return SignIn(principal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
         }
 
@@ -307,6 +308,7 @@ public sealed class ConnectController(
                     request.GetScopes(), cancellationToken);
                 if (linked is null) return ProtocolError(Errors.InvalidTarget);
                 AuthenticationContextClaims.Apply(subject, linked, stepUpOptions.Value.Acr);
+                await StepUpStateClaims.ApplyAsync(linked, claimTypes.Value, secondFactors, cancellationToken);
                 linked.SetResources(subject.GetAudiences());
                 linked.SetDestinations(_ => [Destinations.AccessToken]);
                 linked.SetAccessTokenLifetime(TimeSpan.FromMinutes(5));
@@ -340,6 +342,7 @@ public sealed class ConnectController(
                 identity.RemoveClaim(claim);
             // 交换出的令牌保留源令牌的认证时刻与方式：下游服务的二次验证判定与直接调用一致
             AuthenticationContextClaims.Apply(subject, principal, stepUpOptions.Value.Acr);
+            await StepUpStateClaims.ApplyAsync(principal, claimTypes.Value, secondFactors, cancellationToken);
             identity.SetClaim("act", new JsonObject { [Claims.Subject] = ClientSubject.Format(request.ClientId!) });
             // 用户资料重新取自身份库，目标 scope 不含 profile/email 时仍保留投影所需的资料。
             principal.SetResources(request.GetAudiences());

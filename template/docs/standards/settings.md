@@ -30,7 +30,7 @@
 - 调用 Identity 的机器凭据与地址也是宿主设置（「服务连接」）；部署前提见[配置参考](../deploy/configuration.md#生产边界)。
 <!--#endif-->
 <!--#if (OpenIddictServer || RemoteTokenAuth)-->
-- 另一个服务管理、本服务只读的租户设置（如身份服务的安全策略开关）用共享设置：提供方在定义上标 `IsShared`，以机器策略在 `/internal/v1` 下映射 `MapSharedSettings`；使用方用 `AddSharedSettingsClient` 逐项声明读不到时的兜底值，经 `ISharedSettingReader` 读取。用户级的值、使用方要写回的值仍走提供方的专用端点（如账户偏好）。缓存、旧值与兜底以 `settings` 组件随包文档为准。
+- 另一个服务管理、本服务只读的租户设置用共享设置：提供方在定义上标 `IsShared`，以机器策略在 `/internal/v1` 下映射 `MapSharedSettings`；使用方用 `AddSharedSettingsClient` 逐项声明读不到时的兜底值，经 `ISharedSettingReader` 读取。用户级的值、使用方要写回的值仍走提供方的专用端点（如账户偏好）。缓存、旧值与兜底以 `settings` 组件随包文档为准。
 <!--#endif-->
 
 ### 部署配置只写差异

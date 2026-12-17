@@ -5,11 +5,10 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using CompanyName.ProjectName.Application.Auth.Dtos;
 using CompanyName.ProjectName.Application.Auth.Options;
 using CompanyName.ProjectName.Application.Auth.SignIn;
-#if (Email)
 using CompanyName.ProjectName.Application.Settings.Provider;
+#if (Email)
 using CompanyName.ProjectName.Domain.Users.Entities;
 #endif
 using CompanyName.ProjectName.Infrastructure.Persistence;
@@ -158,7 +157,10 @@ public sealed class StepUpTests(ProjectWebApplicationFactory factory)
         Assert.Contains("code=", resumed.Headers.Location.Query);
     }
 
-    /// <summary>没有第二因子：去设置页登记，登记成功后当前会话升为多因素，回到授权请求直接签发；机器查询同一口径。</summary>
+    /// <summary>
+    /// 没有第二因子：去设置页登记，登记成功后当前会话升为多因素，回到授权请求直接签发。
+    /// 访问令牌带签发此刻的二次验证状态（资源服务据此本地判定）：登记前无因子，之后签发的令牌有因子；id_token 不带。
+    /// </summary>
     [Fact]
     public async Task Without_a_second_factor_the_session_registers_one_and_returns_as_multi_factor()
     {
@@ -167,9 +169,6 @@ public sealed class StepUpTests(ProjectWebApplicationFactory factory)
         var user = await CreatePasswordUserAsync(host);
         using var session = await ProjectWebApplicationFactory.LoginAsync(host, user.Username, TestPassword);
         var client = await CreatePublicClientAsync(host);
-        using var admin = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
-        using var machine = await CreateMachineClientAsync(host, admin.Client, ApiScope);
-        var path = $"/internal/v1/users/host/{user.Id}/second-factor";
 
         // 不要求多因素：照常签发，访问令牌带认证时刻、没有 acr 与 amr
         var plain = await RedeemAsync(host, client, await AuthorizeAsync(host, session.Cookie, AuthorizationUrl(client, "")));
@@ -177,25 +176,66 @@ public sealed class StepUpTests(ProjectWebApplicationFactory factory)
         Assert.Equal(JsonValueKind.Number, access.GetProperty("auth_time").ValueKind);
         Assert.False(access.TryGetProperty("acr", out _));
         Assert.False(access.TryGetProperty("amr", out _));
+        AssertStepUpState(access, hasSecondFactor: false, enabled: true, maxAgeSeconds: 300);
+        var idToken = Payload(plain.GetProperty("id_token").GetString()!);
+        Assert.All(new[] { "has_second_factor", "step_up_enabled", "step_up_max_age" }, name => Assert.False(idToken.TryGetProperty(name, out _)));
 
         Assert.Contains("error=interaction_required",
             await AuthorizeAsync(host, session.Cookie, AuthorizationUrl(client, MultiFactor + "&prompt=none")));
         var setup = await AuthorizeAsync(host, session.Cookie, AuthorizationUrl(client, MultiFactor));
         Assert.StartsWith("/auth/two-factor-setup?returnUrl=", setup);
-        Assert.False(await HasSecondFactorAsync(machine, path));
-        using (var human = await admin.Client.GetAsync(path))
-            Assert.Equal(HttpStatusCode.Unauthorized, human.StatusCode);
-        using (var missing = await machine.GetAsync($"/internal/v1/users/{Guid.CreateVersion7()}/{user.Id}/second-factor"))
-            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
 
         await EnableAuthenticatorAsync(session.Client, clock);
 
         Assert.True(MultiFactorClaims.IsPresent(SessionCookieTickets.Read(host, session.Cookie).Principal));
-        Assert.True(await HasSecondFactorAsync(machine, path));
         using var resumed = await Browser(host, session.Cookie).GetAsync(ReturnUrl(setup));
         Assert.StartsWith(Callback, resumed.Headers.Location!.OriginalString);
         var tokens = await RedeemAsync(host, client, resumed.Headers.Location.AbsoluteUri);
-        Assert.Equal("mfa", Payload(tokens.GetProperty("access_token").GetString()!).GetProperty("acr").GetString());
+        var multiFactor = Payload(tokens.GetProperty("access_token").GetString()!);
+        Assert.Equal("mfa", multiFactor.GetProperty("acr").GetString());
+        AssertStepUpState(multiFactor, hasSecondFactor: true, enabled: true, maxAgeSeconds: 300);
+    }
+
+    /// <summary>刷新按此刻重算二次验证状态：改了租户策略，下一枚令牌即带新的开关与有效期，认证事件（auth_time）沿用。</summary>
+    [Fact]
+    public async Task Refreshing_reissues_the_step_up_state_as_of_now()
+    {
+        var (host, _) = CreateHost();
+        using var owned = host;
+        var user = await CreatePasswordUserAsync(host);
+        using var session = await ProjectWebApplicationFactory.LoginAsync(host, user.Username, TestPassword);
+        var client = await CreatePublicClientAsync(host);
+        var issued = await RedeemAsync(host, client, await AuthorizeAsync(host, session.Cookie, AuthorizationUrl(client, "")));
+        var first = Payload(issued.GetProperty("access_token").GetString()!);
+        AssertStepUpState(first, hasSecondFactor: false, enabled: true, maxAgeSeconds: 300);
+
+        await ProjectWebApplicationFactory.SetTenantSettingAsync(host, SettingConstant.Security.RecentVerificationEnabled, "false");
+        await ProjectWebApplicationFactory.SetTenantSettingAsync(host, SettingConstant.Security.RecentVerificationWindowMinutes, "2");
+        try
+        {
+            using var http = CreateHttpsClient(host);
+            using var refreshed = await http.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["grant_type"] = "refresh_token", ["client_id"] = client,
+                ["refresh_token"] = issued.GetProperty("refresh_token").GetString()!
+            }));
+            Assert.True(refreshed.IsSuccessStatusCode, await refreshed.Content.ReadAsStringAsync());
+            var access = Payload((await refreshed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!);
+            AssertStepUpState(access, hasSecondFactor: false, enabled: false, maxAgeSeconds: 120);
+            Assert.Equal(first.GetProperty("auth_time").GetInt64(), access.GetProperty("auth_time").GetInt64());
+        }
+        finally
+        {
+            await ProjectWebApplicationFactory.SetTenantSettingAsync(host, SettingConstant.Security.RecentVerificationEnabled, null);
+            await ProjectWebApplicationFactory.SetTenantSettingAsync(host, SettingConstant.Security.RecentVerificationWindowMinutes, null);
+        }
+    }
+
+    private static void AssertStepUpState(JsonElement access, bool hasSecondFactor, bool enabled, long maxAgeSeconds)
+    {
+        Assert.Equal(hasSecondFactor, access.GetProperty("has_second_factor").GetBoolean());
+        Assert.Equal(enabled, access.GetProperty("step_up_enabled").GetBoolean());
+        Assert.Equal(maxAgeSeconds, access.GetProperty("step_up_max_age").GetInt64());
     }
 #if (Email)
 
@@ -225,13 +265,13 @@ public sealed class StepUpTests(ProjectWebApplicationFactory factory)
         try
         {
             var client = await CreatePublicClientAsync(host);
-            using var admin = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
-            using var machine = await CreateMachineClientAsync(host, admin.Client, ApiScope);
 
             Assert.StartsWith("/auth/step-up?returnUrl=", await AuthorizeAsync(host, session.Cookie, AuthorizationUrl(client, MultiFactor)));
             using var refused = await session.Client.GetAsync("/api/v1/auth/step-up");
             Assert.Equal("Auth:EmailVerificationUnavailable", await ErrorCodeAsync(refused));
-            Assert.True(await HasSecondFactorAsync(machine, $"/internal/v1/users/host/{user.Id}/second-factor"));
+            // 开着却此刻用不了的因子算"有因子"：签进令牌的状态与授权端点的分流同一口径
+            var plain = await RedeemAsync(host, client, await AuthorizeAsync(host, session.Cookie, AuthorizationUrl(client, "")));
+            Assert.True(Payload(plain.GetProperty("access_token").GetString()!).GetProperty("has_second_factor").GetBoolean());
         }
         finally
         {
@@ -373,9 +413,6 @@ public sealed class StepUpTests(ProjectWebApplicationFactory factory)
         using var document = JsonDocument.Parse(Base64Url.DecodeFromChars(jwt.Split('.')[1]));
         return document.RootElement.Clone();
     }
-
-    private static async Task<bool> HasSecondFactorAsync(HttpClient machine, string path) =>
-        (await machine.GetFromJsonAsync<SecondFactorStatusOutputDto>(path))!.HasSecondFactor;
 
     private static async Task<int> AccessFailedCountAsync(WebApplicationFactory<Program> host, Guid userId)
     {

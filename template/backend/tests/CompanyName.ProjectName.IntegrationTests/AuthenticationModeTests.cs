@@ -6,9 +6,7 @@ using Microsoft.Extensions.Options;
 using Leistd.Authorization.Definitions;
 using CompanyName.ProjectName.Api;
 using CompanyName.ProjectName.Api.Auth.Authorization;
-using CompanyName.ProjectName.Infrastructure.Users;
 using Leistd.Security.AspNetCore;
-using Leistd.Security.AspNetCore.StepUp;
 using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.Authorization;
 using System.Security.Claims;
@@ -86,12 +84,8 @@ public sealed class AuthenticationModeTests(ProjectWebApplicationFactory factory
         // 这里只看自然人断言：成员状态的判定要查库，由 ResourceMemberAccessTests 在真实宿主上验证，此处判为满足
         services.Remove(services.Single(descriptor => descriptor.ImplementationType == typeof(LocalMemberAccessHandler)));
         services.AddSingleton<IAuthorizationHandler, SatisfiedLocalMember>();
-        // 授权会解析全部处理器：二次验证的选项绑定配置、无因子豁免查询 Identity，这里给空配置与 HTTP 边界的替身（这两条策略不含二次验证）
+        // 授权会解析全部处理器：二次验证的选项绑定配置，这里给空配置（这两条策略不含二次验证）
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-        services.AddSingleton<IIdentitySecondFactorsApi>(new StubIdentitySecondFactorsApi(
-            (_, _, _) => Task.FromResult(StubIdentitySecondFactorsApi.Status(true))));
-        // 二次验证策略经共享设置读 Identity（客户端由 Infrastructure 注册），这里不建：给固定策略
-        services.AddSingleton<IStepUpPolicyProvider>(new FixedStepUpPolicy());
         await using var provider = services.BuildServiceProvider();
         var options = provider.GetRequiredService<IOptions<AuthorizationOptions>>().Value;
         var authorization = provider.GetRequiredService<IAuthorizationService>();
@@ -115,12 +109,6 @@ public sealed class AuthenticationModeTests(ProjectWebApplicationFactory factory
         // Hub 握手与方法调用复评取默认策略，组件自用端点取 CurrentUser：两条都要带成员要求
         Assert.Contains(options.DefaultPolicy.Requirements, requirement => requirement is LocalMemberAccessRequirement);
         Assert.Contains(options.GetPolicy(ApiPolicies.CurrentUser)!.Requirements, requirement => requirement is LocalMemberAccessRequirement);
-    }
-
-    private sealed class FixedStepUpPolicy : IStepUpPolicyProvider
-    {
-        public Task<StepUpPolicy> GetAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new StepUpPolicy(true, TimeSpan.FromMinutes(5)));
     }
 
     private sealed class SatisfiedLocalMember : AuthorizationHandler<LocalMemberAccessRequirement>

@@ -23,12 +23,23 @@ namespace CompanyName.ProjectName.Api.Auth.Authorization;
 /// 因此转成带 <c>User:*</c> 错误码的业务异常，由全局异常处理按映射写出 403 ProblemDetails。认证失败仍是 401，不经这里。</para>
 /// <para><b>只差二次验证时按调用方式回应。</b>未满足的要求全部是 step-up 时（缺权限、成员被拒都不算），
 /// 带 <c>Authorization</c> 头的调用方收到 RFC 9470 的 401 挑战，浏览器会话收到 <c>Security:StepUpRequired</c> 的 403，
-/// 前端据此弹窗完成验证后重发。这不是越权，不补记失败的操作记录。</para>
+/// 前端据此弹窗完成验证后重发；403 带 <c>maxAge</c>，前端交给登录入口作 OIDC <c>max_age</c>。这不是越权，不补记失败的操作记录。</para>
 #endif
 /// </remarks>
 public sealed class ApiAuthorizationResultHandler : IAuthorizationMiddlewareResultHandler
 {
     private readonly AuthorizationMiddlewareResultHandler defaultHandler = new();
+#if (RemoteTokenAuth)
+
+    private static readonly object StepUpMaxAgeItem = new();
+
+    /// <summary>二次验证的 403 问题详情带上本次判定的有效期 <c>maxAge</c>（整秒），在 <c>CustomizeProblemDetails</c> 里调用。</summary>
+    public static void AddStepUpMaxAge(ProblemDetailsContext context)
+    {
+        if (context.HttpContext.Items.TryGetValue(StepUpMaxAgeItem, out var maxAge))
+            context.ProblemDetails.Extensions["maxAge"] = maxAge;
+    }
+#endif
 
     public async Task HandleAsync(
         RequestDelegate next,
@@ -48,6 +59,8 @@ public sealed class ApiAuthorizationResultHandler : IAuthorizationMiddlewareResu
                     return;
                 }
 
+                // 与 Bearer 挑战头的 max_age 同值：前端发起验证时原样带给登录入口
+                context.Items[StepUpMaxAgeItem] = (long)challenge.MaxAge.TotalSeconds;
                 throw new BusinessException(challenge.ErrorCode, "Recent multi-factor authentication is required.");
             }
 

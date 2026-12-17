@@ -181,10 +181,15 @@ public sealed class TenantOidcFlowTests(ProjectWebApplicationFactory factory)
         // 认证时刻与方式随交换保留：下游服务的二次验证判定与直接调用一致
         Assert.Equal(original.GetProperty("auth_time").GetInt64(), issued.GetProperty("auth_time").GetInt64());
         Assert.False(issued.TryGetProperty("acr", out _));
+        // 二次验证状态按此刻重算：租户管理员没有第二因子、租户策略为默认的开启与 5 分钟
+        Assert.False(issued.GetProperty("has_second_factor").GetBoolean());
+        Assert.True(issued.GetProperty("step_up_enabled").GetBoolean());
+        Assert.Equal(300, issued.GetProperty("step_up_max_age").GetInt64());
         var (multiFactorStatus, multiFactorBody) = await ExchangeAsync(host, exchanger, Resign(host, source.AccessToken, claims =>
         {
             claims["amr"] = new JsonArray("mfa");
             claims["acr"] = "mfa";
+            claims["has_second_factor"] = true;
         }));
         Assert.True(multiFactorStatus == HttpStatusCode.OK, multiFactorBody);
         using var multiFactor = JsonDocument.Parse(multiFactorBody);
@@ -192,6 +197,8 @@ public sealed class TenantOidcFlowTests(ProjectWebApplicationFactory factory)
         Assert.Equal("mfa", multiFactorIssued.GetProperty("acr").GetString());
         Assert.Equal(["mfa"], multiFactorIssued.GetProperty("amr").EnumerateArray().Select(value => value.GetString()));
         Assert.Equal(original.GetProperty("auth_time").GetInt64(), multiFactorIssued.GetProperty("auth_time").GetInt64());
+        // 源令牌里的状态不沿用
+        Assert.False(multiFactorIssued.GetProperty("has_second_factor").GetBoolean());
     }
 
     /// <summary>

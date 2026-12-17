@@ -9,6 +9,7 @@ using CompanyName.ProjectName.Application.OpenApplications.Dtos;
 #if (TenantWorkspace)
 using CompanyName.ProjectName.Application.Auth.SignIn;
 using CompanyName.ProjectName.Application.Roles.Dtos;
+using CompanyName.ProjectName.Application.Settings.Provider;
 #endif
 using CompanyName.ProjectName.Domain.Auth.Entities;
 using CompanyName.ProjectName.Domain.Auth.Options;
@@ -95,6 +96,9 @@ public sealed class OpenApplicationSessionBindingTests(ProjectWebApplicationFact
             ["requested_token_type"] = TokenTypeIdentifiers.AccessToken, ["audience"] = resource,
             ["scope"] = resource, ["workspace"] = workspace ?? ""
         };
+        // 二次验证状态按令牌所属租户签：工作区令牌取工作区租户的有效期，因子查完成认证的宿主账号
+        await ProjectWebApplicationFactory.SetTenantSettingAsync(factory, SettingConstant.Security.RecentVerificationWindowMinutes, "3", tenantId);
+        Assert.Equal("300", Claim(tokens.AccessToken, "step_up_max_age"));
         var entered = await TokenAsync(Exchange(tokens.AccessToken, tenantName));
         Assert.True(entered.Status == HttpStatusCode.OK, $"Workspace exchange failed: {entered.Error}: {entered.Description}");
         Assert.Equal(homeId.ToString(), Claim(entered.AccessToken!, "home_sub"));
@@ -105,6 +109,8 @@ public sealed class OpenApplicationSessionBindingTests(ProjectWebApplicationFact
         Assert.Equal(authenticatedAt, Claim(entered.AccessToken!, "auth_time"));
         Assert.Equal("mfa", Claim(entered.AccessToken!, "acr"));
         Assert.Equal("[\"mfa\"]", Claim(entered.AccessToken!, "amr"));
+        Assert.Equal("180", Claim(entered.AccessToken!, "step_up_max_age"));
+        Assert.Equal("false", Claim(entered.AccessToken!, "has_second_factor"));
         var workspaceExpiry = long.Parse(Claim(entered.AccessToken!, "exp")!, System.Globalization.CultureInfo.InvariantCulture);
         var workspaceIssued = long.Parse(Claim(entered.AccessToken!, "iat")!, System.Globalization.CultureInfo.InvariantCulture);
         Assert.InRange(workspaceExpiry - workspaceIssued, 1, 300);
@@ -114,6 +120,9 @@ public sealed class OpenApplicationSessionBindingTests(ProjectWebApplicationFact
         Assert.NotNull(Claim(downstream.AccessToken!, "act"));
         Assert.Equal(authenticatedAt, Claim(downstream.AccessToken!, "auth_time"));
         Assert.Equal("mfa", Claim(downstream.AccessToken!, "acr"));
+        // 工作区令牌再普通交换：仍按工作区租户与宿主账号重算
+        Assert.Equal("180", Claim(downstream.AccessToken!, "step_up_max_age"));
+        Assert.Equal("false", Claim(downstream.AccessToken!, "has_second_factor"));
         using var delegated = Browser();
         delegated.DefaultRequestHeaders.Authorization = new("Bearer", downstream.AccessToken);
         using var rejectedMachineCall = await delegated.GetAsync($"/internal/v1/administrators/{tenantId}/{homeId}");
