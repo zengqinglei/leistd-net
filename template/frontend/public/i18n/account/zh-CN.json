@@ -348,7 +348,6 @@
     "emailPlaceholder": "输入账号绑定的邮箱",
     "sendCode": "发送验证码",
     "code": "验证码",
-    "codePlaceholder": "输入 6 位验证码",
     "notReceived": "没收到？",
     "resend": "重新发送",
     "resendCountdown": "{{seconds}}s 后重发",

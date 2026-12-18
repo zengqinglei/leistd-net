@@ -348,7 +348,6 @@
     "emailPlaceholder": "Enter the email of your account",
     "sendCode": "Send code",
     "code": "Verification code",
-    "codePlaceholder": "Enter the 6-digit code",
     "notReceived": "Didn't get it?",
     "resend": "Send again",
     "resendCountdown": "Resend in {{seconds}}s",

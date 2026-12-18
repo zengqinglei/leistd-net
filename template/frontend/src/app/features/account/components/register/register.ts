@@ -123,7 +123,8 @@ export class Register implements OnInit {
   //#if (Email)
   protected readonly securityConfig = this.securityConfigService.config;
   //#endif
-  private readonly captcha = viewChild.required(CaptchaImage);
+  /** 图形验证码可能暂不在页面上，取令牌与换图前先判空。 */
+  private readonly captcha = viewChild(CaptchaImage);
 
   //#if (Email)
   readonly countdown = resendCountdown();
@@ -134,6 +135,19 @@ export class Register implements OnInit {
   } | null>(null);
   private _isSendingEmailCode = signal(false);
   public readonly isSendingEmailCode = this._isSendingEmailCode.asReadonly();
+  private readonly emailVerificationEnabled = computed(
+    () => this.securityConfig()?.enableEmailVerification === true,
+  );
+  /**
+   * 开启邮箱验证时服务端只在发码时核对图形验证码，注册提交只核对邮件验证码；
+   * 所以图形验证码只在要发码（还没发过、换了邮箱、挑战过期或倒计时结束可重发）时出现。
+   */
+  protected readonly showCaptcha = computed(
+    () =>
+      !this.emailVerificationEnabled() ||
+      !this.emailVerificationChallenge() ||
+      this.countdown.remaining() === 0,
+  );
 
   //#endif
   private readonly model = signal({
@@ -153,8 +167,14 @@ export class Register implements OnInit {
     required(path.username);
     // 长度与字符集共用一句提示，合成一条规则：分开校验会把同一句话报出几遍
     pattern(path.username, /^[a-zA-Z0-9_]{3,64}$/, { error: { kind: 'usernamePattern' } });
+    //#if (Email)
+    // 开启邮箱验证时提交不核对图形验证码，发码前由 sendEmailCode 自行检查
+    required(path.captchaCode, { when: () => !this.emailVerificationEnabled() });
+    maxLength(path.captchaCode, 10, { when: () => !this.emailVerificationEnabled() });
+    //#else
     required(path.captchaCode);
     maxLength(path.captchaCode, 10);
+    //#endif
     //#if (Email)
     required(path.emailVerificationCode, {
       when: () => this.securityConfig()?.enableEmailVerification === true,
@@ -220,7 +240,7 @@ export class Register implements OnInit {
     if (this.isSendingEmailCode() || this.countdown.remaining() > 0 || this.isLoading()) return;
     this.model.update((value) => ({ ...value, email: value.email.trim() }));
     const { email, captchaCode } = this.model();
-    const captchaToken = this.captcha().token();
+    const captchaToken = this.captcha()?.token();
 
     if (!email || this.registerForm.email().invalid()) {
       //#if (IncludeLocalization)
@@ -270,7 +290,7 @@ export class Register implements OnInit {
       this.countdown.start(challenge.retryAfterSeconds);
     } catch (error) {
       this.showRequestError(error);
-      void this.captcha().reload(); // 令牌只能用一次：失败后换一张
+      void this.captcha()?.reload(); // 令牌只能用一次：失败后换一张
     } finally {
       this._isSendingEmailCode.set(false);
     }
@@ -295,7 +315,7 @@ export class Register implements OnInit {
         const formValue = this.model();
         //#if (Email)
 
-        const emailVerificationEnabled = this.securityConfig()?.enableEmailVerification === true;
+        const emailVerificationEnabled = this.emailVerificationEnabled();
         const challenge = this.emailVerificationChallenge();
         if (
           emailVerificationEnabled &&
@@ -303,6 +323,9 @@ export class Register implements OnInit {
             challenge.email !== this.normalizeEmail(formValue.email) ||
             challenge.expiresAt <= Date.now())
         ) {
+          // 挑战失效后只能重新发码：收起挑战让图形验证码与发码按钮回来
+          this.emailVerificationChallenge.set(null);
+          this.countdown.stop();
           return {
             kind: 'server',
             fieldTree: this.registerForm.emailVerificationCode,
@@ -315,27 +338,38 @@ export class Register implements OnInit {
         }
         //#endif
 
+        //#if (Email)
+        // 开启邮箱验证时提交不带图形验证码：它已在发码时核对过
+        const captchaToken = emailVerificationEnabled
+          ? undefined
+          : (this.captcha()?.token() ?? undefined);
+        if (!emailVerificationEnabled && !captchaToken) {
+        //#else
+        const captchaToken = this.captcha()?.token() ?? undefined;
+        if (!captchaToken) {
+        //#endif
+          //#if (IncludeLocalization)
+          toast.error(this.transloco.translate('common.error'), {
+            description: this.transloco.translate('account.register.captchaTokenMissing'),
+          });
+          //#else
+          toast.error('Error', { description: 'Please refresh to get the captcha' });
+          //#endif
+          return;
+        }
+
         try {
-          const captchaToken = this.captcha().token();
-
-          if (!captchaToken) {
-            //#if (IncludeLocalization)
-            toast.error(this.transloco.translate('common.error'), {
-              description: this.transloco.translate('account.register.captchaTokenMissing'),
-            });
-            //#else
-            toast.error('Error', { description: 'Please refresh to get the captcha' });
-            //#endif
-            return;
-          }
-
           await lastValueFrom(
             this.accountService.register({
               email: formValue.email,
               username: formValue.username,
               password: formValue.password,
+              //#if (Email)
+              captchaCode: emailVerificationEnabled ? undefined : formValue.captchaCode,
+              //#else
               captchaCode: formValue.captchaCode,
-              captchaToken: captchaToken,
+              //#endif
+              captchaToken,
               //#if (Email)
               emailVerification: emailVerificationEnabled
                 ? {
@@ -360,7 +394,12 @@ export class Register implements OnInit {
             queryParams: this.returnUrl ? { returnUrl: this.returnUrl } : undefined,
           });
         } catch (error) {
-          void this.captcha().reload();
+          //#if (Email)
+          // 邮件验证码输错可直接重试，不用重新过图形验证码
+          if (!emailVerificationEnabled) void this.captcha()?.reload();
+          //#else
+          void this.captcha()?.reload();
+          //#endif
           throw error;
         }
 

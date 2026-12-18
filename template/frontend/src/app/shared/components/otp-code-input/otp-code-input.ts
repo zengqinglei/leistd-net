@@ -46,6 +46,7 @@ const CODE_LENGTH = 6;
       [autofocus]="autofocus()"
       [disabled]="disabled()"
       slotPattern="[0-9]"
+      [transformPaste]="keepWholeCode"
       (valueChange)="onValueChange($event)"
       (completed)="completed.emit($event)"
     >
@@ -75,6 +76,11 @@ const CODE_LENGTH = 6;
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class OtpCodeInput implements FormValueControl<string> {
+  /** 粘贴只取数字；超出位数时整段不收，避免截成另一组码。 */
+  protected readonly keepWholeCode = (text: string, length: number): string => {
+    const digits = text.replace(/\D/g, '');
+    return digits.length > length ? '' : digits;
+  };
   private readonly fieldControl = inject(BrnFieldControl);
   protected readonly displayInvalid = computed(
     () => this.fieldControl.spartanInvalid() ?? this.invalid(),

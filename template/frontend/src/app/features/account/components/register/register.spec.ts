@@ -124,6 +124,18 @@ describe('Register', () => {
     component.registerForm.password().value.set('RegisterSpec!Pw1');
   }
 
+  //#if (Email)
+  async function render(): Promise<void> {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  function captchaInput(): HTMLInputElement | null {
+    return (fixture.nativeElement as HTMLElement).querySelector('#captchaCode');
+  }
+
+  //#endif
   beforeEach(() => {
     queryParams = {};
     captchaResponse = () =>
@@ -320,7 +332,100 @@ describe('Register', () => {
 
     expect(accountService.register).not.toHaveBeenCalled();
   });
+
+  // 开启邮箱验证时服务端只在发码时核对图形验证码：发码后收起它，提交只要邮件验证码
+  it('submits with only the email code once the code has been sent', async () => {
+    await setUp(true);
+    fillValidForm();
+    await component.sendEmailCode();
+    await render();
+    component.registerForm.captchaCode().value.set('');
+    component.registerForm.emailVerificationCode().value.set('123456');
+
+    expect(captchaInput()).toBeNull();
+    await component.onSubmit();
+
+    const body = accountService.register.mock.calls[0][0];
+    expect(body.captchaCode).toBeUndefined();
+    expect(body.captchaToken).toBeUndefined();
+    expect(body.emailVerification?.code).toBe('123456');
+  });
+
+  it('retries a wrong email code without asking for the image captcha again', async () => {
+    await setUp(true);
+    fillValidForm();
+    await component.sendEmailCode();
+    await render();
+    component.registerForm.emailVerificationCode().value.set('000000');
+    accountService.register.mockReturnValueOnce(throwError(() => new Error('wrong code')));
+    accountService.getCaptcha.mockClear();
+
+    await component.onSubmit();
+    await render();
+    component.registerForm.emailVerificationCode().value.set('123456');
+    await component.onSubmit();
+
+    expect(accountService.getCaptcha).not.toHaveBeenCalled();
+    expect(captchaInput()).toBeNull();
+    expect(accountService.register).toHaveBeenCalledTimes(2);
+    expect(accountService.register.mock.calls[1][0].emailVerification?.code).toBe('123456');
+    expect(router.navigate).toHaveBeenCalled();
+  });
+
+  it('asks for the image captcha again before resending to a changed email', async () => {
+    await setUp(true);
+    fillValidForm();
+    await component.sendEmailCode();
+    await render();
+
+    component.registerForm.email().value.set('changed@example.test');
+    await render();
+    component.registerForm.captchaCode().value.set('');
+    accountService.sendEmailCode.mockClear();
+    await component.sendEmailCode();
+
+    expect(captchaInput()).not.toBeNull();
+    expect(accountService.sendEmailCode).not.toHaveBeenCalled();
+  });
+
+  it('shows the image captcha again after the challenge expires at submit', async () => {
+    await setUp(true);
+    fillValidForm();
+    await component.sendEmailCode();
+    await render();
+    component['emailVerificationChallenge'].update((challenge) => ({
+      ...challenge!,
+      expiresAt: Date.now() - 1,
+    }));
+    component.registerForm.emailVerificationCode().value.set('123456');
+
+    await component.onSubmit();
+    await render();
+    accountService.sendEmailCode.mockClear();
+    await component.sendEmailCode();
+
+    expect(accountService.register).not.toHaveBeenCalled();
+    expect(captchaInput()).not.toBeNull();
+    // 重新出现的验证码是新图，输入已清空：不填不发码
+    expect(accountService.sendEmailCode).not.toHaveBeenCalled();
+  });
   //#endif
+
+  // 未开启邮箱验证（或不含邮件）时注册提交本身核对图形验证码
+  it('requires the image captcha at submit without email verification', async () => {
+    await setUp();
+    fillValidForm();
+    component.registerForm.captchaCode().value.set('');
+
+    await component.onSubmit();
+
+    expect(accountService.register).not.toHaveBeenCalled();
+    component.registerForm.captchaCode().value.set('1234');
+    await component.onSubmit();
+    expect(accountService.register).toHaveBeenCalledWith(
+      expect.objectContaining({ captchaCode: '1234', captchaToken: 'token-1' }),
+    );
+  });
 
   // 租户关闭了自助注册：不给表单，只说明去处（提交也会被后端拒绝）
   it('explains instead of showing the form when self sign-up is closed', async () => {
