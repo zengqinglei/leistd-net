@@ -179,7 +179,7 @@ app.MapPost("/transfers", TransferAsync).RequireStepUp(requireFactor: true);
 `[RequireStepUp]` 本身就是 `[Authorize]`：单独标注也要求已登录；与其他 `[Authorize(Policy = ...)]` 叠加时，各项要求同时生效。按以下顺序判定：
 
 1. 策略关闭时，`RequireFactor=false` 的端点放行；`RequireFactor=true` 的端点（如资金类）不受开关影响，照常判定。
-2. `acr` 等于配置值、且 `auth_time` 距今不超过窗口时放行。
+2. `acr` 等于配置值、且 `auth_time` 距今不超过窗口时放行。两者取自已验签的令牌；`auth_time` 晚于本机时钟（认证中心时钟偏快）按刚验证过处理，不另设容差，时钟同步是部署前提；缺失或不是整数秒时不算近期验证。
 3. `RequireFactor=false`、且 `ISecondFactorStatus` 说本人没有第二因子时放行（无因子豁免）。
 4. 否则要求保持未满足，请求在业务代码执行之前被拒，前端可以安全地重发。
 
