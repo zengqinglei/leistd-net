@@ -1,4 +1,5 @@
 import { DialogRef } from '@angular/cdk/dialog';
+import { hasModifierKey } from '@angular/cdk/keycodes';
 import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 //#if (IncludeLocalization)
@@ -8,12 +9,13 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideX } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { injectHlmA11yLabels } from '@spartan-ng/helm/utils';
+import { filter } from 'rxjs';
 
 import { ConfirmService } from '../../feedback/confirm-service';
 
 /**
  * 业务弹窗与抽屉的退出入口；根须静态 disableClose、禁外点并隐藏 Helm 内置关闭按钮。
- * Brain 在 disableClose 时丢弃遮罩点击，这里经 CDK `DialogRef.backdropClick` 把它转给 `requestClose()`。
+ * Brain 在 disableClose 时丢弃遮罩点击与 Esc，这里经 CDK `DialogRef` 的 `backdropClick` 与 `keydownEvents` 转给 `requestClose()`。
  */
 @Component({
   selector: 'app-dialog-close',
@@ -54,11 +56,18 @@ export class DialogClose {
   constructor() {
     // CDK 在弹窗内容的注入器里提供 DialogRef；放在弹窗外（如单测宿主）时没有遮罩可订阅。
     // 有遮罩时点击只落在最上层遮罩上，嵌套弹窗只有最上层收到 backdropClick。
-    inject(DialogRef, { optional: true })
-      ?.backdropClick.pipe(takeUntilDestroyed())
-      .subscribe(() => {
-        if (this.closeOnBackdrop()) void this.requestClose();
-      });
+    const dialogRef = inject(DialogRef, { optional: true });
+    dialogRef?.backdropClick.pipe(takeUntilDestroyed()).subscribe(() => {
+      if (this.closeOnBackdrop()) void this.requestClose();
+    });
+    // Esc 同理只交给最上层浮层（CDK 键盘分派器）：弹窗里展开的日期、下拉、Popover 先关，
+    // 下一次 Esc 才轮到这里。不要在弹窗内容上另绑 (keydown.escape)，它会先于浮层收到按键。
+    dialogRef?.keydownEvents
+      .pipe(
+        filter((event) => event.key === 'Escape' && !hasModifierKey(event)),
+        takeUntilDestroyed(),
+      )
+      .subscribe((event) => void this.requestClose(event));
   }
 
   async requestClose(
@@ -71,9 +80,8 @@ export class DialogClose {
     )
       return;
     if (this.busy() || this.confirming) return;
+    // 同一按键的其他订阅者（Brain 的关闭处理）按 defaultPrevented 跳过。
     event?.preventDefault();
-    // 原 Esc 不能再到全局浮层分派器，否则它会关闭刚打开的放弃确认框。
-    event?.stopPropagation();
     if (!this.dirty()) {
       action();
       return;
@@ -83,10 +91,12 @@ export class DialogClose {
     try {
       const discard = await this.confirm.open({
         //#if (IncludeLocalization)
+        header: this.transloco.translate('common.unsavedChangesTitle'),
         message: this.transloco.translate('common.unsavedChanges'),
         confirmText: this.transloco.translate('common.discardChanges'),
         cancelText: this.transloco.translate('common.continueEditing'),
         //#else
+        header: 'Unsaved changes',
         message: 'Discard your unsaved changes?',
         confirmText: 'Discard changes',
         cancelText: 'Continue editing',

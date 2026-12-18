@@ -30,6 +30,7 @@
   },
   //#endif
   "common": {
+    "unsavedChangesTitle": "Unsaved changes",
     "unsavedChanges": "Discard your unsaved changes?",
     "discardChanges": "Discard changes",
     "continueEditing": "Continue editing",

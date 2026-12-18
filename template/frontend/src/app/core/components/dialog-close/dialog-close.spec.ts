@@ -1,6 +1,7 @@
 import { Component, provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
+import { HlmPopoverImports } from '@spartan-ng/helm/popover';
 import { HlmSheetImports } from '@spartan-ng/helm/sheet';
 import { userEvent } from 'vitest/browser';
 
@@ -12,13 +13,15 @@ import { DialogClose } from './dialog-close';
 
 //#if (IncludeLocalization)
 const continueEditing = 'common.continueEditing';
+const unsavedChangesTitle = 'common.unsavedChangesTitle';
 //#else
 const continueEditing = 'Continue editing';
+const unsavedChangesTitle = 'Unsaved changes';
 //#endif
 
-/** 业务弹窗的标准接法：静态 disableClose、禁外点，退出统一经 `app-dialog-close`。 */
+/** 业务弹窗的标准接法：静态 disableClose、禁外点，退出统一经 `app-dialog-close`；内含一个 Popover。 */
 @Component({
-  imports: [...HlmDialogImports, DialogClose],
+  imports: [...HlmDialogImports, ...HlmPopoverImports, DialogClose],
   template: `
     <hlm-dialog
       disableClose
@@ -28,6 +31,12 @@ const continueEditing = 'Continue editing';
     >
       <hlm-dialog-content *hlmDialogPortal [showCloseButton]="false">
         <h2 hlmDialogTitle>Edit</h2>
+        <hlm-popover>
+          <button type="button" hlmPopoverTrigger data-testid="popover-trigger">Pick</button>
+          <hlm-popover-content *hlmPopoverPortal data-testid="popover-content">
+            Options
+          </hlm-popover-content>
+        </hlm-popover>
         <app-dialog-close
           [dirty]="dirty()"
           [busy]="busy()"
@@ -185,6 +194,37 @@ describe('DialogClose', () => {
     await userEvent.keyboard('{Escape}');
     await expect(answer).resolves.toBe(false);
     expect(host.open()).toBe(true);
+  });
+
+  it('closes a clean dialog on Escape', async () => {
+    await render();
+    await userEvent.keyboard('{Escape}');
+    expect(host.open()).toBe(false);
+  });
+
+  // 焦点留在弹窗里的触发器上：Esc 先关最上层的 Popover，第二次才轮到弹窗。
+  // 在弹窗内容上绑 (keydown.escape) 会先于浮层收到按键，第一次就关弹窗或弹出放弃确认。
+  it('closes an open popover inside the dialog before the dialog itself', async () => {
+    host.dirty.set(true);
+    await render();
+    const trigger = document.querySelector<HTMLElement>('[data-testid="popover-trigger"]')!;
+    await userEvent.click(trigger);
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid="popover-content"]')).not.toBeNull(),
+    );
+    expect(document.activeElement).toBe(trigger);
+
+    await userEvent.keyboard('{Escape}');
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid="popover-content"]')).toBeNull(),
+    );
+    await settle();
+    expect(discardConfirmation()).toBeNull();
+    expect(host.open()).toBe(true);
+
+    await userEvent.keyboard('{Escape}');
+    await vi.waitFor(() => expect(discardConfirmation()).not.toBeNull());
+    expect(discardConfirmation()!.textContent).toContain(unsavedChangesTitle);
   });
 
   // 放弃确认本身也是确认类对话框：点它的遮罩不作答，不会叠出第二个确认框。

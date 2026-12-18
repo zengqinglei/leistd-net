@@ -9,13 +9,7 @@
     [state]="open() ? 'open' : 'closed'"
     (stateChanged)="open.set($event === 'open')"
   >
-    <hlm-dialog-content
-      appImeGuard
-      *hlmDialogPortal
-      [showCloseButton]="false"
-      (keydown.escape)="closeGuard.requestClose($event)"
-      class="sm:max-w-lg"
-    >
+    <hlm-dialog-content appImeGuard *hlmDialogPortal [showCloseButton]="false" class="sm:max-w-lg">
       <hlm-dialog-header>
         <h2 hlmDialogTitle>{{ isEdit() ? t('tenants.editTitle') : t('tenants.createTitle') }}</h2>
         <p hlmDialogDescription>{{ t('tenants.editDescription') }}</p>

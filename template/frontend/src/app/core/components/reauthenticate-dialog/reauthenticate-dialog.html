@@ -19,7 +19,6 @@
       *hlmDialogPortal
       [showCloseButton]="false"
       [attr.data-switchable]="switchable() ? '' : null"
-      (keydown.escape)="closeGuard.requestClose($event)"
       class="min-w-[min(32rem,calc(100vw_-_2rem))] data-switchable:min-h-96 sm:max-w-lg sm:data-switchable:h-96"
     >
       <hlm-dialog-header>
