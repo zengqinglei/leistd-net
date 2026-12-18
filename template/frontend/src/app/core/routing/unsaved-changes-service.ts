@@ -45,10 +45,12 @@ export const unsavedChangesGuard: CanDeactivateFn<unknown> = (_, route) => {
   return inject(ConfirmService).open({
     variant: 'destructive',
     //#if (IncludeLocalization)
+    header: transloco.translate('common.unsavedChangesTitle'),
     message: transloco.translate('common.unsavedChanges'),
     confirmText: transloco.translate('common.discardChanges'),
     cancelText: transloco.translate('common.continueEditing'),
     //#else
+    header: 'Unsaved changes',
     message: 'Discard your unsaved changes?',
     confirmText: 'Discard changes',
     cancelText: 'Continue editing',
