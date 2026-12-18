@@ -6,7 +6,15 @@ import {
   //#endif
 } from '@angular/core';
 //#if (Email)
-import { form, required, minLength, maxLength, email, FormField } from '@angular/forms/signals';
+import {
+  form,
+  required,
+  minLength,
+  maxLength,
+  email,
+  pattern,
+  FormField,
+} from '@angular/forms/signals';
 //#endif
 //#if (Email)
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -80,6 +88,9 @@ import {
   PASSWORD_MIN_LENGTH,
 } from '../../../../core/validation/password-rule';
 //#endif
+//#if (Email)
+import { OtpCodeInput } from '../../../../shared/components/otp-code-input/otp-code-input';
+//#endif
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
@@ -110,6 +121,7 @@ import { AuthShell } from '../auth-shell/auth-shell';
     NgIcon,
     //#if (Email)
     FormField,
+    OtpCodeInput,
     HlmButton,
     HlmInput,
     HlmSpinner,
@@ -206,7 +218,8 @@ export class ForgotPassword {
 
   readonly resetForm = form(this.resetModel, (path) => {
     required(path.code);
-    maxLength(path.code, 10);
+    // 与服务端一致：恰好 6 位数字，不合格不发请求
+    pattern(path.code, /^\s*\d{6}\s*$/, { error: { kind: 'otpCode' } });
     required(path.newPassword);
     minLength(path.newPassword, PASSWORD_MIN_LENGTH);
     maxLength(path.newPassword, PASSWORD_MAX_LENGTH);
@@ -304,7 +317,6 @@ const ENGLISH: Record<string, string> = {
   'account.forgotPassword.submit': 'Reset password',
   'account.captcha.label': 'Captcha',
   'account.captcha.placeholder': 'Enter the captcha on the right',
-  'account.forgotPassword.codePlaceholder': 'Enter the 6-digit code',
   'account.forgotPassword.resendCountdown': 'Resend in {{seconds}}s',
   'account.forgotPassword.newPasswordPlaceholder': 'At least 12 characters',
   'common.hidePassword': 'Hide password',

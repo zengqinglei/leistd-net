@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Leistd.Security.OneTimeCodes;
 using CompanyName.ProjectName.Domain.Users.Entities;
+using CompanyName.ProjectName.Domain.Users.Policies;
 using CompanyName.ProjectName.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -71,6 +72,29 @@ public sealed class PasswordRehashTests(ProjectWebApplicationFactory factory) : 
             using var completion = await client.PostAsJsonAsync("/api/v1/auth/two-factor", new { RecoveryCode });
             Assert.Equal(HttpStatusCode.NoContent, completion.StatusCode);
         }
+    }
+
+    // 登录只设与新建口令相同的上限：策略允许的最长口令能登录，策略生效前设置的短口令也能登录。
+    [Theory]
+    [InlineData(4, true)]
+    [InlineData(101, true)]
+    [InlineData(PasswordPolicy.MaximumLength, true)]
+    [InlineData(PasswordPolicy.MaximumLength + 1, false)]
+    public async Task Login_accepts_any_stored_password_up_to_the_creation_limit(int length, bool accepted)
+    {
+        var password = new string('p', length);
+        var username = $"len_{Guid.NewGuid():N}"[..30];
+        await using (var setup = factory.Services.CreateAsyncScope())
+        {
+            var hasher = setup.ServiceProvider.GetRequiredService<IPasswordHasher<object>>();
+            var db = setup.ServiceProvider.GetRequiredService<MyProjectDbContext>();
+            db.Users.Add(new User(username, $"{username}@example.test", hasher.HashPassword(new object(), password)));
+            await db.SaveChangesAsync();
+        }
+
+        using var client = factory.CreateProjectClient();
+        using var response = await client.PostAsJsonAsync("/api/v1/auth/session-login", new { UsernameOrEmail = username, Password = password });
+        Assert.Equal(accepted ? HttpStatusCode.OK : HttpStatusCode.BadRequest, response.StatusCode);
     }
 }
 #endif

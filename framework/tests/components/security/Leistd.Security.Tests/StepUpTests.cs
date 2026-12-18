@@ -58,6 +58,31 @@ public sealed class StepUpTests
         Assert.False(executed);
     }
 
+    // auth_time 来自已验签的令牌，晚于本机时钟只可能是认证中心时钟偏快：按刚验证过放行，强制因子的端点同样。
+    [Theory]
+    [InlineData("/minimal")]
+    [InlineData("/funding")]
+    public async Task An_authentication_time_ahead_of_the_local_clock_counts_as_fresh(string path)
+    {
+        await using var app = await StartAsync();
+        using var response = await SendAsync(app, path, acr: "mfa", authAgeSeconds: -120);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/minimal")]
+    [InlineData("/funding")]
+    public async Task A_malformed_authentication_time_is_not_fresh(string path)
+    {
+        await using var app = await StartAsync();
+        var request = new HttpRequestMessage(HttpMethod.Get, "https://localhost" + path);
+        request.Headers.Add(TestAuthentication.UserHeader, "user-1");
+        request.Headers.Add(TestAuthentication.AcrHeader, "mfa");
+        request.Headers.Add(TestAuthentication.AuthTimeHeader, "2026-12-05T00:00:00Z");
+        using var response = await app.GetTestClient().SendAsync(request);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
     [Fact]
     public async Task A_bearer_caller_gets_the_rfc_9470_challenge()
     {
