@@ -11,6 +11,7 @@ import {
 import {
   RouterFeatures,
   withComponentInputBinding,
+  withEnabledBlockingInitialNavigation,
   //#if (LocalIdentity)
   withHashLocation,
   //#endif
@@ -73,7 +74,10 @@ export const appConfig: ApplicationConfig = {
     provideHlmDateRangePickerConfig({ numberOfMonths: 1 }),
     provideBrowserGlobalErrorListeners(),
     { provide: ErrorHandler, useClass: GlobalErrorHandler },
-    provideAppRouter(routes, ...routerFeatures),
+    // 首次导航（分块加载、守卫、解析器）完成前不结束启动，main.ts 撤遮罩时页面已渲染好，不露空白外壳。
+    // 首次导航与初始化器并行：守卫先等启动落定（StartupService.settled），词条解析器先等语言就位。
+    // 单测复用 routerFeatures，阻塞特性只登记在应用里。
+    provideAppRouter(routes, ...routerFeatures, withEnabledBlockingInitialNavigation()),
     // 启动即监听成功导航，清除分块重载标记
     provideEnvironmentInitializer(() => inject(NavigationErrorService)),
     //#if (IncludeLocalization)

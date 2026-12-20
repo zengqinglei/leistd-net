@@ -103,11 +103,21 @@ describe('authGuard', () => {
   });
   //#else
 
-  it('starts the login flow for an anonymous visitor and blocks the navigation', async () => {
+  // 整页去签发方：导航保持未决，首次导航不结束，启动遮罩不会在跳走前先撤
+  it('starts the login flow for an anonymous visitor and leaves the navigation pending', async () => {
     await startUp(httpError(401));
 
-    await expect(activate('/platform/users')).resolves.toBe(false);
+    const emitted = vi.fn();
+    const result = TestBed.runInInjectionContext(() =>
+      authGuard({} as ActivatedRouteSnapshot, { url: '/platform/users' } as RouterStateSnapshot),
+    );
+    const subscription = (isObservable(result) ? result : of(result)).subscribe(emitted);
+    await new Promise((resolve) => setTimeout(resolve));
+
     expect(startLogin).toHaveBeenCalledWith('/platform/users');
+    expect(emitted).not.toHaveBeenCalled();
+    expect(subscription.closed).toBe(false);
+    subscription.unsubscribe();
   });
   //#endif
 
