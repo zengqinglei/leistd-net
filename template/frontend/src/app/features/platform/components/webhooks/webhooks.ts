@@ -621,7 +621,7 @@ export class Webhooks {
     this.updateQuery({ [name]: typeof value === 'string' && value ? value : null, page: 1 });
   }
 
-  /** 时间范围按展示时区取整天再换算成 UTC 写回 URL（后端闭区间），页码回到第一页。 */
+  /** 时间范围按展示时区取整天再换算成 UTC 写回 URL，页码回到第一页。 */
   onRangeChange(range: [Date, Date] | null): void {
     this.updateQuery({ ...dateRangeToQuery(range, this.timeZone()), page: 1 });
   }

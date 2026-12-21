@@ -3,8 +3,8 @@ import {
   isoToZonedDate,
   resolveDisplayTimeZone,
   zonedCalendarDate,
-  zonedEndOfDayIso,
   zonedStartOfDayIso,
+  zonedStartOfNextDayIso,
 } from './zoned-time';
 
 /**
@@ -23,34 +23,38 @@ describe('zoned-time', () => {
   }
 
   it.each([
-    ['UTC', '2026-03-01T00:00:00.000Z', '2026-03-01T23:59:59.999Z'],
-    ['Asia/Shanghai', '2026-02-28T16:00:00.000Z', '2026-03-01T15:59:59.999Z'],
+    ['UTC', '2026-03-01T00:00:00.000Z', '2026-03-02T00:00:00.000Z'],
+    ['Asia/Shanghai', '2026-02-28T16:00:00.000Z', '2026-03-01T16:00:00.000Z'],
     // 半小时偏移：只按整小时算偏移的实现会差 30 分钟
-    ['Asia/Kolkata', '2026-02-28T18:30:00.000Z', '2026-03-01T18:29:59.999Z'],
-    ['America/Los_Angeles', '2026-03-01T08:00:00.000Z', '2026-03-02T07:59:59.999Z'],
+    ['Asia/Kolkata', '2026-02-28T18:30:00.000Z', '2026-03-01T18:30:00.000Z'],
+    ['America/Los_Angeles', '2026-03-01T08:00:00.000Z', '2026-03-02T08:00:00.000Z'],
     // 日界线两侧的极端偏移（+14 与 -11）
-    ['Pacific/Kiritimati', '2026-02-28T10:00:00.000Z', '2026-03-01T09:59:59.999Z'],
-    ['Pacific/Pago_Pago', '2026-03-01T11:00:00.000Z', '2026-03-02T10:59:59.999Z'],
+    ['Pacific/Kiritimati', '2026-02-28T10:00:00.000Z', '2026-03-01T10:00:00.000Z'],
+    ['Pacific/Pago_Pago', '2026-03-01T11:00:00.000Z', '2026-03-02T11:00:00.000Z'],
   ])('converts a whole day in %s to its UTC bounds', (zone, start, end) => {
     expect(zonedStartOfDayIso(day(2026, 3, 1), zone)).toBe(start);
-    expect(zonedEndOfDayIso(day(2026, 3, 1), zone)).toBe(end);
+    expect(zonedStartOfNextDayIso(day(2026, 3, 1), zone)).toBe(end);
   });
 
   // 夏令时切换当天两端的偏移不同：只按一个偏移换算，上界或下界会差整整一小时
-  it('uses the standard offset at midnight and the summer offset at day end when DST starts', () => {
+  it('uses the summer offset at the next midnight when DST starts', () => {
     // 纽约 2026-03-08 02:00 拨快：零点仍是 EST(-5)，当天结束时已是 EDT(-4)
     expect(zonedStartOfDayIso(day(2026, 3, 8), 'America/New_York')).toBe(
       '2026-03-08T05:00:00.000Z',
     );
-    expect(zonedEndOfDayIso(day(2026, 3, 8), 'America/New_York')).toBe('2026-03-09T03:59:59.999Z');
+    expect(zonedStartOfNextDayIso(day(2026, 3, 8), 'America/New_York')).toBe(
+      '2026-03-09T04:00:00.000Z',
+    );
   });
 
-  it('uses the summer offset at midnight and the standard offset at day end when DST ends', () => {
+  it('uses the standard offset at the next midnight when DST ends', () => {
     // 纽约 2026-11-01 02:00 拨回：这一天有 25 个小时
     expect(zonedStartOfDayIso(day(2026, 11, 1), 'America/New_York')).toBe(
       '2026-11-01T04:00:00.000Z',
     );
-    expect(zonedEndOfDayIso(day(2026, 11, 1), 'America/New_York')).toBe('2026-11-02T04:59:59.999Z');
+    expect(zonedStartOfNextDayIso(day(2026, 11, 1), 'America/New_York')).toBe(
+      '2026-11-02T05:00:00.000Z',
+    );
   });
 
   it('applies the DST shift on the southern hemisphere calendar too', () => {
@@ -58,46 +62,35 @@ describe('zoned-time', () => {
     expect(zonedStartOfDayIso(day(2026, 4, 5), 'Australia/Sydney')).toBe(
       '2026-04-04T13:00:00.000Z',
     );
-    expect(zonedEndOfDayIso(day(2026, 4, 5), 'Australia/Sydney')).toBe('2026-04-05T13:59:59.999Z');
+    expect(zonedStartOfNextDayIso(day(2026, 4, 5), 'Australia/Sydney')).toBe(
+      '2026-04-05T14:00:00.000Z',
+    );
     expect(zonedStartOfDayIso(day(2026, 10, 4), 'Australia/Sydney')).toBe(
       '2026-10-03T14:00:00.000Z',
     );
-    expect(zonedEndOfDayIso(day(2026, 10, 4), 'Australia/Sydney')).toBe('2026-10-04T12:59:59.999Z');
+    expect(zonedStartOfNextDayIso(day(2026, 10, 4), 'Australia/Sydney')).toBe(
+      '2026-10-04T13:00:00.000Z',
+    );
   });
 
   it('ignores the time of day carried by the picked date', () => {
     const late = new Date(2026, 2, 1, 23, 45, 30, 500);
 
     expect(zonedStartOfDayIso(late, 'Asia/Shanghai')).toBe('2026-02-28T16:00:00.000Z');
-    expect(zonedEndOfDayIso(late, 'Asia/Shanghai')).toBe('2026-03-01T15:59:59.999Z');
+    expect(zonedStartOfNextDayIso(late, 'Asia/Shanghai')).toBe('2026-03-01T16:00:00.000Z');
   });
 
-  // 上界带 .999 毫秒：偏移若把这部分毫秒也算进去，上界会被推后近一秒、跨进次日，
-  // 反解回选择器就显示成第二天
-  it.each(['UTC', 'Asia/Shanghai', 'Asia/Kolkata', 'America/New_York', 'Pacific/Kiritimati'])(
-    'keeps the end-of-day bound on the picked day in %s, including DST days',
-    (zone) => {
-      for (const picked of [
-        day(2026, 3, 1),
-        day(2026, 3, 8),
-        day(2026, 11, 1),
-        day(2026, 12, 31),
-      ]) {
-        const end = zonedEndOfDayIso(picked, zone);
+  it('advances to midnight across the year boundary', () => {
+    expect(zonedStartOfNextDayIso(day(2026, 12, 31), 'Asia/Shanghai')).toBe(
+      '2026-12-31T16:00:00.000Z',
+    );
+  });
 
-        expect(end).toMatch(/:59\.999Z$/);
-        expect(calendarDay(isoToZonedDate(end, zone))).toEqual(calendarDay(picked));
-        expect(calendarDay(isoToZonedDate(zonedStartOfDayIso(picked, zone), zone))).toEqual(
-          calendarDay(picked),
-        );
-      }
-    },
-  );
-
-  it('makes the two bounds of one day exactly one millisecond short of the day length', () => {
+  it('uses the full length of the selected calendar day', () => {
     const length = (picked: Date, zone: string) =>
-      Date.parse(zonedEndOfDayIso(picked, zone)) - Date.parse(zonedStartOfDayIso(picked, zone));
-    const hours = (count: number) => count * 3_600_000 - 1;
+      Date.parse(zonedStartOfNextDayIso(picked, zone)) -
+      Date.parse(zonedStartOfDayIso(picked, zone));
+    const hours = (count: number) => count * 3_600_000;
 
     expect(length(day(2026, 6, 15), 'America/New_York')).toBe(hours(24));
     expect(length(day(2026, 3, 8), 'America/New_York')).toBe(hours(23));
@@ -128,8 +121,8 @@ describe('zoned-time', () => {
     const picked = day(2026, 3, 8);
 
     expect(zonedStartOfDayIso(picked)).toBe(zonedStartOfDayIso(picked, browserZone));
-    expect(zonedEndOfDayIso(picked, '')).toBe(zonedEndOfDayIso(picked, browserZone));
-    expect(calendarDay(isoToZonedDate(zonedEndOfDayIso(picked)))).toEqual([2026, 3, 8]);
+    expect(zonedStartOfNextDayIso(picked, '')).toBe(zonedStartOfNextDayIso(picked, browserZone));
+    expect(calendarDay(isoToZonedDate(zonedStartOfNextDayIso(picked)))).toEqual([2026, 3, 9]);
   });
 
   it('uses a configured time zone the runtime can render and the browser one otherwise', () => {

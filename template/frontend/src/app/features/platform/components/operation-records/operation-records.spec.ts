@@ -45,8 +45,8 @@ describe('OperationRecords', () => {
   const displayZone = browserInShanghaiOffset ? 'America/New_York' : 'Asia/Shanghai';
   /** 2026-03-01 ~ 2026-03-03 在展示时区里的 UTC 起止。 */
   const pickedBounds = browserInShanghaiOffset
-    ? { start: '2026-03-01T05:00:00.000Z', end: '2026-03-04T04:59:59.999Z' }
-    : { start: '2026-02-28T16:00:00.000Z', end: '2026-03-03T15:59:59.999Z' };
+    ? { start: '2026-03-01T05:00:00.000Z', end: '2026-03-04T05:00:00.000Z' }
+    : { start: '2026-02-28T16:00:00.000Z', end: '2026-03-03T16:00:00.000Z' };
 
   // 动作码只用于联动与映射，取合成值：断言不绑定任何真实登记的动作
   const filterOptions: OperationRecordFilterOptionsDto = {
@@ -192,7 +192,7 @@ describe('OperationRecords', () => {
       action: 'alpha.created',
       outcome: 'failed',
       startTime: '2026-02-28T16:00:00.000Z',
-      endTime: '2026-03-01T15:59:59.999Z',
+      endTime: '2026-03-01T16:00:00.000Z',
       page: '3',
       pageSize: '20',
     });
@@ -203,7 +203,7 @@ describe('OperationRecords', () => {
       limit: 20,
       keyword: 'alice',
       startTime: '2026-02-28T16:00:00.000Z',
-      endTime: '2026-03-01T15:59:59.999Z',
+      endTime: '2026-03-01T16:00:00.000Z',
       categories: ['alpha'],
       actions: ['alpha.created'],
       outcome: 'failed',
@@ -230,7 +230,7 @@ describe('OperationRecords', () => {
 
   // 只选了时间区间也属于筛选态：否则空表会说"暂无操作记录"，让人以为系统从没记录过
   it('treats a date range alone as an active filter for the empty state', async () => {
-    await open({ startTime: '2026-02-28T16:00:00.000Z', endTime: '2026-03-01T15:59:59.999Z' });
+    await open({ startTime: '2026-02-28T16:00:00.000Z', endTime: '2026-03-01T16:00:00.000Z' });
     fixture.detectChanges();
 
     const table = fixture.debugElement.query(By.directive(OperationRecordTable))
@@ -244,7 +244,6 @@ describe('OperationRecords', () => {
     component.onRangeChange([new Date(2026, 2, 1), new Date(2026, 2, 3)]);
     await fixture.whenStable();
 
-    // 起点取展示时区 3 月 1 日零点，终点取到 3 月 3 日最后一毫秒（后端是闭区间）
     expect(queryParam('startTime')).toBe(pickedBounds.start);
     expect(queryParam('endTime')).toBe(pickedBounds.end);
     expect(queryParam('page')).toBe('1');
@@ -258,7 +257,7 @@ describe('OperationRecords', () => {
   });
 
   it('removes both bounds when the range is cleared', async () => {
-    await open({ startTime: '2026-02-28T16:00:00.000Z', endTime: '2026-03-01T15:59:59.999Z' });
+    await open({ startTime: '2026-02-28T16:00:00.000Z', endTime: '2026-03-01T16:00:00.000Z' });
 
     component.onRangeChange(null);
     await fixture.whenStable();
@@ -275,7 +274,7 @@ describe('OperationRecords', () => {
     expect(component.selectedRange()).toBeUndefined();
 
     await router.navigate([page], {
-      queryParams: { startTime: 'not-a-date', endTime: '2026-03-01T15:59:59.999Z' },
+      queryParams: { startTime: 'not-a-date', endTime: '2026-03-01T16:00:00.000Z' },
     });
     await fixture.whenStable();
     expect(component.selectedRange()).toBeUndefined();
@@ -405,7 +404,7 @@ describe('OperationRecords', () => {
 
   // 宽度按当前语言实测：占位文字与最长选中值都要装得下，又不按写死的英文宽度留白
   it('sizes the inline date range to the measured texts', async () => {
-    await open({ startTime: '2026-09-27T16:00:00.000Z', endTime: '2026-12-28T15:59:59.999Z' });
+    await open({ startTime: '2026-09-27T16:00:00.000Z', endTime: '2026-12-28T16:00:00.000Z' });
     const host = fixture.nativeElement as HTMLElement;
     host.style.display = 'block';
     host.style.width = '2400px';
@@ -432,7 +431,7 @@ describe('OperationRecords', () => {
       action: 'alpha.created',
       outcome: 'failed',
       startTime: '2026-02-28T16:00:00.000Z',
-      endTime: '2026-03-01T15:59:59.999Z',
+      endTime: '2026-03-01T16:00:00.000Z',
       page: '3',
       pageSize: '20',
     });
@@ -613,7 +612,7 @@ describe('OperationRecords', () => {
       action: 'alpha.created',
       outcome: 'failed',
       startTime: '2026-02-28T16:00:00.000Z',
-      endTime: '2026-03-01T15:59:59.999Z',
+      endTime: '2026-03-01T16:00:00.000Z',
       page: '2',
     });
     await grant(PERMISSIONS.operationRecords.default, PERMISSIONS.operationRecords.export);
@@ -633,7 +632,7 @@ describe('OperationRecords', () => {
     expect(service.exportOperationRecords).toHaveBeenCalledExactlyOnceWith({
       keyword: 'alice',
       startTime: '2026-02-28T16:00:00.000Z',
-      endTime: '2026-03-01T15:59:59.999Z',
+      endTime: '2026-03-01T16:00:00.000Z',
       categories: ['alpha'],
       actions: ['alpha.created'],
       outcome: 'failed',

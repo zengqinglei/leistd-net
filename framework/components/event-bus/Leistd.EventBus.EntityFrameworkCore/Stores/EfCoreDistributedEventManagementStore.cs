@@ -38,7 +38,7 @@ internal sealed class EfCoreDistributedEventManagementStore<TDbContext>(
             if (input.Status is { } status) query = query.Where(x => x.Status == status);
             if (input.Before is { } before) query = query.Where(x => x.CreationTime <= before);
             if (input.StartTime is { } start) query = query.Where(x => x.CreationTime >= start);
-            if (input.EndTime is { } end) query = query.Where(x => x.CreationTime <= end);
+            if (input.EndTime is { } end) query = query.Where(x => x.CreationTime < end);
             if (input.Keyword is { } key)
             {
                 var isId = Guid.TryParse(key, out var id);
@@ -62,7 +62,7 @@ internal sealed class EfCoreDistributedEventManagementStore<TDbContext>(
             if (input.Status is { } status) query = query.Where(x => x.Status == status);
             if (input.Before is { } before) query = query.Where(x => x.ReceivedAt <= before);
             if (input.StartTime is { } start) query = query.Where(x => x.ReceivedAt >= start);
-            if (input.EndTime is { } end) query = query.Where(x => x.ReceivedAt <= end);
+            if (input.EndTime is { } end) query = query.Where(x => x.ReceivedAt < end);
             if (input.Keyword is { } key)
             {
                 var isId = Guid.TryParse(key, out var id);
@@ -85,7 +85,7 @@ internal sealed class EfCoreDistributedEventManagementStore<TDbContext>(
             if (input.Status is { } status) query = query.Where(x => x.Status == status);
             if (input.Before is { } before) query = query.Where(x => x.ReceivedAt <= before);
             if (input.StartTime is { } start) query = query.Where(x => x.ReceivedAt >= start);
-            if (input.EndTime is { } end) query = query.Where(x => x.ReceivedAt <= end);
+            if (input.EndTime is { } end) query = query.Where(x => x.ReceivedAt < end);
             if (input.Keyword is { } key)
             {
                 var isId = Guid.TryParse(key, out var id);

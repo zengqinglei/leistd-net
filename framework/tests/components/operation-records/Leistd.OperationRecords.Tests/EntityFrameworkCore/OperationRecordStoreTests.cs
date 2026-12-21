@@ -214,19 +214,15 @@ public sealed class OperationRecordStoreTests : IDisposable
         Assert.Equal(OperationVisibility.Tenant, Assert.Single(page.Items).Visibility);
     }
 
-    /// <summary>时间区间两端都是闭区间：边界那一刻的记录必须被选中。</summary>
-    /// <remarks>
-    /// 边界差一秒最容易被当成"那天没有操作"——而这正是审计表最不该给出的错觉，
-    /// 所以这里把两端各放一条正好落在边界上的记录，连同区间外相邻的各一条一起钉住。
-    /// </remarks>
     [Fact]
-    public async Task The_time_range_includes_both_boundaries()
+    public async Task The_time_range_includes_start_and_excludes_end()
     {
         var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
-        var end = new DateTime(2026, 3, 31, 23, 59, 59, DateTimeKind.Utc);
+        var end = new DateTime(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc);
 
         await _store.InsertAsync(Info(action: "before", creationTime: start.AddSeconds(-1)));
         await _store.InsertAsync(Info(action: "at-start", creationTime: start));
+        await _store.InsertAsync(Info(action: "just-before-end", creationTime: end.AddTicks(-1)));
         await _store.InsertAsync(Info(action: "at-end", creationTime: end));
         await _store.InsertAsync(Info(action: "after", creationTime: end.AddSeconds(1)));
 
@@ -234,14 +230,14 @@ public sealed class OperationRecordStoreTests : IDisposable
             keyword: null, startTime: start, endTime: end, skip: 0, take: 10, scope: OperationRecordVisibilityScope.Unrestricted);
 
         // 倒序：靠后的在前
-        Assert.Equal(["at-end", "at-start"], page.Items.Select(x => x.Action));
+        Assert.Equal(["just-before-end", "at-start"], page.Items.Select(x => x.Action));
         Assert.Equal(2, page.TotalCount);
     }
 
     /// <summary>只给一端时，另一端不设限。</summary>
     [Theory]
     [InlineData(true, false, 2)]
-    [InlineData(false, true, 2)]
+    [InlineData(false, true, 1)]
     [InlineData(false, false, 3)]
     public async Task An_open_ended_range_bounds_only_the_side_given(
         bool withStart, bool withEnd, int expected)

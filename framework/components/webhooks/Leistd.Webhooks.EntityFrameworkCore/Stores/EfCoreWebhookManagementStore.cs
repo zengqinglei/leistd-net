@@ -266,7 +266,7 @@ internal sealed class EfCoreWebhookManagementStore<TDbContext>(
 
         if (input.EndTime is { } endTime)
         {
-            query = query.Where(x => x.Delivery.CreationTime <= endTime);
+            query = query.Where(x => x.Delivery.CreationTime < endTime);
         }
 
         var totalCount = await query.LongCountAsync(cancellationToken);

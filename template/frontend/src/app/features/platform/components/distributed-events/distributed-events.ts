@@ -689,7 +689,7 @@ export class DistributedEvents {
     const format = (instant: string) =>
       formatAppDate(instant, 'full', this.displayTimeZone(), this.displayLocale());
     return [
-      `${this.t('distributedEvents.field.timeRange')}: ${format(range.startTime)} ~ ${format(range.endTime)}`,
+      `${this.t('distributedEvents.field.timeRange')}: [${format(range.startTime)}, ${format(range.endTime)})`,
     ];
   }
 

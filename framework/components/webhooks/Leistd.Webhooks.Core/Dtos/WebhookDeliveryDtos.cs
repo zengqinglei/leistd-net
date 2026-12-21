@@ -5,7 +5,7 @@ using Leistd.Webhooks.Delivery;
 namespace Leistd.Webhooks.Dtos;
 
 /// <summary>投递分页查询入参；按创建时间倒序。</summary>
-/// <remarks>时间按 UTC 比较，两端都是闭区间。</remarks>
+/// <remarks>时间按 UTC 比较，区间为 <c>[StartTime, EndTime)</c>。</remarks>
 public record GetWebhookDeliveriesInputDto : PageRequest, IValidatableObject
 {
     /// <summary>在事件类型名与事件标识上做包含匹配。</summary>
@@ -27,7 +27,7 @@ public record GetWebhookDeliveriesInputDto : PageRequest, IValidatableObject
     /// <summary>投递创建时间下限（UTC，含）。</summary>
     public DateTime? StartTime { get; init; }
 
-    /// <summary>投递创建时间上限（UTC，含）。</summary>
+    /// <summary>投递创建时间上限（UTC，不含）。</summary>
     public DateTime? EndTime { get; init; }
 
     /// <inheritdoc />

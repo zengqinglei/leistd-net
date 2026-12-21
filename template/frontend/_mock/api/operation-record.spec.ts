@@ -108,6 +108,13 @@ describe('operation record mock', () => {
     expect(page).toEqual({ totalCount: 0, items: [] });
   });
 
+  it('excludes the end instant from both the list and CSV export', async () => {
+    const time = OPERATION_RECORDS[0].creationTime;
+    const range = { startTime: time, endTime: time.replace('.000Z', 'Z') };
+    expect(getOperationRecords(range).totalCount).toBe(0);
+    expect(await readCsv(range)).toHaveLength(1);
+  });
+
   it('filters by outcome', () => {
     const page = getOperationRecords({ outcome: 'failed', limit: '50' });
 

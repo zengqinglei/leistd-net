@@ -53,10 +53,10 @@ function mockInstantKey(value: string): string {
   return parseZonedInstant(value)?.key ?? '';
 }
 
-/** 时刻是否落在范围内（两端闭区间，按完整小数位比较）。 */
+/** 时刻是否落在范围内（左闭右开，按完整小数位比较）。 */
 export function withinMockTimeRange(value: string, range: MockTimeRange): boolean {
   const key = mockInstantKey(value);
   return (
-    (range.from === undefined || key >= range.from) && (range.to === undefined || key <= range.to)
+    (range.from === undefined || key >= range.from) && (range.to === undefined || key < range.to)
   );
 }

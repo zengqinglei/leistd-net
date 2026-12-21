@@ -130,9 +130,9 @@ public sealed class WebhookDeliveryManagementTests : IAsyncLifetime
         Assert.Equal(delivery.Id, Assert.Single(succeeded.Items).Id);
     }
 
-    /// <summary>投递列表按创建时间筛选，两端都包含；只给一端时单边筛选。</summary>
+    /// <summary>投递列表按创建时间筛选，含起点、不含终点。只给一端时单边筛选。</summary>
     [Fact]
-    public async Task The_list_filters_by_creation_time_inclusively()
+    public async Task The_list_filters_by_creation_time_excluding_end()
     {
         await CreateAsync();
         await _host.PublishAsync(null, data: new { orderId = 1 });
@@ -146,10 +146,10 @@ public sealed class WebhookDeliveryManagementTests : IAsyncLifetime
                 new GetWebhookDeliveriesInputDto { StartTime = start, EndTime = end }))).TotalCount;
 
         Assert.Equal(2, await CountAsync(null, null));
-        Assert.Equal(2, await CountAsync(first, second));
-        Assert.Equal(1, await CountAsync(first, first));
+        Assert.Equal(1, await CountAsync(first, second));
+        Assert.Equal(0, await CountAsync(first, first));
         Assert.Equal(1, await CountAsync(second, null));
-        Assert.Equal(1, await CountAsync(null, first));
+        Assert.Equal(0, await CountAsync(null, first));
         Assert.Equal(0, await CountAsync(first.AddMinutes(1), second.AddMinutes(-1)));
     }
 

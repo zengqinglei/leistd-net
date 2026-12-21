@@ -101,7 +101,7 @@ public sealed record OperationActionOptionDto
 /// <summary>分页查询条件。</summary>
 /// <remarks>
 /// 类别与动作是两个筛选维度：维度内多选取并集，维度之间取交集。
-/// 时间按 UTC 比较，两端都是闭区间。
+/// 时间按 UTC 比较，区间为 <c>[StartTime, EndTime)</c>。
 /// </remarks>
 public record GetOperationRecordPagedInputDto : PageRequest, IValidatableObject
 {
@@ -112,7 +112,7 @@ public record GetOperationRecordPagedInputDto : PageRequest, IValidatableObject
     /// <summary>起始时刻（UTC，含）。</summary>
     public DateTime? StartTime { get; init; }
 
-    /// <summary>结束时刻（UTC，含）。</summary>
+    /// <summary>结束时刻（UTC，不含）。</summary>
     public DateTime? EndTime { get; init; }
 
     /// <summary>类别，命中任一即匹配。</summary>
@@ -153,7 +153,7 @@ public sealed record ExportOperationRecordsInputDto : IValidatableObject
     /// <summary>起始时刻（UTC，含）。</summary>
     public DateTime? StartTime { get; init; }
 
-    /// <summary>结束时刻（UTC，含）。</summary>
+    /// <summary>结束时刻（UTC，不含）。</summary>
     public DateTime? EndTime { get; init; }
 
     /// <summary>类别，命中任一即匹配。</summary>

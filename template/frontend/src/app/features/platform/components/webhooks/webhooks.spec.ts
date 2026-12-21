@@ -608,19 +608,19 @@ describe('Webhooks page', () => {
       await openView({
         view: 'deliveries',
         startTime: '2026-11-01T08:00:00+08:00',
-        endTime: '2026-11-08T07:59:59.999+08:00',
+        endTime: '2026-11-08T08:00:00.000+08:00',
       });
 
       expect(lastDeliveriesQuery()).toMatchObject({
         startTime: '2026-11-01T00:00:00.000Z',
-        endTime: '2026-11-07T23:59:59.999Z',
+        endTime: '2026-11-08T00:00:00.000Z',
       });
       expect(component.selectedRange()).toBeDefined();
     });
 
     it('clears the time range when switching views or jumping from a subscription', async () => {
       await setup(manage);
-      const range = { startTime: '2026-11-01T00:00:00.000Z', endTime: '2026-11-07T23:59:59.999Z' };
+      const range = { startTime: '2026-11-01T00:00:00.000Z', endTime: '2026-11-08T00:00:00.000Z' };
       await openView({ view: 'deliveries', ...range });
 
       component.setView('subscriptions');

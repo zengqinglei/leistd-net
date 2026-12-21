@@ -8,6 +8,7 @@
 
 - 实际生效的展示时区只有一处判定：`shared/utils/zoned-time` 的 `resolveDisplayTimeZone`（设置值能被当前 `Intl` 使用就用它，否则浏览器时区），`appDate` 与按时区请求数据的地方共用。请求按日历区间统计时带这个值（见[批量与统计接口 §2](./api-batch-statistics.md#2-按日历区间统计)），坐标轴与提示按响应回显的时区格式化。
 - 日历日用 `YYYY-MM-DD` 字符串表示，用 `appDate: 'date'` 按日历日显示、不随时区换算（省略槽位会带上午夜时刻）；日期选择器给出的浏览器本地 `Date` 按年月日取，不经 `toISOString()`（那是 UTC，会折偏一天）。
+- 列表按日筛选用 `shared/utils/date-range-query`。按展示时区取起始日零点和结束日的次日零点，换算为 UTC 后写入 URL 和请求。区间 `[startTime, endTime)` 不含终点。回显时还原所选日期，统计跳转传入的精确时刻原样用于请求。
 - 业务日期用 `appDate` 管道，不用 Angular 的 `date`：后者传 IANA 名会静默回落到浏览器时区，也表达不了夏令时。
 
   ```html
