@@ -408,7 +408,7 @@ export class OperationRecords {
 
   readonly parseRangeInput = computed(() => dateRangeParser(this.displayLocale()));
 
-  /** 时间范围按展示时区取整天再换算成 UTC 写回 URL（后端闭区间，终点取 23:59:59.999）。 */
+  /** 时间范围按展示时区取整天再换算成 UTC 写回 URL。 */
   onRangeChange(range: [Date, Date] | null): void {
     this.updateQuery({ ...dateRangeToQuery(range, this.displayTimeZone()), page: 1 });
   }

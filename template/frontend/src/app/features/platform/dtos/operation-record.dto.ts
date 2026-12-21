@@ -62,7 +62,7 @@ export interface GetOperationRecordsInputDto extends Omit<PagedRequestDto, 'sort
   keyword?: string;
   /** 起始时刻（含），ISO 8601 UTC；调用方须把展示时区的日期换算成 UTC。 */
   startTime?: string;
-  /** 结束时刻（含），ISO 8601 UTC；选中某天时取当天 23:59:59.999 再换算。 */
+  /** 结束时刻（不含），按日筛选时把展示时区的次日零点换算为 UTC。 */
   endTime?: string;
 
   /** 按类别筛选（后端展开成动作码）。查询串为重复键，服务层须逐个 `append`，`set` 只保留最后一个。 */

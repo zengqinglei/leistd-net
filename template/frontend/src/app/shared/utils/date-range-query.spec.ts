@@ -21,9 +21,9 @@ describe('date-range-query', () => {
   });
 
   it('keeps only complete, parseable and ordered ranges', () => {
-    expect(validTimeRange('2026-11-18T16:00:00.000Z', '2026-11-19T15:59:59.999Z')).toEqual({
+    expect(validTimeRange('2026-11-18T16:00:00.000Z', '2026-11-19T16:00:00.000Z')).toEqual({
       startTime: '2026-11-18T16:00:00.000Z',
-      endTime: '2026-11-19T15:59:59.999Z',
+      endTime: '2026-11-19T16:00:00.000Z',
     });
     expect(validTimeRange('2026-11-18T16:00:00.000Z', null)).toBeNull();
     expect(validTimeRange('2026-11-01', '2026-11-07')).toBeNull();
@@ -32,7 +32,7 @@ describe('date-range-query', () => {
       startTime: '2026-11-19T00:00:00.000Z',
       endTime: '2026-11-19T01:00:00.000Z',
     });
-    expect(validTimeRange('not-a-date', '2026-11-19T15:59:59.999Z')).toBeNull();
+    expect(validTimeRange('not-a-date', '2026-11-19T16:00:00.000Z')).toBeNull();
     expect(validTimeRange('2026-11-20T00:00:00.000Z', '2026-11-19T00:00:00.000Z')).toBeNull();
   });
 
@@ -63,7 +63,7 @@ describe('date-range-query', () => {
 
     expect(query).toEqual({
       startTime: '2026-11-11T16:00:00.000Z',
-      endTime: '2026-11-19T15:59:59.999Z',
+      endTime: '2026-11-19T16:00:00.000Z',
     });
     expect(dateRangeToQuery(null, 'Asia/Shanghai')).toEqual({ startTime: null, endTime: null });
   });
@@ -71,7 +71,7 @@ describe('date-range-query', () => {
   it('restores the selected days from the URL and ignores invalid ranges', () => {
     const range = dateRangeFromQuery(
       '2026-11-11T16:00:00.000Z',
-      '2026-11-19T15:59:59.999Z',
+      '2026-11-19T16:00:00.000Z',
       'Asia/Shanghai',
     );
 
@@ -80,6 +80,25 @@ describe('date-range-query', () => {
       [2026, 10, 19],
     ]);
     expect(dateRangeFromQuery('2026-11-11T16:00:00.000Z', null, 'Asia/Shanghai')).toBeUndefined();
+  });
+
+  it.each([
+    [new Date(2026, 2, 8), '2026-03-08T05:00:00.000Z', '2026-03-09T04:00:00.000Z'],
+    [new Date(2026, 10, 1), '2026-11-01T04:00:00.000Z', '2026-11-02T05:00:00.000Z'],
+  ] as const)('round-trips a single New York DST day %s', (day, startTime, endTime) => {
+    const zone = 'America/New_York';
+    expect(dateRangeToQuery([day, day], zone)).toEqual({ startTime, endTime });
+    expect(dateRangeFromQuery(startTime, endTime, zone)).toEqual([day, day]);
+  });
+
+  it('keeps a partial final day from a precise URL range', () => {
+    const start = '2026-11-11T16:00:00Z';
+    const midnight = '2026-11-19T16:00:00.0000000Z';
+    expect(dateRangeFromQuery(start, midnight, 'Asia/Shanghai')?.[1]).toEqual(
+      new Date(2026, 10, 19),
+    );
+    const end = '2026-11-19T16:00:00.0000001Z';
+    expect(dateRangeFromQuery(start, end, 'Asia/Shanghai')?.[1]).toEqual(new Date(2026, 10, 20));
   });
 
   it('formats and parses the same text', () => {

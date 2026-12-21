@@ -124,7 +124,6 @@ public class EfCoreOperationRecordStore<TDbContext>(
                 || (x.ActorName != null && x.ActorName.ToLower().Contains(keyword)));
         }
 
-        // 两端闭区间：按天选择时调用方把上界取到当天 23:59:59.999
         if (criteria.StartTime is { } startTime)
         {
             query = query.Where(x => x.CreationTime >= startTime);
@@ -132,7 +131,7 @@ public class EfCoreOperationRecordStore<TDbContext>(
 
         if (criteria.EndTime is { } endTime)
         {
-            query = query.Where(x => x.CreationTime <= endTime);
+            query = query.Where(x => x.CreationTime < endTime);
         }
 
         var totalCount = await query.LongCountAsync(cancellationToken);

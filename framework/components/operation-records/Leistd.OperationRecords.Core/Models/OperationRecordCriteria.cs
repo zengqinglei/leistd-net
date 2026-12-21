@@ -5,7 +5,7 @@ namespace Leistd.OperationRecords.Models;
 
 /// <summary>按条件分页查询操作记录时的查询条件，供 <see cref="IOperationRecordReader.GetPagedListAsync"/> 使用。</summary>
 /// <remarks>
-/// <para>时间按 UTC 比较，两端都是闭区间；按展示时区选的日期由调用方换算成 UTC。</para>
+/// <para>时间按 UTC 比较，区间为 <c>[StartTime, EndTime)</c>；按展示时区选的日期由调用方换算成 UTC。</para>
 /// <para>不按类别过滤：类别定义在 <see cref="IOperationActionDefinition"/> 上，调用方展开成动作码集合传入 <see cref="Actions"/>。</para>
 /// </remarks>
 public sealed record OperationRecordCriteria
@@ -19,7 +19,7 @@ public sealed record OperationRecordCriteria
     /// <summary>起始时刻（含），UTC；为空不设下界。</summary>
     public DateTime? StartTime { get; init; }
 
-    /// <summary>结束时刻（含），UTC；为空不设上界。</summary>
+    /// <summary>结束时刻（UTC，不含），为空不设上界。</summary>
     public DateTime? EndTime { get; init; }
 
     /// <summary>按动作码过滤，命中任一即匹配；<see langword="null"/> 或空集合表示不过滤。</summary>

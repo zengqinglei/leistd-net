@@ -8,6 +8,7 @@ import {
   OPERATION_RECORDS,
 } from '../data/operation-record';
 import { getCurrentUser } from '../utils/current-user';
+import { parseMockTimeRange, withinMockTimeRange } from '../utils/time-range';
 
 /** 与后端 `ExportOperationRecordsInputDto.MaximumExportCount` 同值。 */
 export const MAXIMUM_EXPORT_COUNT = 10000;
@@ -57,12 +58,6 @@ function validateFilters(params: any, limit?: number): void {
   if (outcome !== undefined && !OUTCOMES.includes(outcome)) {
     errors.push({ field: 'outcome', detail: 'outcome is not an allowed value.' });
   }
-  const startTime = getQueryValue(params.startTime);
-  const endTime = getQueryValue(params.endTime);
-  if (startTime && endTime && startTime > endTime) {
-    const detail = 'The start time must not be later than the end time.';
-    errors.push({ field: 'startTime', detail }, { field: 'endTime', detail });
-  }
   if (limit !== undefined && !(limit >= 1 && limit <= MAXIMUM_EXPORT_COUNT)) {
     errors.push({ field: 'limit', detail: `limit must be between 1 and ${MAXIMUM_EXPORT_COUNT}.` });
   }
@@ -76,6 +71,10 @@ function validateFilters(params: any, limit?: number): void {
  * 固定按时间倒序，并追加 Id 作为稳定次序——否则同一毫秒内的多条记录在翻页时会重复或漏掉。
  */
 function filterRecords(params: any): MockOperationRecord[] {
+  const range = parseMockTimeRange(
+    { startTime: getQueryValue(params.startTime), endTime: getQueryValue(params.endTime) },
+    'query',
+  );
   const requestedActions = resolveRequestedActions(
     getQueryValues(params.categories),
     getQueryValues(params.actions),
@@ -84,7 +83,9 @@ function filterRecords(params: any): MockOperationRecord[] {
     return [];
   }
 
-  let records = [...OPERATION_RECORDS];
+  let records = OPERATION_RECORDS.filter((record) =>
+    withinMockTimeRange(record.creationTime, range),
+  );
   const keyword = getQueryValue(params.keyword)?.toLowerCase();
   if (keyword) {
     records = records.filter(
@@ -95,16 +96,6 @@ function filterRecords(params: any): MockOperationRecord[] {
         record.actorName?.toLowerCase().includes(keyword) ||
         record.actorId?.toLowerCase().includes(keyword),
     );
-  }
-
-  // 与后端同为闭区间；两端与 `creationTime` 都是 UTC ISO 串，字典序即时间序。
-  const startTime = getQueryValue(params.startTime);
-  const endTime = getQueryValue(params.endTime);
-  if (startTime) {
-    records = records.filter((record) => record.creationTime >= startTime);
-  }
-  if (endTime) {
-    records = records.filter((record) => record.creationTime <= endTime);
   }
 
   if (requestedActions) {

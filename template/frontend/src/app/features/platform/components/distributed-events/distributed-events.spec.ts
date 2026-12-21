@@ -360,7 +360,7 @@ describe('DistributedEvents page', () => {
   });
 
   const START = '2026-01-01T00:00:00.000Z';
-  const END = '2026-01-07T23:59:59.999Z';
+  const END = '2026-01-08T00:00:00.000Z';
   const host = () => fixture.nativeElement as HTMLElement;
 
   it('sends a valid URL time range to the list and the recovery filter and lists it in the confirmation', async () => {
@@ -379,7 +379,7 @@ describe('DistributedEvents page', () => {
     expect(options.criteria).toContain('Time range');
     //#endif
     expect(options.criteria).toContain(
-      `${formatAppDate(START, 'full', 'UTC', 'en')} ~ ${formatAppDate(END, 'full', 'UTC', 'en')}`,
+      `[${formatAppDate(START, 'full', 'UTC', 'en')}, ${formatAppDate(END, 'full', 'UTC', 'en')})`,
     );
     expect(options.cutoff).not.toBe('');
     options.action!().subscribe();
@@ -444,7 +444,7 @@ describe('DistributedEvents page', () => {
     await setup(true, null, {
       status: 'deadLettered',
       startTime: '2026-01-01T08:00:00+08:00',
-      endTime: '2026-01-08T07:59:59.999+08:00',
+      endTime: '2026-01-08T08:00:00.000+08:00',
     });
     expect(service.getOutboxList.mock.calls.at(-1)?.[0]).toMatchObject({
       startTime: START,

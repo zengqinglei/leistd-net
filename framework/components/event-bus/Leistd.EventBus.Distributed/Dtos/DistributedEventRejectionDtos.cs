@@ -22,7 +22,7 @@ public record GetDistributedEventRejectionsInputDto : PageRequest
     /// <summary>接收时间下限（UTC），含等于该时刻的记录。</summary>
     public DateTime? StartTime { get; init; }
 
-    /// <summary>接收时间上限（UTC），含等于该时刻的记录；与 <see cref="Before"/> 同时生效。</summary>
+    /// <summary>接收时间上限（UTC，不含），与 <see cref="Before"/> 同时生效。</summary>
     public DateTime? EndTime { get; init; }
 
     /// <summary>状态精确匹配；查询串只接受 camelCase 名称。</summary>
@@ -102,7 +102,7 @@ public sealed record DistributedEventRejectionFilterDto
     /// <summary>接收时间下限（UTC），含等于该时刻的记录。</summary>
     public DateTime? StartTime { get; init; }
 
-    /// <summary>接收时间上限（UTC），含等于该时刻的记录；与 <see cref="Before"/> 同时生效。</summary>
+    /// <summary>接收时间上限（UTC，不含），与 <see cref="Before"/> 同时生效。</summary>
     public DateTime? EndTime { get; init; }
 
     /// <summary>事件名精确匹配。</summary>
