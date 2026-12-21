@@ -190,11 +190,10 @@ export class ServiceClientsPanel {
             this.loading.set(true);
             return forkJoin([this.service.getServiceClients(), this.service.getServiceApis()]).pipe(
               catchError((error: unknown) => {
-                if (this.clients().length > 0) {
-                  this.showRequestError(error);
-                } else {
-                  this.loadError.set(applicationErrorMessage(error));
-                }
+                // 失败一律清空，原位显示失败与重试（与列表一致）
+                this.apis.set([]);
+                this.clients.set([]);
+                this.loadError.set(applicationErrorMessage(error));
                 return EMPTY;
               }),
               finalize(() => this.loading.set(false)),

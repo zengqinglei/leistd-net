@@ -124,6 +124,10 @@ export class DistributedEventRecordSheet {
   readonly busy = input(false);
   readonly refreshVersion = input(0);
   readonly catalogDetail = input<Dto.DistributedEventCatalogOutputDto | null>(null);
+  /** 目录详情取自页面的目录请求：沿用它的加载、失败与重试。 */
+  readonly catalogLoading = input(false);
+  readonly catalogError = input<string | null>(null);
+  readonly catalogRetry = output<void>();
   readonly closed = output<void>();
   readonly recover = output<{ record: EventRecord; discard: boolean }>();
   private readonly service = inject(DistributedEventService);
@@ -149,7 +153,8 @@ export class DistributedEventRecordSheet {
   /** 详情加载失败后就地重试：只重发当前记录的详情请求。 */
   private readonly retryVersion = signal(0);
   protected retryDetail(): void {
-    this.retryVersion.update((version) => version + 1);
+    if (this.view() === 'catalog') this.catalogRetry.emit();
+    else this.retryVersion.update((version) => version + 1);
   }
   readonly payload = signal<string | null>(null);
   protected readonly payloadError = signal<string | null>(null);
@@ -272,6 +277,7 @@ export class DistributedEventRecordSheet {
           return request.pipe(
             tap((detail) => this.detail.set(detail)),
             catchError((error: unknown) => {
+              this.detail.set(null);
               this.detailError.set(applicationErrorMessage(error));
               return of(null);
             }),

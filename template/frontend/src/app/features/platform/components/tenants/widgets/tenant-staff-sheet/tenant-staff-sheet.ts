@@ -278,9 +278,11 @@ export class TenantStaffSheet {
       this.roles.set(roles);
     } catch (error) {
       if (revision !== this.revision) return;
-      // 重新加载失败保留已有内容并提示；首次加载失败才换成可重试的空态。
-      if (this.tenant()) toast.error(applicationErrorMessage(error));
-      else this.error.set(applicationErrorMessage(error));
+      // 失败一律清空，换成可重试的失败态（与列表一致）。
+      this.tenant.set(null);
+      this.rows.set([]);
+      this.roles.set([]);
+      this.error.set(applicationErrorMessage(error));
     } finally {
       if (revision === this.revision) this.loading.set(false);
     }

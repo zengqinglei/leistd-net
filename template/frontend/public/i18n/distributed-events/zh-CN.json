@@ -4,6 +4,7 @@
   "last24Hours": "近 24 小时：已发出 {{sent}} · 已处理 {{processed}}",
   "refresh": "刷新",
   "sendTest": "发送测试事件",
+  "statusLoadFailed": "事件状态加载失败。",
   "pendingOutbox": "待发送",
   "deadLettered": "死信",
   "failedInbox": "处理失败",

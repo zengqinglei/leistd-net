@@ -78,7 +78,11 @@
 
       <!-- 正文：结果提示 → 摘要字段面板 → 分区（标题在块外、不画线，组内 gap-3、组间 gap-8）；
        列表与代码块各自只有一层框（frontend-lists.md §4） -->
-      <div class="relative flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-4 pb-4">
+      <div
+        class="relative flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-4 pb-4"
+        [class.opacity-50]="loading() && !!delivery()"
+        [attr.aria-busy]="loading() && delivery() ? true : null"
+      >
         @if (loading() && !delivery()) {
           <div class="flex flex-col gap-3" aria-busy="true">
             <hlm-skeleton class="h-5 w-2/3" />

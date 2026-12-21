@@ -133,6 +133,32 @@ describe('ServiceClientsPanel', () => {
     expect(component.rows().map((row) => row.id)).toEqual(['orders-sync']);
   });
 
+  // 刷新失败与列表一致：清空行，原位显示失败与重试，不弹提示
+  it('clears the rows and retries in place when a refresh fails', async () => {
+    const notify = vi.spyOn(toast, 'error').mockImplementation(() => '');
+    service.getServiceClients.mockReturnValueOnce(throwError(() => new Error('offline')));
+    component.reloadList();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const host = fixture.nativeElement as HTMLElement;
+    const create = () => host.querySelector<HTMLButtonElement>('button[data-chevron]')!;
+    expect(component.rows()).toEqual([]);
+    expect(component.loadError()).toBe('offline');
+    expect(notify).not.toHaveBeenCalled();
+    // 服务 API 也已清空，新建表单选不了作用域：读取失败时禁用入口
+    expect(create().disabled).toBe(true);
+    // 表格包在 @defer 里，测试环境不会自己渲染它
+    const [deferred] = await fixture.getDeferBlocks();
+    await deferred.render(DeferBlockState.Complete);
+    host.querySelector<HTMLButtonElement>('[data-testid="list-retry"]')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(component.rows()).toHaveLength(2);
+    expect(component.loadError()).toBeNull();
+    expect(create().disabled).toBe(false);
+  });
+
   // 本地筛选：清除只改 URL 与搜索框，结果从已加载的数据恢复，不重新请求
   it('clears the kind and search from the filtered empty state and restores the rows locally', async () => {
     await router.navigate([], {

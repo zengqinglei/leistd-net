@@ -169,7 +169,7 @@ export class TenantDetailSheet {
         return;
       }
 
-      // 打开或换租户从头加载；写后重取与重试保留已列出的连接
+      // 打开或换租户从头加载；写后重取保留已列出的连接（淡化），失败清空
       const refetch = this.listed?.tenantId === tenant.id && this.listed.token !== token;
       this.listed = { tenantId: tenant.id, token };
       const subscription = this.loadConnections(tenant.id, refetch);
@@ -199,6 +199,7 @@ export class TenantDetailSheet {
       .pipe(
         tap((connections) => this.connections.set(connections)),
         catchError((error: unknown) => {
+          this.connections.set(null);
           this.connectionsError.set(applicationErrorMessage(error));
           return EMPTY;
         }),

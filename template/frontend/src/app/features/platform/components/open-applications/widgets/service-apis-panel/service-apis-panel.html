@@ -33,6 +33,7 @@
       [hlmTooltip]="t('openApp.serviceApi.create')"
       [tooltipDisabled]="!fit.collapsed()"
       variant="default"
+      [disabled]="!!loadError()"
       (click)="openCreateDialog()"
     >
       <ng-icon name="lucidePlus" data-icon="inline-start" />

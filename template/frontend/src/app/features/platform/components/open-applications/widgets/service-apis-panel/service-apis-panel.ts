@@ -82,11 +82,10 @@ export class ServiceApisPanel {
             this.loading.set(true);
             return forkJoin([this.service.getServiceApis(), this.service.getServiceClients()]).pipe(
               catchError((error: unknown) => {
-                if (this.apis().length > 0) {
-                  this.showRequestError(error);
-                } else {
-                  this.loadError.set(applicationErrorMessage(error));
-                }
+                // 失败一律清空，原位显示失败与重试（与列表一致）
+                this.apis.set([]);
+                this.clients.set([]);
+                this.loadError.set(applicationErrorMessage(error));
                 return EMPTY;
               }),
               finalize(() => this.loading.set(false)),
@@ -142,16 +141,6 @@ export class ServiceApisPanel {
         }),
       );
   };
-
-  private showRequestError(error: unknown): void {
-    //#if (IncludeLocalization)
-    toast.error(this.transloco.translate('common.requestError'), {
-      description: applicationErrorMessage(error),
-    });
-    //#else
-    toast.error('Request failed', { description: applicationErrorMessage(error) });
-    //#endif
-  }
 }
 //#if (!IncludeLocalization)
 

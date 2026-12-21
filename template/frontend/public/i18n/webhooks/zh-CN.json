@@ -32,7 +32,7 @@
       "disabledSubscriptions": "当前处于停用状态的订阅（手动或自动停用），不随区间变化。"
     },
     "infoLabel": "{{metric}}的计算方式",
-    "refreshFailed": "统计刷新失败，显示的是上次加载的数据。",
+    "loadFailed": "统计数据加载失败。",
     "showFailed": "查看失败的投递",
     "attention": "需要关注",
     "currentCount": "当前存量",

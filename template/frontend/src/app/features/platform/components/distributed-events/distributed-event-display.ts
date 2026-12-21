@@ -138,6 +138,7 @@ export const ENGLISH: Record<string, string> = {
   'distributedEvents.last24Hours': 'Last 24h: {{sent}} sent · {{processed}} processed',
   'distributedEvents.refresh': 'Refresh',
   'distributedEvents.sendTest': 'Send test event',
+  'distributedEvents.statusLoadFailed': "Couldn't load the event status.",
   'distributedEvents.pendingOutbox': 'Pending send',
   'distributedEvents.deadLettered': 'Dead letters',
   'distributedEvents.failedInbox': 'Processing failed',

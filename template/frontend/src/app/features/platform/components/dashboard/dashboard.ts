@@ -315,7 +315,7 @@ export class Dashboard {
   });
 
   readonly statistics = signal<PlatformStatisticsOutputDto | null>(null);
-  /** 当前请求在途：首次加载显示骨架，已有数据时保留原内容。 */
+  /** 当前请求在途：首次加载显示骨架，已有数据时淡化原内容。 */
   readonly loading = signal(false);
   readonly loadFailed = signal(false);
   private readonly statisticsRequests = new Subject<StatisticsQuery>();
@@ -376,14 +376,14 @@ export class Dashboard {
     },
   };
 
-  /** 统计结果对应的区间天数；刷新失败时页面仍按旧数据自己的区间标注。 */
+  /** 统计结果对应的区间天数；重新加载期间页面仍按旧数据自己的区间标注。 */
   readonly statisticsDays = computed(() => {
     const range = this.statistics()?.range;
     return range ? rangeDays(range) : 0;
   });
   /**
    * 区间含今天时比较的是「相同进度」，已经结束的区间比较整段。按响应自己判断：截到此刻的区间，终点仍落在
-   * 响应时区的结束日内；完整区间终点是次日起点。不用当前的今天——刷新失败时保留的旧数据可能属于另一个时区或昨天。
+   * 响应时区的结束日内；完整区间终点是次日起点。不用当前的今天——重新加载期间保留的旧数据可能属于另一个时区或昨天。
    */
   readonly includesToday = computed(() => {
     const range = this.statistics()?.range;
@@ -734,7 +734,7 @@ export class Dashboard {
 
   /**
    * 页头副标题的各段：区间说明 · 成功登录次数 · 需要处理的项数。只给出数据，由模板翻译，
-   * 词条加载与语言切换时随之更新；区间按统计结果自己的区间说明，刷新失败时也不错位。
+   * 词条加载与语言切换时随之更新；区间按统计结果自己的区间说明，重新加载期间也不错位。
    */
   readonly summary = computed(() => {
     const statistics = this.statistics();
@@ -856,7 +856,7 @@ export class Dashboard {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.now.set(Date.now()));
 
-    // 只保留最后一次请求；失败时保留已有数据，由模板提示刷新失败（旧数据按它自己的区间标注）
+    // 只保留最后一次请求；失败时清空，原位显示失败与重试
     this.statisticsRequests
       .pipe(
         switchMap((query) =>
@@ -866,11 +866,8 @@ export class Dashboard {
       )
       .subscribe((statistics) => {
         this.loading.set(false);
-        if (statistics) {
-          this.statistics.set(statistics);
-        } else {
-          this.loadFailed.set(true);
-        }
+        this.statistics.set(statistics);
+        this.loadFailed.set(!statistics);
       });
 
     // 权限到达后（含刷新页面时权限晚于组件）、区间或时区变化时取统计；没有权限不发请求
@@ -1000,7 +997,6 @@ const ENGLISH: Record<string, string> = {
   //#endif
   'platform.dashboard.summary.attention': '{{count}} items need attention',
   'platform.dashboard.loadFailed': "Couldn't load statistics.",
-  'platform.dashboard.refreshFailed': "Couldn't refresh. Showing earlier data.",
   'platform.dashboard.kpi.totalUsers': 'Total users',
   'platform.dashboard.kpi.newUsers': 'New sign-ups',
   'platform.dashboard.kpi.activeUsers': 'Active users',

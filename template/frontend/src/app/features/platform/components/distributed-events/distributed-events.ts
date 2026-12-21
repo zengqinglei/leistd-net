@@ -20,8 +20,10 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
 // 日期区间输入框自带日历按钮及其图标，本页不必登记 lucideCalendar。
 import { HlmDateRangeInput, HlmDateRangePicker } from '@spartan-ng/helm/date-picker';
+import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { HlmSelectImports } from '@spartan-ng/helm/select';
+import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTabsImports } from '@spartan-ng/helm/tabs';
 import { HlmToggleGroupImports } from '@spartan-ng/helm/toggle-group';
@@ -121,8 +123,10 @@ const LIST_FILTER_KEYS = [
     HlmCheckbox,
     HlmDateRangePicker,
     HlmDateRangeInput,
+    ...HlmEmptyImports,
     ...HlmInputGroupImports,
     ...HlmSelectImports,
+    HlmSkeleton,
     HlmSpinner,
     ...HlmTabsImports,
     ...HlmToggleGroupImports,
@@ -206,10 +210,12 @@ export class DistributedEvents {
   readonly totalCount = signal(0);
   /**
    * 状态快照（页签计数、指标卡与传输行）与列表分开请求：只在首屏、切换视图、写操作后与手动刷新时取，
-   * 搜索、筛选与翻页不重取；刷新与失败都保留旧值，首屏未到时页签计数位显示小转圈。
+   * 搜索、筛选与翻页不重取；刷新时保留旧值并淡化，没有快照时传输行与指标卡显示骨架、页签计数位显示小转圈；
+   * 失败清空，计数位显示 —，指标卡位置原位给重试。
    */
   readonly status = signal<Dto.DistributedEventStatusOutputDto | null>(null);
   readonly statusLoading = signal(false);
+  readonly statusFailed = signal(false);
   protected readonly transportTones = TRANSPORT_STATUS_TONES;
   private readonly statusRefresh = new Subject<void>();
   readonly catalog = signal<Dto.DistributedEventCatalogOutputDto[]>([]);
@@ -379,6 +385,7 @@ export class DistributedEvents {
             catchError((error: unknown) => {
               // 失败一律清空并进入可重试的空态，免得旧行与总数被当成当前条件的结果（按条件恢复会用到总数）
               this.loadedCutoff.set(null);
+              this.catalog.set([]);
               this.rows.set([]);
               this.totalCount.set(0);
               this.loadError.set(applicationErrorMessage(error));
@@ -394,12 +401,17 @@ export class DistributedEvents {
       .pipe(
         switchMap(() => {
           this.statusLoading.set(true);
+          this.statusFailed.set(false);
           return this.service.getStatus().pipe(
             tap((status) => {
               this.now.set(Date.now());
               this.status.set(status);
             }),
-            catchError(() => of(null)),
+            catchError(() => {
+              this.status.set(null);
+              this.statusFailed.set(true);
+              return of(null);
+            }),
             finalize(() => this.statusLoading.set(false)),
           );
         }),
@@ -481,6 +493,10 @@ export class DistributedEvents {
   /** 日期按展示时区取整天换算成 UTC 写回 URL；页码随 update 回到第一页。 */
   onRangeChange(range: [Date, Date] | null): void {
     this.update(dateRangeToQuery(range, this.displayTimeZone()));
+  }
+
+  reloadStatus(): void {
+    this.statusRefresh.next();
   }
 
   reload(): void {

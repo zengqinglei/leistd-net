@@ -271,7 +271,7 @@ export class Webhooks {
   readonly parseRangeInput = computed(() => dateRangeParser(this.displayLocale()));
   private readonly today = computed(() => zonedCalendarDate(this.now(), this.timeZone()));
   /**
-   * 当前显示的统计与它请求时的订阅：重新加载期间（含失败后）卡片仍是旧数据，失败卡跳转与摘要里的订阅名
+   * 当前显示的统计与它请求时的订阅：重新加载期间卡片仍是旧数据（失败即清空），失败卡跳转与摘要里的订阅名
    * 都跟这一组走，不读当前 URL，否则会拼出"旧订阅的数字 + 新订阅的列表"。
    */
   private readonly shownStatistics = signal<{
@@ -498,7 +498,7 @@ export class Webhooks {
       }
     });
 
-    // 统计：区间、时区或订阅筛选变化时取；只保留最后一次请求，失败时保留已有数据
+    // 统计：区间、时区或订阅筛选变化时取；只保留最后一次请求，失败时清空并原位重试
     this.statisticsRequests
       .pipe(
         switchMap((query) =>
@@ -512,11 +512,8 @@ export class Webhooks {
       )
       .subscribe((shown) => {
         this.statisticsLoading.set(false);
-        if (shown) {
-          this.shownStatistics.set(shown);
-        } else {
-          this.statisticsFailed.set(true);
-        }
+        this.shownStatistics.set(shown);
+        this.statisticsFailed.set(!shown);
       });
     effect(() => {
       const query = this.statisticsQuery();
@@ -540,6 +537,7 @@ export class Webhooks {
             this.deliveryError.set(null);
             return this.service.getDelivery(id).pipe(
               catchError((error: unknown) => {
+                this.delivery.set(null);
                 this.deliveryError.set(applicationErrorMessage(error));
                 return EMPTY;
               }),

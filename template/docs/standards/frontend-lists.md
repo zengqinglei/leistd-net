@@ -10,7 +10,7 @@
 
 ## 2. 数据表格
 
-- 滚动列 `flex-1 overflow-y-auto` 加 `*:shrink-0`，防 `overflow-hidden` 子项压扁。
+- 滚动列 `flex-1 overflow-y-auto` 加 `*:shrink-0`，防子项压扁。
 - 用 TanStack Table（服务端 `manualPagination`/`manualSorting`/`rowCount`）、`app-table-paginator` 和 `app-faceted-filter`。
 - 列按优先级 `primary`/`secondary`/`tertiary` 裁剪，`tableViewportSignal()` 给上限；外框挂 `[appTableFit]="tableViewport()"`，列类型下限之和放不下再降档，手写表用 `fit.shows(priority)`。
 - 列用 `columnType(<类型>)` 生成宽度与 `meta`，`th`/`td` 挂 `[appColumn]`（手写表传类型名，带选项传 `columnType(...)`），不手写宽度、对齐与 `max-w-*`，各类型取值见 `COLUMN_PRESETS`。声明宽度是下限，余量按类型权重分、主列封顶；操作列传 `slots`，起止日期用 `dateRange`（一行 `起 ~ 止`），定宽列含展开箭头传 `expander: true`；最窄档必显定宽列合计 ≤200px。截断格由 `td[appColumn]` 提示全文。验收看 390/1280/1440/1920。
@@ -29,14 +29,14 @@
 ## 3. 后台列表页
 
 - 无页内标题：指标卡 → 满宽默认 `hlm-tabs-list` → 工具栏 → 表格 → 分页。
-- Tab 计数只标待关注异常，全组同显同隐，与列表分开取（首屏、切 Tab、写后、刷新）；首屏未到放小转圈，刷新留旧值。
-- `app-stat-panel` 网格用 `grid-cols-2 @[54rem]:grid-cols-4`（三卡三列）；可下钻用按钮带筛选跳转。
-- 异常数为零用默认前景色，正数用 `text-destructive`；对比数据缺失显示「无可比数据」，不补零。
-- `appToolbarFit` 左组（`data-toolbar-left`）搜索、分面回显；右组时间范围（记录列表，切 Tab 清除）→ 重置 → 刷新 → 页面操作（主操作最右）。重置、刷新用 `secondary`。`app-list-filter-reset` 默认条件禁用，与空态共用清空入口，回第一页，保留排序和页大小。
-- 时间范围（`#dateRange`）传 `rangeFormat`、`rangePlaceholder` 按语言实测定宽；超宽时与重置进筛选 Sheet，`data-toolbar-action` 用 `icon`、可访问名与 Tooltip。加载只换图标，保留焦点。
-- 主状态（含操作结果）用单选描边 `hlm-toggle-group`，选中项不可取消，首项「全部」只清本组；选项随筛选收窄时保留选中项；窄屏独占一行可横滑，其他条件用分面。
+- Tab 计数只标待关注异常，与实时推送计数单独取，全组同显同隐，首屏未到放小转圈，刷新留旧值；列表总数随列表返回。
+- `app-stat-panel` 用 `grid-cols-2 @[54rem]:grid-cols-4`（三卡三列）；可下钻用按钮带筛选跳转。
+- 异常数零用默认前景色、正数用 `text-destructive`；对比缺失显示「无可比数据」，不补零。
+- `appToolbarFit` 左组（`data-toolbar-left`）搜索、分面回显；右组时间范围（记录列表，切 Tab 清除）→ 重置 → 刷新 → 页面操作（主操作最右）。重置、刷新用 `secondary`。`app-list-filter-reset` 默认条件禁用，与空态共用，回第一页，留排序与页大小。
+- 时间范围（`#dateRange`）传 `rangeFormat`、`rangePlaceholder` 按语言实测定宽；超宽时与重置进筛选 Sheet；`data-toolbar-action` 用 `icon`、可访问名与 Tooltip。加载只换图标、保留焦点。
+- 主状态（含操作结果）用单选描边 `hlm-toggle-group`，选中项不可取消，首项「全部」只清本组；选项收窄时保留选中项；窄屏独占一行可横滑，其他条件用分面。
 - 有勾选或筛到可批量状态才显示选择条；不可操作行保留禁用复选框，原因按 §2。
-- 批量确认写明条数、范围、后果及重复执行副作用。
+- 批量确认写明条数、范围、后果与重复执行副作用。
 - 只读记录整行与「详情」开抽屉（操作记录用展开），编辑实体只经操作列。
 
 ## 4. 详情抽屉

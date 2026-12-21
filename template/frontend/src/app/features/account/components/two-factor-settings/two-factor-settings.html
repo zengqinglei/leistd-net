@@ -3,7 +3,12 @@
 <!--#else-->
 <ng-container>
 <!--#endif-->
-  <section class="flex flex-col gap-5" data-testid="security-two-factor">
+  <section
+    class="flex flex-col gap-5"
+    data-testid="security-two-factor"
+    [class.opacity-50]="reloading()"
+    [attr.aria-busy]="loading() || null"
+  >
     <header
       class="flex flex-col gap-3 @md/panel:flex-row @md/panel:items-start @md/panel:justify-between border-b pb-3"
     >
@@ -44,7 +49,10 @@
       }
     </header>
 
-    @if (loadFailed()) {
+    <!-- 恢复码只显示这一次：放在状态之外，随后的状态重取失败也不会把它清掉 -->
+    @if (mode() === 'codes') {
+      <app-recovery-codes [codes]="codes()" (done)="finishCodes()" />
+    } @else if (loadFailed()) {
       <div class="flex items-center gap-3 text-sm">
         <span class="text-muted-foreground">{{ t('account.twoFactor.loadFailed') }}</span>
         <button hlmBtn variant="link" size="sm" class="px-0" (click)="reload()">
@@ -62,9 +70,6 @@
             (enabled)="onEnabled($event)"
             (cancelled)="setMode('idle')"
           />
-        }
-        @case ('codes') {
-          <app-recovery-codes [codes]="codes()" (done)="finishCodes()" />
         }
         @default {
           @if (recoveryCodesLow()) {

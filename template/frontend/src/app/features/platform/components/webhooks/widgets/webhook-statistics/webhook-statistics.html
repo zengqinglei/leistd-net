@@ -40,59 +40,70 @@
       </hlm-toggle-group>
     </div>
 
-    @if (loadFailed()) {
+    <!-- 一行四张从内容区约 54rem 起，再窄时两两一行（同仪表盘）；重新加载时淡化，失败清空并原位重试 -->
+    @if (statistics()) {
       <div
-        class="text-muted-foreground flex items-center gap-2 text-sm"
-        role="status"
-        data-testid="webhook-stats-failed"
+        class="grid grid-cols-2 gap-4 @[54rem]:grid-cols-4"
+        [class.opacity-50]="loading()"
+        [attr.aria-busy]="loading()"
       >
-        {{ t('webhooks.stats.refreshFailed') }}
-        <button hlmBtn variant="link" size="sm" class="px-0" (click)="retry.emit()">
-          {{ t('common.retry') }}
-        </button>
-      </div>
-    }
-
-    <!-- 一行四张从内容区约 54rem 起，再窄时两两一行（同仪表盘） -->
-    <div class="grid grid-cols-2 gap-4 @[54rem]:grid-cols-4" [attr.aria-busy]="loading()">
-      @for (kpi of kpis(); track kpi.id) {
-        <app-stat-panel [panelTitle]="t(titleKeys[kpi.id])" [attr.data-testid]="'kpi-' + kpi.id">
-          <button
-            statPanelAction
-            hlmBtn
-            variant="ghost"
-            size="icon-sm"
-            type="button"
-            class="text-muted-foreground -my-2 -mr-2"
-            [attr.aria-label]="t('webhooks.stats.infoLabel', { metric: t(titleKeys[kpi.id]) })"
-            [hlmTooltip]="t(infoKeys[kpi.id])"
-          >
-            <ng-icon name="lucideInfo" class="text-sm" />
-          </button>
-          @if (kpi.id === 'failed') {
-            <!-- 失败卡整体是入口：跳到投递日志并筛选失败；内部不再放可聚焦元素 -->
+        @for (kpi of kpis(); track kpi.id) {
+          <app-stat-panel [panelTitle]="t(titleKeys[kpi.id])" [attr.data-testid]="'kpi-' + kpi.id">
             <button
+              statPanelAction
+              hlmBtn
+              variant="ghost"
+              size="icon-sm"
               type="button"
-              class="hover:bg-muted/50 focus-visible:ring-ring/50 block w-full rounded-lg text-start outline-none focus-visible:ring-[3px]"
-              data-testid="kpi-failed-link"
-              [attr.aria-label]="t('webhooks.stats.showFailed')"
-              [hlmTooltip]="t(kpi.note.basis, kpi.note.params)"
-              (click)="showFailed.emit()"
+              class="text-muted-foreground -my-2 -mr-2"
+              [attr.aria-label]="t('webhooks.stats.infoLabel', { metric: t(titleKeys[kpi.id]) })"
+              [hlmTooltip]="t(infoKeys[kpi.id])"
             >
+              <ng-icon name="lucideInfo" class="text-sm" />
+            </button>
+            @if (kpi.id === 'failed') {
+              <!-- 失败卡整体是入口：跳到投递日志并筛选失败；内部不再放可聚焦元素 -->
+              <button
+                type="button"
+                class="hover:bg-muted/50 focus-visible:ring-ring/50 block w-full rounded-lg text-start outline-none focus-visible:ring-[3px]"
+                data-testid="kpi-failed-link"
+                [attr.aria-label]="t('webhooks.stats.showFailed')"
+                [hlmTooltip]="t(kpi.note.basis, kpi.note.params)"
+                (click)="showFailed.emit()"
+              >
+                <ng-container
+                  [ngTemplateOutlet]="kpiBody"
+                  [ngTemplateOutletContext]="{ kpi, link: true }"
+                />
+              </button>
+            } @else {
               <ng-container
                 [ngTemplateOutlet]="kpiBody"
-                [ngTemplateOutletContext]="{ kpi, link: true }"
+                [ngTemplateOutletContext]="{ kpi, link: false }"
               />
-            </button>
-          } @else {
-            <ng-container
-              [ngTemplateOutlet]="kpiBody"
-              [ngTemplateOutletContext]="{ kpi, link: false }"
-            />
-          }
-        </app-stat-panel>
-      }
-    </div>
+            }
+          </app-stat-panel>
+        }
+      </div>
+    } @else if (loadFailed()) {
+      <div hlmEmpty class="border" role="alert" data-testid="webhook-stats-failed">
+        <div hlmEmptyHeader>
+          <p hlmEmptyTitle>{{ t('webhooks.stats.loadFailed') }}</p>
+        </div>
+        <div hlmEmptyContent>
+          <button hlmBtn variant="outline" size="sm" type="button" (click)="retry.emit()">
+            {{ t('common.retry') }}
+          </button>
+        </div>
+      </div>
+    } @else {
+      <!-- 首次加载：骨架与成稿同布局 -->
+      <div class="grid grid-cols-2 gap-4 @[54rem]:grid-cols-4" aria-busy="true">
+        @for (placeholder of [1, 2, 3, 4]; track placeholder) {
+          <hlm-skeleton class="h-32 rounded-xl" />
+        }
+      </div>
+    }
   </section>
 
   <ng-template #kpiBody let-kpi="kpi" let-link="link">

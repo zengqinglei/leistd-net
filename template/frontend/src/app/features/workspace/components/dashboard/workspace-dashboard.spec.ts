@@ -281,6 +281,34 @@ describe('WorkspaceDashboard', () => {
 
   // 图标由工作台自己整组注册（测试不在父级预先提供）：漏注册不会报错，列表里只剩一块空白
   // 骨架、暂无与失败共用定高：三态切换时通知卡片高度不变，失败保留 role="alert" 与重试
+  // 历史读取失败不清掉已推送到的通知：照常列出，上方说明并给重试
+  it('keeps pushed notifications and offers a retry when loading the history fails', async () => {
+    await setup();
+    const service = TestBed.inject(NotificationService);
+    const retry = vi.spyOn(service, 'loadNotifications').mockResolvedValue();
+    TestBed.inject(SignalRService).notifications.set([
+      {
+        id: 'a',
+        title: 'A notification',
+        content: 'Its full body.',
+        type: 'System',
+        isRead: false,
+        creationTime: new Date().toISOString(),
+      },
+    ]);
+    service.loadFailed.set(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const card = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+      '[data-testid="workbench-notifications"]',
+    )!;
+
+    expect(card.querySelector('app-notification-item')).not.toBeNull();
+    expect(card.querySelector('[data-testid="workbench-notifications-stale"]')).not.toBeNull();
+    card.querySelector<HTMLButtonElement>('[data-testid="workbench-notifications-retry"]')!.click();
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
   it('keeps the notifications card height across loading, failure and empty', async () => {
     await setup();
     const service = TestBed.inject(NotificationService);

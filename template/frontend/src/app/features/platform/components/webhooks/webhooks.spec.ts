@@ -17,6 +17,7 @@ import { StartupService } from '../../../../core/services/startup-service';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
 import { dateRangeToQuery } from '../../../../shared/utils/date-range-query';
 import {
+  WebhookDeliveryDetailOutputDto,
   WebhookDeliveryOutputDto,
   WebhookStatisticsOutputDto,
   WebhookSubscriptionOutputDto,
@@ -462,6 +463,25 @@ describe('Webhooks page', () => {
     expect(url['range']).toBe('30d');
   });
 
+  it('clears the statistics when a reload fails and retries in place', async () => {
+    await setup(manage);
+    const root = fixture.nativeElement as HTMLElement;
+    service.getStatistics.mockReturnValueOnce(throwError(() => new Error('offline')));
+    component.setPreset('30d');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(component.statistics()).toBeNull();
+    expect(root.querySelector('[data-testid="kpi-deliveries"]')).toBeNull();
+    const failed = root.querySelector<HTMLElement>('[data-testid="webhook-stats-failed"]')!;
+    expect(failed).not.toBeNull();
+    failed.querySelector<HTMLButtonElement>('button')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(component.statistics()).toEqual(STATISTICS);
+    expect(root.querySelector('[data-testid="webhook-stats-failed"]')).toBeNull();
+  });
+
   describe('time range and toolbar', () => {
     const root = () => fixture.nativeElement as HTMLElement;
     const actions = () =>
@@ -707,6 +727,35 @@ describe('Webhooks page', () => {
     expect(router.parseUrl(router.url).queryParams['delivery']).toBe('delivery-1');
     expect(service.getDelivery).toHaveBeenCalledWith('delivery-1');
     expect(vi.mocked(service.getDeliveries).mock.calls.length).toBe(listCalls);
+  });
+
+  it('clears the shown delivery when refetching it fails', async () => {
+    const detail: WebhookDeliveryDetailOutputDto = {
+      id: 'delivery-1',
+      eventId: 'event-1',
+      eventType: 'user.created',
+      subscriptionId: 'sub-1',
+      subscriptionName: 'ERP',
+      subscriptionUrl: 'https://erp.example.com/hooks',
+      status: 'succeeded',
+      attemptCount: 1,
+      creationTime: '2026-10-13T00:00:00Z',
+      payload: '{}',
+      attempts: [],
+    };
+    await setup(manage);
+    await router.navigate(['/platform/webhooks'], { queryParams: { view: 'deliveries' } });
+    await fixture.whenStable();
+    service.getDelivery.mockReturnValue(of(detail));
+    component.openDelivery('delivery-1');
+    await fixture.whenStable();
+    expect(component.delivery()).toEqual(detail);
+
+    service.getDelivery.mockReturnValueOnce(throwError(() => new Error('offline')));
+    component.reloadDelivery();
+    await fixture.whenStable();
+    expect(component.delivery()).toBeNull();
+    expect(component.deliveryError()).toBe('offline');
   });
 
   /**

@@ -213,8 +213,37 @@ describe('TwoFactorPasskeySettings', () => {
     expect(
       (fixture.nativeElement as HTMLElement).querySelector('app-recovery-codes'),
     ).not.toBeNull();
+    // 恢复码确认前收起添加入口：下一次添加的回调会覆盖这一组尚未保存的码
+    expect(byTestId('passkeys-add')).toBeNull();
     expect(auth.loadUser).toHaveBeenCalled();
     expect(sessionsChanged).toBe(1);
+  });
+
+  // 添加后的状态重取失败：恢复码照常显示；确认后才显示失败与重试，重试恢复
+  it('keeps the recovery codes when the follow-up refresh fails and retries after they are confirmed', async () => {
+    vi.spyOn(navigator.credentials, 'create').mockResolvedValue(fakeAttestation('cred-new'));
+    account.completePasskeyRegistration.mockReturnValue(
+      of({ passkey: LAPTOP, recoveryCodes: ['code-1', 'code-2'] }),
+    );
+    await render({ ...NONE, enabled: false, recoveryCodesLeft: 0 });
+    account.getTwoFactorStatus.mockReturnValue(throwError(() => new Error('offline')));
+
+    byTestId('passkeys-add')!.click();
+    await settle();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('app-recovery-codes')).not.toBeNull();
+    expect(byTestId('passkeys-retry')).toBeNull();
+
+    fixture.componentInstance['finishCodes']();
+    await settle();
+    expect(host.querySelector('app-recovery-codes')).toBeNull();
+    account.getTwoFactorStatus.mockReturnValue(
+      of({ ...NONE, enabled: false, passkeys: [LAPTOP], recoveryCodesLeft: 2 }),
+    );
+    byTestId('passkeys-retry')!.click();
+    await settle();
+    expect(byTestId('passkeys-retry')).toBeNull();
+    expect(byTestId('passkeys-add')).not.toBeNull();
   });
 
   it('skips the recovery codes when the account already had them', async () => {

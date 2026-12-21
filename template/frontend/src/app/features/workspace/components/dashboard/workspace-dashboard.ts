@@ -512,6 +512,7 @@ const ENGLISH: Record<string, string> = {
   //#if (IncludeNotifications)
   'workspace.dashboard.notifications.title': 'Recent notifications',
   'workspace.dashboard.notifications.empty': 'No notifications',
+  'layout.notifications.historyStale': "Couldn't refresh earlier notifications.",
   //#endif
   //#if (LocalIdentity)
   'workspace.dashboard.security.title': 'Account security',

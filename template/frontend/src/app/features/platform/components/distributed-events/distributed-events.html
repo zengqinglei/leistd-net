@@ -11,6 +11,8 @@
         <div
           class="flex flex-wrap items-start justify-between gap-3"
           data-testid="event-transport-row"
+          [class.opacity-50]="statusLoading()"
+          [attr.aria-busy]="statusLoading() || null"
         >
           <div class="flex min-w-0 flex-col gap-1">
             <div class="flex min-w-0 flex-wrap items-center gap-2 text-sm">
@@ -77,16 +79,34 @@
             </button>
           }
         </div>
+      } @else if (statusLoading()) {
+        <div class="flex flex-col gap-2" aria-busy="true" data-testid="event-transport-loading">
+          <hlm-skeleton class="h-5 w-64 max-w-full" />
+          <hlm-skeleton class="h-4 w-96 max-w-full" />
+        </div>
       }
 
+      @if (statusFailed()) {
+        <div hlmEmpty class="border" role="alert" data-testid="event-status-failed">
+          <div hlmEmptyHeader>
+            <p hlmEmptyTitle>{{ t('distributedEvents.statusLoadFailed') }}</p>
+          </div>
+          <div hlmEmptyContent>
+            <button hlmBtn variant="outline" size="sm" type="button" (click)="reloadStatus()">
+              {{ t('common.retry') }}
+            </button>
+          </div>
+        </div>
+      }
       <app-distributed-event-statistics
         [status]="status()"
         [isHost]="isHost()"
+        [loading]="statusLoading()"
         (navigate)="jump($event.view, $event.status)"
       />
 
       <!-- 内容视图用 Tabs 默认变体，满宽等分。异常计数取自单独的状态请求，一组都显示或都不显示：
-       首屏未到时计数位是一位宽的小转圈，刷新时保留旧值（frontend-lists.md §3） -->
+       首屏未到时计数位是一位宽的小转圈，刷新时保留旧值，失败显示 —（frontend-lists.md §3） -->
       <hlm-tabs [tab]="view()" (tabActivated)="setView($event)">
         <hlm-tabs-list
           class="w-full group-data-horizontal/tabs:h-auto"
@@ -117,6 +137,14 @@
               >
                 <hlm-spinner class="text-[length:--spacing(2.5)]" aria-hidden="true" />
               </span>
+            } @else if (statusFailed()) {
+              <span
+                hlmBadge
+                variant="secondary"
+                class="min-w-5 px-1 tabular-nums"
+                data-testid="event-tab-count"
+                >—</span
+              >
             }
           </button>
           <button
@@ -144,6 +172,14 @@
               >
                 <hlm-spinner class="text-[length:--spacing(2.5)]" aria-hidden="true" />
               </span>
+            } @else if (statusFailed()) {
+              <span
+                hlmBadge
+                variant="secondary"
+                class="min-w-5 px-1 tabular-nums"
+                data-testid="event-tab-count"
+                >—</span
+              >
             }
           </button>
           @if (isHost()) {
@@ -174,6 +210,14 @@
                 >
                   <hlm-spinner class="text-[length:--spacing(2.5)]" aria-hidden="true" />
                 </span>
+              } @else if (statusFailed()) {
+                <span
+                  hlmBadge
+                  variant="secondary"
+                  class="min-w-5 px-1 tabular-nums"
+                  data-testid="event-tab-count"
+                  >—</span
+                >
               }
             </button>
           }
@@ -508,8 +552,11 @@
     [payloadEnabled]="status()?.payloadEnabled === true"
     [busy]="busy()"
     [catalogDetail]="catalogDetail()"
+    [catalogLoading]="view() === 'catalog' && loading()"
+    [catalogError]="view() === 'catalog' ? loadError() : null"
     [refreshVersion]="detailVersion()"
     (closed)="closeDetail()"
+    (catalogRetry)="reload()"
     (recover)="recover('single', $event.record, $event.discard)"
     (navigate)="jump($event.view, $event.status, $event.eventName)"
   />

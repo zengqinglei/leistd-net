@@ -88,6 +88,9 @@ export class TwoFactorEmailSettings {
   protected readonly resend = resendCountdown();
   protected readonly status = signal<TwoFactorStatusOutputDto | null>(null);
   protected readonly loadFailed = signal(false);
+  /** 读取在途：无数据时显示骨架，有数据时淡化并标忙。 */
+  protected readonly loading = signal(false);
+  protected readonly reloading = computed(() => this.loading() && this.status() !== null);
   private readonly operationBusy = signal(false);
   protected readonly busy = computed(
     () => this.operationBusy() || this.verificationForm().submitting(),
@@ -112,13 +115,18 @@ export class TwoFactorEmailSettings {
   /** 重新读取状态；身份验证器那一节启用、停用后由面板调用。 */
   reload(): void {
     this.loadFailed.set(false);
-    this.accountService.getTwoFactorStatus().subscribe({
-      next: (status) => this.status.set(status),
-      error: (error) => {
-        if (this.status() === null) this.loadFailed.set(true);
-        else this.showError(error);
-      },
-    });
+    this.loading.set(true);
+    this.accountService
+      .getTwoFactorStatus()
+      .pipe(finalize(() => this.loading.set(false)))
+      .subscribe({
+        next: (status) => this.status.set(status),
+        // 失败一律清空，原位显示失败与重试
+        error: () => {
+          this.status.set(null);
+          this.loadFailed.set(true);
+        },
+      });
   }
 
   /** 开始开启：会话不满足近期验证时先确认是本人，再发确认码；取消则不开启。 */
