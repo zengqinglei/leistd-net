@@ -79,19 +79,16 @@ describe('ExternalLogins', () => {
     });
   });
 
-  it.each([{ providers: [] }, { providers: [github] }])(
-    'retains a loaded directory and toasts on refresh failure',
-    async ({ providers }) => {
-      const host = await render({ hasPassword: true, providers });
-      const before = host.textContent;
-      const notify = vi.spyOn(toast, 'error').mockImplementation(() => '');
-      account.getExternalLogins.mockReturnValue(throwError(() => new Error('offline')));
-      fixture.componentInstance.reload();
-      fixture.detectChanges();
-      expect(host.textContent).toBe(before);
-      expect(notify).toHaveBeenCalledOnce();
-    },
-  );
+  it('clears a loaded directory on refresh failure and retries in place without a toast', async () => {
+    const host = await render({ hasPassword: true, providers: [github] });
+    const notify = vi.spyOn(toast, 'error').mockImplementation(() => '');
+    account.getExternalLogins.mockReturnValue(throwError(() => new Error('offline')));
+    fixture.componentInstance.reload();
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="external-login-row"]')).toBeNull();
+    expect(host.querySelector('[data-testid="external-logins-retry"]')).not.toBeNull();
+    expect(notify).not.toHaveBeenCalled();
+  });
 
   it('offers link for unlinked providers and unlink for linked ones', async () => {
     const host = await render({

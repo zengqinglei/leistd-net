@@ -32,7 +32,7 @@
       "disabledSubscriptions": "Subscriptions disabled right now, manually or automatically. Not affected by the range."
     },
     "infoLabel": "How {{metric}} is calculated",
-    "refreshFailed": "Couldn't refresh the statistics. Showing the last loaded data.",
+    "loadFailed": "Couldn't load the statistics.",
     "showFailed": "Show failed deliveries",
     "attention": "Needs attention",
     "currentCount": "Current count",

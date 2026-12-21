@@ -90,7 +90,7 @@ describe('TwoFactorSettings', () => {
     });
   });
 
-  it('keeps an existing two-factor snapshot when refreshing fails', async () => {
+  it('clears the two-factor snapshot when refreshing fails and retries in place without a toast', async () => {
     const host = await render({
       enabled: false,
       passkeys: [],
@@ -98,13 +98,27 @@ describe('TwoFactorSettings', () => {
       recoveryCodesLeft: 0,
       requiredByPolicy: false,
     });
-    const before = host.textContent;
     const notify = vi.spyOn(toast, 'error').mockImplementation(() => '');
     account.getTwoFactorStatus.mockReturnValue(throwError(() => new Error('offline')));
     fixture.componentInstance.reload();
     fixture.detectChanges();
-    expect(host.textContent).toBe(before);
-    expect(notify).toHaveBeenCalledOnce();
+    expect(host.querySelector('[data-testid="two-factor-turn-on"]')).toBeNull();
+    expect(fixture.componentInstance['loadFailed']()).toBe(true);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  // 恢复码只显示这一次：随后的状态重取失败不能把它清掉
+  it('keeps freshly regenerated recovery codes on screen when the follow-up refresh fails', async () => {
+    account.regenerateRecoveryCodes.mockReturnValue(of({ recoveryCodes: ['code-1', 'code-2'] }));
+    const host = await render(ENABLED);
+    account.getTwoFactorStatus.mockReturnValue(throwError(() => new Error('offline')));
+
+    click(host, 'two-factor-regenerate');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance['loadFailed']()).toBe(true);
+    expect(host.querySelector('app-recovery-codes')).not.toBeNull();
   });
 
   it('offers enable but not disable when not enabled', async () => {

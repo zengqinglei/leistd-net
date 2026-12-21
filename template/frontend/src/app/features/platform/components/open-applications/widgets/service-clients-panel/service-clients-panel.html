@@ -144,6 +144,7 @@
         [tooltipDisabled]="!fit.collapsed()"
         variant="default"
         align="end"
+        [disabled]="!!loadError()"
         [hlmDropdownMenuTrigger]="createMenu"
       >
         <ng-icon name="lucidePlus" data-icon="inline-start" />

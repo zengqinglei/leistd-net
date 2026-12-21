@@ -86,6 +86,11 @@ export class TwoFactorSettings {
   protected readonly reauth = injectReauthentication();
   protected readonly status = signal<TwoFactorStatusOutputDto | null>(null);
   protected readonly loadFailed = signal(false);
+  /** 读取在途：无数据时显示骨架，有数据时淡化并标忙。 */
+  protected readonly loading = signal(false);
+  protected readonly reloading = computed(
+    () => this.loading() && this.status() !== null && this.mode() !== 'codes',
+  );
   protected readonly mode = signal<Mode>('idle');
   protected readonly codes = signal<string[]>([]);
   /** 停用、重新生成或设为默认在途（含等本人确认）：操作按钮不可用。 */
@@ -114,13 +119,18 @@ export class TwoFactorSettings {
   /** 重新读取状态；邮箱验证码一节改了默认方式后由面板调用。 */
   reload(): void {
     this.loadFailed.set(false);
-    this.accountService.getTwoFactorStatus().subscribe({
-      next: (status) => this.status.set(status),
-      error: (error) => {
-        if (this.status() === null) this.loadFailed.set(true);
-        else this.showError(error);
-      },
-    });
+    this.loading.set(true);
+    this.accountService
+      .getTwoFactorStatus()
+      .pipe(finalize(() => this.loading.set(false)))
+      .subscribe({
+        next: (status) => this.status.set(status),
+        // 失败一律清空，原位显示失败与重试
+        error: () => {
+          this.status.set(null);
+          this.loadFailed.set(true);
+        },
+      });
   }
 
   protected setMode(mode: Mode): void {

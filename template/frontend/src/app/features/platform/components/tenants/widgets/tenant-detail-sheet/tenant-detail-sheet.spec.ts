@@ -224,7 +224,7 @@ describe('TenantDetailSheet', () => {
     },
   );
 
-  // 写后重取：已列出的连接保留并标忙，不换回骨架
+  // 写后重取：已列出的连接保留、淡化并标忙，不换回骨架
   it('keeps the listed connections busy while they are refetched after a write', async () => {
     await setUp();
     const existing = connectionOf('t-a', 'default', 3);
@@ -238,6 +238,9 @@ describe('TenantDetailSheet', () => {
     expect(
       dialogHost()!.querySelector('[data-testid="tenant-connections"]')!.getAttribute('aria-busy'),
     ).toBe('true');
+    expect(dialogHost()!.querySelector('[data-testid="tenant-connections"]')!.classList).toContain(
+      'opacity-50',
+    );
     expect(text()).toContain('default');
 
     await resolve('t-a', []);
@@ -247,8 +250,8 @@ describe('TenantDetailSheet', () => {
     ).toBe(false);
   });
 
-  // 重取失败：保留已列出的连接，就地说明原因并给重试
-  it('keeps the listed connections and retries in place when a refetch fails', async () => {
+  // 重取失败：清空已列出的连接，就地说明原因并给重试
+  it('clears the listed connections and retries in place when a refetch fails', async () => {
     await setUp();
     const existing = connectionOf('t-a', 'default', 3);
     await openWith(tenant('t-a', 'acme'), [existing]);
@@ -259,7 +262,7 @@ describe('TenantDetailSheet', () => {
     await fixture.whenStable();
 
     expect(text()).toContain('Connections unavailable');
-    expect(text()).toContain('default');
+    expect(dialogHost()!.querySelector('[data-testid="tenant-connections"]')).toBeNull();
 
     dialogHost()!
       .querySelector<HTMLButtonElement>('[data-testid="tenant-connections-retry"]')!
@@ -267,7 +270,9 @@ describe('TenantDetailSheet', () => {
     await fixture.whenStable();
     expect(requested).toHaveLength(3);
     expect(text()).not.toContain('Connections unavailable');
-    expect(text()).toContain('default');
+    expect(
+      dialogHost()!.querySelector('[data-testid="tenant-connections-loading"]'),
+    ).not.toBeNull();
 
     await resolve('t-a', []);
     expect(text()).toContain(label('tenants.connectionsEmpty'));

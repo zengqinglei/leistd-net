@@ -41,7 +41,14 @@
             </hlm-input-group>
           </div>
           <div class="ml-auto flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
-            <button hlmBtn class="flex-1 sm:flex-none" (click)="openGrant()">
+            <!-- 读取失败时角色等依赖为空，授权表单无法提交：读取失败时禁用 -->
+            <button
+              hlmBtn
+              class="flex-1 sm:flex-none"
+              data-testid="staff-grant"
+              [disabled]="!!error()"
+              (click)="openGrant()"
+            >
               <ng-icon name="lucidePlus" />{{ t('tenants.staff.grant') }}
             </button>
           </div>

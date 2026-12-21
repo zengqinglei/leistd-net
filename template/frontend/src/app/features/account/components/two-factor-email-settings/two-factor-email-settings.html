@@ -3,7 +3,12 @@
 <!--#else-->
 <ng-container>
 <!--#endif-->
-  <section class="flex flex-col gap-5" data-testid="security-two-factor-email">
+  <section
+    class="flex flex-col gap-5"
+    data-testid="security-two-factor-email"
+    [class.opacity-50]="reloading()"
+    [attr.aria-busy]="loading() || null"
+  >
     <header
       class="flex flex-col gap-3 @md/panel:flex-row @md/panel:items-start @md/panel:justify-between border-b pb-3"
     >

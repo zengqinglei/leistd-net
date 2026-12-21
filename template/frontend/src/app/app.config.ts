@@ -17,7 +17,6 @@ import {
   //#endif
   withInMemoryScrolling,
   withNavigationErrorHandler,
-  withViewTransitions,
 } from '@angular/router';
 //#if (IncludeLocalization)
 import { provideTransloco } from '@jsverse/transloco';
@@ -52,7 +51,6 @@ import { SubmitErrorStateMatcher } from './core/validation/submit-error-state-ma
 
 const routerFeatures: RouterFeatures[] = [
   withComponentInputBinding(),
-  withViewTransitions(),
   withInMemoryScrolling({ anchorScrolling: 'enabled', scrollPositionRestoration: 'enabled' }),
   // 导航失败统一由 NavigationErrorService 处理（分块失败整页重载一次，其余提示一次）；
   // Promise 解析为 false，不再以拒绝交给全局错误处理器重复提示

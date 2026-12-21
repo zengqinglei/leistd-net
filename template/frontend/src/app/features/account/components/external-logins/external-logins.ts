@@ -64,6 +64,9 @@ export class ExternalLogins {
 
   protected readonly data = signal<ExternalLoginsOutputDto | null>(null);
   protected readonly loadFailed = signal(false);
+  /** 读取在途：无数据时显示骨架，有数据时淡化并标忙。 */
+  protected readonly loading = signal(false);
+  protected readonly reloading = computed(() => this.loading() && this.data() !== null);
   protected readonly busy = signal<string | null>(null);
   /** 解绑而会话不够新：确认身份后带上凭证重试。 */
   protected readonly reauth = injectReauthentication();
@@ -106,13 +109,18 @@ export class ExternalLogins {
   /** 重新取绑定情况；设置口令之后由所在面板调用（有了口令，最后一个绑定也能解绑）。 */
   reload(): void {
     this.loadFailed.set(false);
-    this.accountService.getExternalLogins().subscribe({
-      next: (data) => this.data.set(data),
-      error: (error) => {
-        if (this.data() === null) this.loadFailed.set(true);
-        else this.showError(error);
-      },
-    });
+    this.loading.set(true);
+    this.accountService
+      .getExternalLogins()
+      .pipe(finalize(() => this.loading.set(false)))
+      .subscribe({
+        next: (data) => this.data.set(data),
+        // 失败一律清空，原位显示失败与重试
+        error: () => {
+          this.data.set(null);
+          this.loadFailed.set(true);
+        },
+      });
   }
 
   protected link(provider: string): void {

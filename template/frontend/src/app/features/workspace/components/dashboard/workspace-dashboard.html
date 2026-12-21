@@ -152,6 +152,27 @@
           </div>
           <div hlmCardContent>
             @if (recentNotifications().length) {
+              <!-- 历史加载失败时推送到的通知照常列出（同铃铛面板），上方说明并给重试 -->
+              @if (notificationService.loadFailed()) {
+                <div
+                  class="text-muted-foreground mb-2 flex items-center justify-between gap-2 text-xs"
+                  role="status"
+                  data-testid="workbench-notifications-stale"
+                >
+                  <span>{{ t('layout.notifications.historyStale') }}</span>
+                  <button
+                    type="button"
+                    hlmBtn
+                    variant="link"
+                    size="sm"
+                    class="shrink-0"
+                    data-testid="workbench-notifications-retry"
+                    (click)="notificationService.loadNotifications()"
+                  >
+                    {{ t('common.retry') }}
+                  </button>
+                </div>
+              }
               <!-- 与铃铛面板共用一行的排版：工作台是最近几条的摘要，只看与展开（点开或展开即标已读）；
                    全部标为已读、删除与清空属于整理收件箱，统一在顶栏的铃铛面板 -->
               <ul class="-mx-3 flex flex-col gap-0.5">

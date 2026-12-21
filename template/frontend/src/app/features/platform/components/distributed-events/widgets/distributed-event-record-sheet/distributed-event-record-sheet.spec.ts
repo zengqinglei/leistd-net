@@ -208,7 +208,7 @@ describe('DistributedEventRecordSheet', () => {
     expect(sheet.querySelector('[data-testid=event-detail-status]')).not.toBeNull();
   });
 
-  // 重取同一条记录（恢复后、列表刷新）：保留已显示的详情与载荷并标忙，不换回骨架
+  // 重取同一条记录（恢复后、列表刷新）：保留已显示的详情与载荷、淡化并标忙，不换回骨架
   it('keeps the shown detail and payload busy while the same record is refetched', async () => {
     const pending = new Subject<DistributedEventOutboxDetailOutputDto>();
     const getOutbox = vi.fn().mockReturnValueOnce(of(DETAIL)).mockReturnValueOnce(pending);
@@ -228,6 +228,7 @@ describe('DistributedEventRecordSheet', () => {
     expect(sheet.querySelector('[data-testid=event-detail-status]')).not.toBeNull();
     expect(fixture.componentInstance.payload()).toBe('{"orderId":1}');
     expect(body.getAttribute('aria-busy')).toBe('true');
+    expect(body.classList).toContain('opacity-50');
 
     pending.next({ ...DETAIL, record: { ...DETAIL.record, status: 'deadLettered' } });
     pending.complete();
@@ -236,8 +237,8 @@ describe('DistributedEventRecordSheet', () => {
     expect(body.hasAttribute('aria-busy')).toBe(false);
   });
 
-  // 重取失败：保留原内容，在内容上方说明原因并给重试
-  it('keeps the shown detail and offers a retry when a refetch fails', async () => {
+  // 重取失败：清空原内容，原位说明原因并给重试
+  it('clears the shown detail and offers a retry when a refetch fails', async () => {
     const failed = new Subject<DistributedEventOutboxDetailOutputDto>();
     const getOutbox = vi.fn().mockReturnValueOnce(of(DETAIL)).mockReturnValueOnce(failed);
     const sheet = await open({ getOutbox }, { recordId: DETAIL.record.id });
@@ -248,7 +249,8 @@ describe('DistributedEventRecordSheet', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(sheet.querySelector('[data-testid=event-detail-status]')).not.toBeNull();
+    expect(fixture.componentInstance.detail()).toBeNull();
+    expect(sheet.querySelector('[data-testid=event-detail-status]')).toBeNull();
     expect(sheet.querySelector('[data-testid=event-detail-retry]')).not.toBeNull();
     expect(sheet.textContent).toContain('Detail unavailable');
   });

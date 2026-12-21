@@ -25,7 +25,7 @@ import { Dashboard } from './dashboard';
 
 /**
  * 仪表盘的区间、加载状态与权限：统计要 `App.Dashboard`，没有时不发请求；区间写在 URL 上，带实际生效的
- * 展示时区请求；首次失败给重试，已有数据时刷新失败保留原内容并按它自己的区间标注；只保留最后一次请求。
+ * 展示时区请求；重新加载期间淡化旧数据并按它自己的区间标注，任何一次失败都清空并原位给重试；只保留最后一次请求。
  */
 describe('Dashboard', () => {
   /** 2026-10-13 12:00 UTC；展示时区设为 UTC，今天就是 10-13。 */
@@ -625,25 +625,39 @@ describe('Dashboard', () => {
     expect(query('dashboard-load-failed')).toBeNull();
   });
 
-  it('keeps the earlier data labelled with its own range when a refresh fails', async () => {
+  it('dims the earlier data while a new range loads and clears it when the request fails', async () => {
+    const pending = new Subject<PlatformStatisticsOutputDto>();
     const dashboard = await setup([PERMISSIONS.dashboard.default]);
-    getStatistics.mockReturnValueOnce(throwError(() => new Error('offline')));
+    getStatistics.mockReturnValueOnce(pending);
 
     dashboard.setPreset('30d');
     await fixture.whenStable();
     fixture.detectChanges();
 
+    // 在途时保留旧区间的数据并淡化
     expect(dashboard.statistics()?.range.startDate).toBe('2026-10-07');
-    expect(dashboard.statisticsDays()).toBe(7);
-    expect(query('dashboard-refresh-failed')).not.toBeNull();
+    expect(query('kpi-totalUsers')?.parentElement?.classList).toContain('opacity-50');
+
+    pending.error(new Error('offline'));
+    fixture.detectChanges();
+
+    // 失败清空，原位给重试；重试成功后恢复
+    expect(dashboard.statistics()).toBeNull();
+    expect(query('dashboard-load-failed')).not.toBeNull();
+    expect(query('kpi-totalUsers')).toBeNull();
+
+    dashboard.loadStatistics();
+    fixture.detectChanges();
+    expect(dashboard.statistics()?.range.startDate).toBe('2026-09-14');
+    expect(query('dashboard-load-failed')).toBeNull();
   });
 
   it('keeps comparing the same progress for kept data after the time zone moves past midnight', async () => {
     const dashboard = await setup([PERMISSIONS.dashboard.default]);
     expect(dashboard.includesToday()).toBe(true);
-    getStatistics.mockReturnValueOnce(throwError(() => new Error('offline')));
+    getStatistics.mockReturnValueOnce(new Subject<PlatformStatisticsOutputDto>());
 
-    // UTC 12:00 在 +14 时区已是 10-14：新区间请求失败，保留的仍是截到此刻的 10-07 – 10-13
+    // UTC 12:00 在 +14 时区已是 10-14：新区间请求在途，保留的仍是截到此刻的 10-07 – 10-13
     timeZone.set('Pacific/Kiritimati');
     await fixture.whenStable();
     fixture.detectChanges();

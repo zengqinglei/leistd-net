@@ -20,7 +20,6 @@
       "attention": "{{count}} 项需要处理"
     },
     "loadFailed": "统计数据加载失败。",
-    "refreshFailed": "刷新失败，显示的是之前的数据。",
     "kpi": {
       "totalUsers": "用户总数",
       "newUsers": "新注册",

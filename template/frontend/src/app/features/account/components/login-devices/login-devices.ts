@@ -15,9 +15,8 @@ import { toast } from '@spartan-ng/brain/sonner';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmItemImports } from '@spartan-ng/helm/item';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
-import { tap } from 'rxjs';
+import { finalize, tap } from 'rxjs';
 
-import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
 import { AccountPreferencesService } from '../../../../core/services/account-preferences-service';
 import { StatusBadge } from '../../../../shared/components/status-badge/status-badge';
@@ -74,6 +73,9 @@ export class LoginDevices {
   /** null 表示尚未取回。 */
   protected readonly sessions = signal<UserSessionOutputDto[] | null>(null);
   protected readonly loadFailed = signal(false);
+  /** 读取在途：无数据时显示骨架，有数据时淡化并标忙。 */
+  protected readonly loading = signal(false);
+  protected readonly reloading = computed(() => this.loading() && this.sessions() !== null);
   /** 确认流程防重入标记：会话 Id 或 {@link OTHERS}，不驱动行内加载态。 */
   protected readonly busy = signal<string | null>(null);
 
@@ -111,13 +113,18 @@ export class LoginDevices {
   /** 重新取回设备列表。改密码会让其他设备退出，面板据此调用。 */
   reload(): void {
     this.loadFailed.set(false);
-    this.accountService.getSessions().subscribe({
-      next: (sessions) => this.sessions.set(sessions),
-      error: (error) => {
-        if (this.sessions() === null) this.loadFailed.set(true);
-        else this.showError(error);
-      },
-    });
+    this.loading.set(true);
+    this.accountService
+      .getSessions()
+      .pipe(finalize(() => this.loading.set(false)))
+      .subscribe({
+        next: (sessions) => this.sessions.set(sessions),
+        // 失败一律清空，原位显示失败与重试
+        error: () => {
+          this.sessions.set(null);
+          this.loadFailed.set(true);
+        },
+      });
   }
 
   protected async revoke(id: string): Promise<void> {
@@ -189,21 +196,11 @@ export class LoginDevices {
       this.busy.set(null);
     }
   }
-  private showError(error: unknown): void {
-    //#if (IncludeLocalization)
-    toast.error(this.transloco.translate('common.requestError'), {
-      description: applicationErrorMessage(error),
-    });
-    //#else
-    toast.error(this.t('common.requestError'), { description: applicationErrorMessage(error) });
-    //#endif
-  }
 }
 //#if (!IncludeLocalization)
 
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
-  'common.requestError': 'Request error',
   'common.retry': 'Retry',
   'account.sessions.header': 'Signed-in devices',
   'account.sessions.subtitle':

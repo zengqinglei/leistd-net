@@ -4,6 +4,7 @@
   "last24Hours": "Last 24h: {{sent}} sent · {{processed}} processed",
   "refresh": "Refresh",
   "sendTest": "Send test event",
+  "statusLoadFailed": "Couldn't load the event status.",
   "pendingOutbox": "Pending send",
   "deadLettered": "Dead letters",
   "failedInbox": "Processing failed",

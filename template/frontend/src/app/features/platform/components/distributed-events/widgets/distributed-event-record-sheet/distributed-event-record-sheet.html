@@ -117,13 +117,14 @@
       <div
         class="relative flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-4 pb-4"
         data-testid="event-detail-body"
+        [class.opacity-50]="detailLoading() && !!detail()"
         [attr.aria-busy]="detailLoading() && detail() ? true : null"
       >
-        <!-- 详情首次加载用表单形骨架占住正文；失败在同一位置给原因和重试。
-        重取同一条记录时保留已显示的内容并标忙，失败时在内容上方提示 -->
-        @if (detailLoading() && !detail()) {
+        <!-- 详情首次加载用表单形骨架占住正文；失败清空内容，在同一位置给原因和重试。
+        重取同一条记录时保留已显示的内容、淡化并标忙 -->
+        @if ((detailLoading() && !detail()) || (catalogLoading() && !catalogDetail())) {
           <app-dialog-loading />
-        } @else if (detailError(); as error) {
+        } @else if (detailError() ?? catalogError(); as error) {
           <div role="alert" class="flex flex-col items-start gap-3 text-sm">
             <p>{{ error }}</p>
             <button

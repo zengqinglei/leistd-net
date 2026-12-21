@@ -86,22 +86,12 @@
 
     @if (canViewStatistics()) {
       @if (statistics(); as stats) {
-        @if (loadFailed()) {
-          <!-- 已有数据时刷新失败：保留原内容，说明并给重试 -->
-          <div
-            class="text-muted-foreground flex items-center gap-2 text-sm"
-            role="status"
-            data-testid="dashboard-refresh-failed"
-          >
-            {{ t('platform.dashboard.refreshFailed') }}
-            <button hlmBtn variant="link" size="sm" class="px-0" (click)="loadStatistics()">
-              {{ t('common.retry') }}
-            </button>
-          </div>
-        }
-
         <!-- 一行四张从内容区约 54rem 起：再窄时四位数与迷你趋势挤不下，两两一行 -->
-        <div class="grid grid-cols-2 gap-4 @[54rem]:grid-cols-4" [attr.aria-busy]="loading()">
+        <div
+          class="grid grid-cols-2 gap-4 @[54rem]:grid-cols-4"
+          [class.opacity-50]="loading()"
+          [attr.aria-busy]="loading()"
+        >
           @for (kpi of kpis(); track kpi.id) {
             <app-stat-panel
               [panelTitle]="t(kpiTitleKeys[kpi.id])"
@@ -201,7 +191,7 @@
         <!--#if (LocalIdentity)-->
 
         <!-- 登录趋势与需要关注都是本地身份的数据，资源服务形态下整行不出现 -->
-        <div class="grid grid-cols-1 gap-4 @3xl:grid-cols-3">
+        <div class="grid grid-cols-1 gap-4 @3xl:grid-cols-3" [class.opacity-50]="loading()">
           <!--#if (IncludeOperationRecords)-->
           @if (trendChart(); as chart) {
             <app-stat-panel

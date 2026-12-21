@@ -63,10 +63,16 @@ describe('NavigationProgress', () => {
     expect(host.position).toBe('fixed');
     expect(host.top).toBe('0px');
     expect(Number(host.zIndex)).toBeGreaterThan(30);
+    // 外层叠在顶部且承担淡入淡出；进度条本身无底轨，只留滑块
+    const layer = getComputedStyle(progressbar()!.parentElement!);
+    expect(layer.position).toBe('absolute');
+    expect(layer.pointerEvents).toBe('none');
     const style = getComputedStyle(progressbar()!);
-    expect(style.position).toBe('absolute');
     expect(style.height).toBe('2px');
-    expect(style.pointerEvents).toBe('none');
+    expect(style.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    const slider = progressbar()!.querySelector<HTMLElement>('hlm-progress-indicator')!;
+    expect(slider.offsetWidth).toBeGreaterThan(0);
+    expect(slider.offsetHeight).toBe(2);
     release();
     fixture.detectChanges();
     expect(progressbar()).toBeNull();

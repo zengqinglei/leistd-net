@@ -596,6 +596,38 @@ describe('DistributedEvents page', () => {
     expect(host().querySelector('[data-testid=event-load-error]')).toBeNull();
   });
 
+  // 目录详情取自目录请求：失败时不展示旧目录，在抽屉里原位重试；等待时用骨架
+  it('retries a failed catalog in the detail sheet and shows its skeleton while waiting', async () => {
+    const item: Dto.DistributedEventCatalogOutputDto = {
+      eventName: 'order.paid',
+      outgoing: true,
+      incoming: false,
+      consumers: [],
+      pendingOutbox: 0,
+      pendingInbox: 0,
+      deadLettered: 0,
+      failedInbox: 0,
+    };
+    const stub = mockService();
+    stub.getCatalog.mockReturnValueOnce(throwError(() => new Error('Catalog unavailable')));
+    await setup(true, null, { view: 'catalog', record: 'order.paid' }, stub);
+    await settle();
+    expect(component.catalogDetail()).toBeNull();
+    expect(document.body.textContent).toContain('Catalog unavailable');
+
+    const pending = new Subject<Dto.DistributedEventCatalogOutputDto[]>();
+    service.getCatalog.mockReturnValueOnce(pending);
+    document.querySelector<HTMLButtonElement>('[data-testid=event-detail-retry]')!.click();
+    await settle();
+    expect(document.querySelector('app-dialog-loading')).not.toBeNull();
+
+    pending.next([item]);
+    pending.complete();
+    await settle();
+    expect(document.querySelector('app-dialog-loading')).toBeNull();
+    expect(document.querySelector('[data-testid=event-detail-summary]')).not.toBeNull();
+  });
+
   it('hides the time range on the event catalog', async () => {
     await setup(true, null, { view: 'catalog' });
     expect(host().querySelector('[data-testid=event-time-range]')).toBeNull();
@@ -685,10 +717,45 @@ describe('DistributedEvents page', () => {
     await settle();
     expect(component.statusLoading()).toBe(true);
     expect(counts().map((count) => count.textContent?.trim())).toEqual(['1', '0', '0']);
+    // 有快照时重载：传输行与指标卡保留并淡化
+    expect(host().querySelector('[data-testid=event-transport-row]')!.classList).toContain(
+      'opacity-50',
+    );
+    expect(host().querySelector('[data-testid=event-statistics-grid]')!.classList).toContain(
+      'opacity-50',
+    );
     refreshing.next({ ...STATUS, deadLettered: 3 });
     refreshing.complete();
     await settle();
     expect(counts()[0].textContent?.trim()).toBe('3');
+  });
+
+  it('clears the status snapshot when it fails, shows a dash in every tab count and retries in place', async () => {
+    await setup(true);
+    const counts = () =>
+      Array.from(host().querySelectorAll('[role=tab] [data-testid=event-tab-count]'));
+    expect(counts().map((count) => count.textContent?.trim())).toEqual(['1', '0', '0']);
+    service.getStatus.mockReturnValueOnce(throwError(() => new Error('offline')));
+    component.reload();
+    await settle();
+    expect(component.status()).toBeNull();
+    expect(counts().map((count) => count.textContent?.trim())).toEqual(['—', '—', '—']);
+    expect(host().querySelector('[data-testid=event-transport-row]')).toBeNull();
+    const failed = host().querySelector<HTMLElement>('[data-testid=event-status-failed]')!;
+    expect(failed).not.toBeNull();
+    // 失败后重试：传输行与指标卡用骨架占位，不整块收起
+    const retrying = new Subject<Dto.DistributedEventStatusOutputDto>();
+    service.getStatus.mockReturnValueOnce(retrying);
+    failed.querySelector<HTMLButtonElement>('button')!.click();
+    await settle();
+    expect(host().querySelector('[data-testid=event-status-failed]')).toBeNull();
+    expect(host().querySelector('[data-testid=event-transport-loading]')).not.toBeNull();
+    expect(host().querySelector('[data-testid=event-statistics-loading]')).not.toBeNull();
+    retrying.next(STATUS);
+    retrying.complete();
+    await settle();
+    expect(host().querySelector('[data-testid=event-statistics-loading]')).toBeNull();
+    expect(counts().map((count) => count.textContent?.trim())).toEqual(['1', '0', '0']);
   });
 
   // 分段项的值是绑定的输入，不反映到 DOM 属性上，从指令实例读

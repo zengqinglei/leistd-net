@@ -20,7 +20,6 @@
       "attention": "{{count}} items need attention"
     },
     "loadFailed": "Couldn't load statistics.",
-    "refreshFailed": "Couldn't refresh. Showing earlier data.",
     "kpi": {
       "totalUsers": "Total users",
       "newUsers": "New sign-ups",

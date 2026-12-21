@@ -8,6 +8,8 @@
     <div
       class="grid grid-cols-2 gap-4"
       [class]="isHost() ? '@[54rem]:grid-cols-4' : '@[54rem]:grid-cols-3'"
+      [class.opacity-50]="loading()"
+      [attr.aria-busy]="loading() || null"
       data-testid="event-statistics-grid"
     >
       <app-stat-panel [panelTitle]="t('distributedEvents.pendingOutbox')">
@@ -108,6 +110,18 @@
             }}</span>
           </button>
         </app-stat-panel>
+      }
+    </div>
+  } @else if (loading()) {
+    <!-- 首次加载与失败后重试：骨架占住卡片位置，数据到达时列表不被推下 -->
+    <div
+      class="grid grid-cols-2 gap-4"
+      [class]="isHost() ? '@[54rem]:grid-cols-4' : '@[54rem]:grid-cols-3'"
+      aria-busy="true"
+      data-testid="event-statistics-loading"
+    >
+      @for (placeholder of isHost() ? [1, 2, 3, 4] : [1, 2, 3]; track placeholder) {
+        <hlm-skeleton class="h-32 rounded-xl" />
       }
     </div>
   }

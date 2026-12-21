@@ -240,7 +240,7 @@ describe('TenantStaffSheet', () => {
     expect(content().querySelectorAll('tbody tr').length).toBeGreaterThan(0);
   });
 
-  it('keeps rows while reloading after a save and only marks the list busy', async () => {
+  it('keeps rows and the grant entry while reloading after a save and only marks the list busy', async () => {
     await setup();
     await flushLoad();
     fixture.componentInstance.openGrant(STAFF[1]);
@@ -253,11 +253,40 @@ describe('TenantStaffSheet', () => {
     expect(content().querySelector('tbody')?.classList).toContain('opacity-50');
     expect(content().querySelector('tbody')?.textContent).toContain('Alice');
     expect(content().querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(
+      content().querySelector<HTMLButtonElement>('[data-testid="staff-grant"]')!.disabled,
+    ).toBe(false);
     await flushLoad([STAFF[0]]);
     expect(content().querySelector('tbody')?.classList).not.toContain('opacity-50');
     expect(content().querySelector('[data-testid="staff-summary"]')?.textContent?.trim()).toBe(
       'Acme Corp · 1 granted',
     );
+  });
+
+  it('clears rows and the summary when reloading fails and retries in place', async () => {
+    await setup();
+    await flushLoad();
+    fixture.componentInstance.onSaved();
+    fixture.detectChanges();
+    http
+      .expectOne('/api/v1/tenants/tenant-1')
+      .flush({ title: 'Down' }, { status: 503, statusText: 'Unavailable' });
+    http.expectOne('/api/v1/tenants/tenant-1/staff').flush(STAFF);
+    http.expectOne('/api/v1/tenants/tenant-1/staff/roles').flush([]);
+    await expect.poll(() => fixture.componentInstance.error()).not.toBeNull();
+    fixture.detectChanges();
+
+    expect(content().querySelector('tbody')?.textContent).not.toContain('Alice');
+    expect(content().querySelector('[data-testid="staff-summary"]')?.textContent?.trim()).toBe('');
+    const grant = () => content().querySelector<HTMLButtonElement>('[data-testid="staff-grant"]')!;
+    // 角色等依赖已清空，授权表单无法提交：读取失败时禁用入口
+    expect(grant().disabled).toBe(true);
+    const error = content().querySelector('[data-testid="staff-placeholder"]')!;
+    expect(error.querySelector('[role="alert"]')).not.toBeNull();
+    error.querySelector<HTMLButtonElement>('[hlmEmptyContent] button')!.click();
+    await flushLoad();
+    expect(content().querySelector('tbody')?.textContent).toContain('Alice');
+    expect(grant().disabled).toBe(false);
   });
 });
 //#endif

@@ -4,14 +4,20 @@
 <!--#else-->
   <ng-container>
 <!--#endif-->
-    <hlm-progress
-      class="pointer-events-none absolute inset-x-0 top-0 h-0.5 rounded-none bg-primary/20"
-      [value]="null"
-      [attr.aria-label]="t('app.navigation.loading')"
+    <!-- 淡入淡出放在普通外层：Spartan 组件初始化首帧会暂停自身过渡 -->
+    <div
+      class="pointer-events-none absolute inset-x-0 top-0 transition-opacity duration-200 starting:opacity-0 motion-reduce:transition-none"
+      animate.leave="opacity-0"
     >
-      <hlm-progress-indicator
-        class="animate-navigation-progress! motion-reduce:animate-none! motion-reduce:transition-none"
-      />
-    </hlm-progress>
+      <hlm-progress
+        class="flex h-0.5 rounded-none bg-transparent"
+        [value]="null"
+        [attr.aria-label]="t('app.navigation.loading')"
+      >
+        <hlm-progress-indicator
+          class="animate-navigation-progress! motion-reduce:animate-none! motion-reduce:transition-none"
+        />
+      </hlm-progress>
+    </div>
   </ng-container>
 }
