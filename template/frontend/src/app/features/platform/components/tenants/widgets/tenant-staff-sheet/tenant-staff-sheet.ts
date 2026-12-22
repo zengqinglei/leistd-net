@@ -231,8 +231,10 @@ export class TenantStaffSheet {
     effect(() => {
       const id = this.tenantId();
       untracked(() => {
-        if (id) void this.load(id);
-        else this.revision++;
+        if (id) {
+          this.search.set('');
+          void this.load(id);
+        } else this.revision++;
       });
     });
   }
@@ -262,7 +264,6 @@ export class TenantStaffSheet {
       this.tenant.set(null);
       this.rows.set([]);
       this.roles.set([]);
-      this.search.set('');
     }
     this.loading.set(true);
     this.error.set(null);

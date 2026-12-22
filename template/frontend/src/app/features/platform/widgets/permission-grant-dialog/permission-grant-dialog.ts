@@ -6,6 +6,7 @@ import {
   computed,
   inject,
   input,
+  linkedSignal,
   model,
   output,
   signal,
@@ -161,29 +162,45 @@ export class PermissionGrantDialog {
     return loaded !== null && loaded === this.roleId();
   });
 
-  /** 父子关系缓存，用于自动补齐祖先与清理子孙。 */
+  /** 父子关系缓存，用于自动补齐祖先、清理子孙与搜索带出上下级。 */
   private ancestors: Record<string, string[]> = {};
   private descendants: Record<string, string[]> = {};
 
-  /** 权限搜索关键字：权限多起来后没有搜索就只能靠肉眼扫，按显示名与权限名同时匹配。 */
-  readonly keyword = signal('');
+  /**
+   * 权限搜索关键字，按显示名与权限名同时匹配。每次打开从空开始；弹窗开着时重新加载（409、重试）
+   * 不清，保留正在看的位置。
+   */
+  readonly keyword = linkedSignal<boolean, string>({
+    source: this.open,
+    computation: (open, previous) => (open ? '' : (previous?.value ?? '')),
+  });
 
   readonly grantedCount = computed(() => this.granted().size);
 
-  /** 过滤并统计后的分组；组标题显示过滤后的授予数。 */
+  /**
+   * 过滤并统计后的分组；组标题显示过滤后的授予数。命中项连同祖先与子孙一起显示：
+   * 只留命中行时，看不出动作属于哪个资源，也看不出资源下还有哪些没授。
+   */
   readonly visibleGroups = computed<PermissionGroupRender[]>(() => {
     const keyword = this.keyword().trim().toLowerCase();
     const granted = this.granted();
 
     return this.groups()
       .map((group) => {
-        const rows = keyword
-          ? group.rows.filter(
+        const shown = new Set(
+          group.rows
+            .filter(
               (row) =>
                 row.displayName.toLowerCase().includes(keyword) ||
                 row.name.toLowerCase().includes(keyword),
             )
-          : group.rows;
+            .flatMap((row) => [
+              row.name,
+              ...this.ancestors[row.name],
+              ...this.descendants[row.name],
+            ]),
+        );
+        const rows = group.rows.filter((row) => shown.has(row.name));
 
         return {
           ...group,

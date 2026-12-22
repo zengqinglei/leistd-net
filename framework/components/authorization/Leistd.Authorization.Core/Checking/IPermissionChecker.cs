@@ -10,7 +10,7 @@ namespace Leistd.Authorization.Checking;
 ///     throw new BusinessException("Orders:UpdateForbidden", "You cannot update orders.");
 ///
 /// // 批量检查：一次读取，其后都是内存查找
-/// var result = await permissionChecker.IsGrantedAsync(["Orders.Read", "Orders.Update"], ct);
+/// var result = await permissionChecker.IsGrantedAsync(["Orders.Update", "Orders.Export"], ct);
 /// if (!result.AllGranted) { /* 入参为空时同样不通过 */ }
 /// </code>
 /// </example>
