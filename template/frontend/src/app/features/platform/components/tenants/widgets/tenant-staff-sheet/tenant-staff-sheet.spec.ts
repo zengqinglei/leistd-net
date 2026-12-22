@@ -173,6 +173,21 @@ describe('TenantStaffSheet', () => {
     expect(fixture.componentInstance.tenantId()).toBeNull();
   });
 
+  it('starts every opening unfiltered, even for the same tenant', async () => {
+    await setup();
+    await flushLoad();
+    fixture.componentInstance.search.set('bob');
+
+    query.next(convertToParamMap({}));
+    TestBed.tick();
+    query.next(convertToParamMap({ staff: 'tenant-1' }));
+    TestBed.tick();
+    await flushLoad();
+
+    expect(fixture.componentInstance.search()).toBe('');
+    expect(content().querySelectorAll('tbody tr')).toHaveLength(2);
+  });
+
   // 两项操作（≤3）：≥sm 平铺，移除访问保持破坏性样式；<sm 收进「…」，移除在分隔线之后
   it('tiles both row actions from sm and folds them into a menu with removal after a separator', async () => {
     await setup();

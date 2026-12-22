@@ -90,4 +90,9 @@ public class PermissionContractTests
             Assert.Contains(parent, names);
         }
     }
+
+    // 资源权限本身就是查看：授予动作只补齐祖先、不补齐同级，另设 .Read 会让只勾动作的角色看不到页面。
+    [Fact]
+    public void Resource_permissions_have_no_separate_read_action()
+        => Assert.DoesNotContain(Permissions(), p => p.Value.EndsWith(".Read", StringComparison.Ordinal));
 }

@@ -114,15 +114,15 @@ return new PagedResult<UserOutputDto>(totalCount, objectMapper.Map<List<User>, L
 
 ### 3.9 权限
 
-授权策略名、权限名等跨处引用的标识符用常量（`PermissionConstant`）。权限结构与界面一一对应，两端各自遵守、不互读源码：
+策略名、权限名等跨处引用的标识符用常量（`PermissionConstant`）。权限结构与界面一一对应，两端不互读源码：
 
 | 权限定义 | 对应界面 | 显示名 |
 | --- | --- | --- |
 | 分组（`PermissionConstant.Groups`） | 菜单分组 | 与分组标题一致 |
-| 根权限 `App.{模块}` | 菜单项与页面 | 与菜单项标题一致 |
+| 根权限 `App.{模块}`（即查看，不设 `.Read`） | 菜单项与页面 | 与菜单项标题一致 |
 | 子权限 `App.{模块}.{动作}` | 页面操作按钮 | 常规动作统一为 Create / Edit / Delete，其余与按钮文案一致 |
 
-- `displayName` 写英文默认文案；译文键为 `Permission:{权限名}`、`PermissionGroup:{分组名}`，英文资源保留同名键且值等于默认文案（`PermissionCatalogContractTests` 核对）。
+- `displayName` 写英文默认文案；译文键为 `Permission:{权限名}`、`PermissionGroup:{分组名}`，英文资源同键同值（`PermissionCatalogContractTests` 核对）。
 - 只作为另一个权限前提的权限不单独定义。侧别选择见 [认证与授权](./auth.md#权限侧别与租户维度)。
 
 ### 3.10 设置与 Options

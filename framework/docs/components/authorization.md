@@ -76,14 +76,17 @@ public class OrdersPermissionDefinitionProvider : IPermissionDefinitionProvider
     {
         var group = context.GetOrAddGroup("Orders", "订单管理");
         var orders = group.AddPermission("Orders", MultiTenancySides.Both, "订单管理");
-        orders.AddChild("Orders.Read", "查看订单");
-        orders.AddChild("Orders.Write", "编辑订单");
+        orders.AddChild("Orders.Update", "编辑订单");
+        orders.AddChild("Orders.Export", "导出订单");
 
         var system = context.GetOrAddGroup("System", "系统管理");
         system.AddPermission("System.Tenants", MultiTenancySides.Host, "租户管理");
     }
 }
 ```
+
+资源权限（示例的 `Orders`）本身就是查看权限，子权限只放动作，不另设 `Orders.Read`：授予子权限会自动补齐祖先，但不会补齐同级，
+另设后只勾「编辑」的角色拿不到查看权限。
 
 每个权限必须属于权限组，名称全局唯一。多租户侧别必填：按这条权限背后的数据是否带租户维度选择，宿主全局资源误设为 `Both` 即跨租户越权。
 子权限不声明时继承父权限；宿主侧权限在租户上下文中始终拒绝。
@@ -94,7 +97,7 @@ public class OrdersPermissionDefinitionProvider : IPermissionDefinitionProvider
 
 ```csharp
 var granted = await permissionChecker.IsGrantedAsync(
-    "Orders.Read",
+    "Orders",
     cancellationToken);
 ```
 
@@ -111,7 +114,7 @@ var granted = await permissionChecker.IsGrantedAsync(
 为指定主体判权用带 `ClaimsPrincipal` 的重载，ASP.NET Core 策略管道即按它评估被授权的主体（`AuthorizationHandlerContext.User`）：
 
 ```csharp
-var granted = await permissionChecker.IsGrantedAsync(principal, "Orders.Read", cancellationToken);
+var granted = await permissionChecker.IsGrantedAsync(principal, "Orders", cancellationToken);
 ```
 
 - 传入的就是当前主体（同一引用）时与无主体重载共用作用域快照；其他主体经 `IPermissionSubjectProvider.GetSubjectAsync` 单独解析，不进快照。
@@ -121,11 +124,11 @@ var granted = await permissionChecker.IsGrantedAsync(principal, "Orders.Read", c
 ### 使用 ASP.NET Core 策略
 
 ```csharp
-[Authorize(Policy = "Orders.Read")]
+[Authorize(Policy = "Orders")]
 [HttpGet("orders")]
 public Task<IReadOnlyList<OrderDto>> GetOrders() => orderService.GetListAsync();
 
-[Authorize(Policy = "Orders.Read|Orders.Export")]
+[Authorize(Policy = "Orders.Update|Orders.Export")]
 [HttpGet("orders/export")]
 public Task<FileResult> ExportOrders() => orderService.ExportAsync();
 ```
@@ -138,7 +141,7 @@ public Task<FileResult> ExportOrders() => orderService.ExportAsync();
 
 ```csharp
 await grantManager.GrantAsync(
-    "Orders.Write",
+    "Orders.Update",
     PermissionGrantProviderNames.Role,
     roleId);
 
@@ -160,7 +163,7 @@ var current = await grantStore.GetGrantsAsync(
 await grantManager.ReplaceGrantsAsync(
     PermissionGrantProviderNames.Role,
     roleId,
-    ["Orders", "Orders.Read"],
+    ["Orders", "Orders.Update"],
     expectedVersion: current.Version);
 ```
 
@@ -264,8 +267,8 @@ migrationBuilder.Sql(
     INSERT INTO "PermissionGrantRecords" ("Id", "TenantId", "PermissionName", "ProviderName", "ProviderKey", "CreationTime")
     SELECT gen_random_uuid(), g."TenantId", n.name, g."ProviderName", g."ProviderKey", now()
     FROM "PermissionGrantRecords" g
-    CROSS JOIN (VALUES ('App.Ops.Events.Read'), ('App.Ops.Jobs.Read')) AS n(name)
-    WHERE g."PermissionName" = 'App.Ops.Monitor.Read'
+    CROSS JOIN (VALUES ('App.Events'), ('App.Jobs')) AS n(name)
+    WHERE g."PermissionName" = 'App.Monitor'
     ON CONFLICT DO NOTHING;
 
     -- 2. 受影响主体的授权版本 +1
@@ -273,12 +276,12 @@ migrationBuilder.Sql(
     SET "Version" = v."Version" + 1, "LastModificationTime" = now()
     WHERE EXISTS (
         SELECT 1 FROM "PermissionGrantRecords" g
-        WHERE g."PermissionName" = 'App.Ops.Monitor.Read'
+        WHERE g."PermissionName" = 'App.Monitor'
           AND g."ProviderName" = v."ProviderName" AND g."ProviderKey" = v."ProviderKey"
           AND g."TenantId" IS NOT DISTINCT FROM v."TenantId");
 
     -- 3. 删旧授予：放在最后，第 2 步靠它找到受影响主体
-    DELETE FROM "PermissionGrantRecords" WHERE "PermissionName" = 'App.Ops.Monitor.Read';
+    DELETE FROM "PermissionGrantRecords" WHERE "PermissionName" = 'App.Monitor';
     """);
 ```
 

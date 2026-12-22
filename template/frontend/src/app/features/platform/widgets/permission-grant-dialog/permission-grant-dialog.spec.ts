@@ -362,6 +362,66 @@ describe('PermissionGrantDialog', () => {
     expect(groupTrigger().getAttribute('aria-expanded')).toBe('true');
   });
 
+  it('shows the ancestors and descendants of a search match', async () => {
+    const leaf = (name: string, displayName: string) => ({ name, displayName, children: [] });
+    await fixture.whenStable();
+    httpTesting.expectOne(DEFINITIONS_URL).flush([
+      {
+        name: 'Identity',
+        displayName: 'Identity',
+        permissions: [
+          {
+            ...leaf('App.Users', 'User management'),
+            children: [leaf('App.Users.Create', 'Create'), leaf('App.Users.Update', 'Edit')],
+          },
+          {
+            ...leaf('App.Roles', 'Role management'),
+            children: [leaf('App.Roles.Delete', 'Remove')],
+          },
+        ],
+      },
+    ]);
+    httpTesting.expectOne('/api/v1/permissions/grants/roles/role-a').flush(grants('role-a', true));
+    await fixture.whenStable();
+    const rowNames = () =>
+      [...document.querySelectorAll('hlm-accordion-content label')].map((label) =>
+        label.getAttribute('for'),
+      );
+
+    // 命中资源：动作一并显示，才看得出还有哪些没授
+    dialog().onKeywordChange('User management');
+    await fixture.whenStable();
+    expect(rowNames()).toEqual(['App.Users', 'App.Users.Create', 'App.Users.Update']);
+
+    // 命中动作：带上所属资源，不带同级动作
+    dialog().onKeywordChange('Edit');
+    await fixture.whenStable();
+    expect(rowNames()).toEqual(['App.Users', 'App.Users.Update']);
+  });
+
+  it('keeps the search across a reload and starts the next opening unfiltered', async () => {
+    const load = async () => {
+      await fixture.whenStable();
+      httpTesting.expectOne(DEFINITIONS_URL).flush(definitions());
+      httpTesting
+        .expectOne('/api/v1/permissions/grants/roles/role-a')
+        .flush(grants('role-a', true));
+      await fixture.whenStable();
+    };
+    await load();
+    dialog().onKeywordChange('Users');
+
+    dialog().retry();
+    await load();
+    expect(dialog().keyword()).toBe('Users');
+
+    fixture.componentInstance.open.set(false);
+    await fixture.whenStable();
+    fixture.componentInstance.open.set(true);
+    await load();
+    expect(dialog().keyword()).toBe('');
+  });
+
   it('cancels the in-flight load when the dialog is destroyed', async () => {
     await fixture.whenStable();
     httpTesting.expectOne(DEFINITIONS_URL).flush(definitions());
