@@ -19,7 +19,7 @@
 
 ### 2.1 组件库优先
 
-沿用 `frontend/libs/ui` 的 Spartan 组件。新增或核对 API 依次读项目 `spartan` Skill、本地源码与锁定版本、[匹配版本文档](https://spartan.ng/)。现有组件无法满足时才自建，不在 `shared` 重建组件库。手写前查 `spartan` Skill 的组件替换清单，添加组件见[Spartan 维护](./frontend-spartan.md)。
+沿用 `frontend/libs/ui` 的 Spartan 组件。新增或核对 API 依次读项目 `spartan` Skill、本地源码与锁定版本、[匹配版本文档](https://spartan.ng/)。手写前查 `spartan` Skill 的组件替换清单，无法满足才自建，添加组件见[Spartan 维护](./frontend-spartan.md)。
 
 比触发器宽的浮层（日历、日期区间、宽弹层）写 `align="start"`，触发器贴右用 `"end"`，不用默认 `center`（贴边时被压窄、伸出视口）。
 
@@ -89,7 +89,7 @@
 
 抽屉同行的只读值、开关与输入区用 `items-center` 对齐；长标签整行折行。短关联列表用 `hlmItemGroup`、`hlmItem`，名称与说明放 `hlmItemContent`，末尾放 `hlmItemActions`。
 
-抽屉用 `hlmSheetHeader`/`hlmSheetFooter`，只读抽屉点遮罩即关。业务弹窗静态 `disableClose`、禁外点、隐藏内置关闭钮；遮罩、Esc、关闭与取消统一走 `app-dialog-close` 的 `requestClose()`：无修改直接关，有修改确认放弃，busy 拒绝退出；Esc 先交最上层浮层，内容不绑 `(keydown.escape)`。确认类（`ConfirmService`、确认身份）须明确作答，点遮罩不关，自写的设 `[closeOnBackdrop]="false"`。成功、父级强关和销毁直接关；凭据不确认，关闭即清空。后退/前进时随导航关闭（CDK `closeOnNavigation`），不经 `requestClose()`，在途写照常完成。面板草稿见[路由守卫](./frontend-routing.md)。
+抽屉用 `hlmSheetHeader`/`hlmSheetFooter`，只读抽屉点遮罩即关。toast 统一顶部居中，给底部按钮让位。业务弹窗静态 `disableClose`、禁外点、隐藏内置关闭钮；遮罩、Esc、关闭与取消统一走 `app-dialog-close` 的 `requestClose()`：无修改直接关，有修改确认放弃，busy 拒绝退出；Esc 先交最上层浮层，内容不绑 `(keydown.escape)`。确认类（`ConfirmService`、确认身份）须明确作答，点遮罩不关，自写的设 `[closeOnBackdrop]="false"`。成功、父级强关和销毁直接关；凭据不确认，关闭即清空。后退/前进时随导航关闭（CDK `closeOnNavigation`），不经 `requestClose()`，在途写照常完成。面板草稿见[路由守卫](./frontend-routing.md)。
 
 | 场景 | 组件与宽度 |
 | --- | --- |

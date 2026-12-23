@@ -26,6 +26,7 @@ import {
   TranslocoService,
 } from '@jsverse/transloco';
 //#endif
+import { toast } from '@spartan-ng/brain/sonner';
 // prettier-ignore
 import {
   //#if (IncludeLocalization)
@@ -37,6 +38,7 @@ import {
   throwError,
   //#endif
 } from 'rxjs';
+import { page } from 'vitest/browser';
 
 import { App } from './app';
 import { ApplicationHttpError } from './core/errors/application-http-error';
@@ -603,5 +605,38 @@ describe('App navigation progress', () => {
       gate.complete();
       vi.useRealTimers();
     }
+  });
+});
+
+/** toast 固定在顶部居中：右下角是抽屉与弹窗的操作按钮。窄屏的组件样式另有写死的 top，两种宽度都要量。 */
+describe('App toaster placement', () => {
+  afterEach(async () => {
+    toast.dismiss();
+    await page.viewport(1280, 800);
+  });
+
+  it.each([1280, 390])('keeps toasts centered below the header at %ipx wide', async (width) => {
+    await page.viewport(width, 800);
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        provideAppRouter([]),
+        { provide: StartupService, useValue: { status: signal('success'), error: signal(null) } },
+        { provide: ThemeService, useValue: {} },
+        //#if (IncludeLocalization)
+        ...provideTranslocoTesting(),
+        //#endif
+      ],
+    });
+    const fixture = TestBed.createComponent(App);
+    toast.success('Saved');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const item = (fixture.nativeElement as HTMLElement).querySelector('[data-sonner-toast]')!;
+    const list = item.closest('[data-sonner-toaster]')!.getBoundingClientRect();
+    const { left, right } = item.getBoundingClientRect();
+    expect(list.top).toBe(96);
+    expect((left + right) / 2).toBeCloseTo(width / 2, 0);
   });
 });

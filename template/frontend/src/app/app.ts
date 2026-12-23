@@ -49,8 +49,12 @@ const APP_NAME = 'Template Project';
     <!-- 全局 toast 宿主。标题与说明保留换行：多个字段的校验错误、批量操作的失败项各占一行。
          按类型只给图标上色（底色保持中性）：颜色用语义令牌，暗色自动跟随；
          不用 sonner 的 richColors——那会连底色一起换成它自带的调色板，且暗色一档只在
-         data-theme="dark" 下生效，与本项目的令牌体系两张皮。 -->
+         data-theme="dark" 下生效，与本项目的令牌体系两张皮。
+         顶部居中：底部是抽屉与弹窗的操作按钮，悬停又会暂停计时，盖住就一直点不到。
+         96px 让开页头与骑在其下沿的实时连接胶囊；用类而不用 offset，后者在 ≤600px 被组件写死的 20px 盖掉。 -->
     <hlm-toaster
+      position="top-center"
+      class="top-24!"
       [toastOptions]="{
         classes: {
           title: 'whitespace-pre-line',
