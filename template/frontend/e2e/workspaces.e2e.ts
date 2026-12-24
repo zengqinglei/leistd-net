@@ -62,23 +62,17 @@ test.describe('workspace requests and routes', () => {
         }),
       );
       await page.goto('/w/default-e2e/platform/users');
-      await expect(
-        page.getByRole('heading', { name: 'User management', exact: true }),
-      ).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Users', exact: true })).toBeVisible();
       const other = await context.newPage();
       await other.goto('/w/default-e2e/platform/users');
-      await expect(
-        other.getByRole('heading', { name: 'User management', exact: true }),
-      ).toBeVisible();
+      await expect(other.getByRole('heading', { name: 'Users', exact: true })).toBeVisible();
       await page.evaluate(() => {
         (window as unknown as { workspaceHeap: number }).workspaceHeap = 42;
       });
       await page.getByTestId('tenant-selector').getByRole('combobox').fill(name);
       await page.getByRole('option', { name, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/w/${name}/platform/users`));
-      await expect(
-        page.getByRole('heading', { name: 'User management', exact: true }),
-      ).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Users', exact: true })).toBeVisible();
       expect(
         await page.evaluate(() => (window as unknown as { workspaceHeap: number }).workspaceHeap),
       ).toBe(42);
@@ -118,9 +112,7 @@ test.describe('workspace requests and routes', () => {
       await expect(page.getByRole('option', { name, exact: true })).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('platform-management')).toBeVisible();
-      await expect(
-        other.getByRole('heading', { name: 'User management', exact: true }),
-      ).toBeVisible();
+      await expect(other.getByRole('heading', { name: 'Users', exact: true })).toBeVisible();
       await other.close();
     },
   );

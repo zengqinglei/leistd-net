@@ -45,7 +45,7 @@
     "rolesSaved": "已更新 {{person}} 的角色"
   },
   //#endif
-  "title": "租户管理",
+  "title": "租户",
   "searchPlaceholder": "搜索租户",
   "create": "新建租户",
   "colName": "名称",

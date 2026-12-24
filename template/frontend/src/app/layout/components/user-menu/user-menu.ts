@@ -4,13 +4,7 @@ import { Router } from '@angular/router';
 import { translateSignal } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideChevronsUpDown,
-  lucideCog,
-  lucideHouse,
-  lucideLogOut,
-  lucideUserCog,
-} from '@ng-icons/lucide';
+import { lucideChevronsUpDown, lucideLogOut, lucideUserCog } from '@ng-icons/lucide';
 import { HlmAvatarImports } from '@spartan-ng/helm/avatar';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
@@ -22,7 +16,7 @@ import { LayoutService } from '../../../core/services/layout-service';
 //#if (TenantWorkspace)
 import { WorkspaceContextService } from '../../../core/services/workspace-context-service';
 //#endif
-import { NavigationService } from '../../services/navigation-service';
+import { NAVIGATION_ICONS, NavigationService } from '../../services/navigation-service';
 
 /** 用户菜单项：普通项（label + lucide 图标 + 动作）或分隔线。 */
 interface UserMenuItem {
@@ -57,9 +51,8 @@ interface UserMenuItem {
   // prettier-ignore
   providers: [
     provideIcons({
+      ...NAVIGATION_ICONS,
       lucideChevronsUpDown,
-      lucideHouse,
-      lucideCog,
       lucideUserCog,
       lucideLogOut,
     }),

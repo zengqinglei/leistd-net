@@ -766,7 +766,7 @@ export class Dashboard {
         //#if (IncludeLocalization)
         label: 'layout.sidebar.users',
         //#else
-        label: 'User management',
+        label: 'Users',
         //#endif
         icon: 'lucideUsers',
         route: '/platform/users',
@@ -776,7 +776,7 @@ export class Dashboard {
         //#if (IncludeLocalization)
         label: 'layout.sidebar.roles',
         //#else
-        label: 'Role management',
+        label: 'Roles',
         //#endif
         icon: 'lucideShieldCheck',
         route: '/platform/roles',
@@ -787,7 +787,7 @@ export class Dashboard {
         //#if (IncludeLocalization)
         label: 'layout.sidebar.tenants',
         //#else
-        label: 'Tenant management',
+        label: 'Tenants',
         //#endif
         icon: 'lucideBuilding2',
         route: '/platform/tenants',

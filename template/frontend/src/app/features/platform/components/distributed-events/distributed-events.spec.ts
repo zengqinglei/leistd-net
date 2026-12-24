@@ -149,8 +149,8 @@ describe('DistributedEvents page', () => {
   }
   afterEach(() => fixture?.destroy());
 
-  // 主页签铺满内容宽度、触发器等宽；带计数的长标签在窄屏折行而不溢出、不截断（宿主四项、租户三项）
-  it('fills the row with equal-width tabs that wrap instead of overflowing on narrow screens', async () => {
+  // 主页签铺满内容宽度；带计数的标签在窄屏保持单行、不截断，放不下时在条内滑动（宿主四项、租户三项）
+  it('fills the row and scrolls inside the tab list on narrow screens', async () => {
     await page.viewport(320, 800);
     onTestFinished(() => page.viewport(1280, 800));
     for (const tenantId of [null, 'tenant-1']) {
@@ -165,11 +165,10 @@ describe('DistributedEvents page', () => {
       expect(list.getBoundingClientRect().width).toBe(
         list.parentElement!.getBoundingClientRect().width,
       );
-      expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
-      const widths = triggers.map((trigger) => trigger.getBoundingClientRect().width);
-      for (const width of widths) expect(width).toBeCloseTo(widths[0], 0);
+      expect(getComputedStyle(list).overflowX).toBe('auto');
       for (const trigger of triggers) {
         expect(trigger.scrollWidth).toBeLessThanOrEqual(trigger.clientWidth);
+        expect(getComputedStyle(trigger).whiteSpace).toBe('nowrap');
       }
       fixture.destroy();
     }
@@ -728,6 +727,26 @@ describe('DistributedEvents page', () => {
     refreshing.complete();
     await settle();
     expect(counts()[0].textContent?.trim()).toBe('3');
+  });
+
+  // 计数晚于页签到达并把前面的页签撑宽，直达的末项不能因此被挤出页签条
+  it('keeps a deep-linked last tab in view when the counts arrive later and widen the row', async () => {
+    await page.viewport(320, 800);
+    onTestFinished(() => page.viewport(1280, 800));
+    const pending = new Subject<Dto.DistributedEventStatusOutputDto>();
+    const stub = mockService();
+    stub.getStatus.mockReturnValueOnce(pending);
+    await setup(true, null, { view: 'catalog' }, stub);
+    const list = host().querySelector<HTMLElement>('hlm-tabs-list')!;
+    const last = list.querySelector<HTMLElement>('[hlmTabsTrigger="catalog"]')!;
+    const hidden = () => last.getBoundingClientRect().right - list.getBoundingClientRect().right;
+    await expect.poll(hidden).toBeLessThanOrEqual(0);
+    const width = list.scrollWidth;
+    pending.next({ ...STATUS, deadLettered: 123, failedInbox: 456 });
+    pending.complete();
+    await settle();
+    expect(list.scrollWidth).toBeGreaterThan(width);
+    await expect.poll(hidden).toBeLessThanOrEqual(0);
   });
 
   it('clears the status snapshot when it fails, shows a dash in every tab count and retries in place', async () => {

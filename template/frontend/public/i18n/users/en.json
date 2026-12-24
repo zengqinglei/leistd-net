@@ -1,10 +1,10 @@
 {
   //#if (TenantWorkspace)
   "platformBadge": "Platform",
-  "platformReason": "Credentials are managed by the home account. Remove access from tenant management in the platform console.",
+  "platformReason": "Credentials are managed by the home account. Remove access on the Tenants page in the platform console.",
   //#endif
   "page": {
-    "title": "User management"
+    "title": "Users"
   },
   "filter": {
     "allStatus": "All statuses",

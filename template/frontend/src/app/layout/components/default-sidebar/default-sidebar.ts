@@ -10,31 +10,14 @@ import { RouterLink } from '@angular/router';
 import { TranslocoDirective } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-// prettier-ignore
+//#if (TenantWorkspace)
 import {
   lucideBuilding2,
-  //#if (TenantWorkspace)
   lucideChevronRight,
   lucideChevronsUpDown,
   lucideCornerDownLeft,
-  //#endif
-  lucideCog,
-  lucideDatabase,
-  lucideGauge,
-  lucideHouse,
-  lucideIdCard,
-  lucideLayers,
-  lucideSettings,
   lucideShieldCheck,
-  lucideUsers,
-  //#if (IncludeDistributedEvents)
-  lucideRadioTower,
-  //#endif
-  //#if (IncludeWebhooks)
-  lucideWebhook,
-  //#endif
 } from '@ng-icons/lucide';
-//#if (TenantWorkspace)
 import { BrnPopover } from '@spartan-ng/brain/popover';
 import { HlmComboboxImports } from '@spartan-ng/helm/combobox';
 import { HlmInputGroupAddon } from '@spartan-ng/helm/input-group';
@@ -51,7 +34,7 @@ import { WorkspaceContextService } from '../../../core/services/workspace-contex
 //#if (!IncludeLocalization)
 import { englishText } from '../../../shared/utils/english-text';
 //#endif
-import { MenuItem, NavigationService } from '../../services/navigation-service';
+import { MenuItem, NAVIGATION_ICONS, NavigationService } from '../../services/navigation-service';
 import { SystemSwitcher } from '../system-switcher/system-switcher';
 
 @Component({
@@ -74,17 +57,9 @@ import { SystemSwitcher } from '../system-switcher/system-switcher';
   ],
   // prettier-ignore
   providers: [provideIcons({
-    lucideBuilding2, lucideCog, lucideHouse,
+    ...NAVIGATION_ICONS,
     //#if (TenantWorkspace)
-    lucideChevronRight, lucideChevronsUpDown, lucideCornerDownLeft,
-    //#endif
-    lucideGauge, lucideUsers, lucideIdCard, lucideLayers, lucideShieldCheck, lucideSettings,
-    lucideDatabase,
-    //#if (IncludeDistributedEvents)
-    lucideRadioTower,
-    //#endif
-    //#if (IncludeWebhooks)
-    lucideWebhook,
+    lucideBuilding2, lucideChevronRight, lucideChevronsUpDown, lucideCornerDownLeft, lucideShieldCheck,
     //#endif
   })],
   // 侧栏用 inset 变体：主内容区（hlmSidebarInset）按兄弟元素的 peer 状态浮成圆角面板，而 hlm-sidebar

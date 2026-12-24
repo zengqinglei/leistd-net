@@ -105,20 +105,16 @@
         (navigate)="jump($event.view, $event.status)"
       />
 
-      <!-- 内容视图用 Tabs 默认变体，满宽等分。异常计数取自单独的状态请求，一组都显示或都不显示：
+      <!-- 内容视图用 Tabs 默认变体，满宽单行。异常计数取自单独的状态请求，一组都显示或都不显示：
        首屏未到时计数位是一位宽的小转圈，刷新时保留旧值，失败显示 —（frontend-lists.md §3） -->
       <hlm-tabs [tab]="view()" (tabActivated)="setView($event)">
         <hlm-tabs-list
-          class="w-full group-data-horizontal/tabs:h-auto"
+          appTabsScroll
+          class="w-full"
           [attr.aria-label]="t('distributedEvents.views')"
         >
-          <button
-            class="h-auto min-w-0 flex-wrap self-stretch px-1 text-xs whitespace-normal sm:px-3 sm:text-sm"
-            hlmTabsTrigger="outbox"
-          >
-            <span class="min-w-0 hyphens-auto wrap-anywhere">{{
-              t('distributedEvents.view.outbox')
-            }}</span>
+          <button hlmTabsTrigger="outbox">
+            {{ t('distributedEvents.view.outbox') }}
             @if (status(); as snapshot) {
               <span
                 hlmBadge
@@ -147,13 +143,8 @@
               >
             }
           </button>
-          <button
-            class="h-auto min-w-0 flex-wrap self-stretch px-1 text-xs whitespace-normal sm:px-3 sm:text-sm"
-            hlmTabsTrigger="inbox"
-          >
-            <span class="min-w-0 hyphens-auto wrap-anywhere">{{
-              t('distributedEvents.view.inbox')
-            }}</span>
+          <button hlmTabsTrigger="inbox">
+            {{ t('distributedEvents.view.inbox') }}
             @if (status(); as snapshot) {
               <span
                 hlmBadge
@@ -183,13 +174,8 @@
             }
           </button>
           @if (isHost()) {
-            <button
-              class="h-auto min-w-0 flex-wrap self-stretch px-1 text-xs whitespace-normal sm:px-3 sm:text-sm"
-              hlmTabsTrigger="rejections"
-            >
-              <span class="min-w-0 hyphens-auto wrap-anywhere">{{
-                t('distributedEvents.view.rejections')
-              }}</span>
+            <button hlmTabsTrigger="rejections">
+              {{ t('distributedEvents.view.rejections') }}
               @if (status(); as snapshot) {
                 <span
                   hlmBadge
@@ -221,13 +207,8 @@
               }
             </button>
           }
-          <button
-            class="h-auto min-w-0 flex-wrap self-stretch px-1 text-xs whitespace-normal sm:px-3 sm:text-sm"
-            hlmTabsTrigger="catalog"
-          >
-            <span class="min-w-0 hyphens-auto wrap-anywhere">{{
-              t('distributedEvents.view.catalog')
-            }}</span>
+          <button hlmTabsTrigger="catalog">
+            {{ t('distributedEvents.view.catalog') }}
           </button>
         </hlm-tabs-list>
       </hlm-tabs>

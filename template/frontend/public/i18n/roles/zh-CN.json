@@ -22,7 +22,7 @@
   "deleteTitle": "删除角色",
   "deleteDescription": "确定删除“{{name}}”？其权限授予也会一并清理。",
   "configurePermissions": "配置权限",
-  "title": "角色管理",
+  "title": "角色",
   "colSort": "排序号",
   "colCreatedAt": "创建时间",
   "table": {

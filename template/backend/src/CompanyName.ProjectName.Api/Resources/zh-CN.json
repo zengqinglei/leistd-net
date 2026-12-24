@@ -145,7 +145,7 @@
     "PermissionGroup:Audit": "审计",
     "PermissionGroup:System": "系统",
     "Permission:App.Dashboard": "仪表盘",
-    "Permission:App.Users": "用户管理",
+    "Permission:App.Users": "用户",
 //#if (LocalIdentity)
     "Permission:App.Users.Create": "新建",
     "Permission:App.Users.Update": "编辑",
@@ -154,12 +154,12 @@
     "Permission:App.Users.Update": "启停",
 //#endif
     "Permission:App.Users.ManageRoles": "分配角色",
-    "Permission:App.Roles": "角色管理",
+    "Permission:App.Roles": "角色",
     "Permission:App.Roles.Create": "新建",
     "Permission:App.Roles.Update": "编辑",
     "Permission:App.Roles.Delete": "删除",
     "Permission:App.Roles.ManagePermissions": "配置权限",
-    "Permission:App.Tenants": "租户管理",
+    "Permission:App.Tenants": "租户",
     "Permission:App.Tenants.Create": "新建",
     "Permission:App.Tenants.Update": "编辑",
 //#if (TenantWorkspace)
@@ -410,7 +410,7 @@
 //#endif
     "User:SelfDisableForbidden": "不能禁用自己的账号。",
 //#if (LocalIdentity)
-    "User:SelfTwoFactorResetForbidden": "不能在用户管理中重置自己的两步验证，请到个人安全设置中更换或停用。",
+    "User:SelfTwoFactorResetForbidden": "不能在「用户」页重置自己的两步验证，请到个人安全设置中更换或停用。",
 //#endif
 //#if (LocalIdentity)
     "User:SuperAdminDeleteForbidden": "系统内置超级管理员不允许删除。",

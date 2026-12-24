@@ -145,7 +145,7 @@
     "PermissionGroup:Audit": "Audit",
     "PermissionGroup:System": "System",
     "Permission:App.Dashboard": "Dashboard",
-    "Permission:App.Users": "User management",
+    "Permission:App.Users": "Users",
 //#if (LocalIdentity)
     "Permission:App.Users.Create": "Create",
     "Permission:App.Users.Update": "Edit",
@@ -154,12 +154,12 @@
     "Permission:App.Users.Update": "Enable or disable",
 //#endif
     "Permission:App.Users.ManageRoles": "Assign roles",
-    "Permission:App.Roles": "Role management",
+    "Permission:App.Roles": "Roles",
     "Permission:App.Roles.Create": "Create",
     "Permission:App.Roles.Update": "Edit",
     "Permission:App.Roles.Delete": "Delete",
     "Permission:App.Roles.ManagePermissions": "Configure permissions",
-    "Permission:App.Tenants": "Tenant management",
+    "Permission:App.Tenants": "Tenants",
     "Permission:App.Tenants.Create": "Create",
     "Permission:App.Tenants.Update": "Edit",
 //#if (TenantWorkspace)

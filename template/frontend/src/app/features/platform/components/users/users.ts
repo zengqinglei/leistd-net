@@ -407,7 +407,7 @@ export class Users {
     effect(() => this.layoutService.title.set(title()));
     //#else
 
-    this.layoutService.title.set('User management');
+    this.layoutService.title.set('Users');
     //#endif
   }
 

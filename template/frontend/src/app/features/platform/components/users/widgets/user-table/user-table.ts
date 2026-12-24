@@ -471,7 +471,7 @@ const ENGLISH: Record<string, string> = {
   //#if (TenantWorkspace)
   'users.platformBadge': 'Platform',
   'users.platformReason':
-    'Credentials are managed by the home account. Remove access from tenant management in the platform console.',
+    'Credentials are managed by the home account. Remove access on the Tenants page in the platform console.',
   //#endif
   'users.tooltip.superAdminNoManage':
     'Only the built-in super administrator can do this to their own account',

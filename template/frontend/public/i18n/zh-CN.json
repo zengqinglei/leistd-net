@@ -238,9 +238,9 @@
       "groupBusiness": "业务",
       "exampleModule": "示例模块",
       "groupSystem": "系统",
-      "users": "用户管理",
-      "roles": "角色管理",
-      "tenants": "租户管理",
+      "users": "用户",
+      "roles": "角色",
+      "tenants": "租户",
       "groupIntegrations": "集成",
       "openApplications": "开放应用",
       //#if (IncludeWebhooks)
