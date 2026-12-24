@@ -1,3 +1,4 @@
+import { BidiModule } from '@angular/cdk/bidi';
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { HlmTabsImports } from '@spartan-ng/helm/tabs';
@@ -5,7 +6,7 @@ import { HlmTabsImports } from '@spartan-ng/helm/tabs';
 import { TabsScroll } from './tabs-scroll';
 
 @Component({
-  imports: [...HlmTabsImports, TabsScroll],
+  imports: [BidiModule, ...HlmTabsImports, TabsScroll],
   template: `
     <div [style.width.px]="width()" [dir]="dir()">
       <hlm-tabs [tab]="tab()">
@@ -70,6 +71,7 @@ describe('TabsScroll', () => {
     'reveals the selected tab on open and after a change in %s',
     async (dir) => {
       const { fixture, host, list, triggers } = await render({ tab: 'Subscriptions', dir });
+      expect(getComputedStyle(list).direction).toBe(dir);
       expectRevealed(list, triggers[3]);
       host.tab.set('Applications');
       await fixture.whenStable();

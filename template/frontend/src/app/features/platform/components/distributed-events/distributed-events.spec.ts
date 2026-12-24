@@ -729,6 +729,26 @@ describe('DistributedEvents page', () => {
     expect(counts()[0].textContent?.trim()).toBe('3');
   });
 
+  // 计数晚于页签到达并把前面的页签撑宽，直达的末项不能因此被挤出页签条
+  it('keeps a deep-linked last tab in view when the counts arrive later and widen the row', async () => {
+    await page.viewport(320, 800);
+    onTestFinished(() => page.viewport(1280, 800));
+    const pending = new Subject<Dto.DistributedEventStatusOutputDto>();
+    const stub = mockService();
+    stub.getStatus.mockReturnValueOnce(pending);
+    await setup(true, null, { view: 'catalog' }, stub);
+    const list = host().querySelector<HTMLElement>('hlm-tabs-list')!;
+    const last = list.querySelector<HTMLElement>('[hlmTabsTrigger="catalog"]')!;
+    const hidden = () => last.getBoundingClientRect().right - list.getBoundingClientRect().right;
+    await expect.poll(hidden).toBeLessThanOrEqual(0);
+    const width = list.scrollWidth;
+    pending.next({ ...STATUS, deadLettered: 123, failedInbox: 456 });
+    pending.complete();
+    await settle();
+    expect(list.scrollWidth).toBeGreaterThan(width);
+    await expect.poll(hidden).toBeLessThanOrEqual(0);
+  });
+
   it('clears the status snapshot when it fails, shows a dash in every tab count and retries in place', async () => {
     await setup(true);
     const counts = () =>

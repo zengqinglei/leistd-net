@@ -105,7 +105,7 @@
         (navigate)="jump($event.view, $event.status)"
       />
 
-      <!-- 内容视图用 Tabs 默认变体，满宽等分。异常计数取自单独的状态请求，一组都显示或都不显示：
+      <!-- 内容视图用 Tabs 默认变体，满宽单行。异常计数取自单独的状态请求，一组都显示或都不显示：
        首屏未到时计数位是一位宽的小转圈，刷新时保留旧值，失败显示 —（frontend-lists.md §3） -->
       <hlm-tabs [tab]="view()" (tabActivated)="setView($event)">
         <hlm-tabs-list

@@ -22,16 +22,27 @@ const FOCUS_RING = 3;
   },
 })
 export class TabsScroll {
+  private readonly list = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly tabs = inject(BrnTabsList, { self: true });
+
   constructor() {
-    const list = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-    const tabs = inject(BrnTabsList, { self: true });
-    afterRenderEffect(() => {
-      const selected = tabs.triggers().find((trigger) => trigger.selected());
-      if (!selected || list.scrollWidth <= list.clientWidth) return;
-      const outer = list.getBoundingClientRect();
-      const inner = selected.elementRef.nativeElement.getBoundingClientRect();
-      if (inner.left >= outer.left + FOCUS_RING && inner.right <= outer.right - FOCUS_RING) return;
-      list.scrollLeft += inner.left - outer.left - (outer.width - inner.width) / 2;
+    afterRenderEffect(() => this.revealSelected());
+    // 计数晚到、字体加载或容器变窄也会把选中项挤出去，这些变化不改变选中状态，按尺寸重新判断
+    afterRenderEffect((onCleanup) => {
+      const resize = new ResizeObserver(() => this.revealSelected());
+      resize.observe(this.list);
+      for (const trigger of this.tabs.triggers()) resize.observe(trigger.elementRef.nativeElement);
+      onCleanup(() => resize.disconnect());
     });
+  }
+
+  private revealSelected(): void {
+    const { list } = this;
+    const selected = this.tabs.triggers().find((trigger) => trigger.selected());
+    if (!selected || list.scrollWidth <= list.clientWidth) return;
+    const outer = list.getBoundingClientRect();
+    const inner = selected.elementRef.nativeElement.getBoundingClientRect();
+    if (inner.left >= outer.left + FOCUS_RING && inner.right <= outer.right - FOCUS_RING) return;
+    list.scrollLeft += inner.left - outer.left - (outer.width - inner.width) / 2;
   }
 }
