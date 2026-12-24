@@ -20,6 +20,7 @@
         <!-- 标签列表做视图导航：Tabs 默认变体，列表页满宽等分；面板见下方 -->
         <hlm-tabs [tab]="view()" (tabActivated)="setView($event)">
           <hlm-tabs-list
+            appTabsScroll
             class="w-full"
             [attr.aria-label]="t('webhooks.view.label')"
             data-testid="webhook-view"

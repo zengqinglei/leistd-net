@@ -332,6 +332,14 @@ body {
     height: auto;
   }
 
+  /*
+   * 页签默认 flex-1（从 0 宽平分），靠 min-width: auto 保证不窄于文字；上面的最小宽度取代了它，标签长时会压到
+   * 邻项上。改为从内容宽度起排、不收缩。
+   */
+  [data-slot='tabs-trigger'] {
+    flex: 1 0 auto;
+  }
+
   [data-slot='sidebar'] {
     --sidebar-width-icon: calc(var(--spacing) * 15);
   }

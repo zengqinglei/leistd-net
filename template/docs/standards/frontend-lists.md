@@ -12,7 +12,7 @@
 
 - 滚动列 `flex-1 overflow-y-auto` 加 `*:shrink-0`，防子项压扁。
 - 用 TanStack Table（服务端 `manualPagination`/`manualSorting`/`rowCount`）、`app-table-paginator` 和 `app-faceted-filter`。
-- 列按优先级 `primary`/`secondary`/`tertiary` 裁剪，`tableViewportSignal()` 给上限；外框挂 `[appTableFit]="tableViewport()"`，列类型下限之和放不下再降档，手写表用 `fit.shows(priority)`。
+- 列按优先级 `primary`/`secondary`/`tertiary` 裁剪，`tableViewportSignal()` 给上限；外框挂 `[appTableFit]="tableViewport()"`，列类型下限之和放不下再降档，手写表用 `fit.shows(priority)`。先保主要列看全，次要信息只放行展开，不加「列设置」。
 - 列用 `columnType(<类型>)` 生成宽度与 `meta`，`th`/`td` 挂 `[appColumn]`（手写表传类型名，带选项传 `columnType(...)`），不手写宽度、对齐与 `max-w-*`，各类型取值见 `COLUMN_PRESETS`。声明宽度是下限，余量按类型权重分、主列封顶；操作列传 `slots`，起止日期用 `dateRange`（一行 `起 ~ 止`），定宽列含展开箭头传 `expander: true`；最窄档必显定宽列合计 ≤200px。截断格由 `td[appColumn]` 提示全文。验收看 390/1280/1440/1920。
 - 数据列标 `detail: true`；TanStack 按 `getRowId` 的实体 id 管展开，不另建状态，箭头在首个数据列；按定义顺序补 `hiddenDetailColumns(table)`，复用 `columnLabelKeys` 和 `ng-template[appColumnValue]`（`cell`/`detail`），显示全文和完整时刻；末尾补主行未列字段。
 - 有界标量、枚举、短文本随行返回，展开即渲染；无上界的快照、正文、JSON、日志、嵌套集合只返摘要，展开或开抽屉时按 id 查详情。分页子数据按需取，按行记状态、丢弃迟到响应。
@@ -28,7 +28,8 @@
 
 ## 3. 后台列表页
 
-- 无页内标题：指标卡 → 满宽默认 `hlm-tabs-list` → 工具栏 → 表格 → 分页。
+- 无页内标题：指标卡 → 页签 → 工具栏 → 表格 → 分页。
+- 页签用默认 `hlm-tabs-list appTabsScroll`，满宽单行，放不下则条内滑。
 - Tab 计数只标待关注异常，与实时推送计数单独取，全组同显同隐，首屏未到放小转圈，刷新留旧值；列表总数随列表返回。
 - `app-stat-panel` 用 `grid-cols-2 @[54rem]:grid-cols-4`（三卡三列）；可下钻用按钮带筛选跳转。
 - 异常数零用默认前景色、正数用 `text-destructive`；对比缺失显示「无可比数据」，不补零。

@@ -59,6 +59,7 @@ import { ListFilterReset } from '../../../../shared/components/list-filter-reset
 import { RelativeTimeLabel } from '../../../../shared/components/relative-time-label/relative-time-label';
 import { StatusBadge } from '../../../../shared/components/status-badge/status-badge';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
+import { TabsScroll } from '../../../../shared/directives/tabs-scroll';
 import { ToolbarFit } from '../../../../shared/directives/toolbar-fit';
 import { PagedResultDto } from '../../../../shared/dtos/paged-result.dto';
 import { formatAppDate } from '../../../../shared/pipes/app-date-pipe';
@@ -118,6 +119,7 @@ const LIST_FILTER_KEYS = [
     NgIcon,
     HlmBadge,
     HlmButton,
+    TabsScroll,
     ToolbarFit,
     ListFilterReset,
     HlmCheckbox,

@@ -43,6 +43,7 @@ import { LayoutService } from '../../../../core/services/layout-service';
 import { FacetedFilter } from '../../../../shared/components/faceted-filter/faceted-filter';
 import { ListFilterReset } from '../../../../shared/components/list-filter-reset/list-filter-reset';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
+import { TabsScroll } from '../../../../shared/directives/tabs-scroll';
 import { ToolbarFit } from '../../../../shared/directives/toolbar-fit';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
@@ -85,6 +86,7 @@ type OpenApplicationTab = 'apps' | 'clients' | 'apis';
   imports: [
     NgIcon,
     HlmButton,
+    TabsScroll,
     ToolbarFit,
     ListFilterReset,
     HlmSpinner,

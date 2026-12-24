@@ -149,8 +149,8 @@ describe('DistributedEvents page', () => {
   }
   afterEach(() => fixture?.destroy());
 
-  // 主页签铺满内容宽度、触发器等宽；带计数的长标签在窄屏折行而不溢出、不截断（宿主四项、租户三项）
-  it('fills the row with equal-width tabs that wrap instead of overflowing on narrow screens', async () => {
+  // 主页签铺满内容宽度；带计数的标签在窄屏保持单行、不截断，放不下时在条内滑动（宿主四项、租户三项）
+  it('fills the row and scrolls inside the tab list on narrow screens', async () => {
     await page.viewport(320, 800);
     onTestFinished(() => page.viewport(1280, 800));
     for (const tenantId of [null, 'tenant-1']) {
@@ -165,11 +165,10 @@ describe('DistributedEvents page', () => {
       expect(list.getBoundingClientRect().width).toBe(
         list.parentElement!.getBoundingClientRect().width,
       );
-      expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
-      const widths = triggers.map((trigger) => trigger.getBoundingClientRect().width);
-      for (const width of widths) expect(width).toBeCloseTo(widths[0], 0);
+      expect(getComputedStyle(list).overflowX).toBe('auto');
       for (const trigger of triggers) {
         expect(trigger.scrollWidth).toBeLessThanOrEqual(trigger.clientWidth);
+        expect(getComputedStyle(trigger).whiteSpace).toBe('nowrap');
       }
       fixture.destroy();
     }
