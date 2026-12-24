@@ -222,9 +222,10 @@ describe('ReadonlyListPopover', () => {
 
   /**
    * 规则矩阵用 DOM 指针事件进入提示处理器，保留真实布局与全文断言；窄屏用例另验真实指针。
-   * 真实计时器：等提示出现，移开后等它收起。
+   * 真实计时器：等提示出现，移开后等它收起。物理指针还停在刚点过的触发按钮上，提示出现在那里会因悬停而不收起，先移开。
    */
   async function expectHoverTooltip(element: HTMLElement, text: string): Promise<void> {
+    await parkPointer();
     await settle();
     element.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
     await expect.poll(() => tooltip()?.textContent?.trim()).toBe(text);

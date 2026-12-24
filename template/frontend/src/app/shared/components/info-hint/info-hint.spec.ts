@@ -317,8 +317,8 @@ describe('InfoHint', () => {
     },
   );
 
-  // 右缘、垂直居中的图标：长 Tooltip 上下放不下而侧向回落到左边时，按最终渲染位置（含侧向偏移）仍留 8px
-  it('keeps a long tooltip that falls back to the left side 8px inside the viewport', async () => {
+  // 右缘、垂直居中的图标：长 Tooltip 左右放不下时留在上方或下方并平移回视口，不换到左侧盖住同一行的内容
+  it('keeps a long tooltip above or below an icon at the edge, 8px inside the viewport', async () => {
     await parkPointer();
     await page.viewport(320, 640);
     onTestFinished(() => page.viewport(1280, 800));
@@ -335,8 +335,8 @@ describe('InfoHint', () => {
     await focusWithKeyboard(button);
     await vi.waitFor(() => expect(tooltip()?.textContent).toContain(LONG_HINT));
     const pane = tooltip()!.closest('.cdk-overlay-pane')!;
-    expect(pane.querySelector('[data-side]')?.getAttribute('data-side')).toBe('left');
     const rect = pane.getBoundingClientRect();
+    expect(rect.bottom <= icon.top || rect.top >= icon.bottom).toBe(true);
     expect(rect.left).toBeGreaterThanOrEqual(8);
     expect(rect.top).toBeGreaterThanOrEqual(8);
     expect(rect.right).toBeLessThanOrEqual(window.innerWidth - 8);
