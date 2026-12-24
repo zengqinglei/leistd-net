@@ -98,7 +98,8 @@
             "setupFiles": [
               "src/storage-isolation.testing.ts",
               "src/web-fonts.testing.ts",
-              "src/motion.testing.ts"
+              "src/motion.testing.ts",
+              "src/pointer-reset.testing.ts"
             ],
             "browsers": ["chromiumHeadless"],
             "browserViewport": "1280x800",

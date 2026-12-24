@@ -27,6 +27,7 @@
 | `command`（`hlm-command`、`hlm-command-input`） | 根捕获阶段忽略 isComposing/keyCode 229 的 Enter；内部 input 转发 ariaLabel，缺省使用 placeholder | Brain 根回车未判断组字；命令输入须有稳定可访问名 |
 | `combobox`（`hlm-combobox-trigger.ts`）、`select`（`hlm-select-trigger.ts`）、`date-picker`（`hlm-date-picker-trigger.ts`） | 宿主加 `class: 'contents'`；宿主上不写 display 类，会盖过它 | class 转交内部按钮，静态 `class` 却仍留在行内宿主上，底色、内边距画两遍；同上游 checkbox/switch。[spartan#1900](https://github.com/spartan-ng/spartan/issues/1900) 修复后撤除 |
 | `popover`、`tooltip`（`utils` 新增 `hlm-viewport-fit.ts` 并导出） | 定位策略经 `fitInsideViewport` 留 8px 视口边距、推入、关闭弹性尺寸，按最终渲染矩形补足不足 8px 的一侧；弹层只在打开后首次定位时计算，滚动沿用 | 上游弹层关闭推入且无边距，Tooltip 的弹性尺寸让边距失效，窄视口贴边或越界且无输入可调；[spartan#1959](https://github.com/spartan-ng/spartan/issues/1959) 提供选项后撤除 |
+| `tooltip`（`hlm-tooltip.ts`） | 上下放置的提示左右放不下时留在上方或下方，平移回视口，箭头仍指向触发元素（`keepOnSide`）；左右放置的不变 | Brain 的回退顺序会换到左右两侧，盖住同一行相邻控件，且因被悬停而不收起；上游提供不换侧的选项后撤除 |
 
 登记有上游差异的组件及其全部改动；无差异不登记。升级、评审须逐项核对源码。
 
