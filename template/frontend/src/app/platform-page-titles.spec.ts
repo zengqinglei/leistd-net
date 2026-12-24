@@ -77,10 +77,11 @@ describe('Titles of pages shared by the platform and tenants', () => {
       .filter((item) => item.side === 'both');
     expect(items.length).toBeGreaterThan(2);
     for (const item of items) {
+      layout.title.set('');
       const fixture = TestBed.createComponent(pages.get(item.route)!);
       // 标题在 effect 里同步设置；不等稳定：页面的列表请求没有应答
       fixture.detectChanges();
-      if (tenantId) expect(layout.title(), item.route).not.toMatch(/^Platform /);
+      if (tenantId) expect(layout.title(), item.route).toMatch(/^(?!Platform )./);
       else expect(layout.title(), item.route).toBe(item.label);
       fixture.destroy();
     }
