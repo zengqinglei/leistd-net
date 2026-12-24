@@ -18,6 +18,7 @@ const TIP = 'Collapse the sidebar navigation';
       <button
         type="button"
         class="size-8 shrink-0"
+        aria-label="Toggle"
         data-testid="trigger"
         [hlmTooltip]="tip"
         [position]="position()"
