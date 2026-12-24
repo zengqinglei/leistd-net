@@ -238,9 +238,9 @@
       "groupBusiness": "Business",
       "exampleModule": "Example module",
       "groupSystem": "System",
-      "users": "User management",
-      "roles": "Role management",
-      "tenants": "Tenant management",
+      "users": "Users",
+      "roles": "Roles",
+      "tenants": "Tenants",
       "groupIntegrations": "Integrations",
       "openApplications": "Open applications",
       //#if (IncludeWebhooks)

@@ -15,13 +15,7 @@ import { RouterLink } from '@angular/router';
 import { TranslocoDirective } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideChevronDown,
-  lucideGauge,
-  lucideLayers,
-  lucideMenu,
-  lucideSettings,
-} from '@ng-icons/lucide';
+import { lucideChevronDown, lucideMenu } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmNavigationMenuImports } from '@spartan-ng/helm/navigation-menu';
@@ -34,11 +28,11 @@ import { Logo } from '../../../shared/components/logo/logo';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../shared/utils/english-text';
 //#endif
-import { MenuItem, NavigationService } from '../../services/navigation-service';
+import { MenuItem, NAVIGATION_ICONS, NavigationService } from '../../services/navigation-service';
 
 /**
  * 工作空间顶栏的导航：按菜单分组的 `placement` 放在左侧（文字链接）或右侧（图标按钮），不显示分组标题；
- * 窄屏只剩左侧的抽屉按钮。新增菜单项用了新图标时在这里的 `provideIcons` 登记。
+ * 窄屏只剩左侧的抽屉按钮。
  *
  * 左侧链接不换行：按导航区的实际宽度从前往后排，放不下的收进末尾的「更多」菜单。宽度来自一份
  * 不可见的量尺（全部标签加「更多」按钮），换语言、增减菜单项时量尺跟着变宽变窄，无需另行监听。
@@ -59,9 +53,7 @@ import { MenuItem, NavigationService } from '../../services/navigation-service';
     TranslocoDirective,
     //#endif
   ],
-  providers: [
-    provideIcons({ lucideChevronDown, lucideGauge, lucideLayers, lucideMenu, lucideSettings }),
-  ],
+  providers: [provideIcons({ ...NAVIGATION_ICONS, lucideChevronDown, lucideMenu })],
   templateUrl: './workspace-nav.html',
   // 右侧图标组窄屏隐藏、没有条目时也隐藏：宿主连同内容一起不显示，否则空宿主在页头里多占一份 gap
   host: {

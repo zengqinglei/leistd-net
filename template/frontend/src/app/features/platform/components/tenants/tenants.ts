@@ -60,7 +60,7 @@ import { TenantStaffSheet } from './widgets/tenant-staff-sheet/tenant-staff-shee
 //#endif
 import { TenantTable } from './widgets/tenant-table/tenant-table';
 
-/** 租户管理页（仅宿主侧可见），列表状态（分页、关键字）落在 URL 查询参数上。 */
+/** 租户页（仅宿主侧可见），列表状态（分页、关键字）落在 URL 查询参数上。 */
 @Component({
   selector: 'app-tenants',
   imports: [
@@ -205,7 +205,7 @@ export class Tenants {
     const title = translateSignal('tenants.title', {}, { scope: 'tenants' });
     effect(() => this.layoutService.title.set(title()));
     //#else
-    this.layoutService.title.set('Tenant management');
+    this.layoutService.title.set('Tenants');
     //#endif
   }
 

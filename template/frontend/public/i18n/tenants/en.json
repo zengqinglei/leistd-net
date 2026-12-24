@@ -45,7 +45,7 @@
     "rolesSaved": "Roles updated for {{person}}"
   },
   //#endif
-  "title": "Tenant management",
+  "title": "Tenants",
   "searchPlaceholder": "Search tenants",
   "create": "New tenant",
   "colName": "Name",

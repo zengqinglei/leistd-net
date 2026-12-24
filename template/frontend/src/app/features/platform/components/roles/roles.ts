@@ -116,7 +116,7 @@ const ROLES_CHANGED_EVENT = 'Roles.Changed';
 const SUBSCRIPTION_WAIT_MS = 2000;
 //#endif
 
-/** 角色管理页。列表状态（分页、排序、关键字）落在 URL 查询参数上。 */
+/** 角色页。列表状态（分页、排序、关键字）落在 URL 查询参数上。 */
 @Component({
   selector: 'app-roles',
   imports: [
@@ -266,7 +266,7 @@ export class Roles {
     const title = translateSignal('roles.title', {}, { scope: 'roles' });
     effect(() => this.layoutService.title.set(title()));
     //#else
-    this.layoutService.title.set('Role management');
+    this.layoutService.title.set('Roles');
     //#endif
   }
 

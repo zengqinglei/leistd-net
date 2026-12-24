@@ -3,6 +3,31 @@ import { Router, isActive } from '@angular/router';
 //#if (IncludeLocalization)
 import { translateObjectSignal, translateSignal } from '@jsverse/transloco';
 //#endif
+// prettier-ignore
+import {
+  //#if (LocalIdentity && IncludeMultiTenancy)
+  lucideBuilding2,
+  //#endif
+  lucideCog,
+  //#if (IncludeOperationRecords)
+  lucideDatabase,
+  //#endif
+  lucideGauge,
+  lucideHouse,
+  //#if (OpenIddictServer)
+  lucideIdCard,
+  //#endif
+  lucideLayers,
+  //#if (IncludeDistributedEvents)
+  lucideRadioTower,
+  //#endif
+  lucideSettings,
+  lucideShieldCheck,
+  lucideUsers,
+  //#if (IncludeWebhooks)
+  lucideWebhook,
+  //#endif
+} from '@ng-icons/lucide';
 
 import { AuthorizationService } from '../../core/services/authorization-service';
 import { LayoutService } from '../../core/services/layout-service';
@@ -16,14 +41,54 @@ import { PERMISSIONS } from '../../shared/constants/permission.constants';
 const SIDEBAR_PREFIX = 'layout.sidebar.';
 
 //#endif
+/**
+ * 菜单与区域用到的全部图标。新增菜单只在这里登记，`icon` 的类型由此派生，漏登记直接编译不过；
+ * 显示它们的组件在自己的 `provideIcons({ ...NAVIGATION_ICONS, ... })` 里整组注册。
+ */
+// prettier-ignore
+export const NAVIGATION_ICONS = {
+  //#if (LocalIdentity && IncludeMultiTenancy)
+  lucideBuilding2,
+  //#endif
+  lucideCog,
+  //#if (IncludeOperationRecords)
+  lucideDatabase,
+  //#endif
+  lucideGauge,
+  lucideHouse,
+  //#if (OpenIddictServer)
+  lucideIdCard,
+  //#endif
+  lucideLayers,
+  //#if (IncludeDistributedEvents)
+  lucideRadioTower,
+  //#endif
+  lucideSettings,
+  lucideShieldCheck,
+  lucideUsers,
+  //#if (IncludeWebhooks)
+  lucideWebhook,
+  //#endif
+};
+
+export type NavigationIcon = keyof typeof NAVIGATION_ICONS;
+
 export interface MenuItem {
   label: string;
   side?: 'host' | 'tenant' | 'both';
   hostLabel?: string;
-  icon: string;
+  icon: NavigationIcon;
   route: string;
   /** 所需权限；拥有任意一个即可见。省略表示只要能进入本区就可见。 */
   permissions?: string[];
+}
+
+/** 可去的区域（工作空间、管理平台）。 */
+export interface AreaOption {
+  route: string;
+  icon: NavigationIcon;
+  label: string;
+  current: boolean;
 }
 
 export interface MenuGroup {
@@ -217,7 +282,7 @@ export class NavigationService {
       label: 'Identity & access',
       items: [
         {
-          label: 'User management',
+          label: 'Users',
           side: 'both',
           hostLabel: 'Platform accounts',
           icon: 'lucideUsers',
@@ -225,7 +290,7 @@ export class NavigationService {
           permissions: [PERMISSIONS.users.default],
         },
         {
-          label: 'Role management',
+          label: 'Roles',
           side: 'both',
           hostLabel: 'Platform roles',
           icon: 'lucideShieldCheck',
@@ -235,7 +300,7 @@ export class NavigationService {
         //#if (LocalIdentity && IncludeMultiTenancy)
         // 宿主侧专属：租户用户的 current 权限里不会出现 App.Tenants，按权限自动裁剪。
         {
-          label: 'Tenant management',
+          label: 'Tenants',
           side: 'host',
           icon: 'lucideBuilding2',
           route: '/platform/tenants',
@@ -338,7 +403,7 @@ export class NavigationService {
   /** 可去的区域；只有一个时（无平台权限）品牌块退回普通链接，不给只有当前项的下拉。 */
   readonly areaOptions = computed(() => {
     const isPlatform = this.layoutService.isPlatform();
-    const areas = [
+    const areas: AreaOption[] = [
       {
         route: '/workspace/dashboard',
         icon: 'lucideHouse',

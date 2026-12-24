@@ -171,7 +171,7 @@
 敏感操作假设会话可能被盗用，要求近期验证（`IReauthenticationGuard`）：会话 Cookie 带 `amr=mfa` 且 `auth_time` 在有效期内即放行。有效期与开关是租户设置「敏感操作二次验证」（`Security.RecentVerification.Enabled`，默认开；`Security.RecentVerification.WindowMinutes`，默认 5、范围 1–60），改了下一次判定即生效。不满足时：本人有第二因子回 `Auth:RecentVerificationRequired`（403），界面经二次验证端点（见“多因素”）把会话就地升为多因素再重发原请求；组织要求两步验证而本人没有因子回 `Auth:TwoFactorSetupRequired`；没有因子的，有效期内放行，超出时有本地口令回 `Auth:ReauthenticationRequired`（`POST /api/v1/auth/me/reauthentication/password` 的 `password`，错误计入登录锁定，通过后刷新 `auth_time`、去掉残留的 `amr=mfa`），只有外部登录的回 `Auth:SignInAgainRequired`。工作区会话按 `home_sub` 的宿主账号判定因子与口令，策略取工作区租户的。模拟登录的会话不算近期验证过。请求体不再携带口令、验证码或通行密钥。
 
 - 开关控制（管理他人）：角色增删改与角色授权替换；带 `roleIds` 新建用户、启停、换角色、批量启停与批量分配角色（整批判定一次）；改他人邮箱或标为已验证、重置他人口令与两步验证；租户人员访问的授予与移除。
-- 始终要求：本人换邮箱、改口令、两步验证与通行密钥的变更、外部账号绑定与解绑、设置第一个口令；经用户管理改自己；机器客户端与服务 API 的写入；敏感设置的写入与清除（含这两项设置本身，设置写入端点的过滤器 `SensitiveSettingVerification`）。
+- 始终要求：本人换邮箱、改口令、两步验证与通行密钥的变更、外部账号绑定与解绑、设置第一个口令；在「用户」页改自己；机器客户端与服务 API 的写入；敏感设置的写入与清除（含这两项设置本身，设置写入端点的过滤器 `SensitiveSettingVerification`）。
 - 登记第一个因子（还没有独立因子时的身份验证器、通行密钥，没有任何因子时的邮箱验证码，含开始与确认）只要求 `auth_time` 在有效期内，超出回 `Auth:SignInAgainRequired`；已有因子后的换绑、增删与重发恢复码要求近期多因素。
 - 修改这两项后，有通知功能时向本组织其他持有安全设置权限的管理员发安全提醒。
 
@@ -193,7 +193,7 @@
 - **提醒**：与本人改口令同一政策，只发 `PasswordRecovered` 安全提醒（启用通知时站内必达、邮件按本人偏好；未启用通知时不发），不另发强制邮件。
 - 部署缺验证码摘要密钥时（`emailVerificationAvailable` 为 false），找回页只说明请管理员重置。界面在域名定案租户之前不发码；`returnUrl` 在登录页与找回页之间原样转交，由登录完成时判定。
 <!--#else-->
-不含邮件时没有自助找回：登录页的「忘记密码？」进入说明页，口令由管理员在用户管理里重置。
+不含邮件时没有自助找回：登录页的「忘记密码？」进入说明页，口令由管理员在「用户」页重置。
 <!--#endif-->
 <!--#if (Email || IncludeNotifications)-->
 
@@ -251,7 +251,7 @@ Google 使用微软官方 AddGoogle（UserInfo v3）；GitHub 使用 aspnet-cont
 <!--#if (Email)-->
 事后可经「忘记密码」用已验证邮箱设置口令，或靠别的仍可用的外部绑定、由管理员重置口令。
 <!--#else-->
-事后只能靠别的仍可用的外部绑定，或由管理员在用户管理里重置口令。
+事后只能靠别的仍可用的外部绑定，或由管理员在「用户」页重置口令。
 <!--#endif-->
 
 新增提供商除了上面的 scheme 登记，还要补设置定义、`HostSettingBindings` 绑定行、`ExternalAuthOptions` 节、同步器与状态端点里的提供商、前端入口与 Mock。
