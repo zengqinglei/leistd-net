@@ -326,7 +326,7 @@ export class NavigationService {
         {
           label: 'Webhooks',
           side: 'both',
-          hostLabel: 'Platform Webhook',
+          hostLabel: 'Platform webhooks',
           icon: 'lucideWebhook',
           route: '/platform/webhooks',
           permissions: [PERMISSIONS.webhooks.default],

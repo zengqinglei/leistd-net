@@ -404,10 +404,17 @@ export class Users {
     //#if (IncludeLocalization)
 
     const title = translateSignal('users.page.title', {}, { scope: 'users' });
-    effect(() => this.layoutService.title.set(title()));
+    const hostTitle = translateSignal('layout.sidebar.platformUsers');
+    effect(() =>
+      this.layoutService.title.set(this.layoutService.isHostScope() ? hostTitle() : title()),
+    );
     //#else
 
-    this.layoutService.title.set('Users');
+    effect(() =>
+      this.layoutService.title.set(
+        this.layoutService.isHostScope() ? 'Platform accounts' : 'Users',
+      ),
+    );
     //#endif
   }
 

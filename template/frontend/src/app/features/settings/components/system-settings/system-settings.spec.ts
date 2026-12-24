@@ -143,7 +143,10 @@ describe('SystemSettings panels', () => {
             children: [{ path: ':group', component: Panel }],
           },
         ]),
-        { provide: AuthService, useValue: { clearAuthData: () => undefined } },
+        {
+          provide: AuthService,
+          useValue: { clearAuthData: () => undefined, currentUser: () => null },
+        },
         //#if (IncludeLocalization)
         // 设置页的词条在 settings 作用域里；只给本用例要断言的那一条
         ...provideTranslocoTesting(['en'], {
@@ -282,7 +285,10 @@ describe('SystemSettings write guard', () => {
             children: [{ path: ':group', component: GuardedPanel }],
           },
         ]),
-        { provide: AuthService, useValue: { ...auth, clearAuthData: () => undefined } },
+        {
+          provide: AuthService,
+          useValue: { ...auth, clearAuthData: () => undefined, currentUser: () => null },
+        },
         //#if (IncludeLocalization)
         ...provideTranslocoTesting(['en']),
         //#endif
@@ -371,7 +377,10 @@ describe('SystemSettings write guard on a settings panel', () => {
           ],
           withComponentInputBinding(),
         ),
-        { provide: AuthService, useValue: { ...auth, clearAuthData: () => undefined } },
+        {
+          provide: AuthService,
+          useValue: { ...auth, clearAuthData: () => undefined, currentUser: () => null },
+        },
         //#if (IncludeLocalization)
         ...provideTranslocoTesting(['en']),
         //#endif

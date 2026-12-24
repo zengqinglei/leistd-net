@@ -382,9 +382,16 @@ export class Webhooks {
   constructor() {
     //#if (IncludeLocalization)
     const title = translateSignal('webhooks.page.title', {}, { scope: 'webhooks' });
-    effect(() => this.layoutService.title.set(title()));
+    const hostTitle = translateSignal('layout.sidebar.platformWebhooks');
+    effect(() =>
+      this.layoutService.title.set(this.layoutService.isHostScope() ? hostTitle() : title()),
+    );
     //#else
-    this.layoutService.title.set('Webhooks');
+    effect(() =>
+      this.layoutService.title.set(
+        this.layoutService.isHostScope() ? 'Platform webhooks' : 'Webhooks',
+      ),
+    );
     //#endif
 
     interval(60_000)

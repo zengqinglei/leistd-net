@@ -345,10 +345,17 @@ export class OperationRecords {
     });
 
     const title = translateSignal('operationRecords.page.title', {}, { scope: 'operationRecords' });
-    effect(() => this.layoutService.title.set(title()));
+    const hostTitle = translateSignal('layout.sidebar.platformOperationRecords');
+    effect(() =>
+      this.layoutService.title.set(this.layoutService.isHostScope() ? hostTitle() : title()),
+    );
     //#else
 
-    this.layoutService.title.set('Operation records');
+    effect(() =>
+      this.layoutService.title.set(
+        this.layoutService.isHostScope() ? 'Platform operation records' : 'Operation records',
+      ),
+    );
     //#endif
   }
 

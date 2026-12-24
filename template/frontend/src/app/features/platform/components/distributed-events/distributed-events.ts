@@ -175,6 +175,7 @@ export class DistributedEvents {
   //#if (IncludeLocalization)
   private readonly transloco = inject(TranslocoService);
   private readonly title = translateSignal('distributedEvents.title');
+  private readonly hostTitle = translateSignal('layout.sidebar.platformDistributedEvents');
   protected readonly t = (key: string, params?: Record<string, unknown>) =>
     this.transloco.translate(key, params);
   //#else
@@ -309,9 +310,13 @@ export class DistributedEvents {
   constructor() {
     effect(() => {
       //#if (IncludeLocalization)
-      this.layout.title.set(this.title());
+      this.layout.title.set(this.layout.isHostScope() ? this.hostTitle() : this.title());
       //#else
-      this.layout.title.set(this.t('distributedEvents.title'));
+      this.layout.title.set(
+        this.layout.isHostScope()
+          ? 'Platform distributed events'
+          : this.t('distributedEvents.title'),
+      );
       //#endif
     });
     let renderedView = this.view();
