@@ -5,7 +5,9 @@ it('starts each spec file with the mouse outside the page content', async () => 
   document.body.append(cover);
   onTestFinished(() => cover.remove());
 
-  // 元素出现在静止的指针下时，浏览器稍后才补算悬停
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  // 元素出现在静止的指针下时，浏览器在布局后的渲染帧里补算悬停：跨过两帧再查
+  for (let frame = 0; frame < 2; frame++) {
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  }
   expect(cover.matches(':hover')).toBe(false);
 });
