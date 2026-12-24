@@ -109,6 +109,18 @@ const GROUP_ICONS: Readonly<Record<string, string>> = {
 })
 export class SystemSettings {
   private readonly layoutService = inject(LayoutService);
+  /** 页面标题；平台侧与菜单同名。 */
+  //#if (IncludeLocalization)
+  private readonly title = translateSignal('settings.system.title', {}, { scope: 'settings' });
+  private readonly hostTitle = translateSignal('layout.sidebar.platformSettings');
+  protected readonly heading = computed(() =>
+    this.layoutService.isHostScope() ? this.hostTitle() : this.title(),
+  );
+  //#else
+  protected readonly heading = computed(() =>
+    this.layoutService.isHostScope() ? 'Platform settings' : this.t('settings.system.title'),
+  );
+  //#endif
   private readonly pageState = inject(SettingsPageState);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
@@ -201,12 +213,7 @@ export class SystemSettings {
   }
 
   constructor() {
-    //#if (IncludeLocalization)
-    const title = translateSignal('settings.system.title', {}, { scope: 'settings' });
-    effect(() => this.layoutService.title.set(title()));
-    //#else
-    this.layoutService.title.set(this.t('settings.system.title'));
-    //#endif
+    effect(() => this.layoutService.title.set(this.heading()));
 
     // 没带面板（直接进 /platform/settings）或带了一个不存在的面板（旧链接、换了上下文）时，
     // 落到第一个面板。面板要等设置取回才知道，所以不能写成路由表里的静态重定向。

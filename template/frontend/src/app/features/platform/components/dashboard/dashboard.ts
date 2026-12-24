@@ -759,14 +759,15 @@ export class Dashboard {
     };
   });
 
-  /** 快捷入口按权限出现，与侧栏菜单同一口径；仪表盘自己不列。 */
+  /** 快捷入口按权限出现，名称与侧栏菜单一致；仪表盘自己不列。 */
   readonly quickLinks = computed<QuickLinkView[]>(() => {
+    const host = this.layoutService.isHostScope();
     const links: (QuickLinkView & { permission: string })[] = [
       {
         //#if (IncludeLocalization)
-        label: 'layout.sidebar.users',
+        label: host ? 'layout.sidebar.platformUsers' : 'layout.sidebar.users',
         //#else
-        label: 'Users',
+        label: host ? 'Platform accounts' : 'Users',
         //#endif
         icon: 'lucideUsers',
         route: '/platform/users',
@@ -774,9 +775,9 @@ export class Dashboard {
       },
       {
         //#if (IncludeLocalization)
-        label: 'layout.sidebar.roles',
+        label: host ? 'layout.sidebar.platformRoles' : 'layout.sidebar.roles',
         //#else
-        label: 'Roles',
+        label: host ? 'Platform roles' : 'Roles',
         //#endif
         icon: 'lucideShieldCheck',
         route: '/platform/roles',
@@ -809,9 +810,9 @@ export class Dashboard {
       //#if (IncludeOperationRecords)
       {
         //#if (IncludeLocalization)
-        label: 'layout.sidebar.operationRecords',
+        label: host ? 'layout.sidebar.platformOperationRecords' : 'layout.sidebar.operationRecords',
         //#else
-        label: 'Operation records',
+        label: host ? 'Platform operation records' : 'Operation records',
         //#endif
         icon: 'lucideDatabase',
         route: '/platform/operation-records',
@@ -820,9 +821,9 @@ export class Dashboard {
       //#endif
       {
         //#if (IncludeLocalization)
-        label: 'layout.sidebar.systemSettings',
+        label: host ? 'layout.sidebar.platformSettings' : 'layout.sidebar.systemSettings',
         //#else
-        label: 'System settings',
+        label: host ? 'Platform settings' : 'System settings',
         //#endif
         icon: 'lucideSettings',
         route: '/platform/settings',
@@ -847,9 +848,16 @@ export class Dashboard {
   constructor() {
     //#if (IncludeLocalization)
     const title = translateSignal('platform.dashboard.title', {}, { scope: 'platform' });
-    effect(() => this.layoutService.title.set(title()));
+    const hostTitle = translateSignal('layout.sidebar.platformHome');
+    effect(() =>
+      this.layoutService.title.set(this.layoutService.isHostScope() ? hostTitle() : title()),
+    );
     //#else
-    this.layoutService.title.set('Dashboard');
+    effect(() =>
+      this.layoutService.title.set(
+        this.layoutService.isHostScope() ? 'Platform home' : 'Dashboard',
+      ),
+    );
     //#endif
 
     interval(60_000)

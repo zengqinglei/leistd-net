@@ -29,12 +29,15 @@ test(
 test.describe('workspace requests and routes', () => {
   test.use({ storageState: authStatePath(admin()) });
 
-  for (const path of ['/platform', '/w/default-e2e/platform']) {
+  for (const { path, title } of [
+    { path: '/platform', title: 'Platform home' },
+    { path: '/w/default-e2e/platform', title: 'Dashboard' },
+  ]) {
     test(`cold starts and reloads ${path}`, { tag: '@proves:gateway-route' }, async ({ page }) => {
       await page.goto(path);
-      await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
       await page.reload();
-      await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
       await expect(page.locator('app-system-switcher')).toBeVisible();
       await expect(page).toHaveURL(path);
     });

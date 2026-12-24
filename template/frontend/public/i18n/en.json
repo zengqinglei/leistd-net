@@ -219,7 +219,7 @@
       "platformUsers": "Platform accounts",
       "platformRoles": "Platform roles",
       //#if (IncludeWebhooks)
-      "platformWebhooks": "Platform Webhook",
+      "platformWebhooks": "Platform webhooks",
       //#endif
       //#if (IncludeDistributedEvents)
       "platformDistributedEvents": "Platform distributed events",
