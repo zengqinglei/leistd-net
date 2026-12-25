@@ -105,6 +105,34 @@ describe.each(TABLES)('$name loading and active records', ({ component: table })
   });
 });
 
+describe('DistributedCatalogTable direction', () => {
+  it('keeps the outgoing and incoming badges apart', async () => {
+    await TestBed.configureTestingModule({
+      imports: [DistributedCatalogTable],
+      providers: [
+        //#if (IncludeLocalization)
+        ...provideTranslocoTesting(),
+        //#endif
+        {
+          provide: AccountPreferencesService,
+          useValue: { timeZone: signal('UTC'), displayLocale: signal('en') },
+        },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(DistributedCatalogTable);
+    fixture.componentRef.setInput('rows', [ROW]);
+    await fixture.whenStable();
+
+    const badges = (fixture.nativeElement as HTMLElement).querySelectorAll(
+      '[data-testid="event-direction"] [data-slot="badge"]',
+    );
+    expect(badges).toHaveLength(2);
+    const [outgoing, incoming] = [...badges].map((badge) => badge.getBoundingClientRect());
+    const gap = Math.max(incoming.left - outgoing.right, incoming.top - outgoing.bottom);
+    expect(gap).toBeGreaterThanOrEqual(4);
+  });
+});
+
 const outbox = (
   id: string,
   status: Dto.DistributedEventOutboxStatus,

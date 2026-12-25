@@ -4,6 +4,8 @@
 <ng-container>
 <!--#endif-->
   <hlm-dialog
+    appKeepOpenOnHistory
+    [autoFocus]="rolesLoading() ? 'first-heading' : 'first-tabbable'"
     disableClose
     [closeOnOutsidePointerEvents]="false"
     [state]="open() ? 'open' : 'closed'"
@@ -12,11 +14,12 @@
     <hlm-dialog-content
       appImeGuard
       *hlmDialogPortal
+      [appDialogFocus]="rolesLoading()"
       [showCloseButton]="false"
       class="h-120 min-w-[min(28rem,calc(100vw_-_2rem))] sm:max-w-md"
     >
       <hlm-dialog-header>
-        <h2 hlmDialogTitle>
+        <h2 hlmDialogTitle tabindex="-1">
           {{ t('users.rolesDialog.title', { name: user()?.username ?? '' }) }}
         </h2>
         <p hlmDialogDescription>{{ t('users.rolesDialog.description') }}</p>

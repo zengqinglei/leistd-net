@@ -4,9 +4,10 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  inject,
   input,
 } from '@angular/core';
-import { BrnSelectContent, BrnSelectList } from '@spartan-ng/brain/select';
+import { BrnSelectContent, BrnSelectList, BrnSelectMultiple } from '@spartan-ng/brain/select';
 import { classes, hlm } from '@spartan-ng/helm/utils';
 import { HlmSelectScrollDown } from './hlm-select-scroll-down';
 import { HlmSelectScrollUp } from './hlm-select-scroll-up';
@@ -22,7 +23,11 @@ import { HlmSelectScrollUp } from './hlm-select-scroll-up';
       <hlm-select-scroll-up />
     }
 
-    <div brnSelectList [class]="_computedListboxClasses()">
+    <div
+      brnSelectList
+      [class]="_computedListboxClasses()"
+      [attr.aria-multiselectable]="_multiple ? 'true' : null"
+    >
       <ng-content />
     </div>
 
@@ -32,6 +37,8 @@ import { HlmSelectScrollUp } from './hlm-select-scroll-up';
   `,
 })
 export class HlmSelectContent {
+  // 项目补充：Brain 的列表框不声明多选，按所属选择框得出
+  protected readonly _multiple = !!inject(BrnSelectMultiple, { optional: true });
   protected readonly _computedListboxClasses = computed(() => hlm('flex flex-col'));
 
   public readonly showScroll = input<boolean, BooleanInput>(false, { transform: booleanAttribute });

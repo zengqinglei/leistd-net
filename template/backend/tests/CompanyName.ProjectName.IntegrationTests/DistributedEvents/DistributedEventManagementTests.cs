@@ -78,8 +78,10 @@ public sealed class DistributedEventManagementTests(ProjectWebApplicationFactory
         Assert.Equal(1, result.RootElement.GetProperty("affectedCount").GetInt64());
         using var page = JsonDocument.Parse(await admin.Client.GetStringAsync($"{Root}/outbox?keyword={eventId}"));
         var row = Assert.Single(page.RootElement.GetProperty("items").EnumerateArray());
-        Assert.Equal("pending", row.GetProperty("status").GetString());
-        Assert.Equal(7, row.GetProperty("attemptCount").GetInt32());
+        // 后台按周期投递，查询时可能已经发出：发出时在保留的次数上加一
+        var sent = row.GetProperty("status").GetString() == "sent";
+        Assert.Equal(sent ? "sent" : "pending", row.GetProperty("status").GetString());
+        Assert.Equal(sent ? 8 : 7, row.GetProperty("attemptCount").GetInt32());
 #if (IncludeOperationRecords)
         using var audit = JsonDocument.Parse(await admin.Client.GetStringAsync(
             $"/api/v1/operation-records?actions={OperationRecordActions.DistributedEventRedelivered}&outcome=succeeded"));

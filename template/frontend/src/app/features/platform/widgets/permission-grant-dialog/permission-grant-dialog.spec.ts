@@ -184,6 +184,45 @@ describe('PermissionGrantDialog', () => {
     expect(document.querySelector('[data-testid="permissions-retry"]')).toBeNull();
   });
 
+  // 加载与失败和其他弹窗同一写法：共享骨架、正文里的原因加重试，期间不渲染表单
+  it('uses the shared loading and failure layout of the other dialogs', async () => {
+    await fixture.whenStable();
+    const content = document.querySelector<HTMLElement>('[data-slot="dialog-content"]')!;
+    expect(content.querySelector('app-dialog-loading [role="status"]')).not.toBeNull();
+    expect(content.querySelector('form')).toBeNull();
+
+    httpTesting
+      .expectOne(DEFINITIONS_URL)
+      .flush({ detail: 'boom' }, { status: 500, statusText: 'Server Error' });
+    await fixture.whenStable();
+    const alert = content.querySelector<HTMLElement>('[role="alert"][data-dialog-body]')!;
+    expect(alert.querySelector('p')?.textContent?.trim()).toBe(dialog().loadError());
+    expect(alert.querySelector('button')).not.toBeNull();
+    expect(content.querySelector('app-dialog-loading, form')).toBeNull();
+  });
+
+  it('names the progress on the save button', async () => {
+    await fixture.whenStable();
+    httpTesting.expectOne(DEFINITIONS_URL).flush(definitions());
+    httpTesting.expectOne('/api/v1/permissions/grants/roles/role-a').flush(grants('role-a', true));
+    await fixture.whenStable();
+
+    const saved = dialog().onSave();
+    await fixture.whenStable();
+    const spinner = document.querySelector('hlm-dialog-footer button[type="submit"] hlm-spinner')!;
+    expect(spinner.getAttribute('data-icon')).toBe('inline-start');
+    //#if (IncludeLocalization)
+    expect(spinner.getAttribute('aria-label')).toBe('app.startup.loading');
+    //#else
+    expect(spinner.getAttribute('aria-label')).toBe('Loading...');
+    //#endif
+
+    httpTesting
+      .expectOne({ method: 'PUT', url: '/api/v1/permissions/grants/roles/role-a' })
+      .flush(null);
+    await saved;
+  });
+
   it('blocks saving until the current subject has loaded successfully', async () => {
     await fixture.whenStable();
     httpTesting.expectOne(DEFINITIONS_URL).flush(definitions());

@@ -235,7 +235,7 @@ body {
  */
 
 /*
- * 减少动效：系统开启"减少动效"时，浮层不播放缩放、淡入淡出，侧栏、抽屉与导航菜单不播放位移过渡。
+ * 减少动效：系统开启"减少动效"时，浮层不播放缩放、淡入淡出，侧栏、抽屉、导航菜单与开关滑块不播放位移过渡。
  * 动画挂在浮层的开合状态（data-state 或 data-open / data-closed）上，按属性匹配即可覆盖对话框、抽屉、弹出层、下拉、提示等全部浮层；
  * Brain 关闭浮层时只等待正在播放的动画，没有动画就立即关闭。
  */
@@ -253,10 +253,16 @@ body {
 
   [data-slot^='sidebar'],
   [data-slot='sheet-content'],
+  [data-slot='switch-thumb'],
   [data-slot^='navigation-menu'],
   [data-slot^='navigation-menu'] * {
     transition: none;
   }
+}
+
+/* 提示的宽度不超出视口（hlm-tooltip），长地址、标识没有空格时也在内部折行。 */
+[role='tooltip'] {
+  overflow-wrap: anywhere;
 }
 
 /*

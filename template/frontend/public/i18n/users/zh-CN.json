@@ -19,7 +19,7 @@
   },
   "status": {
     "active": "启用",
-    "inactive": "禁用",
+    "inactive": "停用",
     "emailVerified": "邮箱已验证",
     "emailUnverified": "邮箱未验证",
     "locked": "已锁定",
@@ -30,7 +30,7 @@
     "created": "用户创建成功",
     "updated": "用户更新成功",
     "enabled": "用户已启用",
-    "disabled": "用户已禁用",
+    "disabled": "用户已停用",
     "deleted": "用户已删除",
     "passwordReset": "密码已重置",
     "cannotDeleteSummary": "无法删除",
@@ -40,9 +40,9 @@
   },
   "confirm": {
     "enableMessage": "确定要启用用户 {{name}} 吗？",
-    "disableMessage": "确定要禁用用户 {{name}} 吗？",
+    "disableMessage": "确定要停用用户 {{name}} 吗？",
     "enableHeader": "确认启用",
-    "disableHeader": "确认禁用",
+    "disableHeader": "确认停用",
     "deleteMessage": "确定要删除用户 {{name}} 吗？删除后该用户将无法继续登录。",
     "deleteHeader": "确认删除",
     "unlockMessage": "确定解除用户 {{name}} 的登录锁定吗？失败次数会一并清零。",
@@ -70,9 +70,9 @@
     "noMatchingRoles": "没有匹配的角色"
   },
   "tooltip": {
-    "disable": "禁用",
+    "disable": "停用",
     "enable": "启用",
-    "selfNoDisable": "不能禁用自己的账号",
+    "selfNoDisable": "不能停用自己的账号",
     "selfNoDelete": "不能删除自己的账号",
     "superAdminNoManage": "系统内置超级管理员的这些操作只能由其本人进行",
     "resetPassword": "重置密码",
@@ -105,7 +105,7 @@
     "rolesLabel": "角色",
     "rolesPlaceholder": "请选择角色",
     "activeTitle": "启用用户",
-    "activeHint": "禁用后用户无法登录和调用受保护接口",
+    "activeHint": "停用后用户无法登录和调用受保护接口",
     "emailVerifiedTitle": "邮箱已验证",
     "emailVerifiedHint": "标记该邮箱已确认归本人所有",
     "avatarDecodeFailed": "无法读取这张图片，请换一张试试"
@@ -125,6 +125,7 @@
   },
   "batch": {
     "selectRolesHint": "请至少选择一个要追加的角色。",
+    "tooManyRoles": "最多选择 {{max}} 个角色，请减少选择。",
     "toolbar": "批量操作",
     "selected": "已选 {{count}} 位",
     "enable": "启用",

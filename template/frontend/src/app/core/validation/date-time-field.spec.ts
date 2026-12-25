@@ -2,7 +2,6 @@ import { Component, ElementRef, inject, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { form, FormField, required } from '@angular/forms/signals';
 import { By } from '@angular/platform-browser';
-import { provideErrorStateMatcher } from '@spartan-ng/brain/forms';
 import { HlmDatePicker } from '@spartan-ng/helm/date-picker';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 
@@ -11,7 +10,6 @@ import { DateTimeField } from '../../shared/components/date-time-field/date-time
 import { provideTranslocoTesting } from '../i18n/transloco.testing';
 //#endif
 import { injectFormSubmission } from './form-submission';
-import { SubmitErrorStateMatcher } from './submit-error-state-matcher';
 
 @Component({
   imports: [DateTimeField, FormField, ...HlmFieldImports],
@@ -41,7 +39,6 @@ describe('DateTimeField', () => {
     TestBed.configureTestingModule({
       // prettier-ignore
       providers: [
-        provideErrorStateMatcher(SubmitErrorStateMatcher),
         //#if (IncludeLocalization)
         ...provideTranslocoTesting(['en']),
         //#endif

@@ -336,19 +336,82 @@ describe('FacetedFilter', () => {
     }
   });
 
-  // 面板里的选项没有别的全文入口：长选项折行，图标不被挤压
-  it('wraps a long option in the panel instead of truncating it', () => {
-    const long = 'Operations, logging and data retention administrator';
-    createFilter({ options: [{ value: 'ops', label: long, icon: 'lucideCheck' }] });
+  const panel = () => document.querySelector<HTMLElement>('[data-slot="popover-content"]')!;
+  const labelled = (...labels: string[]) =>
+    labels.map((label, index) => ({ value: `${index}`, label }));
 
-    const option = optionBy(long)!;
-    const label = Array.from(option.querySelectorAll('span')).find((s) => s.textContent === long)!;
-    expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
-    expect(label.getBoundingClientRect().height).toBeGreaterThan(
-      parseFloat(getComputedStyle(label).lineHeight),
+  it('sizes the panel to its options between 200px and 320px', () => {
+    const widthFor = (label: string) => {
+      const fixture = createFilter({ options: labelled(label) });
+      const width = panel().getBoundingClientRect().width;
+      fixture.destroy();
+      return width;
+    };
+
+    expect(widthFor('Yes')).toBe(200);
+    const medium = widthFor('Changed permissions for the role');
+    expect(medium).toBeGreaterThan(200);
+    expect(medium).toBeLessThan(320);
+    expect(widthFor('Outbound subscription … was disabled automatically after failures')).toBe(320);
+  });
+
+  it('keeps the opening width while the search narrows the options', () => {
+    const fixture = createFilter({ options: labelled('Yes', 'Changed permissions for the role') });
+    const width = panel().getBoundingClientRect().width;
+    expect(width).toBeGreaterThan(200);
+
+    const height = optionEls()[1].offsetHeight;
+    const input = search()!;
+    for (const keyword of ['yes', 'changed']) {
+      input.value = keyword;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+
+      expect(optionEls()).toHaveLength(1);
+      expect(panel().getBoundingClientRect().width).toBe(Math.ceil(width));
+    }
+    // 定宽后最长的选项仍是一行
+    expect(optionEls()[0].offsetHeight).toBe(height);
+  });
+
+  it('stays inside a viewport narrower than its maximum', async () => {
+    onTestFinished(() => page.viewport(1280, 800));
+    await page.viewport(300, 600);
+    createFilter({
+      options: labelled('Outbound subscription … was disabled automatically after failures'),
+    });
+
+    await expect
+      .poll(() => panel().getBoundingClientRect().right)
+      .toBeLessThanOrEqual(document.documentElement.clientWidth - 8);
+    expect(panel().getBoundingClientRect().left).toBeGreaterThanOrEqual(8);
+  });
+
+  // 面板里的选项没有别的全文入口：长选项折行而不是截断，折行时勾选位与图标不被挤窄、各行文字仍对齐
+  it('wraps a long option without squeezing its icons', () => {
+    const long = 'Operations, logging and data retention administrator of the platform';
+    createFilter({
+      options: [
+        { value: 'ops', label: long, icon: 'lucideCheck' },
+        { value: 'all', label: 'All', icon: 'lucideCheck' },
+      ],
+    });
+
+    const label = (text: string) =>
+      Array.from(optionBy(text)!.querySelectorAll('span')).find((s) => s.textContent === text)!;
+    expect(label(long).scrollWidth).toBeLessThanOrEqual(label(long).clientWidth);
+    expect(label(long).getBoundingClientRect().height).toBeGreaterThan(
+      parseFloat(getComputedStyle(label(long)).lineHeight),
     );
-    const icon = option.querySelectorAll('ng-icon')[1] as HTMLElement;
-    expect(icon.getBoundingClientRect().width).toBeCloseTo(icon.getBoundingClientRect().height, 1);
+    const iconWidths = (text: string) =>
+      Array.from(optionBy(text)!.querySelectorAll('ng-icon')).map(
+        (icon) => icon.getBoundingClientRect().width,
+      );
+    expect(iconWidths('All')).toHaveLength(2);
+    expect(iconWidths(long)).toEqual(iconWidths('All'));
+    expect(label(long).getBoundingClientRect().left).toBe(
+      label('All').getBoundingClientRect().left,
+    );
   });
 
   describe('under a coarse pointer', () => {

@@ -62,7 +62,7 @@ export interface UpdateUserRolesInputDto {
 }
 
 /** 不含角色字段：角色分配走 PUT /api/v1/users/{id}/roles 并要求 App.Users.ManageRoles。 */
-/** 不含启用状态：改变账号可用性只有启用/禁用两个命令一个入口，保护规则也只写在那里。 */
+/** 不含启用状态：改变账号可用性只有启用/停用两个命令一个入口，保护规则也只写在那里。 */
 //#if (LocalIdentity)
 export interface UpdateUserInputDto {
   email: string;

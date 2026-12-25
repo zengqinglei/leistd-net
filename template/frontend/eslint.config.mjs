@@ -236,9 +236,10 @@ const titleRestriction = {
 
 /*
  * 模板类名档位（frontend-ui.md 第 2.2、2.6 节）。只检查静态 `class="…"` 与 `[class.xxx]` 的类名；
- * 已知边界：`[class]`/`[ngClass]` 绑定的表达式、带插值的 `class="a {{b}}"` 与 TS 字符串（host、cva）
- * 不在覆盖内，留给评审。具体色板只拦带色阶的色名与十六进制任意值，`black`/`white` 不带色阶，
- * 图像遮罩与二维码底色两类例外因此天然放过；`ng-icon`、`hlm-spinner` 上的 `text-*` 是图标尺寸。
+ * 已知边界：`[class]`/`[ngClass]` 绑定的表达式与带插值的 `class="a {{b}}"` 不在覆盖内，留给评审；
+ * TS 字符串（host、cva）只查字号与左右方向，见 typescriptClassSyntax。具体色板只拦带色阶的色名与十六进制
+ * 任意值，`black`/`white` 不带色阶，图像遮罩与二维码底色两类例外因此天然放过；`ng-icon`、
+ * `hlm-spinner` 上的 `text-*` 是图标尺寸。
  */
 const classToken = String.raw`(^|\s)([^\s]*:)?`;
 const paletteUtilities =
@@ -248,7 +249,20 @@ const paletteHues =
 /** 静态 class 属性或 `[class.xxx]` 绑定的类名命中 `pattern`（esquery 正则，不得含 `/`）。 */
 const classMatching = (/** @type {string} */ pattern) =>
   `:matches(TextAttribute[name='class'][value=/${pattern}/], BoundAttribute[name=/${pattern}/])`;
-const templateClassSyntax = [
+
+/** 左右方向的物理类名。`left-1/2`、`left-full` 配合 `-translate-x-*` 居中或贴边，换成逻辑方向反而错位，保留。 */
+const physicalDirectionClass = String.raw`${classToken}!?-?((m|p|scroll-m|scroll-p)[lr]-|(left|right)-(?!1\x2f2|full)|border-[lr](-|!|\s|$)|rounded-([lr]|[tb][lr])(-|!|\s|$)|(text|float|clear)-(left|right)(!|\s|$))`;
+const physicalDirectionMessage =
+  'Use logical direction classes (ms-/me-/ps-/pe-/start-/end-/border-s/border-e/rounded-s/rounded-e/text-start/text-end) instead of left/right.';
+
+/** 不在字号档位里的命名字号；两类例外按文件登记在配置末尾，见 fontSizeExceptions。 */
+const offTierSizes = 'lg|xl|[4-9]xl';
+const fontSizeClass = (/** @type {string} */ sizes) =>
+  String.raw`${classToken}!?text-(${sizes})(\x2f|!|\s|$)`;
+const arbitraryFontSizeClass = String.raw`${classToken}!?text-(\[([0-9.]|length:|calc\(|clamp\(|min\(|max\()|\(length:)`;
+const fontSizeMessage =
+  'Use the font-size tiers (text-xs/sm/base/2xl/3xl); other sizes are only for ng-icon and hlm-spinner.';
+const templateClassSyntax = (/** @type {string} */ sizes) => [
   {
     selector: classMatching(String.raw`${classToken}-?space-[xy]-`),
     message: 'Separate siblings with flex/grid + gap-* instead of space-x-*/space-y-*.',
@@ -269,11 +283,45 @@ const templateClassSyntax = [
     message: 'Use semantic theme tokens instead of hex color values.',
   },
   {
-    selector: `:not(Element[name=/^(ng-icon|hlm-spinner)$/]) > ${classMatching(String.raw`${classToken}text-\[[0-9.]`)}`,
-    message:
-      'Use the font-size tiers (text-xs/sm/base/2xl/3xl); arbitrary text-[…] sizes are only for ng-icon and hlm-spinner.',
+    selector: `:not(Element[name=/^(ng-icon|hlm-spinner)$/]) > ${classMatching(`(${fontSizeClass(sizes)}|${arbitraryFontSizeClass})`)}`,
+    message: fontSizeMessage,
+  },
+  { selector: classMatching(physicalDirectionClass), message: physicalDirectionMessage },
+];
+
+/** 字号例外（frontend-ui.md 第 2.6 节）：`sizes` 是该处仍然禁止的命名字号，任意值一律禁止。 */
+const fontSizeExceptions = [
+  {
+    // 营销页可用 text-4xl 到 text-6xl 的展示字号
+    files: [
+      'src/app/features/public/components/landing/landing.html',
+      'src/app/features/account/components/auth-shell/auth-shell.html',
+    ],
+    sizes: 'lg|xl|[7-9]xl',
+  },
+  {
+    // 确认框标题沿用 Spartan 官方的 text-lg
+    files: [
+      'src/app/core/feedback/confirm-dialog.ts/*.html',
+      'src/app/features/platform/components/distributed-events/widgets/distributed-event-recovery-confirm/distributed-event-recovery-confirm.ts/*.html',
+    ],
+    sizes: 'xl|[4-9]xl',
   },
 ];
+
+/** TS 字符串里的类名（host、cva、返回类名的函数）；内联模板由模板规则检查，这里跳过。 */
+const typescriptClassSyntax = ['Literal[value=', 'TemplateElement[value.raw='].flatMap(
+  (literal) => [
+    {
+      selector: `${literal}/${fontSizeClass(offTierSizes)}|${arbitraryFontSizeClass}/]:not(Property[key.name='template'] *)`,
+      message: fontSizeMessage,
+    },
+    {
+      selector: `${literal}/${physicalDirectionClass}/]:not(Property[key.name='template'] *)`,
+      message: physicalDirectionMessage,
+    },
+  ],
+);
 
 /*
  * 加载态（frontend-ui.md 第 1 节）：首次加载用骨架占位，hlm-spinner 只放在按钮、链接按钮与菜单项里
@@ -505,7 +553,12 @@ export default defineConfig(
         { vars: 'all', varsIgnorePattern: '^_', args: 'after-used', argsIgnorePattern: '^_' },
       ],
       'prefer-template': 'error',
-      'no-restricted-syntax': ['error', importPathSyntax, dtoOutsideDtoFileSyntax],
+      'no-restricted-syntax': [
+        'error',
+        importPathSyntax,
+        dtoOutsideDtoFileSyntax,
+        ...typescriptClassSyntax,
+      ],
     },
   },
   {
@@ -576,12 +629,20 @@ export default defineConfig(
       },
     },
     rules: {
-      'no-restricted-syntax': ['error', ...templateClassSyntax],
+      // 模板里 `== null` 同时判 null 与 undefined，保留；其余一律全等
+      '@angular-eslint/template/eqeqeq': ['error', { allowNullOrUndefined: true }],
+      'no-restricted-syntax': ['error', ...templateClassSyntax(offTierSizes)],
       'local/icon-button-tooltip': 'error',
       'local/no-invalid-disabled': 'error',
       'local/spinner-placement': 'error',
     },
   },
+  ...fontSizeExceptions.map(({ files, sizes }) => ({
+    files,
+    rules: {
+      'no-restricted-syntax': /** @type {any} */ (['error', ...templateClassSyntax(sizes)]),
+    },
+  })),
   {
     // Spartan 生成代码按官方原样维护，见 iconButtonTooltip 的说明；spec 的内联模板是测量与交互夹具，不是界面
     files: ['libs/ui/**/*.html', '**/*.spec.ts/*.html'],

@@ -4,17 +4,19 @@ import { distinctUntilChanged, map, Observable } from 'rxjs';
 
 export const PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const;
 export const DEFAULT_PAGE_SIZE = 20;
+/** 服务端的偏移是 Int32。 */
+const MAX_OFFSET = 2_147_483_647;
 
 export function paginationFromQuery(params: ParamMap): PaginationState {
-  const page = readPositiveInteger(params.get('page'), 1);
   const requestedPageSize = readPositiveInteger(params.get('pageSize'), DEFAULT_PAGE_SIZE);
   const pageSize = PAGE_SIZE_OPTIONS.includes(
     requestedPageSize as (typeof PAGE_SIZE_OPTIONS)[number],
   )
     ? requestedPageSize
     : DEFAULT_PAGE_SIZE;
+  const pageIndex = readPositiveInteger(params.get('page'), 1) - 1;
 
-  return { pageIndex: page - 1, pageSize };
+  return { pageIndex: pageIndex * pageSize > MAX_OFFSET ? 0 : pageIndex, pageSize };
 }
 
 export function sortingFromQuery(
@@ -51,8 +53,7 @@ export function resolveTableUpdater<T>(updater: Updater<T>, current: T): T {
 }
 
 function readPositiveInteger(value: string | null, fallback: number): number {
-  const parsed = Number.parseInt(value ?? '', 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+  return /^0*[1-9]\d*$/.test(value ?? '') ? Number(value) : fallback;
 }
 
 /** 搜索是否与当前 URL 一致；空白与缺省值都表示不筛选。 */

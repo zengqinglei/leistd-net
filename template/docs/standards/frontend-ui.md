@@ -59,7 +59,7 @@
 | 档位 | 用途 | 写法 |
 | --- | --- | --- |
 | 24px | 页面标题（有则一个） | `text-2xl font-semibold tracking-tight` |
-| 16px | 面板、卡片标题；弹窗、抽屉标题默认即此档 | `text-base font-medium` |
+| 16px | 面板、卡片标题；弹窗、抽屉标题默认即此档，确认框沿用官方 `text-lg` | `text-base font-medium` |
 | 14px | 分区标题 | `text-sm font-semibold` |
 | 14px | 正文、表格、按钮、输入 | `text-sm` |
 | 12px | 辅助说明、时间戳、徽章 | `text-xs` |
@@ -81,7 +81,7 @@
 
 - **当前项用中性色，不用品牌色**：侧栏菜单沿用 Spartan 的 `data-active` 样式（`sidebar-accent` 底），细描边由 `styles.css` 统一补；顶栏导航沿用 navigation-menu 的默认当前态；抽屉与设置面板里的 ghost 按钮挂 `aria-[current=page]:bg-muted`。品牌色留给主操作、焦点环与链接。
 - **页头一行同高32px**：照 shadcn 官方页头，页头及着陆页、认证页工具条的按钮用 `sm` / `icon-sm`，与默认头像、Logo、侧栏触发器同高，头像触发器按钮与头像同大；项间 `gap-3`。默认36px档留给表单与内容区。
-- **间距**：兄弟元素之间用 `flex` / `grid` + `gap-*`，不用 `space-y-*` 与逐个元素的外边距。页面外框统一 `p-4 sm:p-6`。
+- **间距**：兄弟元素之间用 `flex` / `grid` + `gap-*`，不用 `space-y-*` 与逐个元素的外边距；左右方向用逻辑类名（`ms-`、`text-start`）。页面外框统一 `p-4 sm:p-6`。
 - **暗色**：表面分五层逐级提亮（`sidebar` < `background` < `card` < `popover` < `muted`），不用纯黑；页面不写 `dark:` 颜色覆盖。
 - **页面级空态与首次加载失败用 Spartan Empty**，重试放 content；列表用 `app-list-empty`（列表规范 §2）。
 
@@ -89,7 +89,7 @@
 
 抽屉同行的只读值、开关与输入区用 `items-center` 对齐；长标签整行折行。短关联列表用 `hlmItemGroup`、`hlmItem`，名称与说明放 `hlmItemContent`，末尾放 `hlmItemActions`。
 
-抽屉用 `hlmSheetHeader`/`hlmSheetFooter`，只读抽屉点遮罩即关。toast 统一顶部居中，给底部按钮让位。业务弹窗静态 `disableClose`、禁外点、隐藏内置关闭钮；遮罩、Esc、关闭与取消统一走 `app-dialog-close` 的 `requestClose()`：无修改直接关，有修改确认放弃，busy 拒绝退出；Esc 先交最上层浮层，内容不绑 `(keydown.escape)`。确认类（`ConfirmService`、确认身份）须明确作答，点遮罩不关，自写的设 `[closeOnBackdrop]="false"`。成功、父级强关和销毁直接关；凭据不确认，关闭即清空。后退/前进时随导航关闭（CDK `closeOnNavigation`），不经 `requestClose()`，在途写照常完成。面板草稿见[路由守卫](./frontend-routing.md)。
+抽屉用 `hlmSheetHeader`/`hlmSheetFooter`，只读抽屉点遮罩即关。toast 统一顶部居中，给底部按钮让位。业务弹窗静态 `disableClose`、禁外点、隐藏内置关闭钮；遮罩、Esc、关闭与取消统一走 `app-dialog-close` 的 `requestClose()`：无修改直接关，有修改确认放弃，busy 拒绝退出；Esc 先交最上层浮层，内容不绑 `(keydown.escape)`。确认类（`ConfirmService`、确认身份）须明确作答，点遮罩不关，自写的设 `[closeOnBackdrop]="false"`。成功、父级强关和销毁直接关；凭据不确认，关闭即清空。后退同理：可编辑的根挂 `appKeepOpenOnHistory`，路由展开 `guardUnsavedDialogs`；其余随导航关闭。面板草稿见[路由守卫](./frontend-routing.md)。
 
 | 场景 | 组件与宽度 |
 | --- | --- |

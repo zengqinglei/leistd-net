@@ -123,9 +123,12 @@ describe('WorkspaceDashboard', () => {
   //#endif
 
   it('opens the command palette from the search box', async () => {
+    vi.spyOn(Navigator.prototype, 'platform', 'get').mockReturnValue('Win32');
     await setup();
+    const search = fixture.nativeElement.querySelector('[data-testid="workbench-search"]');
+    expect(search.querySelector('kbd').textContent).toBe('Ctrl K');
 
-    fixture.nativeElement.querySelector('[data-testid="workbench-search"]').click();
+    search.click();
 
     expect(TestBed.inject(CommandPaletteService).isOpen()).toBe(true);
     TestBed.inject(CommandPaletteService).close();

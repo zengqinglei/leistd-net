@@ -96,11 +96,13 @@ let nextFacetedFilterId = 0;
         }
       </button>
 
-      <!-- 面板几何对齐 helm command：容器 w-50 p-0 且不用 flex gap，各段用显式间距，避免隐式 gap 影响清除区。 -->
+      <!-- 面板几何对齐 helm command：容器 p-0 且不用 flex gap，各段用显式间距，避免隐式 gap 影响清除区。
+           宽度随选项取 200～320px 且不超出视口；开始搜索时定住（onQuery），筛选中面板不变宽变窄。 -->
       <div
+        #panel
         *hlmPopoverPortal
         hlmPopoverContent
-        class="w-50 gap-0 overflow-hidden rounded-xl p-0"
+        class="w-max min-w-50 max-w-[min(20rem,calc(100vw-1rem))] gap-0 overflow-hidden rounded-xl p-0"
         [appPopoverAria]="label()"
       >
         <div class="p-1 pb-0">
@@ -111,6 +113,7 @@ let nextFacetedFilterId = 0;
             <input
               #search
               type="text"
+              size="1"
               role="combobox"
               data-slot="command-input"
               class="h-full w-full text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
@@ -174,7 +177,7 @@ let nextFacetedFilterId = 0;
                 <ng-icon
                   name="lucideCheck"
                   aria-hidden="true"
-                  class="text-sm"
+                  class="shrink-0 text-sm"
                   [class.opacity-0]="!isSelected(opt)"
                 />
               }
@@ -235,6 +238,7 @@ export class FacetedFilter {
   protected readonly listboxId = `faceted-filter-${this.instanceId}-listbox`;
 
   private readonly listboxRef = viewChild<ElementRef<HTMLElement>>('listbox');
+  private readonly panelRef = viewChild<ElementRef<HTMLElement>>('panel');
   protected readonly query = signal('');
   protected readonly activeIndex = signal(0);
 
@@ -290,6 +294,12 @@ export class FacetedFilter {
   }
 
   protected onQuery(event: Event): void {
+    // 这时列表还是全部选项的宽度。面板每次打开都是新元素，不用复位；取布局宽度，不受缩放动画影响；
+    // 向上取整，否则差零点几像素也会让最长的选项折行
+    const panel = this.panelRef()?.nativeElement;
+    if (panel && !panel.style.width) {
+      panel.style.width = `${Math.ceil(parseFloat(getComputedStyle(panel).width))}px`;
+    }
     this.query.set((event.target as HTMLInputElement).value);
   }
 

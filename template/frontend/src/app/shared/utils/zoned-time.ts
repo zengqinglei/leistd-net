@@ -78,13 +78,27 @@ function zoneOffsetMs(instant: Date, timeZone: string): number {
   return wallAsUtc - (instant.getTime() - instant.getMilliseconds());
 }
 
+const DAY_MS = 86_400_000;
+
+/** 墙上读数对应的时刻：在切换点两侧取偏移并反算验证。重复的本地时间取较早一次，跳过的没有解。 */
+function wallInstant(wall: number, timeZone: string): number | null {
+  const offsets = new Set([
+    zoneOffsetMs(new Date(wall - DAY_MS), timeZone),
+    zoneOffsetMs(new Date(wall + DAY_MS), timeZone),
+  ]);
+  const candidates = [...offsets]
+    .map((offset) => wall - offset)
+    .filter((instant) => instant + zoneOffsetMs(new Date(instant), timeZone) === wall);
+  return candidates.length ? Math.min(...candidates) : null;
+}
+
 /** 先按日历推进，再用目标日期的时区偏移换算。夏令时切换时，相邻零点可能相差 23 或 25 小时。 */
 function zonedMidnightIso(date: Date, dayOffset: number, timeZone?: string): string {
   const zone = resolveZone(timeZone);
   const wall = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate() + dayOffset);
-  // 第一次估算可能落在夏令时切换点的另一侧，用修正后时刻的偏移再算一次。
-  const estimate = wall - zoneOffsetMs(new Date(wall), zone);
-  return new Date(wall - zoneOffsetMs(new Date(estimate), zone)).toISOString();
+  // 有的时区在零点拨快，这一天没有零点：用拨快前的偏移换算，正好落在跳变后的第一个时刻。
+  const instant = wallInstant(wall, zone) ?? wall - zoneOffsetMs(new Date(wall - DAY_MS), zone);
+  return new Date(instant).toISOString();
 }
 
 /** 取选择器的本地年月日，返回该日在展示时区的零点（UTC ISO）。 */
@@ -118,19 +132,12 @@ export function isoToZonedDate(iso: string, timeZone?: string): Date | null {
   return new Date(read('year'), read('month') - 1, read('day'));
 }
 
-/** 在切换点两侧取偏移并反算验证。跳过的本地时间没有解，重复的取较早一次。 */
+/** 展示时区里某天某个时间的 UTC ISO；被夏令时跳过的时间返回 null，重复的取较早一次。 */
 export function zonedDateTimeIso(date: Date, time: string, timeZone: string): string | null {
   const [hours, minutes] = time.split(':').map(Number);
   const wall = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), hours, minutes);
-  const day = 86_400_000;
-  const offsets = new Set([
-    zoneOffsetMs(new Date(wall - day), timeZone),
-    zoneOffsetMs(new Date(wall + day), timeZone),
-  ]);
-  const candidates = [...offsets]
-    .map((offset) => wall - offset)
-    .filter((instant) => instant + zoneOffsetMs(new Date(instant), timeZone) === wall);
-  return candidates.length ? new Date(Math.min(...candidates)).toISOString() : null;
+  const instant = wallInstant(wall, timeZone);
+  return instant === null ? null : new Date(instant).toISOString();
 }
 
 /** 展示时区的 24 小时制读数，供原生 time 输入回显。 */

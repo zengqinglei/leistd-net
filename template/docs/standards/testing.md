@@ -101,7 +101,7 @@ backend/tests/
 
 ### 2.2 通用要求
 
-- 测试方法名用英文句子、首字母大写、单词以下划线分隔，写出行为与条件；不用中文标识符。名字装不下的前因写进 XML 注释。断言说明、失败消息和测试里抛出的异常（含种子、夹具）等开发者诊断消息用英文，由 `scripts/check-test-diagnostics.py` 检查；被断言的本地化内容、注释、测试数据与人工验收输出不受此限。
+- 测试方法名用英文句子、首字母大写、单词以下划线分隔，写出行为与条件；名字装不下的前因写进 XML 注释（`scripts/check-test-names.py` 检查）。断言说明、失败消息和测试里抛出的异常（含种子、夹具）等开发者诊断消息用英文，由 `scripts/check-test-diagnostics.py` 检查；被断言的本地化内容、注释、测试数据与人工验收输出不受此限。
 - 实体配置、唯一索引与全局查询过滤器在集成测试里验证，不用 EF InMemory 或 SQLite 代替（前者放过违反的约束与不可翻译的查询，后者锁死独立事务）。
 - 批量 `ExecuteUpdate` / `ExecuteDelete` 不经过变更跟踪器：断言结果时换一个作用域读，否则读到仍被跟踪的旧实体。
 - 外部服务用 fake、mock 或明确的测试环境；日志用 `FakeLogger`，不手写替身。
@@ -126,8 +126,8 @@ npm run lint
 npm run build
 ```
 
-单测由 Vitest 在 Playwright 驱动的真实 Chromium 里运行（无头）。新机器首次运行前安装一次浏览器：`npx playwright install chromium`。`angular.json` 的 test 目标开启 `isolate`（每个 spec 独立 iframe，避免全局桩串扰）并使用不做 Mock 替换的 `unit-test` 构建配置，不要关闭或改用开发配置。单测 setup 已预载全局网页字体，量宽不必再等；用例另外登记的字体须先加载。
-单测 setup 关闭 CSS 过渡与动画，调用 `getAnimations` 由 lint 拦截。用例直接断言终态，异步状态用 `expect.element` 或 `expect.poll` 等待，专测动画的用例可移除 `#test-disable-motion` 样式并在 `onTestFinished` 中恢复。
+单测由 Vitest 在 Playwright 驱动的真实 Chromium 里运行（无头）。新机器首次运行前安装一次浏览器：`npx playwright install chromium`。`angular.json` 的 test 目标开启 `isolate`（每个 spec 独立 iframe，避免全局桩串扰）并使用不做 Mock 替换的 `unit-test` 构建配置，不要关闭或改用开发配置。单测 setup 已预载全局网页字体；用例另外登记的字体须先加载。
+单测 setup 关闭 CSS 过渡与动画，调用 `getAnimations` 由 lint 拦截。用例直接断言终态，异步状态用 `expect.element` 或 `expect.poll` 等待；表单报错时机已统一登记（`frontend/src/form-validation.testing.ts`），用 `markFormSubmitted` 触发。专测动画的用例可移除 `#test-disable-motion` 样式并在 `onTestFinished` 中恢复。
 
 Linux 关闭触屏仿真不恢复 fine/hover，须分实例；见 `frontend/src/app/shared/utils/coarse-pointer.testing.ts`。
 
@@ -171,6 +171,7 @@ E2E 默认按文件并发。串行或独占 worker 旁写明改动的全局状�
 
 ```bash
 python3 scripts/check-error-codes.py                      # 错误码形态、归属与引用
+python3 scripts/check-test-names.py                       # 测试名用英文
 python3 scripts/check-test-diagnostics.py                 # 测试诊断消息不含中日韩字符
 <!--#if (IncludeLocalization)-->
 python3 scripts/check-i18n.py                             # 词条、引用与写死文案

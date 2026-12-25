@@ -37,6 +37,7 @@ import {
   PASSWORD_MIN_LENGTH,
 } from '../../../../../../core/validation/password-rule';
 import { ImeGuard } from '../../../../../../shared/directives/ime-guard';
+import { KeepOpenOnHistory } from '../../../../../../shared/directives/keep-open-on-history';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
@@ -78,6 +79,7 @@ interface TenantEditFormModel {
   //#if (IncludeLocalization)
   imports: [
     ImeGuard,
+    KeepOpenOnHistory,
     DialogClose,
     HlmSpinner,
     FormField,
@@ -91,6 +93,7 @@ interface TenantEditFormModel {
   //#else
   imports: [
     ImeGuard,
+    KeepOpenOnHistory,
     DialogClose,
     HlmSpinner,
     FormField,

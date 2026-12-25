@@ -1,0 +1,13 @@
+<!--#if (IncludeLocalization)-->
+<ng-container *transloco="let t">
+<!--#else-->
+<ng-container>
+<!--#endif-->
+  <app-list-empty
+    icon="lucideCircleAlert"
+    [title]="t('common.loadFailed')"
+    [error]="t('common.contentOutdated')"
+    [retryLabel]="t('common.refreshPage')"
+    (retry)="fullPage.reload()"
+  />
+</ng-container>

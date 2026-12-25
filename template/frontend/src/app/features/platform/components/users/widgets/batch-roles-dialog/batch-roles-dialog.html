@@ -4,6 +4,8 @@
 <ng-container>
 <!--#endif-->
   <hlm-dialog
+    appKeepOpenOnHistory
+    [autoFocus]="rolesLoading() ? 'first-heading' : 'first-tabbable'"
     disableClose
     [closeOnOutsidePointerEvents]="false"
     [state]="open() ? 'open' : 'closed'"
@@ -12,11 +14,14 @@
     <hlm-dialog-content
       appImeGuard
       *hlmDialogPortal
+      [appDialogFocus]="rolesLoading()"
       [showCloseButton]="false"
       class="h-120 min-w-[min(28rem,calc(100vw_-_2rem))] sm:max-w-md"
     >
       <hlm-dialog-header>
-        <h2 hlmDialogTitle>{{ t('users.batch.rolesTitle', { count: userCount() }) }}</h2>
+        <h2 hlmDialogTitle tabindex="-1">
+          {{ t('users.batch.rolesTitle', { count: userCount() }) }}
+        </h2>
         <p hlmDialogDescription>{{ t('users.batch.rolesDescription') }}</p>
       </hlm-dialog-header>
       <form #selectionRoot novalidate (submit)="$event.preventDefault(); onSave()">
@@ -73,15 +78,17 @@
               @if (selectedIds().length === 0) {
                 <p role="status">{{ t('users.batch.selectRolesHint') }}</p>
               }
-
-              @for (error of selectionForm.roleIds().errors(); track error.kind) {
-                <hlm-field-error forceShow id="batch-role-errors">{{
-                  error.message
-                }}</hlm-field-error>
-              }
             </fieldset>
           }
         </div>
+        <!-- 放在滚动区之外：角色多到会超限时列表也长，勾到哪里都看得见 -->
+        @for (error of selectionForm.roleIds().errors(); track error.kind) {
+          <hlm-field-error forceShow id="batch-role-errors">{{
+            error.kind === 'maxLength'
+              ? t('users.batch.tooManyRoles', { max: maxRoles })
+              : error.message
+          }}</hlm-field-error>
+        }
         <hlm-dialog-footer>
           <button
             [disabled]="closeGuard.busy()"

@@ -1,24 +1,31 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
+//#if (IncludeLocalization)
+import { TranslationLoadError, TranslocoService } from '@jsverse/transloco';
+//#endif
 import { toast } from '@spartan-ng/brain/sonner';
 
 import { ApplicationHttpError } from '../errors/application-http-error';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../i18n/transloco.testing';
 //#endif
+import { FullPageNavigationService } from '../routing/full-page-navigation-service';
 import { GlobalErrorHandler } from './global-error-handler';
 
 describe('GlobalErrorHandler', () => {
   let handler: GlobalErrorHandler;
+  let reload: ReturnType<typeof vi.fn>;
   let errorToast: ReturnType<typeof vi.spyOn>;
   let consoleError: ReturnType<typeof vi.spyOn>;
   let consoleWarn: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
+    reload = vi.fn();
     TestBed.configureTestingModule({
       // prettier-ignore
       providers: [
         GlobalErrorHandler,
+        { provide: FullPageNavigationService, useValue: { reload } },
         //#if (IncludeLocalization)
         ...provideTranslocoTesting(['en']),
         //#endif
@@ -48,17 +55,41 @@ describe('GlobalErrorHandler', () => {
     expect(consoleWarn).toHaveBeenCalledTimes(1);
   });
 
-  it('shows a runtime error with its message', () => {
-    handler.handleError(new Error('boom'));
+  it.each([new Error('boom'), 'boom'])(
+    'keeps the technical message of %s in the console only',
+    (thrown) => {
+      handler.handleError(thrown);
 
-    expect(consoleError).toHaveBeenCalled();
-    expect(errorToast).toHaveBeenCalledWith(expect.any(String), { description: 'boom' });
+      expect(consoleError).toHaveBeenCalledWith(expect.any(String), thrown);
+      expect(errorToast).toHaveBeenCalledOnce();
+      expect(JSON.stringify(errorToast.mock.calls[0])).not.toContain('boom');
+    },
+  );
+
+  it('offers a page refresh when a code chunk fails to load', () => {
+    handler.handleError(
+      new TypeError('Failed to fetch dynamically imported module: http://localhost/chunk-OLD.js'),
+    );
+
+    const options = errorToast.mock.calls[0][1] as { action: { onClick: () => void } };
+    expect(JSON.stringify(errorToast.mock.calls[0])).not.toContain('chunk-OLD');
+    expect(reload).not.toHaveBeenCalled();
+    options.action.onClick();
+    expect(reload).toHaveBeenCalledOnce();
   });
+  //#if (IncludeLocalization)
 
-  it('shows a generic message for a thrown value that is not an error', () => {
-    handler.handleError('boom');
+  // 断网时进入词条还没加载过的页面：导航已取消、留在原页，提示的是网络而不是应用出错
+  it('reports texts that fail to load offline as a network problem', () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
 
-    expect(errorToast).toHaveBeenCalledTimes(1);
-    expect(errorToast.mock.calls[0][1]).not.toEqual({ description: 'boom' });
+    handler.handleError(new TranslationLoadError('users/en', [], true));
+
+    expect(errorToast).toHaveBeenCalledOnce();
+    expect(errorToast.mock.calls[0][0]).toBe(
+      TestBed.inject(TranslocoService).translate('common.networkError'),
+    );
+    expect(reload).not.toHaveBeenCalled();
   });
+  //#endif
 });

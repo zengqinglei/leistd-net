@@ -46,6 +46,7 @@ import {
   SortingState,
 } from '@tanstack/angular-table';
 
+import { TableLoadError } from '../../../../../../core/components/table-load-error/table-load-error';
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
 //#if (!TenantWorkspace)
 import { AuthService } from '../../../../../../core/services/auth-service';
@@ -109,6 +110,7 @@ type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
     TableFit,
     ...TableColumnImports,
     TruncatedTooltip,
+    TableLoadError,
     TableLoading,
     TableLoadingBody,
     AppDate,

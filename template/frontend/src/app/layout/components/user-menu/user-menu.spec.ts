@@ -1,5 +1,5 @@
 import { signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 //#if (TenantWorkspace && IncludeLocalization)
 import { TranslocoService } from '@jsverse/transloco';
@@ -147,4 +147,76 @@ describe('UserMenu items', () => {
     // /platform/settings 是系统默认值与策略（管理动作），两者不能混
     expect(navigate).toHaveBeenCalledWith(['/workspace/settings']);
   });
+});
+
+/** 头像：没有图片时显示首字母，不向站外要默认头像；触发器与菜单头部同一写法。 */
+describe('UserMenu avatar', () => {
+  async function render(
+    variant: 'sidebar' | 'topbar',
+    avatar?: string,
+  ): Promise<ComponentFixture<UserMenu>> {
+    const user = {
+      username: 'alice',
+      displayName: 'Mia Chen',
+      email: 'alice@example.test',
+      tenantId: null,
+      avatar,
+    };
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        {
+          provide: LayoutService,
+          useValue: {
+            scopePath: (route: string) => route,
+            isPlatform: signal(false),
+            isHostScope: signal(false),
+            currentUrl: signal('/workspace/dashboard'),
+          },
+        },
+        { provide: AuthorizationService, useValue: { canAccessPlatform: () => false } },
+        //#if (TenantWorkspace)
+        {
+          provide: WorkspaceContextService,
+          useValue: { current: signal(null), path: (route: string) => route },
+        },
+        //#endif
+        { provide: AuthService, useValue: { currentUser: signal(user), logout: () => undefined } },
+        //#if (IncludeLocalization)
+        ...provideTranslocoTesting(),
+        //#endif
+      ],
+    });
+    const fixture = TestBed.createComponent(UserMenu);
+    fixture.componentRef.setInput('variant', variant);
+    await fixture.whenStable();
+    (fixture.nativeElement as HTMLElement).querySelector('button')!.click();
+    await expect.poll(() => document.querySelector('hlm-dropdown-menu')).not.toBeNull();
+    return fixture;
+  }
+
+  /** 触发器与菜单头部各一个头像。 */
+  const avatars = () => [...document.querySelectorAll<HTMLElement>('[data-slot="avatar"]')];
+
+  for (const variant of ['sidebar', 'topbar'] as const) {
+    it(`shows the initial without requesting an image in the ${variant} variant`, async () => {
+      await render(variant);
+
+      expect(avatars()).toHaveLength(2);
+      for (const avatar of avatars()) {
+        expect(avatar.querySelector('img')).toBeNull();
+        const fallback = avatar.querySelector<HTMLElement>('[data-slot="avatar-fallback"]')!;
+        expect(fallback.textContent?.trim()).toBe('M');
+        expect(getComputedStyle(fallback).visibility).toBe('visible');
+      }
+    });
+
+    it(`shows the uploaded image in the ${variant} variant`, async () => {
+      const image =
+        'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+      await render(variant, image);
+
+      expect(avatars().map((avatar) => avatar.querySelector('img')?.src)).toEqual([image, image]);
+    });
+  }
 });

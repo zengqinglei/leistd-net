@@ -59,6 +59,8 @@ export class ListEmpty {
   /** 只有布尔失败标志的调用方用它；有失败原因时传 `error` 即可。 */
   readonly failed = input(false, { transform: booleanAttribute });
   readonly error = input<string | null>();
+  /** 重试按钮的文案，默认「重试」。 */
+  readonly retryLabel = input<string>();
   readonly retry = output<void>();
   readonly clearFilters = output<void>();
   protected readonly state = computed(() =>

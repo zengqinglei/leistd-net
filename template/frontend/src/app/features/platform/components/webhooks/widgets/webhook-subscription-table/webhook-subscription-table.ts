@@ -32,6 +32,7 @@ import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef, PaginationState } from '@tanstack/angular-table';
 
+import { TableLoadError } from '../../../../../../core/components/table-load-error/table-load-error';
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
 import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import { RelativeTimeLabel } from '../../../../../../shared/components/relative-time-label/relative-time-label';
@@ -88,6 +89,7 @@ import {
     ColumnValue,
     TableFit,
     ...TableColumnImports,
+    TableLoadError,
     TableLoading,
     TableLoadingBody,
     AppDate,
@@ -209,7 +211,7 @@ export class WebhookSubscriptionTable {
       id: 'actions',
       enableSorting: false,
       enableHiding: false,
-      ...columnType('actions', { slots: 2 }),
+      ...columnType('actions', { slots: 3 }),
     },
   ];
 

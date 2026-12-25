@@ -40,6 +40,7 @@ import { PopoverAria } from '../../../shared/directives/popover-aria';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../shared/utils/english-text';
 //#endif
+import { shortcutLabel } from '../../../shared/utils/shortcut-label';
 //#if (IncludeNotifications)
 import { Notifications } from '../notifications/notifications';
 //#endif
@@ -91,6 +92,8 @@ export class DefaultHeader {
 
   readonly layoutService = inject(LayoutService);
   protected readonly commandPalette = inject(CommandPaletteService);
+  protected readonly sidebarShortcut = shortcutLabel('B');
+  protected readonly searchShortcut = shortcutLabel('K');
   //#if (!IncludeLocalization)
   protected readonly t = englishText(ENGLISH);
   //#endif

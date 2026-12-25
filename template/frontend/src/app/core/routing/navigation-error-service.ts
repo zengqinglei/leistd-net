@@ -20,7 +20,7 @@ const CHUNK_RELOAD_KEY = 'navigation.chunkReload';
  * （Chromium、Firefox、Safari 依次）。发版后旧分块被替换是最常见的来源。
  */
 const CHUNK_LOAD_MESSAGE =
-  /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed/i;
+  /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|is not a valid JavaScript MIME type/i;
 
 export function isChunkLoadError(error: unknown): boolean {
   return (
@@ -55,6 +55,11 @@ export class NavigationErrorService {
   }
 
   handle(event: NavigationError): void {
+    if (isChunkLoadError(event.error) && !navigator.onLine) {
+      // 断网时重载只会换来浏览器的离线页：留在原页，恢复网络后再点会重新加载
+      if (!this.recovery.fail(event.url, true)) this.notifyOffline();
+      return;
+    }
     if (isChunkLoadError(event.error) && setChunkReloadMarker()) {
       // Router 在本回调返回后才回滚地址；之后经当前路由策略与基路径写入完整目标，再整页重载
       setTimeout(() => {
@@ -79,6 +84,14 @@ export class NavigationErrorService {
       return;
     }
     this.injector.get(ErrorHandler).handleError(event.error);
+  }
+
+  private notifyOffline(): void {
+    //#if (IncludeLocalization)
+    toast.error(this.injector.get(TranslocoService).translate('common.networkError'));
+    //#else
+    toast.error('Unable to reach the server. Check your connection and try again.');
+    //#endif
   }
 }
 

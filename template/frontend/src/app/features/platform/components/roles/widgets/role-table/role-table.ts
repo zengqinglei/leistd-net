@@ -30,6 +30,7 @@ import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef, PaginationState, SortingState } from '@tanstack/angular-table';
 
+import { TableLoadError } from '../../../../../../core/components/table-load-error/table-load-error';
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
 import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import {
@@ -73,6 +74,7 @@ import { RoleOutputDto } from '../../../../dtos/role.dto';
     ColumnValue,
     TableFit,
     ...TableColumnImports,
+    TableLoadError,
     TableLoading,
     TableLoadingBody,
     AppDate,

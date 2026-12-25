@@ -109,7 +109,7 @@
                                   hlmBtn
                                   variant="ghost"
                                   size="icon-sm"
-                                  class="-ml-2 shrink-0"
+                                  class="-ms-2 shrink-0"
                                   [attr.aria-label]="t('common.details')"
                                   [attr.aria-expanded]="row.getIsExpanded()"
                                   (click)="row.toggleExpanded()"
@@ -687,6 +687,8 @@
             }
           }
         </ng-template>
+      } @error {
+        <app-table-load-error />
       }
     </app-table-loading>
 

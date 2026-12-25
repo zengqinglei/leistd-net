@@ -129,8 +129,9 @@ function calendarDay(year: number, month: number, day: number): Date | null {
     : null;
 }
 
+/** 保留组合符号：泰语 1 月（ม.ค.）与 3 月（มี.ค.）只差一个元音符号。 */
 function comparable(text: string): string {
-  return text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  return text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
 }
 
 // Intl.DateTimeFormat 构造不便宜，解析时一年要渲染三百多次，按参数缓存。
@@ -144,6 +145,8 @@ function render(
 ): string {
   const resolved: Intl.DateTimeFormatOptions = {
     ...options,
+    // 固定公历：泰语等语言默认用别的历法，年份会与服务端和其他界面对不上
+    calendar: 'gregory',
     ...(writing.hour12 === undefined ? {} : { hour12: writing.hour12 }),
     ...(timeZone ? { timeZone } : {}),
   };

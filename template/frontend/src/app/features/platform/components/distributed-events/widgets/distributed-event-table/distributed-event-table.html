@@ -249,16 +249,18 @@
                         </div>
                       }
                       @case ('direction') {
-                        @if (row.original.catalog?.outgoing) {
-                          <span hlmBadge variant="outline">{{
-                            t('distributedEvents.outgoing')
-                          }}</span>
-                        }
-                        @if (row.original.catalog?.incoming) {
-                          <span hlmBadge variant="secondary">{{
-                            t('distributedEvents.incoming')
-                          }}</span>
-                        }
+                        <div class="flex flex-wrap gap-1" data-testid="event-direction">
+                          @if (row.original.catalog?.outgoing) {
+                            <span hlmBadge variant="outline">{{
+                              t('distributedEvents.outgoing')
+                            }}</span>
+                          }
+                          @if (row.original.catalog?.incoming) {
+                            <span hlmBadge variant="secondary">{{
+                              t('distributedEvents.incoming')
+                            }}</span>
+                          }
+                        </div>
                       }
                       @case ('lastSent') {
                         @if (row.original.catalog?.lastSentAt; as time) {

@@ -3,7 +3,6 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
-import { provideErrorStateMatcher } from '@spartan-ng/brain/forms';
 import { of, throwError } from 'rxjs';
 
 //#if (IncludeLocalization)
@@ -14,7 +13,6 @@ import {
   renderSubmission,
   rejectedField,
 } from '../../../../core/validation/form-submission.testing';
-import { SubmitErrorStateMatcher } from '../../../../core/validation/submit-error-state-matcher';
 import { AccountService } from '../../services/account-service';
 import { Register } from './register';
 
@@ -76,7 +74,6 @@ describe('Register', () => {
     await TestBed.configureTestingModule({
       imports: [Register],
       providers: [
-        provideErrorStateMatcher(SubmitErrorStateMatcher),
         provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),

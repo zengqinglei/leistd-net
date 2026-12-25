@@ -686,6 +686,27 @@ describe('SettingSection row layout', () => {
 describe('SettingSection load failure', () => {
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 
+  it('shows a skeleton until the first load settles', async () => {
+    TestBed.configureTestingModule({
+      imports: [SettingSection],
+      providers: [...pageProviders()],
+    });
+    const fixture = TestBed.createComponent(SettingSection);
+    fixture.componentRef.setInput('scope', 'system');
+    const http = TestBed.inject(HttpTestingController);
+    const host = fixture.nativeElement as HTMLElement;
+    fixture.detectChanges();
+
+    expect(host.querySelector('app-list-loading [role="status"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="settings-empty"]')).toBeNull();
+
+    http.expectOne('/api/v1/settings').flush([row()]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(host.querySelector('app-list-loading')).toBeNull();
+    expect(hasRow(host, 'Display.FreeTextProbe')).toBe(true);
+  });
+
   it('shows the load failure with retry instead of the empty state, then renders after retry', async () => {
     TestBed.configureTestingModule({
       imports: [SettingSection],

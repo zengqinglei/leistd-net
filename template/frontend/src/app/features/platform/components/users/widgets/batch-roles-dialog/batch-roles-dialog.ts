@@ -10,7 +10,7 @@ import {
   output,
   signal,
 } from '@angular/core';
-import { form } from '@angular/forms/signals';
+import { form, maxLength } from '@angular/forms/signals';
 //#if (IncludeLocalization)
 import { TranslocoDirective } from '@jsverse/transloco';
 //#endif
@@ -25,14 +25,18 @@ import { firstValueFrom, Observable } from 'rxjs';
 
 import { DialogClose } from '../../../../../../core/components/dialog-close/dialog-close';
 import { injectFormSubmission } from '../../../../../../core/validation/form-submission';
-import { isSubmittedInvalid } from '../../../../../../core/validation/submit-error-state-matcher';
 import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import { ListLoading } from '../../../../../../shared/components/list-loading/list-loading';
+import { DialogFocus } from '../../../../../../shared/directives/dialog-focus';
 import { ImeGuard } from '../../../../../../shared/directives/ime-guard';
+import { KeepOpenOnHistory } from '../../../../../../shared/directives/keep-open-on-history';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
 import { RoleBriefDto } from '../../../../dtos/role.dto';
+
+/** 一次最多追加的角色数，与后端 `BatchAssignUserRolesInputDto` 的上限一致。 */
+const MAX_ROLES = 20;
 
 /**
  * 给选中的一批用户追加角色：只负责选角色，提交由用户页发起（逐条结果在那里汇总）。只追加不覆盖，
@@ -41,7 +45,11 @@ import { RoleBriefDto } from '../../../../dtos/role.dto';
 @Component({
   selector: 'app-batch-roles-dialog',
   // prettier-ignore
-  imports: [ImeGuard, DialogClose,
+  imports: [
+    DialogFocus,
+    ImeGuard,
+    KeepOpenOnHistory,
+    DialogClose,
     HlmButton,
     HlmSpinner,
     ListEmpty,
@@ -67,8 +75,9 @@ export class BatchRolesDialog {
   readonly availableRoles = input<RoleBriefDto[]>([]);
   readonly saveAction = input.required<(ids: string[]) => Observable<unknown>>();
   private readonly submitModel = signal({ roleIds: [] as string[] });
-  readonly selectionForm = form(this.submitModel);
-  readonly selectionInvalid = computed(() => isSubmittedInvalid(this.selectionForm.roleIds));
+  protected readonly maxRoles = MAX_ROLES;
+  readonly selectionForm = form(this.submitModel, (path) => maxLength(path.roleIds, MAX_ROLES));
+  readonly selectionInvalid = computed(() => this.selectionForm.roleIds().invalid());
   readonly saving = computed(() => this.selectionForm().submitting());
   private readonly submitForm = injectFormSubmission();
   async onSave(): Promise<void> {
@@ -116,6 +125,7 @@ const ENGLISH: Record<string, string> = {
   'users.batch.rolesTitle': 'Add roles to {{count}} users',
   'users.batch.rolesDescription':
     'The selected roles are added. Roles the users already have are kept.',
+  'users.batch.tooManyRoles': 'Select at most {{max}} roles.',
   'users.batch.assign': 'Add roles',
   'users.rolesDialog.emptyTitle': 'No roles yet',
   'common.cancel': 'Cancel',

@@ -26,6 +26,7 @@ import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing
 import { provideAppRouter } from '../../../../core/routing/router-config';
 import { unsavedChangesGuard } from '../../../../core/routing/unsaved-changes-service';
 import { AuthService } from '../../../../core/services/auth-service';
+import { NavigationProgressService } from '../../../../core/services/navigation-progress-service';
 //#if (Email)
 import { SecurityConfigService } from '../../../../core/services/security-config-service';
 //#endif
@@ -166,6 +167,30 @@ describe('ProfilePanel', () => {
     expect(confirm).toHaveBeenCalledTimes(2);
     const reopened = await harness.navigateByUrl(profile, ProfilePanel);
     expect(reopened.profileForm.displayName().value()).toBe('Alice');
+  });
+
+  it('hides the navigation progress while waiting for the leave confirmation', async () => {
+    let decide!: (leave: boolean) => void;
+    vi.spyOn(TestBed.inject(ConfirmService), 'open').mockReturnValue(
+      new Promise((resolve) => (decide = resolve)),
+    );
+    const progress = TestBed.inject(NavigationProgressService);
+    const pause = vi.spyOn(progress, 'pauseNavigation');
+    const harness = await RouterTestingHarness.create();
+    const panel = await harness.navigateByUrl('/settings/profile', ProfilePanel);
+    panel.profileForm.displayName().value.set('Draft');
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => void vi.useRealTimers());
+    const leaving = TestBed.inject(Router).navigateByUrl('/settings/security');
+    await vi.waitFor(() => expect(pause).toHaveBeenCalledOnce());
+    vi.advanceTimersByTime(1000);
+    expect(progress.visible()).toBe(false);
+
+    decide(false);
+    expect(await leaving).toBe(false);
+    vi.advanceTimersByTime(1000);
+    expect(progress.visible()).toBe(false);
   });
 
   it('restores the history position after refusing Back and reaches the same entry on a second Back', async () => {

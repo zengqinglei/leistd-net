@@ -99,6 +99,7 @@ import { AppNumber } from '../../../../shared/pipes/app-number-pipe';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
+import { shortcutLabel } from '../../../../shared/utils/shortcut-label';
 //#if (LocalIdentity)
 import { DeviceKind, describeUserAgent } from '../../../../shared/utils/user-agent';
 //#endif
@@ -186,6 +187,7 @@ export class WorkspaceDashboard {
   private readonly authorization = inject(AuthorizationService);
   private readonly accountPreferences = inject(AccountPreferencesService);
   protected readonly commandPalette = inject(CommandPaletteService);
+  protected readonly searchShortcut = shortcutLabel('K');
   protected readonly displayLocale = this.accountPreferences.displayLocale;
   /** 实际生效的展示时区：设置里的时区当前运行时用不了时回落到浏览器时区。 */
   protected readonly timeZone = computed(() =>

@@ -6,6 +6,7 @@
   <!-- 查看一条记录的完整信息用抽屉（frontend-ui.md §2.7）。连接段可编辑，退出统一经 app-dialog-close：
    根静态 disableClose、禁外点、隐藏内置关闭钮，遮罩点击、Esc、关闭按钮在有未保存的连接时先确认 -->
   <hlm-sheet
+    appKeepOpenOnHistory
     side="right"
     disableClose
     [closeOnOutsidePointerEvents]="false"
@@ -162,7 +163,7 @@
                             {{ t('tenants.fieldConnectionVersion') }}: {{ connection.version }}
                           </span>
                         </div>
-                        <div hlmItemActions class="ml-auto flex-wrap">
+                        <div hlmItemActions class="ms-auto flex-wrap">
                           <button
                             hlmBtn
                             size="sm"

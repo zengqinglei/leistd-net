@@ -33,6 +33,7 @@ import { injectFormSubmission } from '../../../../../../core/validation/form-sub
 import { CopyableId } from '../../../../../../shared/components/copyable-id/copyable-id';
 import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import { ImeGuard } from '../../../../../../shared/directives/ime-guard';
+import { KeepOpenOnHistory } from '../../../../../../shared/directives/keep-open-on-history';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
@@ -65,7 +66,10 @@ interface ConnectionEditorModel {
 @Component({
   selector: 'app-tenant-detail-sheet',
   // prettier-ignore
-  imports: [ImeGuard, DialogClose,
+  imports: [
+    ImeGuard,
+    KeepOpenOnHistory,
+    DialogClose,
     AppDate,
     CopyableId,
     FormField,

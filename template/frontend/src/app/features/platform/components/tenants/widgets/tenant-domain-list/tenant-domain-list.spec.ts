@@ -1,13 +1,11 @@
 import { Component, provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormField, form } from '@angular/forms/signals';
-import { provideErrorStateMatcher } from '@spartan-ng/brain/forms';
 
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
 //#endif
 import { renderSubmission } from '../../../../../../core/validation/form-submission.testing';
-import { SubmitErrorStateMatcher } from '../../../../../../core/validation/submit-error-state-matcher';
 import { normalizeTenantDomain } from '../../../../dtos/tenant.dto';
 import { TenantDomainList } from './tenant-domain-list';
 
@@ -36,9 +34,9 @@ describe('TenantDomainList', () => {
   beforeEach(async () => {
     TestBed.configureTestingModule({
       imports: [HostComponent],
+      // prettier-ignore
       providers: [
         provideZonelessChangeDetection(),
-        provideErrorStateMatcher(SubmitErrorStateMatcher),
         //#if (IncludeLocalization)
         ...provideTranslocoTesting(['en']),
         //#endif

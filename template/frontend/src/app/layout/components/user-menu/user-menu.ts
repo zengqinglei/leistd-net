@@ -73,13 +73,9 @@ interface UserMenuItem {
           [hlmTooltip]="user.displayName || user.username"
         >
           <hlm-avatar>
-            <img
-              [src]="
-                user.avatar || 'https://api.dicebear.com/7.x/avataaars/svg?seed=' + user.username
-              "
-              hlmAvatarImage
-              [alt]="user.username"
-            />
+            @if (user.avatar) {
+              <img [src]="user.avatar" hlmAvatarImage [alt]="user.username" />
+            }
             <span hlmAvatarFallback>{{ (user.displayName || user.username)[0] }}</span>
           </hlm-avatar>
         </button>
@@ -96,23 +92,18 @@ interface UserMenuItem {
               class="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
             >
               <hlm-avatar class="rounded-md">
-                <img
-                  [src]="
-                    user.avatar ||
-                    'https://api.dicebear.com/7.x/avataaars/svg?seed=' + user.username
-                  "
-                  hlmAvatarImage
-                  [alt]="user.username"
-                />
+                @if (user.avatar) {
+                  <img [src]="user.avatar" hlmAvatarImage [alt]="user.username" />
+                }
                 <span hlmAvatarFallback class="rounded-md">{{
                   (user.displayName || user.username)[0]
                 }}</span>
               </hlm-avatar>
-              <div class="grid flex-1 text-left text-sm leading-tight">
+              <div class="grid flex-1 text-start text-sm leading-tight">
                 <span class="truncate font-medium">{{ userLabel() }}</span>
                 <span class="truncate text-xs text-muted-foreground">{{ user.email }}</span>
               </div>
-              <ng-icon name="lucideChevronsUpDown" class="ml-auto text-base" />
+              <ng-icon name="lucideChevronsUpDown" class="ms-auto text-base" />
             </button>
           </li>
         </ul>
@@ -121,21 +112,16 @@ interface UserMenuItem {
       <ng-template #userMenu>
         <hlm-dropdown-menu class="min-w-56">
           <hlm-dropdown-menu-label>
-            <div class="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
+            <div class="flex items-center gap-2 px-1 py-1.5 text-start text-sm">
               <hlm-avatar [class.rounded-md]="variant() === 'sidebar'">
-                <img
-                  [src]="
-                    user.avatar ||
-                    'https://api.dicebear.com/7.x/avataaars/svg?seed=' + user.username
-                  "
-                  hlmAvatarImage
-                  [alt]="user.username"
-                />
+                @if (user.avatar) {
+                  <img [src]="user.avatar" hlmAvatarImage [alt]="user.username" />
+                }
                 <span hlmAvatarFallback [class.rounded-md]="variant() === 'sidebar'">{{
                   (user.displayName || user.username)[0]
                 }}</span>
               </hlm-avatar>
-              <div class="grid flex-1 text-left text-sm leading-tight">
+              <div class="grid flex-1 text-start text-sm leading-tight">
                 <span class="truncate font-medium">{{ userLabel() }}</span>
                 <span class="truncate text-xs text-muted-foreground">{{ user.email }}</span>
               </div>

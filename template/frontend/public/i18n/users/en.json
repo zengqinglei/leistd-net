@@ -125,6 +125,7 @@
   },
   "batch": {
     "selectRolesHint": "Select at least one role to add.",
+    "tooManyRoles": "Select at most {{max}} roles.",
     "toolbar": "Bulk actions",
     "selected": "{{count}} selected",
     "enable": "Enable",

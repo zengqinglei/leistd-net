@@ -230,6 +230,26 @@ describe('UserRolesDialog', () => {
     expect(content.offsetHeight).toBe(height);
   });
 
+  // 加载中焦点在标题，角色到达后接到首个复选框；打开时角色已就绪则直接落在复选框
+  it('moves the focus from the title to the first role once the roles arrive', async () => {
+    host.open.set(false);
+    host.rolesLoading.set(true);
+    await fixture.whenStable();
+    host.open.set(true);
+    await fixture.whenStable();
+    await expect
+      .poll(() => document.activeElement)
+      .toBe(document.querySelector('[data-slot="dialog-title"]'));
+
+    host.rolesLoading.set(false);
+    await fixture.whenStable();
+    await expect.poll(() => document.activeElement?.id).toBe('role-role-admin');
+  });
+
+  it('focuses the first role when the roles are ready on opening', async () => {
+    await expect.poll(() => document.activeElement?.id).toBe('role-role-admin');
+  });
+
   it('starts from the roles the user already has', async () => {
     const dialog = fixture.debugElement.query(By.directive(UserRolesDialog))
       .componentInstance as UserRolesDialog;

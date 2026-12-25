@@ -228,9 +228,12 @@ export class OperationRecords {
     return textAt(this.categoryTexts(), category) ?? category;
   }
 
-  /** 动作的展示名：复用列表的句子模板（`{{target}}` 已替换为空，去掉首尾空白），没有则退回裸码。 */
+  /**
+   * 动作的展示名：复用列表的句子模板，没有则退回裸码。筛选项没有具体目标，目标的位置写「…」；
+   * 整段取成对象时 Transloco 不代入参数，占位符原样保留，在这里替换。
+   */
   private actionText(code: string): string {
-    return textAt(this.actionTexts(), code)?.trim() ?? code;
+    return textAt(this.actionTexts(), code)?.replace('{{target}}', '…') ?? code;
   }
 
   private outcomeText(outcome: OperationRecordOutcome): string {

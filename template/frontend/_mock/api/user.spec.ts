@@ -57,6 +57,20 @@ describe('user mock', () => {
     expect(error.error.errors.map((item: { field: string }) => item.field)).toEqual(['sorting']);
   });
 
+  // 没有头像由界面显示首字母：数据里不放站外图片，离线与内容安全策略下也不发请求
+  it('serves no external avatar addresses', () => {
+    //#if (LocalIdentity)
+    const created = addUser({
+      username: 'fresh',
+      email: 'fresh@example.com',
+      password: 'Fresh-Password-1',
+    });
+    expect(created.avatar).toBeUndefined();
+    //#endif
+    expect(USERS.length).toBeGreaterThan(0);
+    expect(USERS.filter((user) => /^https?:/.test(user.avatar ?? ''))).toEqual([]);
+  });
+
   describe('batch operations', () => {
     afterEach(() => setMockSessionUserId(null));
 

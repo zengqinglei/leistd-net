@@ -1,8 +1,16 @@
 //#if (TenantWorkspace && LocalIdentity)
+import { Location } from '@angular/common';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, ParamMap, provideRouter } from '@angular/router';
+import {
+  ActivatedRoute,
+  convertToParamMap,
+  ParamMap,
+  provideRouter,
+  Router,
+} from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 // prettier-ignore
 import {
   BehaviorSubject,
@@ -16,6 +24,8 @@ import { ConfirmService } from '../../../../../../core/feedback/confirm-service'
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
 //#endif
+import { provideAppRouter } from '../../../../../../core/routing/router-config';
+import { guardUnsavedDialogs } from '../../../../../../core/routing/unsaved-changes-service';
 import { readRowMenu } from '../../../../../../shared/utils/row-menu.testing';
 import { TenantStaffOutputDto } from '../../../../dtos/tenant-staff.dto';
 import { TenantStaffSheet } from './tenant-staff-sheet';
@@ -302,6 +312,59 @@ describe('TenantStaffSheet', () => {
     await flushLoad();
     expect(content().querySelector('tbody')?.textContent).toContain('Alice');
     expect(grant().disabled).toBe(false);
+  });
+
+  // 抽屉由地址参数控制、编辑弹窗叠在上面：抽屉先随后退关掉的话，弹窗会丢掉保存用的租户标识
+  it('keeps the sheet and the edited roles when going back is refused, then closes both', async () => {
+    const confirm = vi.fn().mockResolvedValue(false);
+    await TestBed.configureTestingModule({
+      // prettier-ignore
+      providers: [
+        provideAppRouter([{ path: 'tenants', component: TenantStaffSheet, ...guardUnsavedDialogs }]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: ConfirmService, useValue: { open: confirm } },
+        //#if (IncludeLocalization)
+        ...provideTranslocoTesting(['en']),
+        //#endif
+      ],
+    }).compileComponents();
+    http = TestBed.inject(HttpTestingController);
+    const location = TestBed.inject(Location);
+    const initialUrl = location.path(true);
+    const router = TestBed.inject(Router);
+    const harness = await RouterTestingHarness.create();
+    fixture = harness.fixture as unknown as ComponentFixture<TenantStaffSheet>;
+    router.initialNavigation();
+    await harness.navigateByUrl('/tenants?page=1', TenantStaffSheet);
+    const sheet = await harness.navigateByUrl('/tenants?staff=tenant-1', TenantStaffSheet);
+    http.expectOne('/api/v1/tenants/tenant-1').flush({ id: 'tenant-1', name: 'acme' });
+    http.expectOne('/api/v1/tenants/tenant-1/staff').flush(STAFF);
+    http.expectOne('/api/v1/tenants/tenant-1/staff/roles').flush(ROLES);
+    await expect.poll(() => sheet.loading()).toBe(false);
+    sheet.editing.set(STAFF[1]);
+    sheet.dialogOpen.set(true);
+    const role = () => document.querySelector<HTMLElement>('#tenant-staff-role-audit')!;
+    await expect.poll(role).not.toBeNull();
+    role().click();
+    await expect.poll(() => role().getAttribute('aria-checked')).toBe('true');
+
+    location.back();
+    await expect.poll(() => confirm.mock.calls.length).toBe(1);
+    await expect.poll(() => location.path()).toBe('/tenants?staff=tenant-1');
+    expect(sheet.tenantId()).toBe('tenant-1');
+    expect(content()).not.toBeNull();
+    expect(role().getAttribute('aria-checked')).toBe('true');
+
+    confirm.mockResolvedValue(true);
+    location.back();
+    await expect.poll(() => document.querySelector('[role="dialog"]')).toBeNull();
+    await harness.fixture.whenStable();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(sheet.dialogOpen()).toBe(false);
+    // 只退一条历史：抽屉关闭时没有再导航一次
+    expect(location.path()).toBe('/tenants?page=1');
+    location.replaceState(initialUrl);
   });
 });
 //#endif

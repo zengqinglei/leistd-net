@@ -78,9 +78,9 @@ export function isFlexibleColumn(type: TableColumnType): boolean {
 }
 
 /** 操作列吸附右侧，背景与分隔线跟随行状态。 */
-const ACTIONS_HEAD_CLASS = 'sticky right-0 z-20 bg-muted border-l border-border';
+const ACTIONS_HEAD_CLASS = 'sticky end-0 z-20 bg-muted border-s border-border';
 const ACTIONS_CELL_CLASS =
-  'sticky right-0 z-10 bg-card group-hover:bg-muted/50 border-l border-border';
+  'sticky end-0 z-10 bg-card group-hover:bg-muted/50 border-s border-border';
 
 /** `columnType` 的结果：TanStack 列定义的宽度与 `meta`，手写表格直接传给 `[appColumn]`。 */
 export interface ColumnTypeDef {

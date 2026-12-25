@@ -43,7 +43,7 @@
         <span class="max-w-96 truncate font-mono text-xs">{{ uri }}</span>
         <button
           type="button"
-          class="-mr-1 rounded-sm opacity-70 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          class="-me-1 rounded-sm opacity-70 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           [attr.aria-label]="removeLabel() + ': ' + uri"
           (click)="remove.emit(uri)"
         >

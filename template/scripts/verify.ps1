@@ -140,6 +140,7 @@ $steps.Add((Step 'check-i18n' '.' $python @('scripts/check-i18n.py') -Fast))
 #if (SpaFrontend && IncludeOperationRecords)
 $steps.Add((Step 'check-operation-action-i18n' '.' $python @('scripts/check-operation-action-i18n.py') -Fast))
 #endif
+$steps.Add((Step 'check-test-names' '.' $python @('scripts/check-test-names.py') -Fast))
 $steps.Add((Step 'check-test-diagnostics' '.' $python @('scripts/check-test-diagnostics.py') -Fast))
 #if (SpaFrontend)
 $steps.Add((Step 'check-setting-group-icons' '.' $python @('scripts/check-setting-group-icons.py') -Fast))

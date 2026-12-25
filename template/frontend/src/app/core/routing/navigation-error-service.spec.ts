@@ -150,6 +150,34 @@ describe('NavigationErrorService', () => {
     expect(handleError).toHaveBeenCalledExactlyOnceWith(failure);
   });
 
+  it('stays on the shown page without reloading when the browser is offline', async () => {
+    const { router, platform } = setup(PathLocationStrategy);
+    await navigate(router, '/');
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '');
+
+    expect(await navigate(router, '/users')).toBe(false);
+
+    expect(platform.pathname).toBe('/app/');
+    expect(errorToast).toHaveBeenCalledOnce();
+    expect(reload).not.toHaveBeenCalled();
+    // 标记没被用掉：恢复网络后再点仍会重载一次，加载新分块
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    await navigate(router, '/users');
+    expect(reload).toHaveBeenCalledOnce();
+    expect(platform.pathname).toBe('/app/users');
+  });
+
+  it('shows the failure card when the first navigation happens offline', async () => {
+    const { router } = setup(PathLocationStrategy);
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+
+    await navigate(router, '/users');
+
+    expect(TestBed.inject(FirstNavigationRecovery).failedUrl()).toBe('/users');
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it('clears the marker after a successful navigation', async () => {
     const { router } = setup(PathLocationStrategy);
     await navigate(router, '/users');
@@ -213,6 +241,9 @@ describe('NavigationErrorService', () => {
       true,
     );
     expect(isChunkLoadError(new TypeError('Importing a module script failed.'))).toBe(true);
+    expect(
+      isChunkLoadError(new TypeError("'text/html' is not a valid JavaScript MIME type.")),
+    ).toBe(true);
     expect(isChunkLoadError(new Error('boom'))).toBe(false);
     expect(isChunkLoadError('Failed to fetch dynamically imported module')).toBe(false);
   });

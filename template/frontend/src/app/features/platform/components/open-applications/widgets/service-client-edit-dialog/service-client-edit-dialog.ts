@@ -30,6 +30,7 @@ import { injectFormSubmission } from '../../../../../../core/validation/form-sub
 import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import { DialogFocus } from '../../../../../../shared/directives/dialog-focus';
 import { ImeGuard } from '../../../../../../shared/directives/ime-guard';
+import { KeepOpenOnHistory } from '../../../../../../shared/directives/keep-open-on-history';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
@@ -68,6 +69,7 @@ const RESERVED_SUFFIX = '-service';
     StatusBadge,
     DialogFocus,
     ImeGuard,
+    KeepOpenOnHistory,
     DialogClose,
     FormField,
     HlmButton,

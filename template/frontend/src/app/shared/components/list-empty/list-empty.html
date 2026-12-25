@@ -22,7 +22,7 @@
           data-testid="list-retry"
           (click)="retry.emit()"
         >
-          {{ t('common.retry') }}
+          {{ retryLabel() ?? t('common.retry') }}
         </button>
       </div>
     }

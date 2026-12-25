@@ -2,6 +2,7 @@ import { DialogRef } from '@angular/cdk/dialog';
 import { hasModifierKey } from '@angular/cdk/keycodes';
 import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router } from '@angular/router';
 //#if (IncludeLocalization)
 import { TranslocoService } from '@jsverse/transloco';
 //#endif
@@ -12,10 +13,12 @@ import { injectHlmA11yLabels } from '@spartan-ng/helm/utils';
 import { filter } from 'rxjs';
 
 import { ConfirmService } from '../../feedback/confirm-service';
+import { UnsavedChangesService } from '../../routing/unsaved-changes-service';
 
 /**
  * 业务弹窗与抽屉的退出入口；根须静态 disableClose、禁外点并隐藏 Helm 内置关闭按钮。
  * Brain 在 disableClose 时丢弃遮罩点击与 Esc，这里经 CDK `DialogRef` 的 `backdropClick` 与 `keydownEvents` 转给 `requestClose()`。
+ * `dirty` 同时登记为未保存的修改，后退、刷新前也会提醒；根上要挂 `appKeepOpenOnHistory`，路由要展开 `guardUnsavedDialogs`。
  */
 @Component({
   selector: 'app-dialog-close',
@@ -54,6 +57,14 @@ export class DialogClose {
   private confirming = false;
 
   constructor() {
+    inject(UnsavedChangesService).register(this.dirty);
+    // 后退已放行：页面可能没换（只改了查询参数），弹窗不会随页面销毁，在这里关。已确认过，不再走退出闸门。
+    const router = inject(Router);
+    router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
+      if (event instanceof NavigationEnd && router.currentNavigation()?.trigger === 'popstate') {
+        this.dismissed.emit();
+      }
+    });
     // CDK 在弹窗内容的注入器里提供 DialogRef；放在弹窗外（如单测宿主）时没有遮罩可订阅。
     // 有遮罩时点击只落在最上层遮罩上，嵌套弹窗只有最上层收到 backdropClick。
     const dialogRef = inject(DialogRef, { optional: true });

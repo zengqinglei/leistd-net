@@ -86,6 +86,8 @@
             <p hlmEmptyTitle>{{ t('settings.empty') }}</p>
           </div>
         </div>
+      } @else {
+        <app-list-loading [rows]="6" />
       }
     }
   </div>

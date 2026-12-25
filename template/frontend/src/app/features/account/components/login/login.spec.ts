@@ -6,7 +6,6 @@ import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angul
 //#if (IncludeLocalization)
 import { provideTranslocoScope, TranslocoService } from '@jsverse/transloco';
 //#endif
-import { provideErrorStateMatcher } from '@spartan-ng/brain/forms';
 import { toast } from '@spartan-ng/brain/sonner';
 // prettier-ignore
 import {
@@ -42,7 +41,6 @@ import { TenantContextService } from '../../../../core/services/tenant-context-s
 import { WorkspaceContextService } from '../../../../core/services/workspace-context-service';
 //#endif
 import { renderSubmission } from '../../../../core/validation/form-submission.testing';
-import { SubmitErrorStateMatcher } from '../../../../core/validation/submit-error-state-matcher';
 import {
   fakeAssertion,
   REQUEST_OPTIONS,
@@ -122,7 +120,6 @@ describe('Login', () => {
     await TestBed.configureTestingModule({
       imports: [Login],
       providers: [
-        provideErrorStateMatcher(SubmitErrorStateMatcher),
         provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
