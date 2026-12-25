@@ -927,8 +927,8 @@ internal sealed class AuthAppService(
 
         // 锁内读到的地址在释放前不会再变；只为决定要不要近期验证，业务阶段另行重读
         var current = await GetCurrentUserEntityAsync(cancellationToken);
-        // 与领域判定"换了邮箱"同一口径（大小写不敏感）
-        var emailChanged = !string.Equals(current.Email, input.Email, StringComparison.OrdinalIgnoreCase);
+        // 与领域判定"换了邮箱"同一口径：只差大小写或首尾空格不算换
+        var emailChanged = current.Email != EmailPolicy.Normalize(input.Email);
         if (emailChanged)
         {
             await reauthenticationGuard.EnsureRecentAsync(cancellationToken);

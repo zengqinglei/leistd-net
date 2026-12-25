@@ -6,7 +6,7 @@ using Npgsql;
 
 namespace CompanyName.ProjectName.IntegrationTests;
 
-/// <summary>邮箱转小写的数据迁移：在真实 PostgreSQL 上从上一条迁移升级。</summary>
+/// <summary>邮箱去首尾空格、转小写的数据迁移：在真实 PostgreSQL 上从上一条迁移升级。</summary>
 public sealed class NormalizeUserEmailsMigrationTests : IDisposable
 {
     private readonly string connectionString = PostgreSqlTestDatabase.CreateEmptyDatabase();
@@ -18,7 +18,7 @@ public sealed class NormalizeUserEmailsMigrationTests : IDisposable
     public async Task Existing_emails_become_lower_case()
     {
         await using var context = await MigrateToPreviousAsync();
-        var host = await InsertAsync(null, "Alice@X.test");
+        var host = await InsertAsync(null, " Alice@X.test ");
         var tenant = await InsertAsync(Guid.CreateVersion7(), "ALICE@x.test");
         var blank = await InsertAsync(null, "");
         await InsertAsync(null, "");
@@ -30,13 +30,13 @@ public sealed class NormalizeUserEmailsMigrationTests : IDisposable
         Assert.Equal("", await EmailAsync(blank));
     }
 
-    /// <summary>已有只差大小写的账号时停止并列出用户标识，什么都不改；人工改掉一个后可以重新执行。</summary>
+    /// <summary>已有只差大小写或首尾空格的账号时停止并列出用户标识，什么都不改；人工改掉一个后可以重新执行。</summary>
     [Fact]
     public async Task Case_only_duplicates_stop_the_migration_and_are_listed()
     {
         await using var context = await MigrateToPreviousAsync();
         var first = await InsertAsync(null, "Bob@x.test");
-        var second = await InsertAsync(null, "bob@x.test");
+        var second = await InsertAsync(null, "bob@x.test ");
         var other = await InsertAsync(null, "Carol@x.test");
 
         var error = await Assert.ThrowsAsync<PostgresException>(() => context.Database.MigrateAsync());

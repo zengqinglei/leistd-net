@@ -262,7 +262,7 @@ const GROUP_DESCRIPTIONS: Readonly<Record<string, string>> = {
   //#if (LocalIdentity)
   //#if (ExternalLogin)
   Registration:
-    'Whether self sign-up is open (external sign-in can still create accounts), how new accounts are verified and how long codes stay valid',
+    'Whether self sign-up is open, whether external sign-in creates accounts, how new accounts are verified and how long codes stay valid',
   //#else
   Registration:
     'Whether self sign-up is open, how new accounts are verified and how long codes stay valid',

@@ -166,7 +166,7 @@
 
 **自助注册**按租户开关（`Registration.Enabled`，基线 `UserRegistration:Enabled`）。关闭时注册与注册验证码以 `Auth:RegistrationDisabled`（403）拒绝，前端读匿名的 `GET /api/v1/auth/security-config` 隐藏注册入口、注册页只给说明；界面隐藏不代替后端拒绝。管理员建号与外部登录建号不受它限制。
 
-**账号邮箱不区分大小写**：`User` 写入时经 `EmailPolicy.Normalize` 去首尾空白、转小写，库里只有小写；按邮箱找账号、查重前先把输入同样归一，再做等值比较。已有数据由迁移 `NormalizeUserEmails` 转换，同一租户已有只差大小写的账号时迁移停止并列出用户标识，人工处理后重新执行。
+**账号邮箱不区分大小写**：`User` 写入时经 `EmailPolicy.Normalize` 去首尾空白、转小写，库里只有小写；按邮箱找账号、查重前先把输入同样归一，再做等值比较。已有数据由迁移 `NormalizeUserEmails` 转换，同一租户已有只差大小写或首尾空格的账号时迁移停止并列出用户标识，人工处理后重新执行。
 
 #### 敏感变更的近期认证
 
