@@ -196,6 +196,9 @@ describe('TenantTable', () => {
     await tableBlock.render(DeferBlockState.Complete);
     await fixture.whenStable();
     const host = fixture.nativeElement as HTMLElement;
+    // 点击按行的可访问名定位，名字随列收起而变：等窄屏布局生效再点，否则拿着宽屏的名字永远找不到
+    const row = host.querySelector<HTMLElement>('tbody tr')!;
+    await expect.poll(() => row.innerText).not.toContain('Active');
     const trigger = host.querySelector('tbody ng-icon[name="lucideEllipsis"]')!.closest('button')!;
     await userEvent.click(trigger);
     await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('true');
