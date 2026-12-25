@@ -191,11 +191,9 @@ class LockedSubmissionTest {
 
 describe('SubmitErrorStateMatcher', () => {
   async function setup() {
-    TestBed.configureTestingModule({
-      //#if (IncludeLocalization)
-      providers: [...provideTranslocoTesting()],
-      //#endif
-    });
+    //#if (IncludeLocalization)
+    TestBed.configureTestingModule({ providers: [...provideTranslocoTesting()] });
+    //#endif
     const fixture = TestBed.createComponent(SubmissionTest);
     fixture.autoDetectChanges();
     await fixture.whenStable();
@@ -356,11 +354,9 @@ describe('SubmitErrorStateMatcher', () => {
   });
 
   it('shows a rejected field after the form was read-only during the request', async () => {
-    TestBed.configureTestingModule({
-      //#if (IncludeLocalization)
-      providers: [...provideTranslocoTesting()],
-      //#endif
-    });
+    //#if (IncludeLocalization)
+    TestBed.configureTestingModule({ providers: [...provideTranslocoTesting()] });
+    //#endif
     const fixture = TestBed.createComponent(LockedSubmissionTest);
     fixture.autoDetectChanges();
     await fixture.whenStable();
@@ -392,11 +388,9 @@ describe('SubmitErrorStateMatcher', () => {
     ['forced invalid', (component: LateComboboxTest) => component.forceInvalid.set(true)],
   ] as const) {
     it(`marks a combobox input created while its field is already ${state}`, async () => {
-      TestBed.configureTestingModule({
-        //#if (IncludeLocalization)
-        providers: [...provideTranslocoTesting()],
-        //#endif
-      });
+      //#if (IncludeLocalization)
+      TestBed.configureTestingModule({ providers: [...provideTranslocoTesting()] });
+      //#endif
       const fixture = TestBed.createComponent(LateComboboxTest);
       fixture.autoDetectChanges();
       await fixture.whenStable();

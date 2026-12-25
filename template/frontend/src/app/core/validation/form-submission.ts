@@ -1,4 +1,5 @@
 import { afterNextRender, inject, Injector } from '@angular/core';
+// prettier-ignore
 import {
   FieldTree,
   //#if (IncludeLocalization)

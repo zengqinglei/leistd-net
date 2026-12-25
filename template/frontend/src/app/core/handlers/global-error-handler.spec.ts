@@ -1,5 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
+//#if (IncludeLocalization)
+import { TranslationLoadError, TranslocoService } from '@jsverse/transloco';
+//#endif
 import { toast } from '@spartan-ng/brain/sonner';
 
 import { ApplicationHttpError } from '../errors/application-http-error';
@@ -74,4 +77,19 @@ describe('GlobalErrorHandler', () => {
     options.action.onClick();
     expect(reload).toHaveBeenCalledOnce();
   });
+  //#if (IncludeLocalization)
+
+  // 断网时进入词条还没加载过的页面：导航已取消、留在原页，提示的是网络而不是应用出错
+  it('reports texts that fail to load offline as a network problem', () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+
+    handler.handleError(new TranslationLoadError('users/en', [], true));
+
+    expect(errorToast).toHaveBeenCalledOnce();
+    expect(errorToast.mock.calls[0][0]).toBe(
+      TestBed.inject(TranslocoService).translate('common.networkError'),
+    );
+    expect(reload).not.toHaveBeenCalled();
+  });
+  //#endif
 });

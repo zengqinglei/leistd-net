@@ -75,11 +75,18 @@ export const unsavedChangesGuard: CanDeactivateFn<unknown> = (_, route) => {
 
 /**
  * 带编辑弹窗的页面路由展开这一组配置。筛选、分页写在查询参数里，后退可能只改参数而页面不变，
- * Router 默认不跑守卫，所以有未保存修改时让历史导航重跑。
+ * Router 默认不跑守卫，所以有未保存修改时让历史导航重跑。自定义条件会整个替换默认条件，路径变化
+ * （含父级参数，如切换工作区）时要照旧重跑，否则跳过目标页的权限检查。
  */
 export const guardUnsavedDialogs: Pick<Route, 'canDeactivate' | 'runGuardsAndResolvers'> = {
   canDeactivate: [unsavedChangesGuard],
-  runGuardsAndResolvers: (from) =>
-    inject(Router).currentNavigation()?.trigger === 'popstate' &&
-    inject(UnsavedChangesService).hasChanges(from),
+  runGuardsAndResolvers: (from, to) =>
+    fullPath(from) !== fullPath(to) ||
+    (inject(Router).currentNavigation()?.trigger === 'popstate' &&
+      inject(UnsavedChangesService).hasChanges(from)),
 };
+
+/** 从根到本路由的路径，不含查询参数。 */
+function fullPath(snapshot: ActivatedRouteSnapshot): string {
+  return snapshot.pathFromRoot.flatMap((route) => route.url).join('/');
+}

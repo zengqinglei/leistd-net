@@ -50,15 +50,28 @@ describe('unsaved changes and browser history', () => {
   let location: Location;
   let router: Router;
   let initialUrl: string;
+  let canActivate: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
     pages.length = 0;
     confirm = vi.fn().mockResolvedValue(false);
+    canActivate = vi.fn().mockReturnValue(true);
     TestBed.configureTestingModule({
       providers: [
         provideAppRouter([
           { path: 'home', children: [] },
           { path: 'list', component: ListPage, ...guardUnsavedDialogs },
+          {
+            path: 'w/:workspace',
+            children: [
+              {
+                path: 'list',
+                component: ListPage,
+                canActivate: [canActivate],
+                ...guardUnsavedDialogs,
+              },
+            ],
+          },
         ]),
         { provide: ConfirmService, useValue: { open: confirm } },
         //#if (IncludeLocalization)
@@ -149,6 +162,21 @@ describe('unsaved changes and browser history', () => {
 
     await vi.waitFor(() => expect(dialog()).toBeNull());
     await vi.waitFor(() => expect(blocked()).toBe(false));
+  });
+
+  // 页面被复用、只有父级参数变了：权限守卫仍要按新的工作区重新判断
+  it('runs the route guards again when only a parent parameter changes', async () => {
+    await router.navigateByUrl('/w/a/list');
+    canActivate.mockClear();
+
+    await router.navigateByUrl('/w/a/list?page=2');
+    expect(canActivate).not.toHaveBeenCalled();
+
+    canActivate.mockReturnValue(false);
+    await router.navigateByUrl('/w/b/list');
+
+    expect(canActivate).toHaveBeenCalledOnce();
+    expect(location.path()).toBe('/w/a/list?page=2');
   });
 
   it('does not ask when the page changes its own query while a dialog has changes', async () => {

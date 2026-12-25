@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ErrorHandler, inject, Injectable, Injector } from '@angular/core';
 //#if (IncludeLocalization)
-import { TranslocoService } from '@jsverse/transloco';
+import { TranslationLoadError, TranslocoService } from '@jsverse/transloco';
 //#endif
 import { toast } from '@spartan-ng/brain/sonner';
 
@@ -57,6 +57,10 @@ export class GlobalErrorHandler implements ErrorHandler {
 
     // 异常消息是给开发者看的英文，只进控制台
     //#if (IncludeLocalization)
+    if (error instanceof TranslationLoadError && !navigator.onLine) {
+      toast.error(this.transloco.translate('common.networkError'));
+      return;
+    }
     toast.error(this.transloco.translate('common.appError'), {
       description: this.transloco.translate('common.unexpectedError'),
     });
