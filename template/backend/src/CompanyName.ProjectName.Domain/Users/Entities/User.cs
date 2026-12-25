@@ -176,7 +176,7 @@ public class User : FullAuditedEntity<Guid>, IAggregateRoot<Guid>, IMultiTenant
         ArgumentException.ThrowIfNullOrWhiteSpace(username);
         ArgumentNullException.ThrowIfNull(email);
         Username = username;
-        Email = email;
+        Email = EmailPolicy.Normalize(email);
 #if (LocalIdentity)
         PasswordHash = passwordHash;
         SecurityStamp = NewSecurityStamp();
@@ -198,7 +198,7 @@ public class User : FullAuditedEntity<Guid>, IAggregateRoot<Guid>, IMultiTenant
         )
     {
         Username = username;
-        Email = email;
+        Email = EmailPolicy.Normalize(email);
         DisplayName = displayName;
 #if (TenantWorkspace)
         HomeUserId = homeUserId;
@@ -219,7 +219,7 @@ public class User : FullAuditedEntity<Guid>, IAggregateRoot<Guid>, IMultiTenant
 #endif
         AvatarPolicy.EnsureValid(avatar);
         ReleaseEmailFactorIfChanged(email);
-        Email = email;
+        Email = EmailPolicy.Normalize(email);
         DisplayName = displayName;
         Avatar = string.IsNullOrEmpty(avatar) ? null : avatar;
         EmailConfirmed = emailConfirmed;
@@ -235,7 +235,7 @@ public class User : FullAuditedEntity<Guid>, IAggregateRoot<Guid>, IMultiTenant
     public void UpdateProfile(string username, string email, string? displayName, string? phoneNumber)
     {
 #if (LocalIdentity)
-        if (!string.Equals(Email, email, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(Email, EmailPolicy.Normalize(email), StringComparison.Ordinal))
         {
             EmailConfirmed = false;
         }
@@ -246,7 +246,7 @@ public class User : FullAuditedEntity<Guid>, IAggregateRoot<Guid>, IMultiTenant
         EnsureOrdinaryAccount();
 #endif
         Username = username;
-        Email = email;
+        Email = EmailPolicy.Normalize(email);
         DisplayName = displayName;
 #if (LocalIdentity)
         PhoneNumber = phoneNumber;
@@ -429,7 +429,7 @@ public class User : FullAuditedEntity<Guid>, IAggregateRoot<Guid>, IMultiTenant
     // 与领域判定"换了邮箱"同一口径：只改大小写不算换地址
     private void ReleaseEmailFactorIfChanged(string email)
     {
-        if (!EmailTwoFactorEnabled || string.Equals(Email, email, StringComparison.OrdinalIgnoreCase))
+        if (!EmailTwoFactorEnabled || string.Equals(Email, EmailPolicy.Normalize(email), StringComparison.Ordinal))
             return;
 
         EmailTwoFactorEnabled = false;

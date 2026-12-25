@@ -161,6 +161,17 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
             .AsInteger(1, 20)
             .IsVisibleToClients = true;
 #endif
+#if (ExternalLogin)
+
+        context.Add(
+            SettingConstant.Registration.ExternalEnabled,
+            defaultValue: registration.ExternalEnabled ? "true" : "false",
+            scopes: SettingScopes.Tenant,
+            displayName: "Create accounts on external sign-in",
+            group: SettingConstant.Groups.Registration)
+            .AsBoolean()
+            .IsVisibleToClients = true;
+#endif
 
         // 登录失败锁定按租户：对外开放注册的租户与只有内部员工的租户，能接受的门槛不同。
         context.Add(

@@ -14,6 +14,7 @@ import {
   //#if (LocalIdentity)
   isEmailTaken,
   isUsernameTaken,
+  normalizeEmail,
   rotateSecurityVersion,
   //#endif
   toUserManagementOutput,
@@ -107,7 +108,7 @@ export function getUserById(id: string) {
 //#if (LocalIdentity)
 export function addUser(value: any) {
   const username = String(value.username ?? '').trim();
-  const email = String(value.email ?? '').trim();
+  const email = normalizeEmail(String(value.email ?? ''));
   // 与后端一致：已删除用户仍占着用户名与邮箱
   if (isUsernameTaken(username)) {
     throw new MockException(409, {
@@ -163,8 +164,8 @@ export function updateUser(id: string, value: any) {
       message: 'User does not exist or has been deleted',
     });
   }
-  // 与后端一致：邮箱先去掉首尾空白再判占用与保存；被其他用户占用时 409，不静默覆盖
-  const email = String(value.email ?? '').trim();
+  // 与后端一致：邮箱先归一（去首尾空白、转小写）再判占用与保存；被其他用户占用时 409，不静默覆盖
+  const email = normalizeEmail(String(value.email ?? ''));
   if (email && isEmailTaken(email, id)) {
     throw new MockException(409, {
       code: 'User:EmailTaken',
@@ -172,9 +173,9 @@ export function updateUser(id: string, value: any) {
     });
   }
 
-  // 与后端一致：换邮箱（大小写不敏感）或标为已验证会影响对方怎么登录，要求操作者本人近期验证过；
+  // 与后端一致：换邮箱或标为已验证会影响对方怎么登录，要求操作者本人近期验证过；
   // 只改大小写、取消验证不算——已验证的邮箱才是按邮箱关联外部登录的依据。改的是自己时始终要求
-  const emailChanged = email.toLowerCase() !== String(user.email ?? '').toLowerCase();
+  const emailChanged = email !== user.email;
   const markedVerified = value.isEmailVerified === true && !user.isEmailVerified;
   if (emailChanged || markedVerified) {
     ensureOperatorRecentlyVerified(user.id === getCurrentUser()?.id);

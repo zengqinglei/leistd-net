@@ -24,14 +24,18 @@
       hlmBtn
       variant="secondary"
       data-testid="reset-filters"
+      [size]="iconOnly() ? 'icon' : 'default'"
+      [attr.aria-label]="t('common.resetFilters')"
+      [hlmTooltip]="t('common.resetFilters')"
+      [tooltipDisabled]="!iconOnly()"
       [disabled]="!active()"
       (click)="resetFilters.emit()"
     >
       <ng-icon name="lucideRotateCcw" data-icon="inline-start" />
-      {{ t('common.resetFilters') }}
+      <span [class.sr-only]="iconOnly()">{{ t('common.resetFilters') }}</span>
     </button>
   </ng-template>
-  @if (fit.collapsed()) {
+  @if (fit.collapsed() && range()) {
     <hlm-sheet side="bottom">
       <button hlmBtn hlmSheetTrigger type="button" variant="outline" data-testid="open-filters">
         <ng-icon name="lucideListFilter" data-icon="inline-start" />

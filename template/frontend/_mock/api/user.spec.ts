@@ -269,7 +269,7 @@ describe('user mock', () => {
       update({ email: demo().email.toUpperCase() })();
       update({ isEmailVerified: false })();
 
-      expect(demo().email).toBe('DEMO@EXAMPLE.COM');
+      expect(demo().email).toBe('demo@example.com');
       expect(demo().isEmailVerified).toBe(false);
     });
   });

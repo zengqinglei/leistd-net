@@ -17,6 +17,7 @@ import { lucideListFilter, lucideRotateCcw } from '@ng-icons/lucide';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSheetImports } from '@spartan-ng/helm/sheet';
+import { HlmTooltip } from '@spartan-ng/helm/tooltip';
 
 import { ToolbarFit } from '../../directives/toolbar-fit';
 import { dateRangeSamples } from '../../utils/date-range-query';
@@ -34,6 +35,7 @@ import { englishText } from '../../utils/english-text';
     HlmButton,
     HlmBadge,
     ...HlmSheetImports,
+    HlmTooltip,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif
@@ -51,6 +53,8 @@ export class ListFilterReset {
   readonly resetFilters = output<void>();
   protected readonly range = contentChild<TemplateRef<unknown>>('dateRange');
   protected readonly fit = inject(ToolbarFit);
+  /** 收起时没有日期区间可收进筛选面板：重置与其他操作一样只留图标，不为它单开面板。 */
+  protected readonly iconOnly = computed(() => this.fit.collapsed() && !this.range());
   protected readonly rangeTexts = computed(() => {
     const format = this.rangeFormat();
     return [...(format ? dateRangeSamples(format) : []), this.rangePlaceholder()];

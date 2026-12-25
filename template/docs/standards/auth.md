@@ -164,7 +164,9 @@
 收口之后一种方式都不剩、本人却开着第二步时拒绝登录（`Auth:TwoFactorIndependentFactorRequired`），发码能力缺失时同样拒绝（`Auth:EmailVerificationUnavailable`），不退回单步；组织关闭邮箱方式、邮箱被标为未验证是管理决定，仍回到单步登录。本人或管理员换邮箱即关闭邮箱验证码、清掉指向它的首选并换安全版本，该账号的其他会话退出（本人改保留当前会话），由本人在新地址上重新开启。登录第二步的入参恰好给验证码、邮箱码、恢复码、通行密钥断言中的一个，多给是字段错误。
 <!--#endif-->
 
-**自助注册**按租户开关（`Registration.Enabled`，基线 `UserRegistration:Enabled`）。关闭时注册与注册验证码以 `Auth:RegistrationDisabled`（403）拒绝，前端读匿名的 `GET /api/v1/auth/security-config` 隐藏注册入口、注册页只给说明；界面隐藏不代替后端拒绝。管理员建号与外部登录首次登录自动建号不受它限制。
+**自助注册**按租户开关（`Registration.Enabled`，基线 `UserRegistration:Enabled`）。关闭时注册与注册验证码以 `Auth:RegistrationDisabled`（403）拒绝，前端读匿名的 `GET /api/v1/auth/security-config` 隐藏注册入口、注册页只给说明；界面隐藏不代替后端拒绝。管理员建号与外部登录建号不受它限制。
+
+**账号邮箱不区分大小写**：`User` 写入时经 `EmailPolicy.Normalize` 去首尾空白、转小写，库里只有小写；按邮箱找账号、查重前先把输入同样归一，再做等值比较。已有数据由迁移 `NormalizeUserEmails` 转换，同一租户已有只差大小写的账号时迁移停止并列出用户标识，人工处理后重新执行。
 
 #### 敏感变更的近期认证
 
@@ -263,7 +265,9 @@ Google 使用微软官方 AddGoogle（UserInfo v3）；GitHub 使用 aspnet-cont
 
 完成端点失败也不能重用票据，须重新 challenge；唯一的例外是绑定要求近期验证（`Auth:RecentVerificationRequired` 等）：判定在消费票据之前，验证后重试同一个请求即可；票据消费之后不再因认证时间拒绝。查询参数不能改变保护过的登录/绑定意图。提供商后台需分别登记上述完整 HTTPS signin 地址。Google v3 使用 `sub/email_verified`。邮箱接口失败或未验证邮箱不允许按邮箱关联账号。
 
-按邮箱自动关联是模板的产品政策：提供商确认邮箱已验证、且本地账号的邮箱也已确认时，首次用该外部账号登录直接关联到这个本地账号。它信任的是“受信提供商 + 双方已验证的同一邮箱”，不是通用的账号同一性证明；因此本地邮箱的变更要求近期认证，确认要求发到该地址的验证码，两者与自动关联的判定和写入共用同一把凭据锁（见“本地账号”下的“敏感变更的近期认证”“凭据并发”）。不接受这一政策的项目，改为邮箱命中已有账号时返回 `ExternalAuth:AccountExistsSignInToLink`，由本人登录后在账号设置里绑定。
+没有对应账号的人首次外部登录默认自动建号。只允许已有账号时，在「注册」设置按租户关闭「外部登录自动创建账号」（`ExternalRegistration.Enabled`，基线 `UserRegistration:ExternalEnabled`），以 `ExternalAuth:RegistrationDisabled`（403）拒绝；已绑定的与能按邮箱关联的不受影响。
+
+按邮箱自动关联是模板的产品政策：提供商确认邮箱已验证、且本地账号的邮箱也已确认时，首次用该外部账号登录直接关联到这个本地账号。它信任的是“受信提供商 + 双方已验证的同一邮箱”，不是通用的账号同一性证明；因此本地邮箱的变更要求近期认证，确认要求发到该地址的验证码，两者与自动关联的判定和写入共用同一把凭据锁（见“本地账号”下的“敏感变更的近期认证”“凭据并发”）。账号绑定过同一提供商（含已解绑）时不再自动关联，解绑因此不会被下一次外部登录撤销。自动关联与本人绑定、解绑一样记操作记录、发安全提醒。不接受这一政策的项目，改为邮箱命中已有账号时返回 `ExternalAuth:AccountExistsSignInToLink`，由本人登录后在账号设置里绑定。
 <!--#endif-->
 <!--#if (RemoteTokenAuth)-->
 ### Resource 依赖方

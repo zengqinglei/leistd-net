@@ -19,6 +19,11 @@
     "selfSignUp": {
       "title": "自助注册"
     },
+    //#if (ExternalLogin)
+    "externalSignUp": {
+      "title": "外部登录"
+    },
+    //#endif
     "lockout": {
       "title": "登录锁定"
     },
@@ -128,6 +133,9 @@
     "lockoutMaxFailedAttempts": "填 0 不锁定。",
     "rememberDeviceDays": "填 0 不记住，每次登录都要两步验证。",
     //#endif
+    //#if (ExternalLogin)
+    "externalRegistration": "关闭后，只有已有账号的人能用外部登录；其他人会被拒绝，并提示联系管理员。",
+    //#endif
     //#if (IncludeNotifications && LocalIdentity)
     "mandatoryDelivery": "系统必达，不能关闭",
     //#endif
@@ -173,7 +181,7 @@
     "Display": "这里所有人默认使用的界面语言与时区；个人可在偏好中覆盖。留空使用部署默认；部署也未设置时跟随各自设备",
     //#if (LocalIdentity)
     //#if (ExternalLogin)
-    "Registration": "是否开放自助注册（不影响外部登录首次登录建号）、新用户的验证要求与验证码时效",
+    "Registration": "是否开放自助注册、外部登录是否自动创建账号、新用户的验证要求与验证码时效",
     //#else
     "Registration": "是否开放自助注册、新用户的验证要求与验证码时效",
     //#endif

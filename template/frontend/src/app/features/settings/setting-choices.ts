@@ -57,6 +57,9 @@ export const SETTING_DESCRIPTIONS: Readonly<Partial<Record<string, string>>> = {
   [SETTINGS.security.lockoutMaxFailedAttempts]: 'settings.settingHints.lockoutMaxFailedAttempts',
   [SETTINGS.security.rememberDeviceDays]: 'settings.settingHints.rememberDeviceDays',
   //#endif
+  //#if (ExternalLogin)
+  [SETTINGS.registration.externalEnabled]: 'settings.settingHints.externalRegistration',
+  //#endif
   //#if (IncludeNotifications && LocalIdentity)
   [SETTINGS.notifications.securityInApp]: 'settings.settingHints.mandatoryDelivery',
   //#endif
@@ -92,6 +95,9 @@ export interface SettingSectionDeclaration {
 export const SETTING_SECTIONS: readonly SettingSectionDeclaration[] = [
   //#if (LocalIdentity)
   { key: 'selfSignUp', lead: SETTINGS.registration.enabled },
+  //#if (ExternalLogin)
+  { key: 'externalSignUp', members: [SETTINGS.registration.externalEnabled] },
+  //#endif
   {
     key: 'lockout',
     members: [SETTINGS.security.lockoutMaxFailedAttempts, SETTINGS.security.lockoutDurationMinutes],

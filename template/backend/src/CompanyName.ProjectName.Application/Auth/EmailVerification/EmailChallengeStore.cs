@@ -9,6 +9,7 @@ using System.Text;
 using System.Text.Json;
 using CompanyName.ProjectName.Application.Auth.Dtos;
 using CompanyName.ProjectName.Application.Auth.Policies;
+using CompanyName.ProjectName.Domain.Users.Policies;
 using Leistd.Email.Abstractions;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Logging;
@@ -66,7 +67,7 @@ public class EmailChallengeStore(
         string email,
         UserRegistrationPolicy policy,
         CancellationToken cancellationToken = default)
-        => IssueChallengeAsync(NormalizeEmail(email), RegistrationPurpose, policy, cancellationToken);
+        => IssueChallengeAsync(EmailPolicy.Normalize(email), RegistrationPurpose, policy, cancellationToken);
 
     /// <summary>为已登录用户验证自己当前的邮箱签发验证码。</summary>
     public async Task<EmailVerificationChallengeOutputDto> IssueAccountEmailAsync(
@@ -77,7 +78,7 @@ public class EmailChallengeStore(
         // 验证码的有效期、发送间隔与尝试次数沿用同一组设置——它们描述的是验证码本身。
         // 不要求图形验证码：调用方已登录，发送频率仍受同一套按邮箱的限流约束。
         var policy = await registrationPolicy.GetAsync(cancellationToken);
-        return await IssueChallengeAsync(NormalizeEmail(email), AccountEmailPurpose, policy, cancellationToken);
+        return await IssueChallengeAsync(EmailPolicy.Normalize(email), AccountEmailPurpose, policy, cancellationToken);
     }
 
     /// <summary>为找回口令签发验证码。</summary>
@@ -104,7 +105,7 @@ public class EmailChallengeStore(
         EnsureKeyUsable();
 
         var scope = GetScope();
-        var emailDigest = GetEmailDigest(NormalizeEmail(email));
+        var emailDigest = GetEmailDigest(EmailPolicy.Normalize(email));
         var rateKey = GetRateCacheKey(scope, emailDigest);
         var windowKey = GetPasswordResetWindowCacheKey(scope, emailDigest);
         await using var rateLock = await distributedLock.LockAsync(GetRateLockKey(scope, emailDigest), cancellationToken);
@@ -220,7 +221,7 @@ public class EmailChallengeStore(
         if (outcome == EmailCodeOutcome.Valid)
         {
             // 成功登录后可再进第二步；次数耗尽仍保留间隔，避免换挑战绕过限速。
-            var rateKey = GetSignInRateCacheKey(GetScope(), GetEmailDigest(NormalizeEmail(email)));
+            var rateKey = GetSignInRateCacheKey(GetScope(), GetEmailDigest(EmailPolicy.Normalize(email)));
             if (await distributedCache.GetStringAsync(rateKey, cancellationToken) == input.ChallengeId!.Value.ToString("N"))
             {
                 await distributedCache.RemoveAsync(rateKey, cancellationToken);
@@ -264,7 +265,7 @@ public class EmailChallengeStore(
         EnsureKeyUsable();
 
         var scope = GetScope();
-        var emailDigest = GetEmailDigest(NormalizeEmail(recipient.Email));
+        var emailDigest = GetEmailDigest(EmailPolicy.Normalize(recipient.Email));
         var signIn = purpose == TwoFactorSignInPurpose;
         var rateKey = signIn ? GetSignInRateCacheKey(scope, emailDigest) : GetRateCacheKey(scope, emailDigest);
         await using var rateLock = await distributedLock.LockAsync(GetRateLockKey(scope, emailDigest), cancellationToken);
@@ -573,7 +574,7 @@ public class EmailChallengeStore(
             return (null, EmailCodeOutcome.Expired);
         }
 
-        var emailDigest = GetEmailDigest(NormalizeEmail(email));
+        var emailDigest = GetEmailDigest(EmailPolicy.Normalize(email));
         if (!string.Equals(challenge.Scope, GetScope(), StringComparison.Ordinal) ||
             !string.Equals(challenge.Purpose, purpose, StringComparison.Ordinal) ||
             !FixedTimeEquals(challenge.EmailDigest, emailDigest))
@@ -643,8 +644,6 @@ public class EmailChallengeStore(
     </div>
 </div>";
     }
-
-    private static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
 
     private static string GetEmailDigest(string normalizedEmail)
         => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedEmail)));

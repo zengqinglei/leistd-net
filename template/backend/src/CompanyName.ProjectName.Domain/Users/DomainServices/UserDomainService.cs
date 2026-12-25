@@ -3,8 +3,8 @@ using System.Text;
 using CompanyName.ProjectName.Domain.Auth.Errors;
 using CompanyName.ProjectName.Domain.Users.Constants;
 #endif
-#if (LocalIdentity)
 using CompanyName.ProjectName.Domain.Users.Policies;
+#if (LocalIdentity)
 using CompanyName.ProjectName.Domain.Users.ValueObjects;
 #endif
 using CompanyName.ProjectName.Domain.Users.Errors;
@@ -147,7 +147,7 @@ public class UserDomainService(
 
     /// <summary>令牌缺少用户名或邮箱时的回落：用户名取主体标识，保证非空且可检索；邮箱留空串。</summary>
     private static (string Username, string Email) ProjectedIdentity(Guid subjectId, string? username, string? email)
-        => (string.IsNullOrWhiteSpace(username) ? subjectId.ToString() : username.Trim(), email?.Trim() ?? string.Empty);
+        => (string.IsNullOrWhiteSpace(username) ? subjectId.ToString() : username.Trim(), EmailPolicy.Normalize(email ?? string.Empty));
 
 #endif
     /// <summary>检查用户名是否可用。</summary>
@@ -178,7 +178,8 @@ public class UserDomainService(
     public async Task<bool> IsEmailAvailableAsync(string email, CancellationToken cancellationToken = default)
     {
         using var _ = dataFilter.Disable<ISoftDelete>();
-        return !await userRepository.AnyAsync(u => u.Email == email, cancellationToken);
+        var normalized = EmailPolicy.Normalize(email);
+        return !await userRepository.AnyAsync(u => u.Email == normalized, cancellationToken);
     }
 
     /// <summary>检查邮箱是否可用（排除指定用户）。</summary>
@@ -186,7 +187,8 @@ public class UserDomainService(
     public async Task<bool> IsEmailAvailableAsync(Guid excludeUserId, string email, CancellationToken cancellationToken = default)
     {
         using var _ = dataFilter.Disable<ISoftDelete>();
-        return !await userRepository.AnyAsync(u => u.Id != excludeUserId && u.Email == email, cancellationToken);
+        var normalized = EmailPolicy.Normalize(email);
+        return !await userRepository.AnyAsync(u => u.Id != excludeUserId && u.Email == normalized, cancellationToken);
     }
 
 #if (LocalIdentity)
@@ -547,8 +549,10 @@ public class UserDomainService(
         DateTime now,
         CancellationToken cancellationToken = default)
     {
+        // 用户名不含 @，归一后的邮箱不会误中别人的用户名
+        var email = EmailPolicy.Normalize(usernameOrEmail);
         var user = await userRepository.GetFirstAsync(
-            u => u.Username == usernameOrEmail || u.Email == usernameOrEmail,
+            u => u.Username == usernameOrEmail || u.Email == email,
             q => q.OrderBy(u => u.Id),
             cancellationToken);
 
