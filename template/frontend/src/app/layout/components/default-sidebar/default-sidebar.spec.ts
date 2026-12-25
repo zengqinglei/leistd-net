@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 //#if (IncludeLocalization)
 import { Translation, TranslocoService } from '@jsverse/transloco';
@@ -35,7 +36,11 @@ import {
   PERMISSIONS,
   PLATFORM_ENTRY_PERMISSIONS,
 } from '../../../shared/constants/permission.constants';
+import { TruncatedTooltip } from '../../../shared/directives/truncated-tooltip';
 import { expectTouchTarget, setCoarsePointer } from '../../../shared/utils/coarse-pointer.testing';
+import { focusWithKeyboard } from '../../../shared/utils/keyboard-focus.testing';
+import { parkPointer } from '../../../shared/utils/pointer.testing';
+import { NavigationService } from '../../services/navigation-service';
 import { DefaultSidebar } from './default-sidebar';
 
 //#if (IncludeLocalization)
@@ -307,6 +312,94 @@ describe('DefaultSidebar pseudo locale', () => {
 });
 
 //#endif
+/** 菜单可能超过一屏、名称可能放不下：折叠后仍能滚到末项，展开时被截断的名称有全文入口。 */
+describe('DefaultSidebar overflowing menu', () => {
+  const LONG = 'Cross-border settlement reconciliation workspace';
+
+  async function render(open: boolean) {
+    const item = (index: number) => ({
+      label: index === 0 ? LONG : `Item ${index}`,
+      route: `/item-${index}`,
+      icon: 'lucideUserCog',
+    });
+    TestBed.configureTestingModule({
+      // prettier-ignore
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        {
+          provide: NavigationService,
+          useValue: {
+            menuGroups: signal([
+              { label: 'Work', items: Array.from({ length: 40 }, (_, index) => item(index)) },
+            ]),
+            isItemActive: () => false,
+          },
+        },
+        //#if (OpenIddictServer || RemoteTokenAuth)
+        { provide: SystemDirectoryService, useValue: { systems: signal([]), switchTo: vi.fn() } },
+        //#endif
+        //#if (IncludeLocalization)
+        ...provideTranslocoTesting(),
+        //#endif
+      ],
+    });
+    const fixture = TestBed.createComponent(SidebarHost);
+    const sidebar = TestBed.inject(HlmSidebarService);
+    sidebar.setOpen(open);
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+    const host = fixture.nativeElement as HTMLElement;
+    const link = (index: number) => host.querySelector<HTMLElement>(`a[href="/item-${index}"]`)!;
+    return { fixture, host, link, sidebar };
+  }
+
+  const tooltip = () => document.querySelector('[role="tooltip"]')?.textContent?.trim();
+
+  it('scrolls the collapsed menu to its last item', async () => {
+    const { host, link } = await render(false);
+    const content = host.querySelector<HTMLElement>('[data-slot="sidebar-content"]')!;
+    expect(content.scrollHeight).toBeGreaterThan(content.clientHeight);
+    // overflow: hidden 也能用脚本滚动，所以先断言用户滚得动
+    expect(getComputedStyle(content).overflowY).toBe('auto');
+    expect(getComputedStyle(content).overflowX).toBe('hidden');
+
+    link(39).scrollIntoView({ block: 'nearest' });
+    expect(link(39).getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      content.getBoundingClientRect().bottom,
+    );
+  });
+
+  it('shows the full name only for a cut item when expanded and for every item when collapsed', async () => {
+    await parkPointer();
+    const { fixture, host, link, sidebar } = await render(true);
+    const truncated = (index: number) =>
+      fixture.debugElement
+        .queryAll(By.directive(TruncatedTooltip))
+        .find((element) => element.nativeElement === link(index))!
+        .injector.get(TruncatedTooltip)
+        .truncated();
+    expect(host.querySelector('[data-collapsible="icon"]')).toBeNull();
+
+    await focusWithKeyboard(link(0));
+    await expect.poll(tooltip).toBe(LONG);
+    link(0).blur();
+    await expect.poll(tooltip).toBeUndefined();
+    expect(truncated(1)).toBe(false);
+
+    sidebar.setOpen(false);
+    await expect.poll(() => truncated(1)).toBe(true);
+    await focusWithKeyboard(link(1));
+    await expect.poll(tooltip).toBe('Item 1');
+    link(1).blur();
+
+    sidebar.setOpen(true);
+    await expect.poll(() => truncated(1)).toBe(false);
+    expect(truncated(0)).toBe(true);
+  });
+});
+
 /** 折叠成图标轨时按钮原本只有 32px 见方；触屏下侧栏加宽，按钮宽高都到 44px 且整块可点。 */
 describe('DefaultSidebar touch targets', () => {
   afterEach(() => setCoarsePointer(false));

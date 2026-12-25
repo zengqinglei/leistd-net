@@ -10,7 +10,7 @@ import {
   BrnTooltipPosition,
   provideBrnTooltipDefaultOptions,
 } from '@spartan-ng/brain/tooltip';
-import { fitInsideViewport, hlm } from '@spartan-ng/helm/utils';
+import { fitInsideViewport, hlm, HLM_VIEWPORT_MARGIN } from '@spartan-ng/helm/utils';
 import { cva } from 'class-variance-authority';
 
 export const DEFAULT_TOOLTIP_SVG_CLASS =
@@ -47,6 +47,8 @@ function keepOnSide(
   const attach = strategy.attach.bind(strategy);
   strategy.attach = (overlayRef: OverlayRef) => {
     pane = overlayRef.overlayElement;
+    // 比视口还宽时平移留不出边距，先把宽度限在两侧边距之内，由内容折行
+    overlayRef.updateSize({ maxWidth: `calc(100% - ${2 * HLM_VIEWPORT_MARGIN}px)` });
     attach(overlayRef);
   };
   const withPositions = strategy.withPositions.bind(strategy);

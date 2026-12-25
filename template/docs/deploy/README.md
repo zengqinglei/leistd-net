@@ -32,6 +32,9 @@
   Data Protection 密钥改用文件目录（`DataProtection:KeysPath`）而不是 Redis 时，挂载的目录要对它可写。
 - **前端静态资源**：API 托管的构建产物里，根目录的 `.js`、`.css` 按请求的 `Accept-Encoding` 返回 Brotli 或 Gzip（经 HTTPS 入口同样压缩），不论是否压缩都带 `Vary: Accept-Encoding`，缓存仍是一年不可变；`index.html`、`public/` 下的文件与 API 响应不压缩。
 <!--#endif-->
+<!--#if (SpaFrontend)-->
+- **内容安全策略**：`index.html` 的响应带 `Content-Security-Policy`，脚本只放行同源文件，其他站点不能用框架嵌入。页面不写内联脚本，首帧前要跑的放 `frontend/public/scripts/`；引用站外脚本、样式、字体或接口时，在 `backend/src/CompanyName.ProjectName.Api/Hosting/SpaExtensions.cs` 的对应指令加来源，写明用途。入口或 CDN 不要另发一份策略：浏览器会同时执行两份。`ng serve` 不带这个响应头，涉及外部资源的改动要用 API 托管的构建产物验证。
+<!--#endif-->
 - **Kubernetes**：非机密配置放 ConfigMap，机密放 Secret，以环境变量（`Section__Key`）注入，证书类文件以卷挂载。`DbMigrator` 作为发布前的一次性 Job（带 `--apply`），成功后再滚动发布 API；就绪与存活探针分别指向 `/healthz/ready` 与 `/healthz/live`。多副本必须配置 Redis：分布式缓存与分布式锁依赖它。
 <!--#if (SpaFrontend)-->
   Data Protection 密钥默认保存在 Redis 中；各副本还须使用一致的应用名。

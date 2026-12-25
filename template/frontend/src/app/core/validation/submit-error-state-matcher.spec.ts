@@ -1,7 +1,6 @@
-import { Component, ElementRef, signal, viewChild } from '@angular/core';
+import { Component, computed, ElementRef, signal, viewChild } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { FormField, form, required, validate } from '@angular/forms/signals';
-import { provideErrorStateMatcher } from '@spartan-ng/brain/forms';
+import { FormField, form, readonly, required, validate } from '@angular/forms/signals';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
 import { HlmComboboxImports } from '@spartan-ng/helm/combobox';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -17,7 +16,7 @@ import { provideTranslocoTesting } from '../i18n/transloco.testing';
 //#endif
 import { injectFormSubmission } from './form-submission';
 import { renderSubmission, rejectedField } from './form-submission.testing';
-import { markFormSubmitted, SubmitErrorStateMatcher } from './submit-error-state-matcher';
+import { isSubmittedInvalid, markFormSubmitted } from './submit-error-state-matcher';
 
 @Component({
   selector: 'app-submission-test',
@@ -161,13 +160,40 @@ class LateComboboxTest {
   readonly fields = form(this.model, (path) => required(path.combo));
 }
 
+/** 提交期间整表只读：Signal Forms 在只读期间把 touched 报为 false。组合字段的无效态在这期间也会被渲染读取。 */
+@Component({
+  selector: 'app-locked-submission-test',
+  imports: [FormField, HlmInput, ...HlmFieldImports],
+  template: `
+    <form #root novalidate>
+      <div hlmField>
+        <input hlmInput aria-label="Name" [formField]="fields.name" />
+        @for (error of fields.name().errors(); track error.kind) {
+          <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+        }
+      </div>
+      <fieldset [attr.data-invalid]="rolesInvalid()"></fieldset>
+    </form>
+  `,
+})
+class LockedSubmissionTest {
+  readonly fields = form(signal({ name: 'Valid', roles: ['admin'] }), (path) =>
+    readonly(path, { when: () => this.fields().submitting() }),
+  );
+  readonly rolesInvalid = computed(() => isSubmittedInvalid(this.fields.roles));
+  readonly report = vi.fn();
+  private readonly submitForm = injectFormSubmission();
+  private readonly root = viewChild.required<ElementRef<HTMLElement>>('root');
+  save(action: () => Promise<undefined>) {
+    return this.submitForm(this.fields, this.root().nativeElement, action, this.report);
+  }
+}
+
 describe('SubmitErrorStateMatcher', () => {
   async function setup() {
     TestBed.configureTestingModule({
       //#if (IncludeLocalization)
-      providers: [provideErrorStateMatcher(SubmitErrorStateMatcher), ...provideTranslocoTesting()],
-      //#else
-      providers: [provideErrorStateMatcher(SubmitErrorStateMatcher)],
+      providers: [...provideTranslocoTesting()],
       //#endif
     });
     const fixture = TestBed.createComponent(SubmissionTest);
@@ -329,6 +355,38 @@ describe('SubmitErrorStateMatcher', () => {
     expect(errors()).toHaveLength(0);
   });
 
+  it('shows a rejected field after the form was read-only during the request', async () => {
+    TestBed.configureTestingModule({
+      //#if (IncludeLocalization)
+      providers: [...provideTranslocoTesting()],
+      //#endif
+    });
+    const fixture = TestBed.createComponent(LockedSubmissionTest);
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+    const input = (fixture.nativeElement as HTMLElement).querySelector('input')!;
+    let reject!: (error: unknown) => void;
+    const saving = component.save(() => new Promise((_, fail) => (reject = fail)));
+    await expect.poll(() => input.readOnly).toBe(true);
+
+    await renderSubmission(fixture, () => {
+      reject(rejectedField('name'));
+      return saving;
+    });
+
+    expect(input.readOnly).toBe(false);
+    expect(component.report).not.toHaveBeenCalled();
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    const error = (fixture.nativeElement as HTMLElement).querySelector('hlm-field-error')!;
+    expect(error.textContent).toContain('Server rejected this field');
+    expect((error as HTMLElement).hidden).toBe(false);
+
+    component.fields().reset();
+    await fixture.whenStable();
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+  });
+
   for (const [state, prepare] of [
     ['submitted invalid', (component: LateComboboxTest) => markFormSubmitted(component.fields)],
     ['forced invalid', (component: LateComboboxTest) => component.forceInvalid.set(true)],
@@ -336,12 +394,7 @@ describe('SubmitErrorStateMatcher', () => {
     it(`marks a combobox input created while its field is already ${state}`, async () => {
       TestBed.configureTestingModule({
         //#if (IncludeLocalization)
-        providers: [
-          provideErrorStateMatcher(SubmitErrorStateMatcher),
-          ...provideTranslocoTesting(),
-        ],
-        //#else
-        providers: [provideErrorStateMatcher(SubmitErrorStateMatcher)],
+        providers: [...provideTranslocoTesting()],
         //#endif
       });
       const fixture = TestBed.createComponent(LateComboboxTest);

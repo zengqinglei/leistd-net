@@ -122,6 +122,69 @@ describe('BatchRolesDialog', () => {
     expect(state()).toEqual([null, null, null]);
   });
 
+  it('moves the focus from the title to the first role once the roles arrive', async () => {
+    fixture.componentInstance.open.set(false);
+    fixture.componentRef.setInput('rolesLoading', true);
+    await fixture.whenStable();
+    fixture.componentInstance.open.set(true);
+    await fixture.whenStable();
+    await expect
+      .poll(() => document.activeElement)
+      .toBe(document.querySelector('[data-slot="dialog-title"]'));
+
+    fixture.componentRef.setInput('rolesLoading', false);
+    await fixture.whenStable();
+    await expect.poll(() => document.activeElement?.id).toBe('batch-role-role-1');
+  });
+
+  // 上限与后端入参一致。提交与复选框都不禁用：超限当场说明，减到上限以内即可提交
+  it('explains an over-limit selection in place and blocks it on submit', async () => {
+    const roles = Array.from({ length: 21 }, (_, index) => ({
+      id: `role-${index}`,
+      name: `role${index}`,
+      displayName: `Role ${index}`,
+    }));
+    fixture.componentRef.setInput('availableRoles', roles);
+    await fixture.whenStable();
+    const submit = document.querySelector<HTMLButtonElement>(
+      'hlm-dialog-footer button[type="submit"]',
+    )!;
+    const error = () => document.getElementById('batch-role-errors');
+    const check = async (id: string) => {
+      document.getElementById(`batch-role-${id}`)!.click();
+      await fixture.whenStable();
+    };
+
+    for (const role of roles.slice(0, 20)) await check(role.id);
+    expect(fixture.componentInstance.selectedIds()).toHaveLength(20);
+    expect(error()).toBeNull();
+
+    await check('role-20');
+    // 列表比正文长，说明固定在滚动区外，勾到哪里都看得见
+    expect(error()!.textContent?.trim()).toBeTruthy();
+    const { top, bottom } = error()!.getBoundingClientRect();
+    expect(top).toBeGreaterThanOrEqual(
+      document.querySelector('[data-dialog-body]')!.getBoundingClientRect().bottom,
+    );
+    expect(bottom).toBeLessThanOrEqual(submit.getBoundingClientRect().top);
+    const boxes = [...document.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')];
+    expect(boxes.some((box) => box.disabled)).toBe(false);
+    expect(submit.disabled).toBe(false);
+
+    submit.click();
+    await fixture.whenStable();
+    const fieldset = document.querySelector('fieldset')!;
+    await expect.poll(() => document.activeElement).toBe(fieldset);
+    expect(fieldset.getAttribute('aria-describedby')).toBe('batch-role-errors');
+    expect(save).not.toHaveBeenCalled();
+
+    await check('role-20');
+    expect(error()).toBeNull();
+    submit.click();
+    await fixture.whenStable();
+    expect(save).toHaveBeenCalledOnce();
+  });
+
   it('review R1 shows option failure with a retry action and blocks submission', async () => {
     const reload = vi.fn();
     fixture.componentInstance.reloadRoles.subscribe(reload);

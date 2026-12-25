@@ -15,6 +15,7 @@ import {
   renderSubmission,
   rejectedField,
 } from '../../../../../../core/validation/form-submission.testing';
+import { markFormSubmitted } from '../../../../../../core/validation/submit-error-state-matcher';
 import {
   CreateTenantInputDto,
   TenantOutputDto,
@@ -155,7 +156,7 @@ describe('TenantEditDialog', () => {
       'en',
     );
     dialog().tenantForm.name().value.set('Invalid Name!');
-    dialog().tenantForm.name().markAsTouched();
+    markFormSubmitted(dialog().tenantForm);
     await fixture.whenStable();
 
     expect(shownNameErrors()).toEqual(['Letters, digits and hyphens only']);
@@ -163,7 +164,7 @@ describe('TenantEditDialog', () => {
   //#else
   it('shows the tenant name rule from the built-in English table', async () => {
     dialog().tenantForm.name().value.set('Invalid Name!');
-    dialog().tenantForm.name().markAsTouched();
+    markFormSubmitted(dialog().tenantForm);
     await fixture.whenStable();
 
     expect(shownNameErrors()).toEqual([

@@ -4,34 +4,15 @@
 <!--#else-->
 <!-- 界面语言英语。 -->
 <!--#endif-->
-<!-- 静态的 dark 类让构建期的关键 CSS 内联也带上暗色变量：内联只按静态 HTML 匹配选择器，运行时才加的类会被漏掉，
-     暗色用户首帧就按浅色绘制。下方脚本在首帧前按偏好保留或去掉它。 -->
-<html lang="en" class="dark">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <title>Template Project</title>
     <base href="/" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
-    <!-- 在 Angular 启动前应用与 ThemeService 相同的主题偏好，避免首屏闪烁。 -->
-    <script>
-      (function () {
-        let mode = 'system';
-        try {
-          const stored = JSON.parse(localStorage.getItem('theme_config') || '{}');
-          if (stored.mode === 'light' || stored.mode === 'dark') {
-            mode = stored.mode;
-          }
-        } catch {
-          localStorage.removeItem('theme_config');
-        }
-
-        const isDark =
-          mode === 'dark' ||
-          (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-        document.documentElement.classList.toggle('dark', isDark);
-      })();
-    </script>
+    <!-- 在首帧前应用主题偏好，避免闪烁。页面不写内联脚本：内容安全策略只放行同源脚本文件。 -->
+    <script src="scripts/theme-init.js"></script>
   </head>
   <body>
     <app-root></app-root>

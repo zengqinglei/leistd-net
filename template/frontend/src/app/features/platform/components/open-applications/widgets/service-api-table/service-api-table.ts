@@ -19,6 +19,7 @@ import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef } from '@tanstack/angular-table';
 
+import { TableLoadError } from '../../../../../../core/components/table-load-error/table-load-error';
 import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
@@ -56,6 +57,7 @@ import { ServiceApiOutputDto } from '../../../../dtos/open-application.dto';
     ColumnValue,
     TableFit,
     ...TableColumnImports,
+    TableLoadError,
     TableLoading,
     TableLoadingBody,
     NgIcon,

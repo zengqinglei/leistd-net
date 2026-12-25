@@ -31,6 +31,7 @@ import { LayoutService } from '../../../core/services/layout-service';
 //#if (TenantWorkspace)
 import { WorkspaceContextService } from '../../../core/services/workspace-context-service';
 //#endif
+import { TruncatedTooltip } from '../../../shared/directives/truncated-tooltip';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../shared/utils/english-text';
 //#endif
@@ -51,6 +52,7 @@ import { SystemSwitcher } from '../system-switcher/system-switcher';
     NgIcon,
     ...HlmSidebarImports,
     SystemSwitcher,
+    TruncatedTooltip,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif

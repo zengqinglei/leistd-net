@@ -123,6 +123,25 @@ describe('WebhookSubscriptionTable', () => {
     ).toBe(reason);
   });
 
+  it('fits all three row actions inside the actions column', async () => {
+    fixture.componentRef.setInput('canManage', true);
+    host().style.width = '1200px';
+    await page.viewport(1280, 800);
+    await fixture.whenStable();
+
+    const cell = host().querySelector<HTMLElement>('td[data-column-type="actions"]')!;
+    const buttons = [...cell.querySelectorAll('button')].filter((button) =>
+      button.checkVisibility(),
+    );
+    expect(buttons).toHaveLength(3);
+    const { left, right } = cell.getBoundingClientRect();
+    for (const button of buttons) {
+      const box = button.getBoundingClientRect();
+      expect(box.left).toBeGreaterThanOrEqual(left);
+      expect(box.right).toBeLessThanOrEqual(right);
+    }
+  });
+
   // 轮换使旧签名密钥失效、停用让待投递记录失败、删除不可恢复：都在「…」分隔线之后；启用留在之前
   it('puts secret rotation, disabling and deletion after a separator', async () => {
     fixture.componentRef.setInput('canManage', true);

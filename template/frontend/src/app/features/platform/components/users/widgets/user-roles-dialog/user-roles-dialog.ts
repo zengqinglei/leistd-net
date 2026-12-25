@@ -28,7 +28,9 @@ import { DialogClose } from '../../../../../../core/components/dialog-close/dial
 import { injectFormSubmission } from '../../../../../../core/validation/form-submission';
 import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import { ListLoading } from '../../../../../../shared/components/list-loading/list-loading';
+import { DialogFocus } from '../../../../../../shared/directives/dialog-focus';
 import { ImeGuard } from '../../../../../../shared/directives/ime-guard';
+import { KeepOpenOnHistory } from '../../../../../../shared/directives/keep-open-on-history';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
@@ -43,7 +45,11 @@ type WriteGuard = (send: () => Observable<unknown>) => Observable<unknown>;
 @Component({
   selector: 'app-user-roles-dialog',
   // prettier-ignore
-  imports: [ImeGuard, DialogClose,
+  imports: [
+    DialogFocus,
+    ImeGuard,
+    KeepOpenOnHistory,
+    DialogClose,
     HlmButton,
     HlmSpinner,
     ListEmpty,

@@ -1,17 +1,42 @@
 import { afterNextRender, inject, Injector } from '@angular/core';
-import { FieldTree, submit, TreeValidationResult, ValidationError } from '@angular/forms/signals';
+import {
+  FieldTree,
+  //#if (IncludeLocalization)
+  FormField,
+  //#endif
+  submit,
+  TreeValidationResult,
+  ValidationError,
+} from '@angular/forms/signals';
 //#if (IncludeLocalization)
 import { TranslocoService } from '@jsverse/transloco';
 //#endif
 import { toast } from '@spartan-ng/brain/sonner';
 
 import { focusFirstInvalid } from '../../shared/utils/form-focus';
-import { mapFormErrors } from '../errors/form-errors';
+import { mapFormErrors, silentFormFields } from '../errors/form-errors';
 import { markFormSubmitted } from './submit-error-state-matcher';
 
+//#if (IncludeLocalization)
+/**
+ * 错误文案把整个错误对象当翻译参数，Transloco 会对它做 JSON.stringify。原生控件的解析错误（数字框里只有
+ * 「-」）带着 FormField 指令实例，内含循环引用，序列化会抛错；序列化时略去指令实例。
+ * 放在表单共用的入口登记而不是应用启动配置，表单库不进首包。
+ */
+function omitFormFieldFromJson(): void {
+  Object.defineProperty(FormField.prototype, 'toJSON', {
+    configurable: true,
+    value: () => undefined,
+  });
+}
+
+//#endif
 /** 保持 Angular 提交状态覆盖真实异步动作，服务端错误挂载并渲染后再移焦点。 */
 export function injectFormSubmission() {
   const injector = inject(Injector);
+  //#if (IncludeLocalization)
+  omitFormFieldFromJson();
+  //#endif
   //#if (IncludeLocalization)
   const transloco = inject(TranslocoService);
   //#endif
@@ -28,6 +53,7 @@ export function injectFormSubmission() {
     },
     aliases: Readonly<Record<string, ValidationError.WithFieldTree['fieldTree']>> = {},
   ): Promise<boolean> => {
+    const silent = silentFormFields(fields, aliases);
     markFormSubmitted(fields);
     let localInvalid = false;
     let requestFailed = false;
@@ -48,7 +74,7 @@ export function injectFormSubmission() {
           //#else
           const fallback = 'The request could not be completed.';
           //#endif
-          const result = mapFormErrors(error, fields, aliases, fallback);
+          const result = mapFormErrors(error, fields, aliases, fallback, silent);
           if (result.message) report(result.message, error);
           return result.errors;
         }

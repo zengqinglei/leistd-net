@@ -1,29 +1,26 @@
 import { HttpErrorResponse } from '@angular/common/http';
-// prettier-ignore
-import {
-  ErrorHandler,
-  Injectable,
-  //#if (IncludeLocalization)
-  inject,
-  //#endif
-} from '@angular/core';
+import { ErrorHandler, inject, Injectable, Injector } from '@angular/core';
 //#if (IncludeLocalization)
 import { TranslocoService } from '@jsverse/transloco';
 //#endif
 import { toast } from '@spartan-ng/brain/sonner';
 
 import { ApplicationHttpError } from '../errors/application-http-error';
+import { FullPageNavigationService } from '../routing/full-page-navigation-service';
+import { isChunkLoadError } from '../routing/navigation-error-service';
 
 /**
  * 全局错误处理器：兜底未处理的非 HTTP 错误。已归一化的 `ApplicationHttpError` 静默忽略（反馈由
  * feature 负责）；未归一化的 `HttpErrorResponse` 说明请求绕过了拦截器链，只记录配置问题。
+ * 代码分块加载失败给出刷新入口：路由懒加载由 `NavigationErrorService` 处理，表格由 `@defer` 的 `@error` 处理，这里兜其余来源。
  */
 @Injectable()
 export class GlobalErrorHandler implements ErrorHandler {
+  private readonly injector = inject(Injector);
   //#if (IncludeLocalization)
   private readonly transloco = inject(TranslocoService);
-
   //#endif
+
   handleError(error: unknown): void {
     if (error instanceof ApplicationHttpError) {
       return;
@@ -38,21 +35,33 @@ export class GlobalErrorHandler implements ErrorHandler {
       return;
     }
 
-    if (error instanceof Error) {
+    if (isChunkLoadError(error)) {
+      const fullPage = this.injector.get(FullPageNavigationService);
       //#if (IncludeLocalization)
-      toast.error(this.transloco.translate('common.appError'), { description: error.message });
+      toast.error(this.transloco.translate('common.contentUnavailable'), {
+        description: this.transloco.translate('common.contentOutdated'),
+        action: {
+          label: this.transloco.translate('common.refreshPage'),
+          onClick: () => fullPage.reload(),
+        },
+      });
       //#else
-      toast.error('Application error', { description: error.message });
+      toast.error("Some content couldn't be loaded", {
+        description:
+          'The app may have been updated, or the network is down. Refresh the page and try again.',
+        action: { label: 'Refresh page', onClick: () => fullPage.reload() },
+      });
       //#endif
       return;
     }
 
+    // 异常消息是给开发者看的英文，只进控制台
     //#if (IncludeLocalization)
-    toast.error(this.transloco.translate('common.unknownError'), {
+    toast.error(this.transloco.translate('common.appError'), {
       description: this.transloco.translate('common.unexpectedError'),
     });
     //#else
-    toast.error('Unknown error', {
+    toast.error('Application error', {
       description: 'An unexpected error occurred. Please refresh the page and try again.',
     });
     //#endif

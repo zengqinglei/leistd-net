@@ -116,6 +116,42 @@ describe('NavigationProgressService', () => {
     expect(service.visible()).toBe(false);
   });
 
+  // 离开确认：等的是用户，不是加载
+  it('hides while navigation waits for a decision and starts a fresh delay afterwards', () => {
+    events.next(new NavigationStart(1, '/first'));
+    vi.advanceTimersByTime(300);
+    const resume = service.pauseNavigation();
+    expect(service.visible()).toBe(false);
+    vi.advanceTimersByTime(5000);
+    expect(service.visible()).toBe(false);
+
+    resume();
+    vi.advanceTimersByTime(299);
+    expect(service.visible()).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(service.visible()).toBe(true);
+    events.next(new NavigationEnd(1, '/first', '/first'));
+    expect(service.visible()).toBe(false);
+  });
+
+  it('stays hidden when the paused navigation is over or was paused twice', () => {
+    events.next(new NavigationStart(1, '/first'));
+    const first = service.pauseNavigation();
+    const second = service.pauseNavigation();
+    first();
+    second();
+    events.next(new NavigationCancel(1, '/first', 'Kept editing'));
+    vi.advanceTimersByTime(300);
+    expect(service.visible()).toBe(false);
+
+    events.next(new NavigationStart(2, '/second'));
+    const late = service.pauseNavigation();
+    events.next(new NavigationCancel(2, '/second', 'Kept editing'));
+    late();
+    vi.advanceTimersByTime(300);
+    expect(service.visible()).toBe(false);
+  });
+
   it('cleans up its delay and router subscription on destruction', () => {
     service.begin();
     TestBed.resetTestingModule();

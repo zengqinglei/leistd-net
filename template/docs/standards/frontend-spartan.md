@@ -23,10 +23,11 @@
 | `badge` | `destructive` 暗色底 `dark:bg-destructive/20` 改 `/10`；新增 `success`、`warning` 变体（`bg-success/10`、`bg-warning/10` 底 + 同源文字色、无描边，与 `destructive` 同构） | 暗色对比理由同 `button`；属性与趋势的正向值（如 PKCE、环比上升；状态徽章不用，见[界面规范 §2.3](./frontend-ui.md#23-有限语义色板)）与待处理（状态的 `warning` 档、需要关注的计数）各收成一个变体，页面不各写一串工具类，对比度只在一处调整 |
 | `dropdown-menu`（`hlm-dropdown-menu-focus-on-hover`） | 菜单项随指针移焦点的监听由 `mouseenter` 改为 `pointermove`，触屏拖动不移焦点，已是焦点项不重复设置 | 菜单弹在静止的光标下时浏览器也派发 `mouseenter`，焦点被抢到光标下那一项，键盘打开本应落在首项（Radix 同样跟随 `pointermove`）；上游至今仍是 `mouseenter`，修复见上游 PR [#1851](https://github.com/spartan-ng/spartan/pull/1851) |
 | `select`（`hlm-select-item`） | 拦下选项上的 `mouseenter`（目标上的捕获监听先于 Brain），指针真实移动（`pointermove`，触屏除外）且该项尚非活动项时再补发给 Brain | 与 `dropdown-menu` 同因：键盘打开后列表滚到当前值，选项移到静止光标下只触发 `mouseenter`，活动项被换成光标下那一项，方向键与 Enter 从错的项起步；上游修复后撤除 |
+| `select`（`hlm-select-content`） | 所属选择框是 `BrnSelectMultiple` 时，列表框输出 `aria-multiselectable="true"` | 上游不声明多选，读屏用户不知道可以选多项；上游补上后撤除 |
 | `dialog`（`hlm-dialog-content`）、`sidebar`（`hlm-sidebar-trigger`）、`utils`（新增 `hlm-a11y-labels.token.ts` 并从 `utils` 入口导出） | 弹窗内边距 `--dialog-padding` 同供滚动正文；关闭按钮与侧栏开关的读屏名改读 `injectHlmA11yLabels()`；`hlm-dialog-content` 的 `closeLabel`、`hlm-sidebar-trigger` 的 `srOnlyText` 未传时取令牌 | 上游缺省英文；共享令牌统一缺省译文，显式输入仍可覆盖。多语言项目用 `provideHlmA11yLabels` 接上随语言切换的词条，升级时保留 |
 | `command`（`hlm-command`、`hlm-command-input`） | 根捕获阶段忽略 isComposing/keyCode 229 的 Enter；内部 input 转发 ariaLabel，缺省使用 placeholder | Brain 根回车未判断组字；命令输入须有稳定可访问名 |
 | `combobox`（`hlm-combobox-trigger.ts`）、`select`（`hlm-select-trigger.ts`）、`date-picker`（`hlm-date-picker-trigger.ts`） | 宿主加 `class: 'contents'`；宿主上不写 display 类，会盖过它 | class 转交内部按钮，静态 `class` 却仍留在行内宿主上，底色、内边距画两遍；同上游 checkbox/switch。[spartan#1900](https://github.com/spartan-ng/spartan/issues/1900) 修复后撤除 |
-| `popover`、`tooltip`（`utils` 新增 `hlm-viewport-fit.ts` 并导出） | 定位策略经 `fitInsideViewport` 留 8px 视口边距、推入、关闭弹性尺寸，按最终渲染矩形补足不足 8px 的一侧；弹层只在打开后首次定位时计算，滚动沿用 | 上游弹层关闭推入且无边距，Tooltip 的弹性尺寸让边距失效，窄视口贴边或越界且无输入可调；[spartan#1959](https://github.com/spartan-ng/spartan/issues/1959) 提供选项后撤除 |
+| `popover`、`tooltip`（`utils` 新增 `hlm-viewport-fit.ts` 并导出） | 定位策略经 `fitInsideViewport` 留 8px 视口边距、推入、关闭弹性尺寸，按最终渲染矩形补足不足 8px 的一侧；弹层只在打开后首次定位时计算，滚动沿用。`tooltip` 另把最大宽度限为视口减去两侧边距，更长的内容在内部折行 | 上游弹层关闭推入且无边距，Tooltip 的弹性尺寸让边距失效，窄视口贴边或越界且无输入可调；[spartan#1959](https://github.com/spartan-ng/spartan/issues/1959) 提供选项后撤除 |
 | `tooltip`（`hlm-tooltip.ts`） | 上下放置的提示左右放不下时留在上方或下方，平移回视口，箭头仍指向触发元素（`keepOnSide`）；左右放置的不变 | Brain 的回退顺序会换到左右两侧，盖住同一行相邻控件，且因被悬停而不收起；上游提供不换侧的选项后撤除 |
 
 登记有上游差异的组件及其全部改动；无差异不登记。升级、评审须逐项核对源码。

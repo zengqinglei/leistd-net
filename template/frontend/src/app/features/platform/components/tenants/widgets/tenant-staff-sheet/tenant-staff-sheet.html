@@ -3,7 +3,13 @@
 <!--#else-->
 <ng-container>
 <!--#endif-->
-  <hlm-sheet side="right" [state]="tenantId() ? 'open' : 'closed'" (closed)="close()">
+  <!-- 开合由地址里的 staff 参数决定；上层弹窗有未保存修改时，后退要先等确认，抽屉不能先关 -->
+  <hlm-sheet
+    appKeepOpenOnHistory
+    side="right"
+    [state]="tenantId() ? 'open' : 'closed'"
+    (closed)="close()"
+  >
     <hlm-sheet-content
       *hlmSheetPortal
       class="data-[side=right]:w-full data-[side=right]:sm:max-w-2xl"
@@ -40,7 +46,7 @@
               />
             </hlm-input-group>
           </div>
-          <div class="ml-auto flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
+          <div class="ms-auto flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
             <!-- 读取失败时角色等依赖为空，授权表单无法提交：读取失败时禁用 -->
             <button
               hlmBtn

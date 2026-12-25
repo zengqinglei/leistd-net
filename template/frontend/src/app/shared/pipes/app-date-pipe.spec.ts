@@ -54,6 +54,14 @@ describe('AppDate', () => {
       expect(us).not.toBe(gb);
     });
 
+    // 泰语默认佛历：2026 年会写成 2569，与其他语言和服务端日期对不上
+    it('writes Gregorian years even where the locale defaults to another calendar', () => {
+      const thai = pipe.transform(utc, 'date', 'UTC', 'th');
+
+      expect(thai).toContain('2026');
+      expect(thai).not.toContain('2569');
+    });
+
     it('leaves the 12/24-hour clock to the locale', () => {
       expect(pipe.transform(utc, 'full', 'Asia/Shanghai', 'en-US')).toContain('PM');
       expect(pipe.transform(utc, 'full', 'Asia/Shanghai', 'en-GB')).toContain('18:');
@@ -155,14 +163,15 @@ describe('AppDate', () => {
 describe('parseAppCalendarDate', () => {
   const days = [
     new Date(2026, 0, 1),
+    new Date(2026, 2, 1),
     new Date(2026, 8, 17),
     new Date(2028, 1, 29),
     new Date(2026, 11, 31),
   ];
 
   it('parses back representative date formats across calendar boundaries', () => {
-    // ISO 数字格式、美式月前、德语日前和日语年月日顺序
-    for (const locale of ['zh-CN', 'en', 'de', 'ja']) {
+    // ISO 数字格式、美式月前、德语日前、日语年月日顺序，以及 1 月与 3 月只差组合元音的泰语
+    for (const locale of ['zh-CN', 'en', 'de', 'ja', 'th']) {
       for (const day of days) {
         const shown = formatAppDate(day, 'date', undefined, locale);
         expect(parseAppCalendarDate(shown, locale)?.getTime(), `${locale}: ${shown}`).toBe(

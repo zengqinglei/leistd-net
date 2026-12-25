@@ -9,7 +9,7 @@ CI 日志和 IDE 的测试树里，混着两种语言时既难检索，也难与
 再在剩下的代码里找调用点与方法声明；标题本身按原文取出来判定。于是：
 
 - 注释里写的 `it('中文')`、字符串里的 `"describe(中文)"` 都不是调用点；
-- 用例体里的测试数据不受影响；断言消息与测试里抛出的诊断不归本脚本，由 `template/scripts/check-test-diagnostics.py` 检查；
+- 用例体里的测试数据不受影响；断言消息与测试里抛出的诊断不归本脚本，由 `check-test-diagnostics.py` 检查；
 - `it.each([...])('标题')`、`it.skipIf(cond)('标题')` 这类链式写法也能找到标题；
 - 模板字符串标题只看字面部分，`${...}` 插值里的内容是数据。
 
@@ -21,7 +21,12 @@ CI 日志和 IDE 的测试树里，混着两种语言时既难检索，也难与
 判定的字符范围：中日韩统一表意文字（含扩展 A 与兼容区）、假名、谚文，以及
 中日韩标点（U+3000–U+303F）和全角形式（U+FF00–U+FFEF）——全角括号、逗号单独出现也算。
 
-自测：`python3 scripts/check-test-names.py --self-test`
+扫描范围（扫描根不存在或一个文件都没有即失败，防止目录改名后静默通过）：
+
+- 默认（项目模式）：脚本上一级目录为项目根，扫 `backend/tests` 的 `*.cs`；有 `frontend` 时另扫 `*.spec.ts`；
+- `--repository`：在本模板的源仓库中，另扫框架测试 `framework/tests`，模板前端也成为必需。
+
+用法：`python3 scripts/check-test-names.py`；判据自检：`python3 scripts/check-test-names.py --self-test`。
 """
 from __future__ import annotations
 
@@ -30,11 +35,11 @@ import re
 import sys
 import tempfile
 
-ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), '..'))
+# 脚本所在目录的上一级就是被检查的项目根：生成项目里是项目根，源仓库里是 template/。
+ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 
-# (根目录, 文件后缀)。目录改名后静默扫 0 个文件然后"通过"，是这类闸门最容易出的失效，
-# 所以每个根都必须存在且至少扫到一个文件。
-ZONES = [
+# (根目录, 文件后缀)
+REPOSITORY_ZONES = [
     ('template/frontend', '.spec.ts'),
     ('framework/tests', '.cs'),
     ('template/backend/tests', '.cs'),
@@ -348,12 +353,19 @@ def scan_cs(src: str) -> list[tuple[int, str]]:
 
 # ---------------------------------------------------------------------------
 
+def project_zones(root):
+    zones = [('backend/tests', '.cs')]
+    if os.path.isdir(os.path.join(root, 'frontend')):
+        zones.append(('frontend', '.spec.ts'))
+    return zones
+
+
 def run(zones, root):
     findings, messages, scanned_total = [], [], 0
     for zone, suffix in zones:
         base = os.path.join(root, zone)
         if not os.path.isdir(base):
-            return 1, [f'⚠️  扫描路径不存在，可能已被重命名：{zone}']
+            return 1, [f'FAIL: {zone}: required test source root is missing']
         scanned = 0
         for dp, dn, fn in os.walk(base):
             dn[:] = [d for d in dn if d not in SKIP_DIRS]
@@ -365,21 +377,21 @@ def run(zones, root):
                 src = open(path, encoding='utf-8', errors='replace').read()
                 scanned += 1
                 scan = scan_ts if suffix == '.spec.ts' else scan_cs
-                findings.extend((rel, line, f'测试名含中日韩字符：{title}') for line, title in scan(src))
+                findings.extend((rel, line, f'test name contains CJK characters: {title}') for line, title in scan(src))
                 if suffix == '.spec.ts':
-                    findings.extend((rel, line, f'用例标题要小写开头：{title}') for line, title in scan_ts_case(src))
+                    findings.extend((rel, line, f'case title must start with a lowercase letter: {title}') for line, title in scan_ts_case(src))
         if scanned == 0:
-            return 1, [f'⚠️  {zone} 下没有扫到任何 *{suffix} 文件，判据可能已失效']
+            return 1, [f'FAIL: {zone}: no *{suffix} files']
         scanned_total += scanned
 
     if findings:
-        for rel, line, title in findings:
-            messages.append(f'❌ {rel}:{line} {title}')
+        messages.append(f'FAIL: test names check found {len(findings)} problem(s) in {scanned_total} file(s):')
+        messages.extend(f'  - {rel}:{line}: {problem}' for rel, line, problem in findings)
         messages.append(
-            f'\n共 {len(findings)} 处。测试名改为小写开头的英文句子；"为什么"写进上方注释，中文数据留在用例体里；'
-            f'首词确是专有名词时加进 PROPER_NOUNS。')
+            '  Write names as English sentences and start it/test titles in lowercase; '
+            'add a genuine proper noun to PROPER_NOUNS.')
         return 1, messages
-    return 0, [f'✅ 测试名检查通过（{scanned_total} 个文件，{len(zones)} 个扫描路径）。']
+    return 0, [f'PASS: test names are English ({scanned_total} files in {len(zones)} roots)']
 
 
 SELF_TEST_CASES = [
@@ -421,7 +433,7 @@ SELF_TEST_CASES = [
     ('后端测试数据里的 DisplayName 属性不算', 'A.cs',
      "[Fact]\npublic void Renames() { var t = new Tenant { DisplayName = \"株式会社\" }; }\n", 0),
     ('后端特性与方法之间夹着模板条件', 'A.cs',
-     "[Theory]\n#if (LocalIdentity)\n[InlineData(\"a\")]\n#endif\npublic void 拒绝(string v) { }\n", 1),
+     "[Theory]\n#if (IncludeX)\n[InlineData(\"a\")]\n#endif\npublic void 拒绝(string v) { }\n", 1),
     ('后端 DisplayName 用原始字符串', 'A.cs',
      '[Fact(DisplayName = """中文""")]\npublic void Rejects() { }\n', 1),
     ('后端 DisplayName 用含转义引号的逐字字符串', 'A.cs',
@@ -446,41 +458,59 @@ CASE_SELF_TEST_CASES = [
 
 
 def self_test():
-    failures = 0
+    failures = []
     for name, content, expected in CASE_SELF_TEST_CASES:
         got = len(scan_ts_case(content))
-        ok = got == expected
-        print(f"  {'✅' if ok else '❌'} 小写开头：{name}（期望 {expected} 处，实际 {got} 处）")
-        failures += 0 if ok else 1
+        if got != expected:
+            failures.append(f'{name}: expected {expected}, got {got}')
     for name, fname, content, expected in SELF_TEST_CASES:
         scan = scan_ts if fname.endswith('.spec.ts') else scan_cs
         got = len(scan(content))
-        ok = got == expected
-        print(f"  {'✅' if ok else '❌'} {name}（期望 {expected} 处，实际 {got} 处）")
-        failures += 0 if ok else 1
+        if got != expected:
+            failures.append(f'{name}: expected {expected}, got {got}')
 
-    # 路径失效：扫描根不存在、或存在但一个文件都没扫到，都必须失败
-    with tempfile.TemporaryDirectory() as tmp:
-        missing, _ = run([('nope', '.spec.ts')], tmp)
-        os.makedirs(os.path.join(tmp, 'empty'))
-        empty, _ = run([('empty', '.spec.ts')], tmp)
-        for label, code in (('扫描路径不存在时失败', missing), ('扫描路径下没有文件时失败', empty)):
-            ok = code == 1
-            print(f"  {'✅' if ok else '❌'} {label}（期望退出 1，实际 {code}）")
-            failures += 0 if ok else 1
+    # (说明, 项目文件, 期望退出码)：项目模式的扫描根
+    scope_cases = [
+        ('只有后端', {'backend/tests/A.cs': ''}, 0),
+        ('缺后端测试目录', {'frontend/src/a.spec.ts': ''}, 1),
+        ('有前端目录却没有 spec', {'backend/tests/A.cs': '', 'frontend/src/main.ts': ''}, 1),
+        ('前端违规', {'backend/tests/A.cs': '', 'frontend/src/a.spec.ts': "it('Returns', () => {});"}, 1),
+        ('构建产物不扫', {'backend/tests/A.cs': '', 'backend/tests/obj/G.cs': '[Fact] public void 中文() { }'}, 0),
+    ]
+    for name, files, expected in scope_cases:
+        with tempfile.TemporaryDirectory() as root:
+            for relative, content in files.items():
+                path = os.path.join(root, relative)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, 'w', encoding='utf-8') as file:
+                    file.write(content)
+            code, _ = run(project_zones(root), root)
+            if code != expected:
+                failures.append(f'{name}: expected exit code {expected}, got {code}')
 
-    total = len(SELF_TEST_CASES) + len(CASE_SELF_TEST_CASES) + 2
     if failures:
-        print(f'\n❌ 自测失败 {failures} 例。')
+        print('FAIL: check-test-names self-test')
+        for failure in failures:
+            print(f'  - {failure}')
         return 1
-    print(f'\n✅ 自测通过（{total} 例）。')
+    total = len(SELF_TEST_CASES) + len(CASE_SELF_TEST_CASES) + len(scope_cases)
+    print(f'PASS: check-test-names self-test ({total} cases)')
     return 0
 
 
 def main():
+    # Windows 上管道输出默认按本地代码页编码，标题与路径里的非 ASCII 字符会让打印崩掉
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding='utf-8', errors='backslashreplace')
     if '--self-test' in sys.argv:
         return self_test()
-    code, messages = run(ZONES, ROOT)
+    if '--repository' in sys.argv:
+        if not os.path.isdir(os.path.join(ROOT, '.template.config')):
+            print(f'FAIL: --repository expects this script under <repository>/template/scripts, found {ROOT}')
+            return 1
+        code, messages = run(REPOSITORY_ZONES, os.path.dirname(ROOT))
+    else:
+        code, messages = run(project_zones(ROOT), ROOT)
     print('\n'.join(messages))
     return code
 

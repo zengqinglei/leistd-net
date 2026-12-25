@@ -68,6 +68,7 @@ import {
   wasFormSubmitted,
 } from '../../../../core/validation/submit-error-state-matcher';
 import { InfoHint } from '../../../../shared/components/info-hint/info-hint';
+import { ListLoading } from '../../../../shared/components/list-loading/list-loading';
 import { ComboboxRevealSelected } from '../../../../shared/directives/combobox-reveal-selected';
 import { TruncatedTooltip } from '../../../../shared/directives/truncated-tooltip';
 //#if (!IncludeLocalization)
@@ -203,6 +204,7 @@ export const SAVING_MIN_MS = 400;
     TranslocoDirective,
     ComboboxRevealSelected,
     InfoHint,
+    ListLoading,
     SettingSectionHeading,
     TruncatedTooltip,
     //#if (ExternalLogin)
@@ -228,6 +230,7 @@ export const SAVING_MIN_MS = 400;
     ...HlmTooltipImports,
     ComboboxRevealSelected,
     InfoHint,
+    ListLoading,
     SettingSectionHeading,
     TruncatedTooltip,
     //#if (ExternalLogin)

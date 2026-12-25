@@ -40,7 +40,7 @@
         >
           <ng-icon name="lucideSearch" class="text-lg" />
           {{ t('workspace.dashboard.search') }}
-          <kbd hlmKbd class="ms-auto">⌘K</kbd>
+          <kbd hlmKbd class="ms-auto">{{ searchShortcut }}</kbd>
         </button>
         @if (quickActions().length) {
           <div class="flex flex-wrap gap-2 px-1">
@@ -276,7 +276,7 @@
                   />
                 </svg>
                 <div class="flex flex-col gap-0.5">
-                  <span class="text-xl font-semibold tabular-nums"
+                  <span class="text-3xl font-semibold tabular-nums"
                     >{{ progress.done }} / {{ progress.total }}</span
                   >
                   <span class="text-muted-foreground text-xs">{{

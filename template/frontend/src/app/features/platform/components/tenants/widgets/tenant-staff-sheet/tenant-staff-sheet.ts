@@ -51,6 +51,7 @@ import {
   TableLoadingBody,
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
+import { KeepOpenOnHistory } from '../../../../../../shared/directives/keep-open-on-history';
 import { TableColumnImports } from '../../../../../../shared/directives/table-column';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
@@ -90,6 +91,7 @@ import { TenantStaffEditDialog } from './widgets/tenant-staff-edit-dialog/tenant
     ColumnValue,
     StatusBadge,
     TableFit,
+    KeepOpenOnHistory,
     ...TableColumnImports,
     AppDate,
     TenantStaffEditDialog,
@@ -249,6 +251,8 @@ export class TenantStaffSheet {
   }
 
   close(): void {
+    // 随后退关闭时参数已经不在，再导航一次会多出一条历史
+    if (!this.tenantId()) return;
     void this.router.navigate([], {
       relativeTo: this.route,
       queryParams: { staff: null },

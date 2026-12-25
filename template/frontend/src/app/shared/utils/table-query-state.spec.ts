@@ -31,6 +31,19 @@ describe('table-query-state', () => {
       expect(paginationFromQuery(params)).toEqual({ pageIndex: 0, pageSize: DEFAULT_PAGE_SIZE });
     });
 
+    it.each(['12abc', '1.5', '1e3', '-2', '0'])('falls back to the first page for %s', (page) => {
+      expect(paginationFromQuery(convertToParamMap({ page })).pageIndex).toBe(0);
+    });
+
+    // 服务端以 Int32 表示偏移：每页 50 条时，第 42949673 页的偏移 2147483600 仍可用，下一页溢出
+    it('falls back to the first page once the offset exceeds Int32', () => {
+      const pageIndex = (page: string) =>
+        paginationFromQuery(convertToParamMap({ page, pageSize: '50' })).pageIndex;
+      expect(pageIndex('42949673')).toBe(42949672);
+      expect(pageIndex('42949674')).toBe(0);
+      expect(pageIndex('9'.repeat(400))).toBe(0);
+    });
+
     it('rejects page sizes outside the allowed options', () => {
       const params = convertToParamMap({ page: '2', pageSize: '999' });
       expect(paginationFromQuery(params)).toEqual({ pageIndex: 1, pageSize: DEFAULT_PAGE_SIZE });

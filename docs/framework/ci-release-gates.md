@@ -67,7 +67,7 @@ candidate 与 CI 分别查询 Actions API；失败、取消、进行中、缺失
 
 文档引用由 `scripts/check-doc-references.py` 单一实现：check-all 跑源码模式（路径与链接），矩阵文档检查以 `--root` 在生成产物上跑生成模式（另查 npm/ng/脚本命令）；豁免只登记在脚本内的精确白名单。
 
-测试诊断消息由 `template/scripts/check-test-diagnostics.py` 单一实现并随模板分发：
+测试名与测试诊断消息由 `template/scripts/` 下的 `check-test-names.py`、`check-test-diagnostics.py` 单一实现并随模板分发：
 
 - 生成项目 `verify` 跑项目模式；check-all 跑自检与 `--repository`（模板源测试加 `framework/tests`）；矩阵对每个生成产品以 `python -I` 运行，不依赖 `verify` 路径，并证明脚本不引用仓库其他文件。
 - 判据只覆盖直接写出的消息参数与测试中 `throw` 的消息，不做类型推断或间接数据流分析，也不设豁免表。

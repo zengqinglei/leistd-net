@@ -2,7 +2,7 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { toast } from '@spartan-ng/brain/sonner';
-import { throwError, of } from 'rxjs';
+import { EMPTY, of, throwError } from 'rxjs';
 
 import {
   confirmWithCode,
@@ -89,7 +89,7 @@ describe('TwoFactorEmailSettings', () => {
             loadUser: () => of(undefined),
           },
         },
-        { provide: Router, useValue: { navigateByUrl: vi.fn() } },
+        { provide: Router, useValue: { navigateByUrl: vi.fn(), events: EMPTY } },
         //#if (IncludeLocalization)
         ...provideTranslocoTesting(['en']),
         //#endif

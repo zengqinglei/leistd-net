@@ -1,7 +1,6 @@
 import { Component, provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { provideErrorStateMatcher } from '@spartan-ng/brain/forms';
 import { toast } from '@spartan-ng/brain/sonner';
 import { throwError, Observable, Subject, of } from 'rxjs';
 
@@ -13,7 +12,6 @@ import {
   rejectedField,
 } from '../../../../../../core/validation/form-submission.testing';
 import { PASSWORD_MIN_LENGTH } from '../../../../../../core/validation/password-rule';
-import { SubmitErrorStateMatcher } from '../../../../../../core/validation/submit-error-state-matcher';
 import { RoleBriefDto } from '../../../../dtos/role.dto';
 import {
   CreateUserInputDto,
@@ -149,7 +147,6 @@ describe('UserEditDialog', () => {
       imports: [HostComponent],
       // prettier-ignore
       providers: [
-        provideErrorStateMatcher(SubmitErrorStateMatcher),
         provideZonelessChangeDetection(),
         //#if (IncludeLocalization)
         ...provideTranslocoTesting(['en']),

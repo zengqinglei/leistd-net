@@ -134,9 +134,7 @@ export function addUser(value: any) {
     username,
     email,
     displayName: value.displayName,
-    avatar:
-      value.avatar ||
-      `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(username)}`,
+    avatar: value.avatar || undefined,
     phoneNumber: value.phoneNumber,
     isActive: value.isActive ?? true,
     isSuperAdmin: false,

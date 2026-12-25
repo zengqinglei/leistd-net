@@ -6,19 +6,23 @@ import { ApplicationHttpError } from '../errors/application-http-error';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../i18n/transloco.testing';
 //#endif
+import { FullPageNavigationService } from '../routing/full-page-navigation-service';
 import { GlobalErrorHandler } from './global-error-handler';
 
 describe('GlobalErrorHandler', () => {
   let handler: GlobalErrorHandler;
+  let reload: ReturnType<typeof vi.fn>;
   let errorToast: ReturnType<typeof vi.spyOn>;
   let consoleError: ReturnType<typeof vi.spyOn>;
   let consoleWarn: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
+    reload = vi.fn();
     TestBed.configureTestingModule({
       // prettier-ignore
       providers: [
         GlobalErrorHandler,
+        { provide: FullPageNavigationService, useValue: { reload } },
         //#if (IncludeLocalization)
         ...provideTranslocoTesting(['en']),
         //#endif
@@ -48,17 +52,26 @@ describe('GlobalErrorHandler', () => {
     expect(consoleWarn).toHaveBeenCalledTimes(1);
   });
 
-  it('shows a runtime error with its message', () => {
-    handler.handleError(new Error('boom'));
+  it.each([new Error('boom'), 'boom'])(
+    'keeps the technical message of %s in the console only',
+    (thrown) => {
+      handler.handleError(thrown);
 
-    expect(consoleError).toHaveBeenCalled();
-    expect(errorToast).toHaveBeenCalledWith(expect.any(String), { description: 'boom' });
-  });
+      expect(consoleError).toHaveBeenCalledWith(expect.any(String), thrown);
+      expect(errorToast).toHaveBeenCalledOnce();
+      expect(JSON.stringify(errorToast.mock.calls[0])).not.toContain('boom');
+    },
+  );
 
-  it('shows a generic message for a thrown value that is not an error', () => {
-    handler.handleError('boom');
+  it('offers a page refresh when a code chunk fails to load', () => {
+    handler.handleError(
+      new TypeError('Failed to fetch dynamically imported module: http://localhost/chunk-OLD.js'),
+    );
 
-    expect(errorToast).toHaveBeenCalledTimes(1);
-    expect(errorToast.mock.calls[0][1]).not.toEqual({ description: 'boom' });
+    const options = errorToast.mock.calls[0][1] as { action: { onClick: () => void } };
+    expect(JSON.stringify(errorToast.mock.calls[0])).not.toContain('chunk-OLD');
+    expect(reload).not.toHaveBeenCalled();
+    options.action.onClick();
+    expect(reload).toHaveBeenCalledOnce();
   });
 });

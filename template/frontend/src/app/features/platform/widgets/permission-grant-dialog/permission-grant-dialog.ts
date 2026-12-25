@@ -17,12 +17,7 @@ import { form } from '@angular/forms/signals';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideChevronDown,
-  lucideChevronRight,
-  lucideCircleAlert,
-  lucideSearch,
-} from '@ng-icons/lucide';
+import { lucideChevronDown, lucideChevronRight, lucideSearch } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
 import { HlmAccordionImports } from '@spartan-ng/helm/accordion';
 import { HlmBadge } from '@spartan-ng/helm/badge';
@@ -34,7 +29,6 @@ import {
   HlmInputGroupAddon,
   HlmInputGroupInput,
 } from '@spartan-ng/helm/input-group';
-import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { firstValueFrom, combineLatest, defer, EMPTY, map, Observable, of, Subject } from 'rxjs';
 import { catchError, filter, finalize, startWith, switchMap, tap } from 'rxjs/operators';
@@ -46,8 +40,10 @@ import {
   ApplicationHttpError,
 } from '../../../../core/errors/application-http-error';
 import { injectFormSubmission } from '../../../../core/validation/form-submission';
+import { DialogLoading } from '../../../../shared/components/dialog-loading/dialog-loading';
 import { DialogFocus } from '../../../../shared/directives/dialog-focus';
 import { ImeGuard } from '../../../../shared/directives/ime-guard';
+import { KeepOpenOnHistory } from '../../../../shared/directives/keep-open-on-history';
 import {
   PermissionDefinitionGroupOutputDto,
   PermissionDefinitionOutputDto,
@@ -90,9 +86,10 @@ type WriteGuard = (send: () => Observable<unknown>) => Observable<unknown>;
 @Component({
   selector: 'app-permission-grant-dialog',
   imports: [
-    HlmSkeleton,
     DialogFocus,
+    DialogLoading,
     ImeGuard,
+    KeepOpenOnHistory,
     DialogClose,
     NgIcon,
     HlmBadge,
@@ -108,9 +105,7 @@ type WriteGuard = (send: () => Observable<unknown>) => Observable<unknown>;
     TranslocoDirective,
     //#endif
   ],
-  providers: [
-    provideIcons({ lucideSearch, lucideChevronDown, lucideChevronRight, lucideCircleAlert }),
-  ],
+  providers: [provideIcons({ lucideSearch, lucideChevronDown, lucideChevronRight })],
   templateUrl: './permission-grant-dialog.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -447,7 +442,7 @@ const ENGLISH: Record<string, string> = {
   'permissions.viewAccessHint': 'view list',
   'common.cancel': 'Cancel',
   'common.save': 'Save',
-  'permissions.loadFailed': "Couldn't load permissions",
+  'app.startup.loading': 'Loading...',
   'common.retry': 'Retry',
 };
 //#endif

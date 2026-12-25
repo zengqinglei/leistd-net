@@ -259,6 +259,19 @@ describe('NotificationItem', () => {
     expectTouchTarget(host().querySelector<HTMLElement>('[data-testid="notification-remove"]')!);
   });
 
+  // 触屏下的时间是 44px 高的按钮（RelativeTimeLabel）
+  it('keeps the row height when the time becomes a touch target', async () => {
+    await setCoarsePointer(true);
+    onTestFinished(() => setCoarsePointer(false));
+    const row = host().querySelector<HTMLElement>('app-notification-item')!;
+    const before = row.getBoundingClientRect().height;
+
+    const time = row.querySelector('time')!;
+    Object.assign(time.style, { display: 'block', height: '44px' });
+    expect(time.getBoundingClientRect().height).toBe(44);
+    expect(row.getBoundingClientRect().height).toBe(before);
+  });
+
   it('marks only unread notifications', async () => {
     expect(host().querySelector('[data-testid="notification-unread"]')).not.toBeNull();
 

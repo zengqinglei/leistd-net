@@ -16,7 +16,6 @@ import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { finalize } from 'rxjs/operators';
 
 import { ReauthenticateDialog } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
@@ -53,7 +52,6 @@ const RECOVERY_CODES_LOW = 3;
     ...HlmAlertImports,
     HlmBadge,
     HlmButton,
-    HlmSpinner,
     HlmSkeleton,
     ReauthenticateDialog,
     RecoveryCodes,

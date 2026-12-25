@@ -78,6 +78,7 @@ const weight = 'Use font weights 400/500/600';
 const palette = 'instead of palette colors';
 const hex = 'instead of hex color values';
 const fontSize = 'Use the font-size tiers';
+const direction = 'Use logical direction classes';
 const inlineTemplate = (template) => `import { Component } from '@angular/core';
 
 @Component({
@@ -86,6 +87,8 @@ const inlineTemplate = (template) => `import { Component } from '@angular/core';
 })
 export class Demo {}
 `;
+const eqeqeq = '@angular-eslint/template/eqeqeq';
+const tsClass = (value) => `export const classes = ${value};\n`;
 const spinnerWaiver = '<!-- eslint-disable-next-line local/spinner-placement -- 整页处理 -->';
 const iconButton = 'local/icon-button-tooltip';
 const iconName = 'accessible name';
@@ -272,9 +275,38 @@ export class Demo {}
   // 模板类名：档外字号
   { name: '字号 违规：text-[10px]', file: `${feature}/demo.html`, code: '<span class="text-[10px]">x</span>', rule: syntax, message: fontSize, expect: 'report' },
   { name: '字号 违规：text-[0.8rem]', file: `${feature}/demo.html`, code: '<span class="sm:text-[0.8rem]">x</span>', rule: syntax, message: fontSize, expect: 'report' },
+  ...['text-lg', 'text-xl', 'md:text-4xl', 'hover:text-9xl/none', 'text-lg!', 'text-[length:var(--size)]', 'text-(length:--size)', 'text-[clamp(10px,2vw,20px)]'].map((name) => ({ name: `字号 违规：${name}`, file: `${feature}/demo.html`, code: `<span class="${name}">x</span>`, rule: syntax, message: fontSize, expect: 'report' })),
+  { name: '字号 违规：[class.text-lg] 绑定', file: `${feature}/demo.html`, code: '<span [class.text-lg]="active">x</span>', rule: syntax, message: fontSize, expect: 'report' },
+  { name: '字号 违规：组件内联模板', file: `${feature}/demo.ts`, code: inlineTemplate('<span class="text-lg">x</span>'), rule: syntax, message: fontSize, expect: 'report' },
+  { name: '字号 违规：图标旁的文字', file: `${feature}/demo.html`, code: '<p><ng-icon name="lucideX" class="text-xl" /><span class="text-xl">x</span></p>', rule: syntax, message: fontSize, expect: 'report' },
+  { name: '字号 违规：TS 字符串', file: `${feature}/demo.ts`, code: tsClass("'font-medium text-lg'"), rule: syntax, message: fontSize, expect: 'report' },
+  { name: '字号 违规：TS 模板字符串', file: `${feature}/demo.ts`, code: tsClass('`md:text-[13px] ${1}`'), rule: syntax, message: fontSize, expect: 'report' },
+  { name: '字号 合法：TS 字符串在档位内', file: `${feature}/demo.ts`, code: tsClass("'text-base text-muted-foreground text-start'"), rule: syntax, message: fontSize, expect: 'clean' },
+  { name: '字号 合法：内联模板里的图标尺寸', file: `${feature}/demo.ts`, code: inlineTemplate('<ng-icon name="lucideX" class="text-xl" />'), rule: syntax, message: fontSize, expect: 'clean' },
+  { name: '字号 合法：颜色、对齐与 base md:text-sm', file: `${feature}/demo.html`, code: '<p class="text-base md:text-sm text-muted-foreground text-start text-[color:var(--c)]">x</p>', rule: syntax, message: fontSize, expect: 'clean' },
+  { name: '字号 例外：营销页展示字号', file: 'src/app/features/public/components/landing/landing.html', code: '<h1 class="text-4xl sm:text-6xl">x</h1>', rule: syntax, message: fontSize, expect: 'clean' },
+  { name: '字号 违规：营销页的 text-lg', file: 'src/app/features/public/components/landing/landing.html', code: '<p class="sm:text-lg">x</p>', rule: syntax, message: fontSize, expect: 'report' },
+  { name: '字号 违规：营销页的任意值', file: 'src/app/features/account/components/auth-shell/auth-shell.html', code: '<p class="text-[70px]">x</p>', rule: syntax, message: fontSize, expect: 'report' },
+  { name: '字号 例外：确认框标题 text-lg', file: 'src/app/core/feedback/confirm-dialog.ts', code: inlineTemplate('<h2 class="text-lg">x</h2>'), rule: syntax, message: fontSize, expect: 'clean' },
+  { name: '字号 违规：确认框的 text-xl', file: 'src/app/core/feedback/confirm-dialog.ts', code: inlineTemplate('<h2 class="text-xl">x</h2>'), rule: syntax, message: fontSize, expect: 'report' },
+  { name: '字号 例外文件仍查间距', file: 'src/app/features/public/components/landing/landing.html', code: '<div class="space-y-2"></div>', rule: syntax, message: space, expect: 'report' },
   { name: '字号 合法：text-xs', file: `${feature}/demo.html`, code: '<span class="text-xs">x</span>', rule: syntax, message: fontSize, expect: 'clean' },
   { name: '字号 例外：ng-icon 图标尺寸', file: `${feature}/demo.html`, code: '<ng-icon name="lucideX" class="text-[10px]" />', rule: syntax, message: fontSize, expect: 'clean' },
   { name: '字号 例外：hlm-spinner 尺寸', file: `${feature}/demo.html`, code: '<hlm-spinner class="text-[10px]" />', rule: syntax, message: fontSize, expect: 'clean' },
+
+  // 模板类名：左右方向用逻辑类名
+  ...['ml-auto', '-ml-2', 'sm:mr-4', 'pl-2', 'pr-3', 'text-left', 'sm:text-right', 'right-0', 'border-l', 'border-r-2', 'rounded-l-md', 'rounded-tr', 'group-hover:ml-1'].map((name) => ({ name: `方向 违规：${name}`, file: `${feature}/demo.html`, code: `<div class="${name}"></div>`, rule: syntax, message: direction, expect: 'report' })),
+  { name: '方向 违规：[class.ml-2] 绑定', file: `${feature}/demo.html`, code: '<div [class.ml-2]="active"></div>', rule: syntax, message: direction, expect: 'report' },
+  { name: '方向 违规：TS 字符串', file: `${feature}/demo.ts`, code: tsClass("'sticky right-0 z-10'"), rule: syntax, message: direction, expect: 'report' },
+  { name: '方向 合法：逻辑方向', file: `${feature}/demo.html`, code: '<div class="-ms-2 me-auto ps-2 pe-3 end-0 border-s rounded-e-md text-start"></div>', rule: syntax, message: direction, expect: 'clean' },
+  { name: '方向 例外：配合平移的居中与贴边', file: `${feature}/demo.html`, code: '<div class="left-1/2 -translate-x-1/2"><i class="left-full"></i></div>', rule: syntax, message: direction, expect: 'clean' },
+  { name: '方向 合法：TS 里的普通文案', file: `${feature}/demo.ts`, code: tsClass("'Captcha on the right, codes left'"), rule: syntax, message: direction, expect: 'clean' },
+
+  // 模板里的宽松比较
+  { name: '全等 违规：== 字符串', file: `${feature}/demo.html`, code: `@if (kind == 'a') {x}`, rule: eqeqeq, expect: 'report' },
+  { name: '全等 违规：内联模板的 !=', file: `${feature}/demo.ts`, code: inlineTemplate('<p [hidden]="count != 1">x</p>'), rule: eqeqeq, expect: 'report' },
+  { name: '全等 合法：===', file: `${feature}/demo.html`, code: `@if (kind === 'a') {x}`, rule: eqeqeq, expect: 'clean' },
+  { name: '全等 例外：== null', file: `${feature}/demo.html`, code: '@if (kind == null) {x}', rule: eqeqeq, expect: 'clean' },
 
   // 加载态：hlm-spinner 只放在按钮、链接里；例外在元素上一行局部关闭，只管紧随的那一个
   { name: 'spinner 违规：裸 spinner', file: `${feature}/demo.html`, code: '<div class="flex justify-center"><hlm-spinner /></div>', rule: spinner, expect: 'report' },

@@ -3,7 +3,7 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { toast } from '@spartan-ng/brain/sonner';
-import { of, throwError } from 'rxjs';
+import { EMPTY, of, throwError } from 'rxjs';
 
 import {
   confirmWithPasskey,
@@ -154,7 +154,7 @@ describe('TwoFactorPasskeySettings', () => {
           provide: AccountPreferencesService,
           useValue: { timeZone: signal<string | undefined>('UTC'), displayLocale: signal('en') },
         },
-        { provide: Router, useValue: { url: '/workspace/settings/security' } },
+        { provide: Router, useValue: { url: '/workspace/settings/security', events: EMPTY } },
         //#if (IncludeLocalization)
         ...provideTranslocoTesting(['en']),
         //#endif

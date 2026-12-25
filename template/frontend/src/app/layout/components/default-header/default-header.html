@@ -29,7 +29,9 @@
           <ng-template #sidebarTip>
             <span class="flex items-center gap-2">
               {{ t('common.toggleSidebar') }}
-              <kbd hlmKbdGroup><kbd hlmKbd>⌘ B</kbd></kbd>
+              <kbd hlmKbdGroup
+                ><kbd hlmKbd>{{ sidebarShortcut }}</kbd></kbd
+              >
             </span>
           </ng-template>
 
@@ -52,7 +54,7 @@
             (click)="commandPalette.open()"
           >
             <ng-icon name="lucideSearch" />{{ t('layout.commandPalette.search')
-            }}<kbd hlmKbd class="ms-auto">⌘K</kbd>
+            }}<kbd hlmKbd class="ms-auto">{{ searchShortcut }}</kbd>
           </button>
         </div>
       }
@@ -86,7 +88,7 @@
             >
               <ng-icon name="lucideSearch" />
               {{ t('layout.commandPalette.search') }}
-              <kbd hlmKbd class="ms-auto">⌘K</kbd>
+              <kbd hlmKbd class="ms-auto">{{ searchShortcut }}</kbd>
             </button>
             <button
               type="button"

@@ -38,6 +38,7 @@ import { isSubmittedInvalid } from '../../../../../../core/validation/submit-err
 import { DialogLoading } from '../../../../../../shared/components/dialog-loading/dialog-loading';
 import { DialogFocus } from '../../../../../../shared/directives/dialog-focus';
 import { ImeGuard } from '../../../../../../shared/directives/ime-guard';
+import { KeepOpenOnHistory } from '../../../../../../shared/directives/keep-open-on-history';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
@@ -87,6 +88,7 @@ const authorizationCodePermissions = [
   imports: [
     DialogFocus,
     ImeGuard,
+    KeepOpenOnHistory,
     DialogClose,
     FormField,
     HlmBadge,

@@ -35,6 +35,7 @@ import { DialogLoading } from '../../../../../../shared/components/dialog-loadin
 import { ListLoading } from '../../../../../../shared/components/list-loading/list-loading';
 import { DialogFocus } from '../../../../../../shared/directives/dialog-focus';
 import { ImeGuard } from '../../../../../../shared/directives/ime-guard';
+import { KeepOpenOnHistory } from '../../../../../../shared/directives/keep-open-on-history';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
@@ -86,6 +87,7 @@ function isAbsoluteHttpUrl(value: string): boolean {
   imports: [
     DialogFocus,
     ImeGuard,
+    KeepOpenOnHistory,
     DialogClose,
     DialogLoading,
     ListLoading,

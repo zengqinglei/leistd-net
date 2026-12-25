@@ -20,7 +20,7 @@ const TIP = 'Collapse the sidebar navigation';
         class="size-8 shrink-0"
         aria-label="Toggle"
         data-testid="trigger"
-        [hlmTooltip]="tip"
+        [hlmTooltip]="tip()"
         [position]="position()"
       ></button>
       <a class="h-8" href="#" data-testid="neighbor">Tenants</a>
@@ -29,7 +29,7 @@ const TIP = 'Collapse the sidebar navigation';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 class HostComponent {
-  protected readonly tip = TIP;
+  readonly tip = signal(TIP);
   readonly position = signal<'top' | 'bottom'>('bottom');
   readonly top = signal(100);
   readonly reverse = signal(false);
@@ -82,4 +82,24 @@ describe('Tooltip next to the viewport edge', () => {
       await expect.poll(() => tooltip()).toBeNull();
     },
   );
+
+  // 比视口还宽的提示在内部折行，两侧都留边距；长串（地址、标识）没有空格也不撑出去
+  it.each([
+    { content: 'a long sentence', text: `${TIP}. `.repeat(8).trim() },
+    { content: 'an unbroken identifier', text: 'settlement'.repeat(12) },
+  ])('keeps an 8px margin on both sides for $content', async ({ text }) => {
+    const fixture = TestBed.createComponent(HostComponent);
+    fixture.componentInstance.tip.set(text);
+    await fixture.whenStable();
+
+    await userEvent.hover(
+      (fixture.nativeElement as HTMLElement).querySelector('[data-testid="trigger"]')!,
+    );
+    await expect.poll(() => tooltip()?.textContent?.trim()).toBe(text);
+
+    const box = tooltip()!.getBoundingClientRect();
+    expect(box.left).toBeGreaterThanOrEqual(8);
+    expect(box.right).toBeLessThanOrEqual(window.innerWidth - 8);
+    expect(tooltip()!.scrollWidth).toBeLessThanOrEqual(tooltip()!.clientWidth);
+  });
 });

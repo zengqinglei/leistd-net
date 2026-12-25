@@ -6,7 +6,7 @@
 
 `injectFormSubmission()` 返回 `(fields, root, action, report?, aliases?)`。`root` 是提交时查找首个错误的表单根元素，由 `viewChild` 取得；子流程传自己的区域，不按 id 查找。入口按字段树记录已尝试提交，负责校验、服务端字段回填，并在渲染后按可见 DOM 顺序聚焦首个可操作错误控件（含 OTP）。`action` 等待 HTTP；父级返回 Observable 并处理成功副作用，不自行订阅或吞错。
 
-默认 `report` 用 `common.requestError` 作标题、剩余消息作描述。`mapFormErrors` 忽略大小写匹配已声明顶层字段；DTO 别名、嵌套/索引路径由 `aliases` 显式指向字段。剩余错误只反馈一次，自定义反馈也不能回显整条响应；登录凭据拒绝不定位。
+默认 `report` 用 `common.requestError` 作标题、剩余消息作描述。`mapFormErrors` 忽略大小写匹配已声明顶层字段；DTO 别名、嵌套/索引路径由 `aliases` 显式指向字段。指向禁用、隐藏、只读字段的错误也算剩余错误：挂上去看不见。剩余错误只反馈一次，自定义反馈也不能回显整条响应；登录凭据拒绝不定位。
 
 原生 form 写 novalidate，submit 事件与内部 submit 按钮共用入口。状态取 submitting() 以阻止重入。invalid/pending 不预禁用（ESLint 拦截按钮 `[disabled]` 引用 `invalid()` / `valid()`），只按在途或可解释前提（权限、冷却、能力、批量零选择）禁用。搜索 Enter 不保存；URI 不嵌套 form，Enter 只添加。
 
@@ -16,7 +16,7 @@
 
 自定义控件实现 `FormValueControl` 时，`touched` 用 `input()` 只读接收，失焦时发出 `touch = output<void>()`：`[formField]` 只监听这个输出，控件内部改 `touched` 不会回写到字段。测试时由宿主组件经 `[formField]` 绑定，在控件上派发 `focusout` 后，断言字段的 `touched()`，不要断言控件自身的状态。
 
-客户端验证器不带 message；模板用 `error.message ?? t('validation.' + error.kind, error)`，绑定 `[validator]="error.kind"`，错误对象整个作参数。内置错误的参数就是错误对象上的字段，占位符照它命名。服务端原文直接显示；字段特有规则用自定义类型：内置验证器通过 `error` 选项指定，如 `pattern(path.username, /^[a-zA-Z0-9_]{3,64}$/, { error: { kind: 'usernamePattern' } })`；跨字段规则由 `validate()` 返回 `{ kind: 'passwordMismatch' }`。同字段同类只报一次，长度与字符校验共用句子时合成 pattern。
+客户端验证器不带 message；模板用 `error.message ?? t('validation.' + error.kind, error)`，绑定 `[validator]="error.kind"`，错误对象整个作参数。内置错误的参数就是错误对象上的字段，占位符照它命名；数字框的 `parse`、`min`、`max` 已有词条。服务端原文直接显示；字段特有规则用自定义类型：内置验证器通过 `error` 选项指定，如 `pattern(path.username, /^[a-zA-Z0-9_]{3,64}$/, { error: { kind: 'usernamePattern' } })`；跨字段规则由 `validate()` 返回 `{ kind: 'passwordMismatch' }`。同字段同类只报一次，长度与字符校验共用句子时合成 pattern。
 
 校验键是拼出来的，静态引用查不到；每种内置/自定义 kind（含默认 pattern）都要有句子。
 <!--#if (IncludeLocalization)-->

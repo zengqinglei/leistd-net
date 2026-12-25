@@ -47,6 +47,21 @@ describe('zoned-time', () => {
     );
   });
 
+  // 零点拨快的时区这一天没有零点；按错的偏移换算会落到前一天 23 点
+  it.each([
+    ['America/Santiago', day(2026, 9, 6), '2026-09-06T04:00:00.000Z'],
+    ['America/Havana', day(2026, 3, 8), '2026-03-08T05:00:00.000Z'],
+    ['Atlantic/Azores', day(2026, 3, 29), '2026-03-29T01:00:00.000Z'],
+  ])('starts the day at the first existing instant when %s skips midnight', (zone, date, start) => {
+    const previous = new Date(date.getFullYear(), date.getMonth(), date.getDate() - 1);
+    expect(zonedStartOfDayIso(date, zone)).toBe(start);
+    expect(zonedStartOfNextDayIso(previous, zone)).toBe(start);
+  });
+
+  it('uses the first of two midnights when the clock goes back over midnight', () => {
+    expect(zonedStartOfDayIso(day(2026, 11, 1), 'America/Havana')).toBe('2026-11-01T04:00:00.000Z');
+  });
+
   it('uses the standard offset at the next midnight when DST ends', () => {
     // 纽约 2026-11-01 02:00 拨回：这一天有 25 个小时
     expect(zonedStartOfDayIso(day(2026, 11, 1), 'America/New_York')).toBe(

@@ -24,6 +24,7 @@ import { firstValueFrom, Observable } from 'rxjs';
 import { DialogClose } from '../../../../../../core/components/dialog-close/dialog-close';
 import { injectFormSubmission } from '../../../../../../core/validation/form-submission';
 import { ImeGuard } from '../../../../../../shared/directives/ime-guard';
+import { KeepOpenOnHistory } from '../../../../../../shared/directives/keep-open-on-history';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
@@ -44,7 +45,9 @@ const ROLE_NAME_PATTERN = /^[a-zA-Z0-9_]{2,64}$/;
 @Component({
   selector: 'app-role-edit-dialog',
   // prettier-ignore
-  imports: [ImeGuard,
+  imports: [
+    ImeGuard,
+    KeepOpenOnHistory,
     DialogClose,
     HlmSpinner,
     FormField,

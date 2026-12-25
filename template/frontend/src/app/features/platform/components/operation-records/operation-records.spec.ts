@@ -317,6 +317,24 @@ describe('OperationRecords', () => {
     ).toEqual(['beta.updated']);
   });
 
+  //#if (IncludeLocalization)
+  // 筛选项没有具体目标，句子模板里的目标位置写省略号
+  it('replaces the target of an action option with an ellipsis', async () => {
+    TestBed.inject(TranslocoService).setTranslation(
+      { operationRecords: { actions: { 'alpha.created': 'Created alpha {{target}} for review' } } },
+      'en',
+    );
+    await open();
+    fixture.detectChanges();
+
+    expect(
+      filters()[1]
+        .options()
+        .map((option) => option.label),
+    ).toEqual(['Created alpha … for review', 'alpha.deleted', 'beta.updated']);
+  });
+
+  //#endif
   // 换了类别留着上一个类别的动作，两个条件相交为空，界面显示"没有匹配"而人看不出原因
   it('clears the action and returns to page one when the category changes', async () => {
     await open({ category: 'alpha', action: 'alpha.created', page: '2' });

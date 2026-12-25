@@ -21,7 +21,7 @@
 - 抽屉示例：Webhook 投递日志的投递详情。
 <!--#endif-->
 - 可排序列在表头放官方排序按钮 `hlmBtn variant="ghost" size="sm"`，文字与列对齐；`[attr.aria-sort]` 用 `tableSortAria`，只给排序列。
-- 骨架用 `app-table-loading`，传实际行高。暂无、筛选无匹配、失败用 `app-list-empty`，暂无态可投影动作；表格放跨列格（仅此用 `h-(--table-placeholder-height)`），非表格三态同容器定高，不够加骨架行；`clearFilters` 由所属页面或面板清空筛选。时间列用 `appDate` 的 `short`，`full` 放可聚焦 Tooltip；审计表按秒对时用 `full`。
+- 骨架用 `app-table-loading`，传实际行高；`@defer` 配 `@error`，放 `app-table-load-error`。暂无、筛选无匹配、失败用 `app-list-empty`，暂无态可投影动作；表格放跨列格（仅此用 `h-(--table-placeholder-height)`），非表格三态同容器定高，不够加骨架行；`clearFilters` 由所属页面或面板清空筛选。时间列用 `appDate` 的 `short`，`full` 放可聚焦 Tooltip；审计表按秒对时用 `full`。
 - 操作常用在前；桌面 ≤3 项平铺图标按钮，>3 留两项，余进「…」，`<sm` 全收。破坏性项（删除、停用、重置凭据、移除访问）用 `destructive`，菜单里放分隔线后（前无项不画）。
 - 只读溢出用 `readonly-list-popover`；摘要全可点、数量完整，浮层可聚焦并按视口限高。仅此处条目单行截断可免键盘与触屏全文入口。
 - 禁用原因跟随控件，以 `aria-describedby` 关联；自身弹 Tooltip 的元素（会改写它）并进可访问名称；置灰按钮的 Tooltip 挂外层，菜单说明放该项下方（`text-xs text-muted-foreground`）。原因不进数据格；身份列保留两行，姓名截断、「你」徽章 `shrink-0`。
@@ -35,7 +35,7 @@
 - 异常数零用默认前景色、正数用 `text-destructive`；对比缺失显示「无可比数据」，不补零。
 - `appToolbarFit` 左组（`data-toolbar-left`）搜索、分面回显；右组时间范围（记录列表，切 Tab 清除）→ 重置 → 刷新 → 页面操作（主操作最右）。重置、刷新用 `secondary`。`app-list-filter-reset` 默认条件禁用，与空态共用，回第一页，留排序与页大小。
 - 时间范围（`#dateRange`）传 `rangeFormat`、`rangePlaceholder` 按语言实测定宽；超宽时与重置进筛选 Sheet，没有时间范围时重置只收成图标；`data-toolbar-action` 用 `icon`、可访问名与 Tooltip。加载只换图标、保留焦点。
-- 主状态（含操作结果）用单选描边 `hlm-toggle-group`，选中项不可取消，首项「全部」只清本组；选项收窄时保留选中项；窄屏独占一行可横滑，其他条件用分面。
+- 主状态（含操作结果）用单选描边 `hlm-toggle-group`，选中项不可取消，首项「全部」只清本组；选项收窄时保留选中项；窄屏独占一行可横滑，其他条件用分面：选项文案收短，面板随内容 200–320px，再长折行不省略。
 - 有勾选或筛到可批量状态才显示选择条；不可操作行保留禁用复选框，原因按 §2。
 - 批量确认写明条数、范围、后果与重复执行副作用。
 - 只读记录整行与「详情」开抽屉（操作记录用展开），编辑实体只经操作列。

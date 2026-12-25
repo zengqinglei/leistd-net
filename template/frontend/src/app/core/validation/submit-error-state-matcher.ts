@@ -7,13 +7,19 @@ const submissionVersion = signal(0);
 const submissions = new WeakMap<object, Signal<boolean>>();
 const attempts = new WeakMap<object, WritableSignal<boolean>>();
 
-/** 按提交的字段树隔离状态；reset 将 touched 清零，同时重置提交标记。 */
+/**
+ * 按提交的字段树隔离状态；reset 将 touched 清零，同时重置提交标记。
+ * 表单锁定（只读、禁用、隐藏）期间 Signal Forms 也把 touched 报为 false，那不是 reset，沿用原标记。
+ */
 export function markFormSubmitted<T>(fields: FieldTree<T>): void {
   let attempted = attempts.get(fields);
   if (!attempted) {
-    attempted = linkedSignal(() => {
-      fields().touched();
-      return false;
+    attempted = linkedSignal<boolean, boolean>({
+      source: () => {
+        const state = fields();
+        return state.touched() || state.readonly() || state.disabled() || state.hidden();
+      },
+      computation: (kept, previous) => kept && !!previous?.value,
     });
     attempts.set(fields, attempted);
   }

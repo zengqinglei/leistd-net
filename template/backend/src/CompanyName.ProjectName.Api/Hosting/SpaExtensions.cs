@@ -2,7 +2,7 @@ using Microsoft.Net.Http.Headers;
 
 namespace CompanyName.ProjectName.Api.Hosting;
 
-/// <summary>SPA 的静态文件缓存与静态回退。</summary>
+/// <summary>SPA 的静态文件缓存、内容安全策略与静态回退。</summary>
 /// <remarks>
 /// 只服务部署形态（前端构建产物放在 wwwroot，由本服务同源托管）。本机开发时浏览器访问前端开发服务器，
 /// 由它按 proxy.conf.mjs 把 API 与 Hub 请求转发过来，本服务不托管前端。
@@ -12,7 +12,24 @@ public static class SpaExtensions
     private const string FingerprintedCacheControl = "public, max-age=31536000, immutable";
     private const string RevalidateCacheControl = "no-cache";
 
-    /// <summary>前端静态文件的托管选项：按文件是否带内容哈希设置 Cache-Control。</summary>
+    /// <summary>前端外壳的内容安全策略。页面要引用站外脚本、样式、字体或接口时，在对应指令里加上来源。</summary>
+    /// <remarks>
+    /// <para>脚本只放行同源文件：index.html 不写内联脚本，构建关闭关键 CSS 内联（它会插入内联脚本）。
+    /// 样式放行内联，Angular 在运行时插入组件样式。图片放行 https，外部登录带来的头像是提供方的地址。</para>
+#if (OpenIddictServer)
+    /// <para>不限制表单提交目标：退出确认页提交到 /connect/logout 后跳回客户端，浏览器会对跳转后的地址执行
+    /// form-action，限制为同源会拦下退出。</para>
+#endif
+    /// </remarks>
+    private const string ContentSecurityPolicy =
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        + "img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; "
+#if (!OpenIddictServer)
+        + "form-action 'self'; "
+#endif
+        + "object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+
+    /// <summary>前端静态文件的托管选项：按文件是否带内容哈希设置 Cache-Control，前端外壳另带内容安全策略。</summary>
     /// <remarks>
     /// <para>不设 Cache-Control 时，浏览器按 Last-Modified 自行推算新鲜期，发版后会继续用旧的
     /// index.html 与词条文件，直到推算的期限过去。</para>
@@ -24,14 +41,19 @@ public static class SpaExtensions
     public static StaticFileOptions CreateSpaStaticFileOptions() => new()
     {
         OnPrepareResponse = context =>
-            context.Context.Response.Headers[HeaderNames.CacheControl] =
-                GetSpaCacheControl(context.Context.Request.Path, context.File.Name)
+        {
+            var headers = context.Context.Response.Headers;
+            headers[HeaderNames.CacheControl] = GetSpaCacheControl(context.Context.Request.Path, context.File.Name);
+            if (IsSpaShell(context.File.Name))
+            {
+                headers[HeaderNames.ContentSecurityPolicy] = ContentSecurityPolicy;
+            }
+        }
     };
 
     private static string GetSpaCacheControl(PathString requestPath, string fileName)
     {
-        // SPA 回退时请求路径是前端路由，实际发出的是 index.html
-        if (string.Equals(fileName, "index.html", StringComparison.OrdinalIgnoreCase))
+        if (IsSpaShell(fileName))
         {
             return RevalidateCacheControl;
         }
@@ -40,6 +62,10 @@ public static class SpaExtensions
             ? FingerprintedCacheControl
             : RevalidateCacheControl;
     }
+
+    /// <summary>发出的是否为 index.html。SPA 回退时请求路径是前端路由，只能按文件名判断。</summary>
+    private static bool IsSpaShell(string fileName) =>
+        string.Equals(fileName, "index.html", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>是否请求根目录下的 .js/.css，即带内容哈希的构建产物（目录约定见 <see cref="CreateSpaStaticFileOptions"/>）。</summary>
     private static bool IsRootLevelBundle(PathString requestPath)

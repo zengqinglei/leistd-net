@@ -67,6 +67,7 @@ import {
 import { DialogLoading } from '../../../../../../shared/components/dialog-loading/dialog-loading';
 import { DialogFocus } from '../../../../../../shared/directives/dialog-focus';
 import { ImeGuard } from '../../../../../../shared/directives/ime-guard';
+import { KeepOpenOnHistory } from '../../../../../../shared/directives/keep-open-on-history';
 import {
   AvatarImageRejected,
   isAvatarImageUrl,
@@ -88,6 +89,7 @@ import {
   imports: [
     DialogFocus,
     ImeGuard,
+    KeepOpenOnHistory,
     DialogClose,
     FormField,
     NgIcon,

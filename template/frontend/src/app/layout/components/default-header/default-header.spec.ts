@@ -232,6 +232,17 @@ describe('Layout page heading', () => {
     },
   );
 
+  it('names shortcuts after the modifier key of the platform', async () => {
+    vi.spyOn(Navigator.prototype, 'platform', 'get').mockReturnValue('Win32');
+    const harness = await setUp();
+    const host = harness.fixture.nativeElement as HTMLElement;
+
+    await visit(harness, '/platform/users');
+    expect(host.querySelector('[data-testid="header-search"] kbd')!.textContent).toBe('Ctrl K');
+    await visit(harness, '/workspace/users');
+    expect(host.querySelector('[data-testid="topbar-search"] kbd')!.textContent).toBe('Ctrl K');
+  });
+
   it('follows route changes and outputs no h1 for a page without a title', async () => {
     const harness = await setUp();
     await visit(harness, '/platform/users');

@@ -51,6 +51,7 @@ import { injectFormSubmission } from '../../../../../../../../core/validation/fo
 import { isSubmittedInvalid } from '../../../../../../../../core/validation/submit-error-state-matcher';
 import { StatusBadge } from '../../../../../../../../shared/components/status-badge/status-badge';
 import { ImeGuard } from '../../../../../../../../shared/directives/ime-guard';
+import { KeepOpenOnHistory } from '../../../../../../../../shared/directives/keep-open-on-history';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../../../shared/utils/english-text';
 //#endif
@@ -85,7 +86,10 @@ type WriteGuard = (send: () => Observable<unknown>) => Observable<unknown>;
 @Component({
   selector: 'app-tenant-staff-edit-dialog',
   // prettier-ignore
-  imports: [ImeGuard, DialogClose, FormField, StatusBadge,
+  imports: [
+    ImeGuard,
+    KeepOpenOnHistory,
+    DialogClose, FormField, StatusBadge,
     HlmBadge,
     HlmButton,
     HlmSpinner,
