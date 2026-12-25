@@ -167,7 +167,8 @@ $scenarioMap = [ordered]@{
     }
     "identity-external-login" = @{
         Slices = @{ full = "full-04" }
-        Arguments = @("--include-external-login"); Frontend = $true; Lint = $true
+        # 带通知：外部登录与通知同开、不含本地化的提醒文案由这里生成（场景覆盖闸门 full 档）
+        Arguments = @("--include-external-login", "--include-notifications"); Frontend = $true; Lint = $true
         Present = @("backend/src/{name}.Api/Controllers/ExternalAuthController.cs", "frontend/src/app/features/account/components/external-auth-callback")
         Absent = @()
         ReadmeContains = @()

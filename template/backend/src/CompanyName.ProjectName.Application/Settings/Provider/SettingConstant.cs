@@ -192,9 +192,15 @@ public static class SettingConstant
     /// </remarks>
     public static class Registration
     {
-        /// <summary>是否开放自助注册；不影响外部登录首次登录自动建号。</summary>
+        /// <summary>是否开放自助注册；不影响外部登录建号。</summary>
         public const string Enabled = "Registration.Enabled";
 
+#if (ExternalLogin)
+        /// <summary>外部登录是否自动创建账号。</summary>
+        /// <remarks>不以 <c>Registration.</c> 开头：同前缀的设置在界面上归 <see cref="Enabled"/> 管，关闭自助注册会把它一起藏起来。</remarks>
+        public const string ExternalEnabled = "ExternalRegistration.Enabled";
+
+#endif
 #if (Email)
         /// <summary>是否要求邮箱验证。</summary>
         public const string EnableEmailVerification = "Registration.EnableEmailVerification";

@@ -90,7 +90,7 @@ public sealed class UserUniquenessTests(ProjectWebApplicationFactory factory)
         }
     }
 
-    /// <summary>管理员改邮箱与建号、改本人资料同一判定、同一个码：看得见软删除行，按唯一索引的原样比较。</summary>
+    /// <summary>管理员改邮箱与建号、改本人资料同一判定、同一个码：看得见软删除行，不区分大小写。</summary>
     [Fact]
     public async Task Admin_email_change_reports_the_same_conflict_as_the_other_entries()
     {
@@ -118,11 +118,32 @@ public sealed class UserUniquenessTests(ProjectWebApplicationFactory factory)
         // 被拒的那次没有改动目标用户
         Assert.Equal($"{other}@example.test", await GetUserEmailAsync(admin, otherId));
 
-        // 唯一索引区分大小写，只差大小写的地址是另一个地址：各入口都放行
+        // 只差大小写的是同一个地址
         using (var caseVariant = await PutUserEmailAsync(admin, otherId, takenEmail.ToUpperInvariant()))
         {
-            Assert.Equal(HttpStatusCode.OK, caseVariant.StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, caseVariant.StatusCode);
+            Assert.Equal("User:EmailTaken", await ErrorCodeAsync(caseVariant));
         }
+    }
+
+    /// <summary>邮箱按小写入库：建号时怎么写都不影响之后用别的大小写登录。</summary>
+    [Fact]
+    public async Task Email_is_stored_in_lower_case_and_signs_in_with_any_letter_case()
+    {
+        var username = $"uniq_{Guid.NewGuid():N}"[..24];
+        using var admin = await ProjectWebApplicationFactory.LoginAsync(
+            factory, "admin", ProjectWebApplicationFactory.TestAdminPassword);
+        var id = await CreateAsync(admin, username, $"{username}@Example.Test");
+
+        Assert.Equal($"{username}@example.test", await GetUserEmailAsync(admin, id));
+        using var client = ProjectWebApplicationFactory.CreateProjectClient(factory);
+        using var login = await client.PostAsJsonAsync("/api/v1/auth/session-login", new
+        {
+            UsernameOrEmail = $"{username}@EXAMPLE.test".ToUpperInvariant(),
+            Password,
+            KeepSignedIn = false
+        });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
     }
 
     /// <summary>删掉的角色仍占着角色名：重建同名角色必须是业务冲突，而不是撞唯一索引的 500。</summary>

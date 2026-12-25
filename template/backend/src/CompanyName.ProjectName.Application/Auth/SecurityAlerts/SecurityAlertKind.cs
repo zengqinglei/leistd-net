@@ -39,6 +39,14 @@ public enum SecurityAlertKind
 
     /// <summary>另一位管理员修改了本组织的敏感操作二次验证策略（发给操作者以外的管理员）。</summary>
     RecentVerificationPolicyChanged,
+#if (ExternalLogin)
+
+    /// <summary>绑定了一个外部账号（本人绑定，或首次外部登录按邮箱自动关联）。</summary>
+    ExternalLoginLinked,
+
+    /// <summary>解绑了一个外部账号。</summary>
+    ExternalLoginUnlinked,
+#endif
 #if (Email)
 
     /// <summary>本人凭邮箱验证码找回了口令（忘记口令）。</summary>

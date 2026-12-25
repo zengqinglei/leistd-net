@@ -169,6 +169,17 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
     maximum: 60,
   },
   //#endif
+  //#if (ExternalLogin)
+  {
+    name: 'ExternalRegistration.Enabled',
+    displayName: 'Create accounts on external sign-in',
+    group: 'Registration',
+    defaultValue: 'true',
+    allowsTenantScope: true,
+    allowsUserScope: false,
+    isBoolean: true,
+  },
+  //#endif
   //#if (LocalIdentity)
   {
     name: 'Security.LockoutMaxFailedAttempts',
@@ -598,6 +609,9 @@ export const SETTING_TEXTS_ZH_CN: Readonly<Record<string, string>> = {
   //#endif
   //#if (LocalIdentity)
   'Setting:Registration.CaptchaExpiryMinutes': '图形验证码有效期',
+  //#endif
+  //#if (ExternalLogin)
+  'Setting:ExternalRegistration.Enabled': '外部登录自动创建账号',
   //#endif
   //#if (LocalIdentity)
   'Setting:Security.LockoutMaxFailedAttempts': '连续登录失败锁定次数',

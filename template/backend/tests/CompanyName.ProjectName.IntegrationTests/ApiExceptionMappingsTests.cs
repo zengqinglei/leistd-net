@@ -102,6 +102,7 @@ public sealed class ApiExceptionMappingsTests(ProjectWebApplicationFactory facto
     [InlineData(Leistd.Security.Errors.SecurityErrorCodes.StepUpRequired, StatusCodes.Status403Forbidden)]
 #endif
 #if (ExternalLogin)
+    [InlineData(ExternalAuthErrorCodes.RegistrationDisabled, StatusCodes.Status403Forbidden)]
     [InlineData(ExternalAuthErrorCodes.UsernameAllocationFailed, StatusCodes.Status409Conflict)]
     [InlineData(SecurityErrorCodes.PasswordAlreadySet, StatusCodes.Status409Conflict)]
 #endif

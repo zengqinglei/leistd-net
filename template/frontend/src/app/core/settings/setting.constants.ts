@@ -38,6 +38,9 @@ export const SETTINGS = {
   //#if (LocalIdentity)
   registration: {
     enabled: 'Registration.Enabled',
+    //#if (ExternalLogin)
+    externalEnabled: 'ExternalRegistration.Enabled',
+    //#endif
     captchaExpiryMinutes: 'Registration.CaptchaExpiryMinutes',
     //#if (Email)
     emailCodeExpiryMinutes: 'Registration.EmailCodeExpiryMinutes',

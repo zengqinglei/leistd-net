@@ -332,6 +332,9 @@ public class CaptchaConsumptionTests
             => Task.FromResult(new UserRegistrationPolicy
             {
                 Enabled = true,
+#if (ExternalLogin)
+                ExternalEnabled = true,
+#endif
                 CaptchaExpiryMinutes = 5,
 #if (Email)
                 EnableEmailVerification = false,

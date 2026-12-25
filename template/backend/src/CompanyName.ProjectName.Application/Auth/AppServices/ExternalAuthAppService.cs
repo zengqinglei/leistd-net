@@ -1,8 +1,11 @@
 #if (LocalIdentity)
 using CompanyName.ProjectName.Domain.Users.Errors;
 using CompanyName.ProjectName.Application.Auth.SignIn;
+using CompanyName.ProjectName.Application.Auth.Events;
 using CompanyName.ProjectName.Application.Auth.Policies;
+using CompanyName.ProjectName.Application.Auth.SecurityAlerts;
 using CompanyName.ProjectName.Domain.Auth.Errors;
+using Leistd.EventBus.Abstractions;
 using Leistd.Lock.Abstractions;
 using Leistd.UnitOfWork;
 using Leistd.ExceptionHandling;
@@ -19,6 +22,7 @@ using Leistd.ObjectMapping.Abstractions;
 using Leistd.OperationRecords.Models;
 using Leistd.OperationRecords.Recording;
 using Leistd.Security.Users;
+using Leistd.Timing;
 
 namespace CompanyName.ProjectName.Application.Auth.AppServices;
 
@@ -34,15 +38,20 @@ internal sealed class ExternalAuthAppService(
     IReauthenticationGuard reauthenticationGuard,
     IDistributedLock distributedLock,
     IUnitOfWorkManager unitOfWorkManager,
+    IUserRegistrationPolicyProvider registrationPolicy,
+    ILocalEventBus localEventBus,
+    IClock clock,
     IObjectMapper objectMapper) : BaseAppService(), IExternalAuthAppService
 {
     /// <summary>处理外部登录回调。</summary>
     /// <remarks>
     /// <para>先只读地认出已有账号（已绑定的连接，或两边都已验证的同一邮箱）。认不出时新建：建用户、分配默认角色、
-    /// 建外部登录连接与登记会话在一个工作单元里提交——缺了连接行，同一外部账号下次登录会再建一个用户。</para>
+    /// 建外部登录连接与登记会话在一个工作单元里提交——缺了连接行，同一外部账号下次登录会再建一个用户。
+    /// 租户关闭了外部登录建号时拒绝新建，已有账号不受影响。</para>
     /// <para>认出已有账号时，在它的凭据锁内按最新状态重新判定（连接还在不在、邮箱是否仍双方已验证）、写入关联、
     /// 判定能否登录并登记会话，一起提交：与改邮箱、启用两步验证、改口令、解绑串行，
-    /// 不会凭过时的事实建立关联或登记会话；登录被拒（停用、锁定）时关联随之回滚，不留下一种登录方式。</para>
+    /// 不会凭过时的事实建立关联或登记会话；登录被拒（停用、锁定）时关联随之回滚，不留下一种登录方式。
+    /// 按邮箱自动关联等于替本人添了一种登录方式，与主动绑定一样记操作记录、提醒本人。</para>
     /// </remarks>
     public async Task<SessionLoginResult> AuthenticateExternalUserAsync(
         string provider,
@@ -51,6 +60,7 @@ internal sealed class ExternalAuthAppService(
         bool keepSignedIn = false,
         RememberedDevice? rememberedDevice = null)
     {
+        var allowCreate = (await registrationPolicy.GetAsync(cancellationToken)).ExternalEnabled;
         Guid? existingUserId;
         using (var lookup = unitOfWorkManager.Begin(requiresNew: true))
         {
@@ -61,7 +71,8 @@ internal sealed class ExternalAuthAppService(
         if (existingUserId is null)
         {
             using var unit = unitOfWorkManager.Begin(requiresNew: true);
-            var (user, connection, created) = await externalAuthDomainService.FindOrCreateUserAsync(provider, externalUserInfo, cancellationToken);
+            var (user, connection, created, _) = await externalAuthDomainService.FindOrCreateUserAsync(
+                provider, externalUserInfo, allowCreate, cancellationToken);
             if (created)
             {
                 // 带出刚分配的角色名：成员关系在本工作单元内尚未落库，回查不到
@@ -83,11 +94,24 @@ internal sealed class ExternalAuthAppService(
         cancellationToken = lockScope.Token;
         using var locked = unitOfWorkManager.Begin(requiresNew: true);
 
-        var (current, currentConnection, createdNow) = await externalAuthDomainService.FindOrCreateUserAsync(provider, externalUserInfo, cancellationToken);
+        var (current, currentConnection, createdNow, linkedNow) = await externalAuthDomainService.FindOrCreateUserAsync(
+            provider, externalUserInfo, allowCreate, cancellationToken);
         if (createdNow || current.Id != existingUserId)
         {
             // 取锁之前关联依据已变（解绑、换了邮箱）：这次外部登录对应的已不是认出的那个账号
             throw new BusinessException(ExternalAuthErrorCodes.InvalidState, "Invalid or expired external authentication intent.");
+        }
+
+        if (linkedNow)
+        {
+            // 登录完成前没有主体：操作人显式写成这个账号的主人
+            await operationRecorder.RecordSucceededAsync(
+                OperationRecordActions.AuthExternalLoginLinked,
+                TargetOf(currentConnection),
+                new OperationActor(current.Id.ToString(), current.DisplayName ?? current.Username, current.TenantId),
+                OperationRecordAuthorizations.CredentialsPresented,
+                cancellationToken);
+            await AlertAsync(current.Id, SecurityAlertKind.ExternalLoginLinked, cancellationToken);
         }
 
         var result = await sessionIssuer.StartAsync(current, FirstStepOf(currentConnection),
@@ -152,12 +176,10 @@ internal sealed class ExternalAuthAppService(
 
         await operationRecorder.RecordSucceededAsync(
             OperationRecordActions.AuthExternalLoginLinked,
-            // 目标名用提供商侧标签：审计要回答"绑定的是哪个外部账号"，本地用户名回答不了这个。
-            // 审计按设计显示可公开展示的值（见 operation-records 的 LocalizationData 约定），
-            // 与日志口径不同——日志里联系方式要脱敏，审计是既成事实的记录
-            OperationTarget.For(link.Id, $"{provider}: {externalUserInfo.ProviderAccountLabel}"),
+            TargetOf(link),
             OperationRecordAuthorizations.AuthenticatedSelf,
             cancellationToken);
+        await AlertAsync(userId, SecurityAlertKind.ExternalLoginLinked, cancellationToken);
         await unit.CompleteAsync(cancellationToken);
     }
 
@@ -198,11 +220,23 @@ internal sealed class ExternalAuthAppService(
 
         await operationRecorder.RecordSucceededAsync(
             OperationRecordActions.AuthExternalLoginUnlinked,
-            OperationTarget.For(removed.Id, $"{removed.Provider}: {removed.Profile.AccountLabel}"),
+            TargetOf(removed),
             OperationRecordAuthorizations.AuthenticatedSelf,
             cancellationToken);
+        await AlertAsync(userId, SecurityAlertKind.ExternalLoginUnlinked, cancellationToken);
         await unit.CompleteAsync(cancellationToken);
     }
+
+    // 目标名用提供商侧标签：审计要回答"绑定的是哪个外部账号"，本地用户名回答不了这个。
+    // 审计按设计显示可公开展示的值（见 operation-records 的 LocalizationData 约定），
+    // 与日志口径不同——日志里联系方式要脱敏，审计是既成事实的记录
+    private static OperationTarget TargetOf(ExternalLoginConnection connection) =>
+        OperationTarget.For(connection.Id, $"{connection.Provider}: {connection.Profile.AccountLabel}");
+
+    // 工作单元提交之后才送达，回滚不发
+    private Task AlertAsync(Guid userId, SecurityAlertKind kind, CancellationToken cancellationToken) =>
+        localEventBus.PublishAsync(
+            new SecurityAlertRequestedEvent(userId, new SecurityAlert(kind), clock.Now), cancellationToken);
 
     private async Task<User> GetCurrentUserEntityAsync(CancellationToken cancellationToken)
     {

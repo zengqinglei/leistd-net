@@ -103,8 +103,7 @@ function rejectionOf(run: () => unknown): MockException {
 }
 
 /**
- * 注册的占用判定与后端同一口径：按唯一索引原样比较（只差大小写的是另一个地址，原样保存），
- * 已删除用户仍占着用户名和邮箱。
+ * 注册的占用判定与后端同一口径：邮箱不区分大小写、按小写保存，已删除用户仍占着用户名和邮箱。
  */
 describe('mock registration occupancy', () => {
   const register = AUTH_API['POST /api/v1/auth/register'] as Handler;
@@ -152,15 +151,18 @@ describe('mock registration occupancy', () => {
     }
   });
 
-  it('registers an address that differs from a taken one only by case and keeps its case', () => {
+  it('stores emails in lower case and rejects one that differs only by case', () => {
     const created = register({
       headers: new HttpHeaders(),
-      body: registration('spec-case', 'DEMO@Example.com'),
+      body: registration('spec-case', 'Spec.Case@Example.com'),
     }) as { username: string; email: string };
 
     // 与后端一致：返回新用户
-    expect(created).toMatchObject({ username: 'spec-case', email: 'DEMO@Example.com' });
-    expect(USERS.find((u) => u.username === 'spec-case')?.email).toBe('DEMO@Example.com');
+    expect(created).toMatchObject({ username: 'spec-case', email: 'spec.case@example.com' });
+    const error = rejectionOf(() =>
+      register({ headers: new HttpHeaders(), body: registration('other', 'DEMO@Example.com') }),
+    );
+    expect(error.error.code).toBe('User:EmailTaken');
   });
 
   it('rejects the username and email of a deleted user with 409', () => {

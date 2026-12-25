@@ -31,6 +31,9 @@ Kubernetes：非机密放 ConfigMap，机密放 Secret，以 `Section__Key` 环�
 <!--#endif-->
 <!--#if (LocalIdentity)-->
 | `UserRegistration:Enabled`、`CaptchaExpiryMinutes` | 自助注册默认开放，图形验证码默认有效 5 分钟；注册开关可在「注册设置」覆盖 |
+<!--#if (ExternalLogin)-->
+| `UserRegistration:ExternalEnabled` | 外部登录默认自动创建账号；可在「注册设置」覆盖 |
+<!--#endif-->
 <!--#if (Email)-->
 | `UserRegistration:EnableEmailVerification`、`EmailCodeExpiryMinutes`、`EmailCodeSendIntervalSeconds`、`EmailCodeMaxAttempts` | 邮箱验证默认关闭；验证码有效期 5 分钟，发送间隔 60 秒（不应长于有效期），最多错误 5 次；验证开关在「注册设置」覆盖，开启前先提供摘要密钥（见下文） |
 <!--#endif-->

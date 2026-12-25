@@ -212,10 +212,16 @@ export function rotateSecurityVersion(user: MockUser): void {
   user.securityVersion = (user.securityVersion ?? 0) + 1;
 }
 
-/** 邮箱是否已被占用（含已删除用户），按唯一索引原样比较，只差大小写的是另一个地址。 */
+/** 邮箱的入库写法，与后端 `EmailPolicy` 一致：去首尾空白、转小写，只差大小写的是同一个地址。 */
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+/** 邮箱是否已被占用（含已删除用户），不区分大小写。 */
 export function isEmailTaken(email: string, excludeUserId?: string): boolean {
+  const normalized = normalizeEmail(email);
   return [...USERS, ...DELETED_USERS].some(
-    (user) => user.email === email && user.id !== excludeUserId,
+    (user) => user.email === normalized && user.id !== excludeUserId,
   );
 }
 //#endif

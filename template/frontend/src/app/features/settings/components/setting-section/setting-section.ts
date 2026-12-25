@@ -1534,6 +1534,9 @@ const ENGLISH: Record<string, string> = {
   'settings.units.attempts': 'attempts',
   //#if (LocalIdentity)
   'settings.sections.selfSignUp.title': 'Self sign-up',
+  //#if (ExternalLogin)
+  'settings.sections.externalSignUp.title': 'External sign-in',
+  //#endif
   'settings.sections.lockout.title': 'Sign-in lockout',
   'settings.sections.twoFactor.title': 'Two-factor authentication',
   'settings.sections.sessions.title': 'Sessions',
@@ -1606,6 +1609,10 @@ const ENGLISH: Record<string, string> = {
   'settings.settingHints.lockoutMaxFailedAttempts': '0 never locks the account.',
   'settings.settingHints.rememberDeviceDays':
     '0 never remembers; two-factor is asked at every sign-in.',
+  //#endif
+  //#if (ExternalLogin)
+  'settings.settingHints.externalRegistration':
+    'When off, only people who already have an account can use external sign-in; everyone else is turned away and asked to contact an administrator.',
   //#endif
   //#if (IncludeNotifications && LocalIdentity)
   'settings.settingHints.mandatoryDelivery': "Required by the system; can't be turned off",

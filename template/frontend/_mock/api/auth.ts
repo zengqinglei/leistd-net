@@ -81,6 +81,7 @@ import {
   hasIndependentFactor,
   isEmailTaken,
   isUsernameTaken,
+  normalizeEmail,
   rotateSecurityVersion,
   toUserOutput,
 } from '../data/user';
@@ -179,7 +180,8 @@ function sessionLogin(
   password: string,
   tenantKey: string,
 ): SessionLoginOutputDto {
-  const user = USERS.find((u) => u.username === usernameOrEmail || u.email === usernameOrEmail);
+  const email = normalizeEmail(usernameOrEmail);
+  const user = USERS.find((u) => u.username === usernameOrEmail || u.email === email);
 
   if (user && user.password === password) {
     // 与后端一致：有能用的第二步方式时密码对了也不下发会话，只写待完成登录（临时 Cookie）并给出可用方式；
@@ -249,7 +251,7 @@ function updateCurrentUser(req: MockRequest): UserOutputDto {
   const body = req.body as UpdateCurrentUserInputDto;
 
   const username = body.username.trim();
-  const email = body.email.trim();
+  const email = normalizeEmail(body.email);
 
   if (!username) {
     throw new MockException(400, { message: 'Username is required' });
@@ -263,7 +265,7 @@ function updateCurrentUser(req: MockRequest): UserOutputDto {
   ensureEmailAvailable(email, user.id);
 
   // 换了邮箱即回到未验证，与后端 User.UpdateProfile 同一规则；换登录邮箱要先确认是本人
-  if (normalizeEmail(user.email) !== normalizeEmail(email)) {
+  if (user.email !== email) {
     ensureMockRecentVerification(user, true);
     user.isEmailVerified = false;
     //#if (Email)
@@ -1687,9 +1689,8 @@ function sendEmailCode(req: MockRequest): EmailVerificationChallengeOutputDto {
   const body = req.body as SendEmailCodeInputDto;
   validateCaptcha(body.captchaToken, body.captchaCode);
 
-  // 占用判定与后端同一口径：按唯一索引原样比较，只差大小写的是另一个地址
-  ensureEmailAvailable(body.email.trim());
   const email = normalizeEmail(body.email);
+  ensureEmailAvailable(email);
   const scope = getRequestScope(req);
   const rateKey = `${scope}:${email}`;
   const now = Date.now();
@@ -1760,7 +1761,7 @@ function sendPasswordResetCode(req: MockRequest): EmailVerificationChallengeOutp
     count: (activeWindow?.count ?? 0) + 1,
   });
 
-  const user = USERS.find((u) => u.email === body.email.trim());
+  const user = USERS.find((u) => u.email === email);
   const target = user && isPasswordResetDeliverable(user) ? user : undefined;
   const challengeId = crypto.randomUUID();
   emailRateLimitStore.set(rateKey, now + EMAIL_CODE_RETRY_SECONDS * 1000);
@@ -1834,16 +1835,14 @@ function register(req: MockRequest): UserOutputDto {
   const body = req.body as RegisterInputDto;
 
   const username = body.username.trim();
-  // 与后端一致：占用判定与保存都用原样地址（只差大小写的是另一个地址）；
-  // 只有验证码按规范化地址归档
-  const email = body.email.trim();
+  const email = normalizeEmail(body.email);
 
   ensureUsernameAvailable(username);
   ensureEmailAvailable(email);
 
   //#if (Email)
   if (EMAIL_VERIFICATION_ENABLED) {
-    validateEmailChallenge(req, normalizeEmail(email), body);
+    validateEmailChallenge(req, email, body);
   } else {
     validateCaptcha(body.captchaToken, body.captchaCode);
   }
@@ -1916,10 +1915,6 @@ function getRequestScope(_req: MockRequest): string {
   //#else
   return 'host';
   //#endif
-}
-
-function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
 }
 //#if (ExternalLogin)
 

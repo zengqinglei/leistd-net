@@ -44,6 +44,7 @@ internal static class AuthExceptionMappings
             ExternalAuthErrorCodes.ProviderAlreadyLinked,
             ExternalAuthErrorCodes.UsernameAllocationFailed,
             SecurityErrorCodes.PasswordAlreadySet);
+        options.MapCode(ExternalAuthErrorCodes.RegistrationDisabled, StatusCodes.Status403Forbidden);
         options.MapCode(ExternalAuthErrorCodes.ProviderNotConfigured, StatusCodes.Status503ServiceUnavailable);
 #endif
     }

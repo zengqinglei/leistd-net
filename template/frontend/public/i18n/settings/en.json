@@ -19,6 +19,11 @@
     "selfSignUp": {
       "title": "Self sign-up"
     },
+    //#if (ExternalLogin)
+    "externalSignUp": {
+      "title": "External sign-in"
+    },
+    //#endif
     "lockout": {
       "title": "Sign-in lockout"
     },
@@ -128,6 +133,9 @@
     "lockoutMaxFailedAttempts": "0 never locks the account.",
     "rememberDeviceDays": "0 never remembers; two-factor is asked at every sign-in.",
     //#endif
+    //#if (ExternalLogin)
+    "externalRegistration": "When off, only people who already have an account can use external sign-in; everyone else is turned away and asked to contact an administrator.",
+    //#endif
     //#if (IncludeNotifications && LocalIdentity)
     "mandatoryDelivery": "Required by the system; can't be turned off",
     //#endif
@@ -173,7 +181,7 @@
     "Display": "Default language and time zone for everyone here; each person can override them in their preferences. Leave blank to use the deployment default, or follow each device when the deployment sets none",
     //#if (LocalIdentity)
     //#if (ExternalLogin)
-    "Registration": "Whether self sign-up is open (external sign-in can still create accounts), how new accounts are verified and how long codes stay valid",
+    "Registration": "Whether self sign-up is open, whether external sign-in creates accounts, how new accounts are verified and how long codes stay valid",
     //#else
     "Registration": "Whether self sign-up is open, how new accounts are verified and how long codes stay valid",
     //#endif

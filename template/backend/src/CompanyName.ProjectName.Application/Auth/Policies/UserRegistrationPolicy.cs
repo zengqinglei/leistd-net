@@ -12,6 +12,11 @@ public sealed record UserRegistrationPolicy
 {
     /// <summary>是否开放自助注册。</summary>
     public required bool Enabled { get; init; }
+#if (ExternalLogin)
+
+    /// <summary>外部登录是否自动创建账号。</summary>
+    public required bool ExternalEnabled { get; init; }
+#endif
 
     /// <summary>图形验证码有效期（分钟）。</summary>
     public required int CaptchaExpiryMinutes { get; init; }
@@ -66,6 +71,10 @@ public sealed class UserRegistrationPolicyProvider(
         {
             Enabled = await settingProvider.GetAsync<bool>(
                 SettingConstant.Registration.Enabled, cancellationToken),
+#if (ExternalLogin)
+            ExternalEnabled = await settingProvider.GetAsync<bool>(
+                SettingConstant.Registration.ExternalEnabled, cancellationToken),
+#endif
             CaptchaExpiryMinutes = await settingProvider.GetAsync<int>(
                 SettingConstant.Registration.CaptchaExpiryMinutes, cancellationToken),
 #if (Email)

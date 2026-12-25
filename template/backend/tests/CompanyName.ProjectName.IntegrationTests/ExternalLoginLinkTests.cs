@@ -4,6 +4,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using CompanyName.ProjectName.Domain.Auth.Abstractions;
 using CompanyName.ProjectName.Domain.Auth.Entities;
+using CompanyName.ProjectName.Application.Auth.SecurityAlerts;
+using CompanyName.ProjectName.Application.OperationRecords.Provider;
 using CompanyName.ProjectName.Application.Settings.Provider;
 using CompanyName.ProjectName.Domain.Users.Constants;
 using CompanyName.ProjectName.Domain.Users.DomainServices;
@@ -240,6 +242,77 @@ public sealed class ExternalLoginLinkTests
         Assert.Equal(HttpStatusCode.OK, (await signedIn.GetAsync("/api/v1/auth/me")).StatusCode);
     }
 
+    /// <summary>关闭外部登录建号：没有对应账号的人被拒、不留账号；已绑定的人照常登录。</summary>
+    [Fact]
+    public async Task External_sign_in_only_admits_existing_accounts_when_account_creation_is_off()
+    {
+        using var factory = new ProjectWebApplicationFactory();
+        var provider = new ExternalOAuthBackchannel { User = External("gh-existing") };
+        using var host = CreateHost(factory, provider);
+        using (var existing = await SignInExternallyAsync(host))
+            Assert.Equal(HttpStatusCode.OK, existing.StatusCode);
+        await ProjectWebApplicationFactory.SetTenantSettingAsync(host, SettingConstant.Registration.ExternalEnabled, "false");
+
+        provider.User = External("gh-stranger") with { Email = "stranger@example.test", EmailVerified = true };
+        using (var refused = await SignInExternallyAsync(host))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+            Assert.Equal("ExternalAuth:RegistrationDisabled", await ErrorCodeAsync(refused));
+        }
+        Assert.Equal(0, await UserCountAsync(host, "stranger@example.test"));
+
+        provider.User = External("gh-existing");
+        using var again = await SignInExternallyAsync(host);
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+    }
+
+    /// <summary>
+    /// 按邮箱自动关联（不区分大小写）等于替本人添了一种登录方式：操作记录写明是本人，并提醒本人。
+    /// 解绑之后不会被下一次外部登录悄悄绑回来，登录后仍可主动绑定。
+    /// </summary>
+    [Fact]
+    public async Task Email_link_is_recorded_and_alerted_and_an_unlinked_account_is_not_linked_again()
+    {
+        using var factory = new ProjectWebApplicationFactory();
+        var provider = new ExternalOAuthBackchannel();
+        var alerts = new EmailChangeAlertTests.SecurityAlertLog();
+        using var host = CreateHost(factory, provider).WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<ISecurityAlertPublisher>();
+            services.AddSingleton<ISecurityAlertPublisher>(new AlertRecorder(alerts));
+        }));
+        var (username, userId) = await CreateVerifiedUserAsync(host, "link_again");
+        provider.User = External("gh-again") with { Email = $"{username}@Example.TEST", EmailVerified = true };
+
+        using (var linked = await SignInExternallyAsync(host))
+            Assert.Equal(HttpStatusCode.OK, linked.StatusCode);
+        Assert.Equal(1, alerts.Count(userId, SecurityAlertKind.ExternalLoginLinked));
+        using var session = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
+        var linkId = LinkIdOf(await ReadLinksAsync(session.Client));
+        using (var admin = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword))
+        {
+            Assert.Equal(1, await OperationRecordQueries.CountSucceededAsync(
+                host, admin.Client, OperationRecordActions.AuthExternalLoginLinked, linkId.ToString(), actorName: username));
+        }
+
+        using (var unlink = await session.Client.DeleteAsync($"/api/v1/auth/external/links/{linkId}"))
+            Assert.Equal(HttpStatusCode.NoContent, unlink.StatusCode);
+        Assert.Equal(1, alerts.Count(userId, SecurityAlertKind.ExternalLoginUnlinked));
+
+        using (var refused = await SignInExternallyAsync(host))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+            Assert.Equal("ExternalAuth:AccountExistsSignInToLink", await ErrorCodeAsync(refused));
+        }
+        Assert.Equal(0, await LinkCountAsync(host, userId));
+
+        using (var relinked = await LinkAsync(host, session))
+            Assert.Equal(HttpStatusCode.NoContent, relinked.StatusCode);
+        Assert.Equal(2, alerts.Count(userId, SecurityAlertKind.ExternalLoginLinked));
+        using var signedIn = await SignInExternallyAsync(host);
+        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+    }
+
     /// <summary>未验证的外部邮箱不写进新账号：否则就占用了别人的地址，本人随后注册会被挡、找回时接手的是对方建的号。</summary>
     [Fact]
     public async Task Unverified_external_email_is_not_taken_by_a_new_account()
@@ -269,7 +342,7 @@ public sealed class ExternalLoginLinkTests
         Assert.Equal(HttpStatusCode.OK, create.StatusCode);
     }
 
-    /// <summary>以已验证邮箱新建的账号记为已确认：本人再用另一个外部账号（同一已验证邮箱）登录，关联回同一个用户，而不是被拒。</summary>
+    /// <summary>以已验证邮箱新建的账号记为已确认：本人再用另一个提供商（同一已验证邮箱）登录，关联回同一个用户，而不是被拒。</summary>
     [Fact]
     public async Task Account_created_from_a_verified_email_links_the_next_verified_sign_in()
     {
@@ -286,8 +359,8 @@ public sealed class ExternalLoginLinkTests
         var firstMe = await firstClient.GetFromJsonAsync<JsonElement>("/api/v1/auth/me");
         Assert.Equal(email, firstMe.GetProperty("email").GetString());
 
-        provider.User = External("gh-second") with { Email = email, EmailVerified = true };
-        using var second = await SignInExternallyAsync(host);
+        provider.User = External("goog-second") with { Email = email, EmailVerified = true };
+        using var second = await SignInExternallyAsync(host, "google");
         Assert.Equal(HttpStatusCode.OK, second.StatusCode);
         using var secondClient = ProjectWebApplicationFactory.CreateProjectClient(host);
         secondClient.DefaultRequestHeaders.Add("Cookie", CookieOf(second));
@@ -836,6 +909,22 @@ public sealed class ExternalLoginLinkTests
         Assert.Equal("gh-link-code", GithubLink(await ReadLinksAsync(session.Client)).GetProperty("providerAccountLabel").GetString());
     }
 
+    private static async Task<long> UserCountAsync(WebApplicationFactory<Program> host, string email)
+    {
+        using var scope = host.Services.CreateScope();
+        using var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWorkManager>().Begin(requiresNew: true);
+        return await scope.ServiceProvider.GetRequiredService<IRepository<User, Guid>>().CountAsync(u => u.Email == email);
+    }
+
+    private sealed class AlertRecorder(EmailChangeAlertTests.SecurityAlertLog log) : ISecurityAlertPublisher
+    {
+        public Task PublishAsync(Guid userId, SecurityAlert alert, CancellationToken cancellationToken = default)
+        {
+            log.Add(userId, alert.Kind);
+            return Task.CompletedTask;
+        }
+    }
+
     private const string ReverifyUrl = "/api/v1/auth/me/reauthentication/password";
 
     private static async Task<(string Username, Guid Id)> CreateVerifiedUserAsync(WebApplicationFactory<Program> host, string prefix)
@@ -938,12 +1027,12 @@ public sealed class ExternalLoginLinkTests
         return user!.Username;
     }
 
-    private static async Task<HttpResponseMessage> SignInExternallyAsync(WebApplicationFactory<Program> host)
+    private static async Task<HttpResponseMessage> SignInExternallyAsync(WebApplicationFactory<Program> host, string provider = "github")
     {
         using var client = ProjectWebApplicationFactory.CreateProjectClient(host);
-        var (state, cookie) = await StartAsync(client, "login");
+        var (_, cookie) = await ExternalOAuthBackchannel.StartAsync(client, provider);
         client.DefaultRequestHeaders.Add("Cookie", cookie);
-        return await client.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { });
+        return await client.PostAsJsonAsync($"/api/v1/auth/external/{provider}/complete", new { });
     }
 
     private static async Task<string> ReadSecurityStampAsync(WebApplicationFactory<Program> host, string username)
