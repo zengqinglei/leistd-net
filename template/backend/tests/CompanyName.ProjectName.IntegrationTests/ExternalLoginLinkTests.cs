@@ -10,7 +10,6 @@ using CompanyName.ProjectName.Application.Settings.Provider;
 using CompanyName.ProjectName.Domain.Users.Constants;
 using CompanyName.ProjectName.Domain.Users.DomainServices;
 using CompanyName.ProjectName.Domain.Users.Entities;
-using CompanyName.ProjectName.IntegrationTests.Fixtures;
 using Leistd.Ddd.Domain.Repositories;
 using Leistd.Security.OneTimeCodes;
 using Leistd.UnitOfWork;
