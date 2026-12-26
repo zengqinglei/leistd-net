@@ -475,23 +475,21 @@
                               />
                             </dd>
                           }
-                          <!-- 附加项：最窄一档（data-table-fit=mobile）主列截断姓名与用户名，这里给出全文；更宽时主列完整，不重复 -->
-                          @if (foldLevel() === 'mobile') {
-                            <dt class="text-muted-foreground">{{ t('users.table.colUser') }}</dt>
-                            <dd class="min-w-0" data-testid="user-detail-identity">
-                              <span class="block font-medium wrap-anywhere">{{
-                                row.original.displayName || row.original.username
-                              }}</span>
-                              <span class="text-muted-foreground block text-xs wrap-anywhere">
-                                <!--#if (TenantWorkspace)-->
-                                @if (row.original.homeUserId) {
-                                  {{ t('users.platformStaff') }} ·
-                                }
-                                <!--#endif-->
-                                {{ row.original.username }}
-                              </span>
-                            </dd>
-                          }
+                          <!-- 附加项：收列时主列可能截断姓名与用户名，触屏又没有悬停提示，这里给出全文 -->
+                          <dt class="text-muted-foreground">{{ t('users.table.colUser') }}</dt>
+                          <dd class="min-w-0" data-testid="user-detail-identity">
+                            <span class="block font-medium wrap-anywhere">{{
+                              row.original.displayName || row.original.username
+                            }}</span>
+                            <span class="text-muted-foreground block text-xs wrap-anywhere">
+                              <!--#if (TenantWorkspace)-->
+                              @if (row.original.homeUserId) {
+                                {{ t('users.platformStaff') }} ·
+                              }
+                              <!--#endif-->
+                              {{ row.original.username }}
+                            </span>
+                          </dd>
                           <!--#if (LocalIdentity)-->
                           <!-- 附加项：窄容器里状态列不放"邮箱未验证"徽章（同一 @2xl 判定），在这里补上；宽容器主行已有，不重复 -->
                           @if (!row.original.isEmailVerified) {

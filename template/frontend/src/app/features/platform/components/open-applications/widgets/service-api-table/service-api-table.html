@@ -170,22 +170,19 @@
                             />
                           </dd>
                         }
-                        @if (foldLevel() === 'mobile') {
-                          <dt class="text-muted-foreground">
-                            {{ t('openApp.serviceApi.col.name') }}
-                          </dt>
-                          <dd class="min-w-0">
-                            <span class="block font-medium wrap-anywhere">{{
-                              row.original.displayName || row.original.name
+                        <dt class="text-muted-foreground">
+                          {{ t('openApp.serviceApi.col.name') }}
+                        </dt>
+                        <dd class="min-w-0">
+                          <span class="block font-medium wrap-anywhere">{{
+                            row.original.displayName || row.original.name
+                          }}</span>
+                          @if (row.original.displayName) {
+                            <span class="text-muted-foreground block font-mono text-xs break-all">{{
+                              row.original.name
                             }}</span>
-                            @if (row.original.displayName) {
-                              <span
-                                class="text-muted-foreground block font-mono text-xs break-all"
-                                >{{ row.original.name }}</span
-                              >
-                            }
-                          </dd>
-                        }
+                          }
+                        </dd>
                       </dl>
                     </td>
                   </tr>

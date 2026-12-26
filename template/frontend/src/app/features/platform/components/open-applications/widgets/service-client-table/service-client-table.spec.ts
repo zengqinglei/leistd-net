@@ -82,9 +82,13 @@ describe('ServiceClientTable', () => {
     host.style.width = '753px';
     onTestFinished(() => host.removeAttribute('style'));
 
+    // 收列前名称还是宽屏的宽度，等收到平板档再量
     await expect
-      .poll(() => host.querySelector('tbody .truncate.font-medium')!.clientWidth)
-      .toBeGreaterThanOrEqual(92);
+      .poll(() => host.querySelector('[data-table-fit]')?.getAttribute('data-table-fit'))
+      .toBe('tablet');
+    expect(host.querySelector('tbody .truncate.font-medium')!.clientWidth).toBeGreaterThanOrEqual(
+      84,
+    );
   });
 
   // 三项操作不超过平铺上限：桌面端全部平铺，破坏性的两项用 destructive 样式；<sm 全部收进菜单

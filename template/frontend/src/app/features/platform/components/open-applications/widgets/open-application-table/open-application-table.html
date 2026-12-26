@@ -274,21 +274,19 @@
                               />
                             </dd>
                           }
-                          <!-- 附加项：最窄一档（data-table-fit=mobile）主列截断名称与 Client ID，这里给出全文；更宽时主列完整，不重复 -->
-                          @if (foldLevel() === 'mobile') {
-                            <dt class="text-muted-foreground">{{ t('openApp.table.colApp') }}</dt>
-                            <dd class="min-w-0" data-testid="open-app-detail-identity">
-                              <span class="block font-medium wrap-anywhere">{{
-                                row.original.displayName || row.original.clientId
-                              }}</span>
-                              @if (row.original.displayName) {
-                                <span
-                                  class="text-muted-foreground block font-mono text-xs break-all"
-                                  >{{ row.original.clientId }}</span
-                                >
-                              }
-                            </dd>
-                          }
+                          <!-- 附加项：收列时主列可能截断名称与 Client ID，触屏又没有悬停提示，这里给出全文 -->
+                          <dt class="text-muted-foreground">{{ t('openApp.table.colApp') }}</dt>
+                          <dd class="min-w-0" data-testid="open-app-detail-identity">
+                            <span class="block font-medium wrap-anywhere">{{
+                              row.original.displayName || row.original.clientId
+                            }}</span>
+                            @if (row.original.displayName) {
+                              <span
+                                class="text-muted-foreground block font-mono text-xs break-all"
+                                >{{ row.original.clientId }}</span
+                              >
+                            }
+                          </dd>
                         </dl>
                       </td>
                     </tr>

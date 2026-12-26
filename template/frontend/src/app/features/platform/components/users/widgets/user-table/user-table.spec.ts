@@ -738,8 +738,8 @@ describe('UserTable', () => {
   });
   //#endif
 
-  // 最窄一档主列截断了姓名，展开详情给出全文；更宽的档位主列完整，详情不重复
-  it('shows the full name in the expanded row only at the narrowest level', async () => {
+  // 收列时主列可能截断姓名，触屏没有悬停提示，展开详情给出全文；全部列可见时没有展开行
+  it('shows the full name in the expanded row whenever columns are collapsed', async () => {
     await page.viewport(390, 844);
     onTestFinished(() => page.viewport(1280, 800));
     const longName = 'System Administrator of the Whole Organization';
@@ -765,13 +765,15 @@ describe('UserTable', () => {
     // 视口档位是表格档位的上限，加宽容器之外还要把视口放到桌面
     await page.viewport(1800, 900);
     viewport.next(desktop(true));
+    const level = () => host().querySelector('[data-table-fit]')?.getAttribute('data-table-fit');
+    const detail = () => host().querySelector('[data-testid="user-detail-identity"]');
+    host().style.width = '800px';
+    await expect.poll(level).toBe('tablet');
+    expect(detail()?.textContent).toContain(longName);
+
     host().style.width = '1600px';
-    await expect
-      .poll(() => host().querySelector('[data-table-fit]')?.getAttribute('data-table-fit'))
-      .not.toBe('mobile');
-    // 没有收起的列时展开行整个不渲染；渲染时这一项也不显示
-    const wide = host().querySelector<HTMLElement>('[data-testid="user-detail-identity"]');
-    expect(wide === null || getComputedStyle(wide).display === 'none').toBe(true);
+    await expect.poll(level).toBe('desktop');
+    await expect.poll(detail).toBeNull();
   });
 
   describe('roles column', () => {

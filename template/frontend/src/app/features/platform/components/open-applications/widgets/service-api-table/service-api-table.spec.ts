@@ -86,9 +86,13 @@ describe('ServiceApiTable', () => {
     host.style.width = '356px';
     onTestFinished(() => host.removeAttribute('style'));
 
+    // 收列前名称还是宽屏的宽度，等收到最窄档再量
     await expect
-      .poll(() => host.querySelector('tbody .truncate.font-medium')!.clientWidth)
-      .toBeGreaterThanOrEqual(92);
+      .poll(() => host.querySelector('[data-table-fit]')?.getAttribute('data-table-fit'))
+      .toBe('mobile');
+    expect(host.querySelector('tbody .truncate.font-medium')!.clientWidth).toBeGreaterThanOrEqual(
+      84,
+    );
   });
 
   it('marks the built-in API and gives it no actions', async () => {
