@@ -294,7 +294,7 @@ export class DistributedEvents {
       : this.view() === 'inbox'
         ? ['pending', 'processed', 'failed']
         : this.view() === 'rejections'
-          ? ['pending', 'redecoded', 'discarded', 'redecodePending']
+          ? ['pending', 'redecodePending', 'redecoded', 'discarded']
           : [],
   );
   readonly facetKeys = computed(() =>
@@ -568,7 +568,12 @@ export class DistributedEvents {
     ];
   }
   protected statusOptions(): StatusSegment[] {
-    return this.states().map((state) => ({ value: state, label: this.stateText(state) }));
+    return this.states().map((state) => ({
+      value: state,
+      label: this.stateText(state),
+      // 拒收处理完就很少再看
+      more: state === 'redecoded' || state === 'discarded',
+    }));
   }
   options(key: string) {
     const values =

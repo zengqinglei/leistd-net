@@ -24,9 +24,14 @@ import { englishText } from '../../utils/english-text';
 export interface StatusSegment {
   value: string;
   label: string;
+  /** 很少单独查看的状态（如停用、过期、归档）：固定收进末格「更多」。 */
+  more?: boolean;
 }
 
-/** 列表的主状态分段：「全部」默认在首位，放不下的从后往前收进「更多」，选中的一段始终露出。 */
+/**
+ * 列表的主状态分段，单选，始终只有一格选中。「全部」默认在首位；放不下的从后往前收进末格「更多」，标了 `more`
+ * 的始终在里面。选中的放不下时换到行内；固定收起的由末格显示它的文字。
+ */
 @Component({
   selector: 'app-status-segment-filter',
   imports: [
@@ -57,19 +62,30 @@ export class StatusSegmentFilter {
   //#if (!IncludeLocalization)
   protected readonly t = englishText({ 'common.all': 'All', 'common.more': 'More' });
   //#endif
+  private readonly current = computed(() => this.value() ?? 'all');
+  /** 可以排在行内的分段。 */
   protected readonly segments = computed<readonly StatusSegment[]>(() => {
     const all = { value: 'all', label: '' };
-    return this.allLast() ? [...this.options(), all] : [all, ...this.options()];
+    const inline = this.options().filter((option) => !option.more);
+    return this.allLast() ? [...inline, all] : [all, ...inline];
   });
+  /** 固定收起的分段。 */
+  protected readonly folded = computed(() => this.options().filter((option) => option.more));
+  /** 选中的是固定收起的那一段时，由末格显示。 */
+  protected readonly picked = computed(() =>
+    this.folded().find((option) => option.value === this.current()),
+  );
   protected readonly selected = computed(() =>
-    this.segments().findIndex((segment) => segment.value === (this.value() ?? 'all')),
+    this.segments().findIndex((segment) => segment.value === this.current()),
   );
 
   protected hiddenSegments(fit: OverflowFit): StatusSegment[] {
-    return this.segments().filter((_, index) => !fit.isVisible(index));
+    return [...this.segments().filter((_, index) => !fit.isVisible(index)), ...this.folded()];
   }
 
   protected select(value: unknown): void {
-    if (typeof value === 'string') this.valueChange.emit(value === 'all' ? null : value);
+    // 菜单里已选中的项再点不算切换，与行内一致
+    if (typeof value !== 'string' || value === this.current()) return;
+    this.valueChange.emit(value === 'all' ? null : value);
   }
 }
