@@ -60,7 +60,8 @@
     "colCreatedAt": "创建时间",
     "colActions": "操作",
     "emptyTitle": "暂无用户",
-    "emptyHint": "请创建新的用户"
+    "emptyHint": "请创建新的用户",
+    "searchAll": "在全部用户中查找"
   },
   "popover": {
     "noRoles": "暂无角色",

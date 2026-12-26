@@ -584,6 +584,11 @@ describe('Dashboard', () => {
     TestBed.resetTestingModule();
     const withUsers = await setup([PERMISSIONS.dashboard.default, PERMISSIONS.users.default]);
     expect(withUsers.attention()[0].route).toBe('/platform/users');
+    // 件数含停用的人，跳转也要看全部
+    expect(withUsers.attention().map((item) => item.queryParams?.['isActive'])).toEqual([
+      'all',
+      'all',
+    ]);
   });
 
   it('keeps the count of an attention item visible apart from its name', async () => {

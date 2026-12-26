@@ -16,6 +16,7 @@ const LABELS = ['Pending', 'Processing', 'Completed', 'Closed'];
       <app-status-segment-filter
         label="Status"
         [options]="options"
+        [allLast]="allLast()"
         [value]="value()"
         (valueChange)="value.set($event)"
       />
@@ -27,6 +28,7 @@ class Host {
   readonly options = LABELS.map((label) => ({ value: label.toLowerCase(), label }));
   readonly width = signal(900);
   readonly value = signal<string | null>(null);
+  readonly allLast = signal(false);
 }
 
 describe('StatusSegmentFilter', () => {
@@ -74,5 +76,21 @@ describe('StatusSegmentFilter', () => {
 
     fixture.componentInstance.width.set(900);
     await expect.poll(values).toEqual(all);
+  });
+
+  it('puts All at the end when the list has a narrower default', async () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.allLast.set(true);
+    fixture.componentInstance.value.set('pending');
+    fixture.autoDetectChanges();
+    const buttons = () => [
+      ...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('button[data-value]'),
+    ];
+    await expect
+      .poll(() => buttons().map((button) => button.dataset['value']))
+      .toEqual([...LABELS.map((label) => label.toLowerCase()), 'all']);
+
+    buttons().at(-1)!.click();
+    expect(fixture.componentInstance.value()).toBeNull();
   });
 });

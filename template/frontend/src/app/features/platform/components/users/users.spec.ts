@@ -449,7 +449,7 @@ describe('Users page query round trip', () => {
   it('clears every filter and the search from the filtered empty state and restores the results', async () => {
     service.getUsers.mockImplementation(
       (query: GetUsersInputDto) =>
-        (query.keyword || query.isActive !== undefined || query.roles
+        (query.keyword || query.isActive === false || query.roles
           ? of({ items: [], totalCount: 0 })
           : of({ items: [loadedRow], totalCount: 1 })) as never,
     );
@@ -467,7 +467,7 @@ describe('Users page query round trip', () => {
     await deferred.render(DeferBlockState.Complete);
     const host = fixture.nativeElement as HTMLElement;
     //#if (LocalIdentity)
-    // isActive=false 是有效选项，选中「禁用」而不是「全部」
+    // isActive=false 是有效选项，选中「停用」而不是默认的「启用」
     expect(selectedStatus()).toEqual(['false']);
     //#endif
     // 搜索框里还有一次尚未写回 URL 的输入：清除后推进过防抖窗口，也不能再被写回
@@ -488,53 +488,90 @@ describe('Users page query round trip', () => {
 
     const params = router.parseUrl(router.url).queryParams;
     expect(params).toEqual({ page: '1', pageSize: '50' });
-    expect(lastQuery()).toEqual(
-      expect.objectContaining({ keyword: undefined, isActive: undefined, roles: undefined }),
-    );
+    expect(lastQuery()).toEqual(expect.objectContaining({ keyword: undefined, roles: undefined }));
+    //#if (LocalIdentity)
+    expect(lastQuery().isActive).toBe(true);
+    //#else
+    expect(lastQuery().isActive).toBeUndefined();
+    //#endif
     expect(component.searchQuery()).toBe('');
     expect(component.hasActiveFilters()).toBe(false);
     expect(host.textContent).toContain('alice');
     expect(host.querySelector('[data-testid="list-clear-filters"]')).toBeNull();
     //#if (LocalIdentity)
-    expect(selectedStatus()).toEqual(['all']);
+    expect(selectedStatus()).toEqual(['true']);
     //#endif
   });
   //#if (LocalIdentity)
 
-  // 首项「全部」；已选项再点不取消、不重复请求；点「全部」只清状态，保留其他筛选
-  it('filters the status with a segment whose All clears only the status', async () => {
+  // 默认只看启用的、不写进地址；已选项再点不取消、不重复请求；切换状态保留其他筛选
+  it('shows active users by default and keeps the default out of the URL', async () => {
     await router.navigate(['/platform/users'], { queryParams: { roles: 'auditor', page: 2 } });
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(statusItems().map((item) => item.value)).toEqual(['all', 'true', 'false']);
-    expect(selectedStatus()).toEqual(['all']);
-
-    statusItem('true').click();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(router.parseUrl(router.url).queryParams).toEqual({
-      roles: 'auditor',
-      isActive: 'true',
-      page: '1',
-    });
-    expect(lastQuery().isActive).toBe(true);
+    expect(statusItems().map((item) => item.value)).toEqual(['true', 'false', 'all']);
     expect(selectedStatus()).toEqual(['true']);
+    expect(lastQuery().isActive).toBe(true);
 
     const calls = service.getUsers.mock.calls.length;
     statusItem('true').click();
     await fixture.whenStable();
-    fixture.detectChanges();
-    expect(router.parseUrl(router.url).queryParams['isActive']).toBe('true');
-    expect(selectedStatus()).toEqual(['true']);
     expect(service.getUsers).toHaveBeenCalledTimes(calls);
 
     statusItem('all').click();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(router.parseUrl(router.url).queryParams).toEqual({ roles: 'auditor', page: '1' });
-    expect(lastQuery()).toEqual(expect.objectContaining({ isActive: undefined }));
+    expect(router.parseUrl(router.url).queryParams).toEqual({
+      roles: 'auditor',
+      isActive: 'all',
+      page: '1',
+    });
+    expect(lastQuery().isActive).toBeUndefined();
     expect(lastQuery().roles).toEqual(['auditor']);
     expect(selectedStatus()).toEqual(['all']);
+
+    statusItem('true').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(router.parseUrl(router.url).queryParams).toEqual({ roles: 'auditor', page: '1' });
+    expect(lastQuery().isActive).toBe(true);
+    expect(component.hasActiveFilters()).toBe(true);
+  });
+
+  it('falls back to the default status when the URL carries an unknown one', async () => {
+    await router.navigate(['/platform/users'], { queryParams: { isActive: 'nope' } });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(selectedStatus()).toEqual(['true']);
+    expect(lastQuery().isActive).toBe(true);
+    expect(component.hasActiveFilters()).toBe(false);
+  });
+
+  // 停用的人默认不在列表里：搜不到时一步改在全部用户里找，搜索词保留
+  it('offers to search every user when the search misses in the default status', async () => {
+    service.getUsers.mockImplementation(
+      (query: GetUsersInputDto) =>
+        (query.isActive === undefined
+          ? of({ items: [loadedRow], totalCount: 1 })
+          : of({ items: [], totalCount: 0 })) as never,
+    );
+    await router.navigate(['/platform/users'], { queryParams: { keyword: 'alice' } });
+    await fixture.whenStable();
+    const [deferred] = await fixture.getDeferBlocks();
+    await deferred.render(DeferBlockState.Complete);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    host.querySelector<HTMLButtonElement>('[data-testid="list-search-all"]')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(router.parseUrl(router.url).queryParams).toEqual({
+      keyword: 'alice',
+      isActive: 'all',
+      page: '1',
+    });
+    expect(lastQuery().keyword).toBe('alice');
+    expect(host.textContent).toContain('Alice');
   });
   //#endif
 

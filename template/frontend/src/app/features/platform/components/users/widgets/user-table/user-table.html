@@ -523,6 +523,8 @@
                         [error]="loadError()"
                         (retry)="retry.emit()"
                         (clearFilters)="clearFilters.emit()"
+                        [searchAllLabel]="canSearchAll() ? t('users.table.searchAll') : undefined"
+                        (searchAll)="searchAll.emit()"
                       />
                     </td>
                   </tr>
