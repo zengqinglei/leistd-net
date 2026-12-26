@@ -102,7 +102,10 @@ describe('UserTable', () => {
     await table.render(DeferBlockState.Complete);
     fixture.detectChanges();
     const host = fixture.nativeElement as HTMLElement;
-    expect(host.textContent).toMatch(/platformBadge|Platform/);
+    // 平台人员标记写在第二行：与姓名同排会占掉姓名的宽度
+    expect(host.querySelector('tbody td[data-column-type="title"] .text-xs')?.textContent).toMatch(
+      /(platformStaff|Platform staff) ·\s+platform\.alice/,
+    );
     expect(component.isPlatformAccount(component.users()[0])).toBe(true);
     expect(host.querySelector('tbody button[aria-label="Edit"]')).toBeNull();
     expectAriaSortOnSortedHeaderOnly(host, null);
@@ -112,11 +115,42 @@ describe('UserTable', () => {
     expandButtons()[0].click();
     await fixture.whenStable();
     expect(host.querySelector('[data-detail-column="email"]')?.textContent?.trim()).toBe('-');
-    expect(
-      host.querySelector('[data-testid="user-detail-identity"] [hlmBadge]')?.textContent,
-    ).toMatch(/platformBadge|Platform/);
+    expect(host.querySelector('[data-testid="user-detail-identity"]')?.textContent).toMatch(
+      /(platformStaff|Platform staff) ·\s+platform\.alice/,
+    );
   });
   //#endif
+
+  // 头像是装饰：主列放不下时先让位，姓名至少留 92px；宽度够时照常显示
+  it('hides the avatar before the name gets too narrow to read', async () => {
+    await page.viewport(1280, 800);
+    const host = fixture.nativeElement as HTMLElement;
+    onTestFinished(() => host.removeAttribute('style'));
+    fixture.componentRef.setInput('users', [
+      { ...user('1', 'administrator'), displayName: 'Administrator of everything' },
+    ]);
+    fixture.componentRef.setInput('selectable', true);
+    fixture.autoDetectChanges();
+    const [table] = await fixture.getDeferBlocks();
+    await table.render(DeferBlockState.Complete);
+
+    const identity = () => {
+      const cell = host.querySelector('tbody td[data-column-type="title"]')!;
+      return {
+        name: cell.querySelector('.truncate.font-medium')!.clientWidth,
+        avatar: cell.querySelector('hlm-avatar')!.checkVisibility(),
+      };
+    };
+    host.style.display = 'block';
+    for (const width of [356, 753]) {
+      host.style.width = `${width}px`;
+      await expect.poll(() => identity().avatar).toBe(false);
+      await expect.poll(() => identity().name).toBeGreaterThanOrEqual(92);
+    }
+    host.style.width = '1200px';
+    await expect.poll(() => identity().avatar).toBe(true);
+    await expect.poll(() => identity().name).toBeGreaterThanOrEqual(92);
+  });
 
   it('keeps the same data rows and interactive actions while reloading', async () => {
     const [table] = await fixture.getDeferBlocks();

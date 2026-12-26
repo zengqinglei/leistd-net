@@ -145,6 +145,8 @@ describe('OpenApplicationTable', () => {
         titleCell.getBoundingClientRect().right,
       );
     }
+    const name = titleCell.querySelector('.truncate.font-medium')!;
+    expect(name.clientWidth).toBeGreaterThanOrEqual(92);
 
     host.querySelector('tbody ng-icon[name="lucideChevronRight"]')!.closest('button')!.click();
     await fixture.whenStable();

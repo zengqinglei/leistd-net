@@ -10,7 +10,7 @@
       [loading]="loading()"
       [hasRows]="applications().length > 0"
       [columns]="table.getVisibleLeafColumns().length"
-      [rowHeight]="foldLevel() === 'mobile' ? 53 : 49"
+      [rowHeight]="53"
       [appTableFit]="tableViewport()"
     >
       @defer {
@@ -90,7 +90,7 @@
                                   />
                                 </button>
                               }
-                              <div class="flex min-w-0 items-center gap-2">
+                              <div class="flex min-w-0 flex-col">
                                 <span
                                   class="text-foreground max-w-full text-sm font-medium truncate"
                                 >

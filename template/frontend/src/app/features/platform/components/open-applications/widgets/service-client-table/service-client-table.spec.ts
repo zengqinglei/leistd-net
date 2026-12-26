@@ -69,6 +69,24 @@ describe('ServiceClientTable', () => {
     return fixture.nativeElement as HTMLElement;
   }
 
+  // 名称与 Client ID 各占一行：同排时窄容器里两者都只剩几个字
+  it('gives the name the full width of the identity column', async () => {
+    await page.viewport(1280, 800);
+    const host = await render([
+      client({
+        clientId: 'orders-synchronization-service-production',
+        displayName: 'Orders synchronization service',
+      }),
+    ]);
+    host.style.display = 'block';
+    host.style.width = '753px';
+    onTestFinished(() => host.removeAttribute('style'));
+
+    await expect
+      .poll(() => host.querySelector('tbody .truncate.font-medium')!.clientWidth)
+      .toBeGreaterThanOrEqual(92);
+  });
+
   // 三项操作不超过平铺上限：桌面端全部平铺，破坏性的两项用 destructive 样式；<sm 全部收进菜单
   it('lays all three actions flat and moves them into the menu on narrow screens', async () => {
     await page.viewport(1280, 800);

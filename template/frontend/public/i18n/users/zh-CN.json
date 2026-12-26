@@ -1,6 +1,6 @@
 {
   //#if (TenantWorkspace)
-  "platformBadge": "平台",
+  "platformStaff": "平台人员",
   "platformReason": "平台人员的口令与登录方式由本人账号管理；移除访问在宿主的「租户」页操作。",
   //#endif
   "page": {

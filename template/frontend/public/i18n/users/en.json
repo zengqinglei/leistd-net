@@ -1,6 +1,6 @@
 {
   //#if (TenantWorkspace)
-  "platformBadge": "Platform",
+  "platformStaff": "Platform staff",
   "platformReason": "Credentials are managed by the home account. Remove access on the Tenants page in the platform console.",
   //#endif
   "page": {

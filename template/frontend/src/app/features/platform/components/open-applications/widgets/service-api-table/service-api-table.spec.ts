@@ -76,6 +76,21 @@ describe('ServiceApiTable', () => {
     expect(await readRowMenu(trigger, () => fixture.whenStable())).toEqual(['lucidePencil']);
   });
 
+  // 名称独占一行，「内置」徽章放不下时折到下一行，不挤占名称
+  it('gives the name the full width of the identity column', async () => {
+    await page.viewport(1280, 800);
+    const host = await render([
+      api({ name: 'identity-service-api', displayName: 'Identity service API', builtIn: true }),
+    ]);
+    host.style.display = 'block';
+    host.style.width = '356px';
+    onTestFinished(() => host.removeAttribute('style'));
+
+    await expect
+      .poll(() => host.querySelector('tbody .truncate.font-medium')!.clientWidth)
+      .toBeGreaterThanOrEqual(92);
+  });
+
   it('marks the built-in API and gives it no actions', async () => {
     await page.viewport(1800, 900);
     onTestFinished(() => page.viewport(1280, 800));

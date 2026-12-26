@@ -471,7 +471,7 @@ const ENGLISH: Record<string, string> = {
   'users.tooltip.selfNoResetTwoFactor': 'Manage your own in Personal settings',
   'users.tooltip.selfNoDelete': "You can't delete your own account",
   //#if (TenantWorkspace)
-  'users.platformBadge': 'Platform',
+  'users.platformStaff': 'Platform staff',
   'users.platformReason':
     'Credentials are managed by the home account. Remove access on the Tenants page in the platform console.',
   //#endif

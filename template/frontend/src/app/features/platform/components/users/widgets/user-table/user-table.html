@@ -121,38 +121,35 @@
                                   />
                                 </button>
                               }
-                              <hlm-avatar>
-                                @if (row.original.avatar) {
-                                  <img
-                                    hlmAvatarImage
-                                    [src]="row.original.avatar"
-                                    [alt]="row.original.username"
-                                  />
-                                }
-                                <span hlmAvatarFallback>{{
-                                  row.original.username.slice(0, 1).toUpperCase()
-                                }}</span>
-                              </hlm-avatar>
-                              <div class="min-w-0 flex flex-col">
-                                <!--#if (TenantWorkspace)-->
-                                <div class="flex min-w-0 items-center gap-1.5">
+                              <!-- 不足 8.5rem（头像 2.75rem 加文字 5.75rem）时隐藏头像，宽度让给姓名 -->
+                              <div
+                                class="@container/identity flex min-w-0 flex-1 items-center gap-3"
+                              >
+                                <hlm-avatar class="@max-[8.5rem]/identity:hidden">
+                                  @if (row.original.avatar) {
+                                    <img
+                                      hlmAvatarImage
+                                      [src]="row.original.avatar"
+                                      [alt]="row.original.username"
+                                    />
+                                  }
+                                  <span hlmAvatarFallback>{{
+                                    row.original.username.slice(0, 1).toUpperCase()
+                                  }}</span>
+                                </hlm-avatar>
+                                <div class="min-w-0 flex flex-col">
                                   <span class="text-foreground text-sm font-medium truncate">{{
                                     row.original.displayName || row.original.username
                                   }}</span>
-                                  @if (row.original.homeUserId) {
-                                    <span hlmBadge variant="secondary" class="shrink-0">{{
-                                      t('users.platformBadge')
-                                    }}</span>
-                                  }
+                                  <span class="text-xs text-muted-foreground truncate">
+                                    <!--#if (TenantWorkspace)-->
+                                    @if (row.original.homeUserId) {
+                                      {{ t('users.platformStaff') }} ·
+                                    }
+                                    <!--#endif-->
+                                    {{ row.original.username }}
+                                  </span>
                                 </div>
-                                <!--#else-->
-                                <span class="text-foreground text-sm font-medium truncate">{{
-                                  row.original.displayName || row.original.username
-                                }}</span>
-                                <!--#endif-->
-                                <span class="text-xs text-muted-foreground truncate">{{
-                                  row.original.username
-                                }}</span>
                               </div>
                             </div>
                           }
@@ -482,21 +479,17 @@
                           @if (foldLevel() === 'mobile') {
                             <dt class="text-muted-foreground">{{ t('users.table.colUser') }}</dt>
                             <dd class="min-w-0" data-testid="user-detail-identity">
-                              <div class="flex min-w-0 items-center gap-1.5">
-                                <span class="font-medium wrap-anywhere">{{
-                                  row.original.displayName || row.original.username
-                                }}</span>
+                              <span class="block font-medium wrap-anywhere">{{
+                                row.original.displayName || row.original.username
+                              }}</span>
+                              <span class="text-muted-foreground block text-xs wrap-anywhere">
                                 <!--#if (TenantWorkspace)-->
                                 @if (row.original.homeUserId) {
-                                  <span hlmBadge variant="secondary" class="shrink-0">{{
-                                    t('users.platformBadge')
-                                  }}</span>
+                                  {{ t('users.platformStaff') }} ·
                                 }
                                 <!--#endif-->
-                              </div>
-                              <span class="text-muted-foreground block text-xs wrap-anywhere">{{
-                                row.original.username
-                              }}</span>
+                                {{ row.original.username }}
+                              </span>
                             </dd>
                           }
                           <!--#if (LocalIdentity)-->
