@@ -264,6 +264,18 @@ describe('OpenApplications page query round trip', () => {
     );
   });
 
+  it('goes back to the last page when the current one runs out of rows', async () => {
+    vi.mocked(service.getOpenApplications).mockImplementation(((query: { offset?: number }) =>
+      of({ items: [], totalCount: query.offset ? 20 : 0 })) as never);
+    await router.navigate(['/platform/open-applications'], {
+      queryParams: { page: 2, pageSize: 20 },
+    });
+    await fixture.whenStable();
+
+    expect(router.parseUrl(router.url).queryParams['page']).toBe('1');
+    expect(lastQuery().offset).toBe(0);
+  });
+
   it('restores component state from the URL on reload and back/forward navigation', async () => {
     await router.navigate(['/platform/open-applications'], {
       queryParams: { page: 2, pageSize: 50, keyword: 'probe' },

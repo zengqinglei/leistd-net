@@ -183,6 +183,9 @@ export class UserTable {
   readonly filtered = input(false);
   /** 筛选无匹配时的「清除筛选」：由所属页面或面板清空本列表的全部筛选与搜索。 */
   readonly clearFilters = output<void>();
+  /** 当前只看部分状态、又带着其他条件：无匹配时可以改在全部用户里找。 */
+  readonly canSearchAll = input(false);
+  readonly searchAll = output<void>();
   /** 加载失败的原因：有值且没有行时显示错误态与重试，与"暂无数据"区分。 */
   readonly loadError = input<string | null>(null);
   readonly retry = output<void>();
@@ -480,6 +483,7 @@ const ENGLISH: Record<string, string> = {
   'common.delete': 'Delete',
   'users.table.emptyTitle': 'No users yet',
   'users.table.emptyHint': 'Create a new user',
+  'users.table.searchAll': 'Search all users',
   'users.table.currentPageReport': '{{total}} in total',
   'common.rowsPerPage': 'Items per page',
   'common.pageOf': 'Page {{page}} of {{total}}',

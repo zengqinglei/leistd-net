@@ -17,9 +17,6 @@
 - 数据列标 `detail: true`；TanStack 按 `getRowId` 的实体 id 管展开，不另建状态，箭头在首个数据列；按定义顺序补 `hiddenDetailColumns(table)`，复用 `columnLabelKeys` 和 `ng-template[appColumnValue]`（`cell`/`detail`），显示全文和完整时刻；末尾补主行未列字段。
 - 有界标量、枚举、短文本随行返回，展开即渲染；无上界的快照、正文、JSON、日志、嵌套集合只返摘要，展开或开抽屉时按 id 查详情。分页子数据按需取，按行记状态、丢弃迟到响应。
 - 抽屉在刷新或分享后还原：query 写实体 id；摘要列齐表格各列。
-<!--#if (IncludeWebhooks)-->
-- 抽屉示例：Webhook 投递日志的投递详情。
-<!--#endif-->
 - 可排序列在表头放官方排序按钮 `hlmBtn variant="ghost" size="sm"`，文字与列对齐；`[attr.aria-sort]` 用 `tableSortAria`，只给排序列。
 - 骨架用 `app-table-loading`，传实际行高；`@defer` 配 `@error`，放 `app-table-load-error`。暂无、筛选无匹配、失败用 `app-list-empty`，暂无态可投影动作；表格放跨列格（仅此用 `h-(--table-placeholder-height)`），非表格三态同容器定高，不够加骨架行；`clearFilters` 由所属页面或面板清空筛选。时间列用 `appDate` 的 `short`，`full` 放可聚焦 Tooltip；审计表按秒对时用 `full`。
 - 操作常用在前；桌面 ≤3 项平铺图标按钮，>3 留两项，余进「…」，`<sm` 全收。破坏性项（删除、停用、重置凭据、移除访问）用 `destructive`，菜单里放分隔线后（前无项不画）。
@@ -30,13 +27,13 @@
 ## 3. 后台列表页
 
 - [页面标题](./frontend-navigation.md#2-布局与页面标题) → 指标卡 → 页签 → 工具栏 → 表格 → 分页。
-- 页签用 `app-page-tabs`，放不下的收进「更多」，当前项常显；弹窗内用 `appTabsScroll` 条内滑。
-- Tab 计数只标待关注异常（收起的合计在「更多」），与实时推送计数单独取，全组同显同隐，首屏未到放小转圈，刷新留旧值；列表总数随列表返回。
+- 页签用 `app-page-tabs`，放不下自动收，弹窗用 `appTabsScroll` 条内滑。
+- Tab 计数只标待关注异常，与实时推送计数单独取，全组同显同隐，首屏未到放小转圈，刷新留旧值；列表总数随列表返回。
 - `app-stat-panel` 用 `grid-cols-2 @[54rem]:grid-cols-4`（三卡三列）；可下钻用按钮带筛选跳转。
 - 异常数零用默认前景色、正数用 `text-destructive`；对比缺失显示「无可比数据」，不补零。
 - `appToolbarFit` 左组（`data-toolbar-left`）搜索、分面回显；右组时间范围（记录列表，切 Tab 清除）→ 重置 → 刷新 → 次要操作，都用 `secondary`；主操作在页面标题。`app-list-filter-reset` 默认条件禁用，与空态共用，回第一页，留排序与页大小。
 - 时间范围（`#dateRange`）传 `rangeFormat`、`rangePlaceholder` 按语言实测定宽；超宽时与重置进筛选 Sheet，无时间范围时重置只收图标；`data-toolbar-action` 用 `icon`、可访问名与 Tooltip。加载只换图标、保留焦点。
-- 主状态（含操作结果）用 `app-status-segment-filter`：首项「全部」只清本组，放不下收进「更多」，选项收窄时保留选中项。其他用分面：选项文案收短，面板 200–320px，再长折行。
+- 主状态（含操作结果）用 `app-status-segment-filter`：含「全部」≤5 项，切换只改本组，选项收窄保留选中项，仅需关注项标件数。默认「全部」居首；停用项会累积的默认有效项，用 `allLast`、`searchAllLabel`，地址「全部」写 `all`，件数跳转带上。其他用分面：选项文案收短，面板 200–320px，再长折行。
 - 有勾选或筛到可批量状态才显示选择条；不可操作行保留禁用复选框，原因按 §2。
 - 批量确认写明条数、范围、后果与重复执行副作用。
 - 只读记录整行与「详情」开抽屉（操作记录用展开），编辑实体只经操作列。

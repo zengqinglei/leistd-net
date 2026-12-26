@@ -60,7 +60,8 @@
     "colCreatedAt": "Created at",
     "colActions": "Actions",
     "emptyTitle": "No users yet",
-    "emptyHint": "Create a new user"
+    "emptyHint": "Create a new user",
+    "searchAll": "Search all users"
   },
   "popover": {
     "noRoles": "No roles",

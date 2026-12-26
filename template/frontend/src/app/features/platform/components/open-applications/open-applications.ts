@@ -52,6 +52,7 @@ import { englishText } from '../../../../shared/utils/english-text';
 //#endif
 import {
   keywordMatchesQuery,
+  lastPageWhenEmptied,
   listRequests,
   paginationFromQuery,
   sortingFromQuery,
@@ -328,6 +329,11 @@ export class OpenApplications {
       )
       .subscribe((data) => {
         this.loadError.set(null);
+        const lastPage = lastPageWhenEmptied(data, this.pagination());
+        if (lastPage) {
+          this.updateQuery({ page: lastPage }, true);
+          return;
+        }
         this.applications.set(data.items);
         this.totalRecords.set(data.totalCount);
       });

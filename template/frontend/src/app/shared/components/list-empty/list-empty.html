@@ -33,10 +33,21 @@
         <p hlmEmptyDescription>{{ t('common.noResultsHint') }}</p>
       </div>
       <div hlmEmptyContent>
+        @if (searchAllLabel(); as label) {
+          <button
+            hlmBtn
+            type="button"
+            variant="outline"
+            data-testid="list-search-all"
+            (click)="searchAll.emit()"
+          >
+            {{ label }}
+          </button>
+        }
         <button
           hlmBtn
           type="button"
-          variant="outline"
+          [variant]="searchAllLabel() ? 'ghost' : 'outline'"
           data-testid="list-clear-filters"
           (click)="clearFilters.emit()"
         >

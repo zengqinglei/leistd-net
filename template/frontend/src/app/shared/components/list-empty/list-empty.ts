@@ -63,6 +63,9 @@ export class ListEmpty {
   readonly retryLabel = input<string>();
   readonly retry = output<void>();
   readonly clearFilters = output<void>();
+  /** 列表只看部分状态而搜不到时给出，如「在全部用户中查找」；不传则筛选无匹配态没有这个按钮。 */
+  readonly searchAllLabel = input<string>();
+  readonly searchAll = output<void>();
   protected readonly state = computed(() =>
     this.failed() || this.error() ? 'failed' : this.filtered() ? 'filtered' : 'empty',
   );

@@ -443,6 +443,7 @@ export class Dashboard {
     }
 
     const items: (AttentionView & { route: string; permission: string })[] = [
+      // 件数含停用的人，用户列表默认只看启用的：跳转写明 isActive=all，点进去的人数才对得上
       {
         id: 'lockedUsers',
         count: counts.lockedUsers,
@@ -450,6 +451,7 @@ export class Dashboard {
         severity: 'destructive',
         action: 'handle',
         route: '/platform/users',
+        queryParams: { isActive: 'all' },
         permission: PERMISSIONS.users.default,
       },
       {
@@ -459,6 +461,7 @@ export class Dashboard {
         severity: 'warning',
         action: 'review',
         route: '/platform/users',
+        queryParams: { isActive: 'all' },
         permission: PERMISSIONS.users.default,
       },
       {
@@ -468,7 +471,7 @@ export class Dashboard {
         severity: 'warning',
         action: 'review',
         route: '/platform/users',
-        queryParams: { isEmailVerified: 'false' },
+        queryParams: { isActive: 'all', isEmailVerified: 'false' },
         permission: PERMISSIONS.users.default,
       },
       //#if (IncludeMultiTenancy)

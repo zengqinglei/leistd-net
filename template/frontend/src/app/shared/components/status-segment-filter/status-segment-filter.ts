@@ -1,5 +1,12 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import {
+  booleanAttribute,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  input,
+  output,
+} from '@angular/core';
 //#if (IncludeLocalization)
 import { TranslocoDirective } from '@jsverse/transloco';
 //#endif
@@ -19,7 +26,7 @@ export interface StatusSegment {
   label: string;
 }
 
-/** 列表的主状态分段：首项「全部」，放不下的从后往前收进「更多」，选中的一段始终露出。 */
+/** 列表的主状态分段：「全部」默认在首位，放不下的从后往前收进「更多」，选中的一段始终露出。 */
 @Component({
   selector: 'app-status-segment-filter',
   imports: [
@@ -44,14 +51,16 @@ export class StatusSegmentFilter {
   /** 选中的状态，「全部」为 null。 */
   readonly value = input<string | null>(null);
   readonly valueChange = output<string | null>();
+  /** 默认范围不是「全部」时把「全部」放到末位，默认项由 `options` 的首项给出。 */
+  readonly allLast = input(false, { transform: booleanAttribute });
 
   //#if (!IncludeLocalization)
   protected readonly t = englishText({ 'common.all': 'All', 'common.more': 'More' });
   //#endif
-  protected readonly segments = computed<readonly StatusSegment[]>(() => [
-    { value: 'all', label: '' },
-    ...this.options(),
-  ]);
+  protected readonly segments = computed<readonly StatusSegment[]>(() => {
+    const all = { value: 'all', label: '' };
+    return this.allLast() ? [...this.options(), all] : [all, ...this.options()];
+  });
   protected readonly selected = computed(() =>
     this.segments().findIndex((segment) => segment.value === (this.value() ?? 'all')),
   );

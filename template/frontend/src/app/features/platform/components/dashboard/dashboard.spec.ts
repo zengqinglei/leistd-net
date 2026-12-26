@@ -72,7 +72,7 @@ describe('Dashboard', () => {
       failedLoginAlerts: { value: 2, previous: 4, series: series(1) },
       //#endif
       //#if (LocalIdentity)
-      attention: { lockedUsers: 1, adminsWithoutTwoFactor: 2, unconfirmedEmailUsers: 0 },
+      attention: { lockedUsers: 1, adminsWithoutTwoFactor: 2, unconfirmedEmailUsers: 3 },
       //#else
       attention: {},
       //#endif
@@ -578,12 +578,19 @@ describe('Dashboard', () => {
     ).toEqual([
       ['lockedUsers', 'destructive', 'handle', null],
       ['adminsWithoutTwoFactor', 'warning', 'review', null],
+      ['unconfirmedEmailUsers', 'warning', 'review', null],
     ]);
 
     fixture.destroy();
     TestBed.resetTestingModule();
     const withUsers = await setup([PERMISSIONS.dashboard.default, PERMISSIONS.users.default]);
     expect(withUsers.attention()[0].route).toBe('/platform/users');
+    // 件数含停用的人，跳转也要看全部
+    expect(withUsers.attention().map((item) => item.queryParams)).toEqual([
+      { isActive: 'all' },
+      { isActive: 'all' },
+      { isActive: 'all', isEmailVerified: 'false' },
+    ]);
   });
 
   it('keeps the count of an attention item visible apart from its name', async () => {
@@ -595,6 +602,7 @@ describe('Dashboard', () => {
     expect(rows.map((row) => row.querySelector('[hlmBadge]')?.textContent?.trim())).toEqual([
       '1',
       '2',
+      '3',
     ]);
   });
   //#endif

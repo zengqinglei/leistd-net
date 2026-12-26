@@ -20,8 +20,10 @@ import { ListEmpty } from './list-empty';
         [filtered]="filtered()"
         [failed]="failed()"
         [error]="error()"
+        [searchAllLabel]="searchAllLabel()"
         (retry)="retried = retried + 1"
         (clearFilters)="cleared = cleared + 1"
+        (searchAll)="searchedAll = searchedAll + 1"
       >
         <button type="button" data-testid="create">Create user</button>
       </app-list-empty>
@@ -32,8 +34,10 @@ class Host {
   readonly filtered = signal(false);
   readonly failed = signal(false);
   readonly error = signal<string | null>(null);
+  readonly searchAllLabel = signal<string | undefined>(undefined);
   retried = 0;
   cleared = 0;
+  searchedAll = 0;
   submitted = 0;
 }
 
@@ -129,6 +133,23 @@ describe('ListEmpty', () => {
     await fixture.whenStable();
     expect(host.cleared).toBe(1);
     expect(host.submitted).toBe(0);
+  });
+
+  it('offers to search every status only when the caller names it', async () => {
+    const { fixture, host, button } = await render();
+    host.filtered.set(true);
+    await fixture.whenStable();
+    expect(button('list-search-all')).toBeNull();
+
+    host.searchAllLabel.set('Search all users');
+    await fixture.whenStable();
+    const searchAll = button('list-search-all')!;
+    expect(searchAll.textContent?.trim()).toBe('Search all users');
+    searchAll.click();
+    expect(host.searchedAll).toBe(1);
+    expect(host.cleared).toBe(0);
+    expect(host.submitted).toBe(0);
+    expect(button('list-clear-filters')).not.toBeNull();
   });
 
   it('puts a load failure ahead of the filtered state and keeps it announced', async () => {

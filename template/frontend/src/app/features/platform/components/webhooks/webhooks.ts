@@ -45,6 +45,7 @@ import {
   firstValueFrom,
   interval,
   merge,
+  Observable,
   of,
   Subject,
   tap,
@@ -84,6 +85,7 @@ import { englishText } from '../../../../shared/utils/english-text';
 //#endif
 import {
   keywordMatchesQuery,
+  lastPageWhenEmptied,
   paginationFromQuery,
 } from '../../../../shared/utils/table-query-state';
 import { resolveDisplayTimeZone, zonedCalendarDate } from '../../../../shared/utils/zoned-time';
@@ -433,20 +435,17 @@ export class Webhooks {
           defer(() => {
             this.loading.set(true);
             const deliveriesView = params.get('view') === 'deliveries';
-            // 各视图把结果写进自己的行；返回总数
-            const request = deliveriesView
-              ? this.service.getDeliveries(this.deliveriesQuery(params)).pipe(
-                  map((page) => () => {
-                    this.deliveries.set(page.items);
-                    return page.totalCount;
-                  }),
-                )
-              : this.service.getSubscriptions(this.subscriptionsQuery(params)).pipe(
-                  map((page) => () => {
-                    this.subscriptions.set(page.items);
-                    return page.totalCount;
-                  }),
-                );
+            // 各视图把结果写进自己的行
+            const request: Observable<{
+              page: { items: readonly unknown[]; totalCount: number };
+              show: () => void;
+            }> = deliveriesView
+              ? this.service
+                  .getDeliveries(this.deliveriesQuery(params))
+                  .pipe(map((page) => ({ page, show: () => this.deliveries.set(page.items) })))
+              : this.service
+                  .getSubscriptions(this.subscriptionsQuery(params))
+                  .pipe(map((page) => ({ page, show: () => this.subscriptions.set(page.items) })));
             return request.pipe(
               catchError((error: unknown) => {
                 this.deliveries.set([]);
@@ -461,9 +460,15 @@ export class Webhooks {
         ),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe((apply) => {
+      .subscribe(({ page, show }) => {
         this.loadError.set(null);
-        this.totalRecords.set(apply());
+        const lastPage = lastPageWhenEmptied(page, this.pagination());
+        if (lastPage) {
+          this.updateQuery({ page: lastPage }, true);
+          return;
+        }
+        show();
+        this.totalRecords.set(page.totalCount);
       });
 
     this.subscriptionSearchRequests

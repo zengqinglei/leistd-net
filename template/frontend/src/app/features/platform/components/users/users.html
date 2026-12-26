@@ -46,8 +46,9 @@
             data-testid="user-status-filter"
             [label]="t('users.table.colStatus')"
             [options]="activeOptions()"
-            [value]="activeSegment() === 'all' ? null : activeSegment()"
-            (valueChange)="onActiveChange($event === null ? null : $event === 'true')"
+            allLast
+            [value]="statusScope() === 'all' ? null : statusScope()"
+            (valueChange)="onStatusScopeChange($event ?? 'all')"
           />
 
           <app-faceted-filter
@@ -168,6 +169,8 @@
         [loadError]="loadError()"
         (retry)="reloadList()"
         (clearFilters)="clearFilters()"
+        [canSearchAll]="canSearchAll()"
+        (searchAll)="onStatusScopeChange('all')"
         [canUpdate]="canUpdateUser()"
         <!--#if (LocalIdentity)-->
         [canDelete]="canDeleteUser()"

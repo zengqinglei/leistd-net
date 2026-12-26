@@ -19,6 +19,16 @@ export function paginationFromQuery(params: ParamMap): PaginationState {
   return { pageIndex: pageIndex * pageSize > MAX_OFFSET ? 0 : pageIndex, pageSize };
 }
 
+/** 停用或删除让当前页空了、前面还有数据时，返回应退回的末页页码（从 1 起）；否则为 null。 */
+export function lastPageWhenEmptied(
+  data: { items: readonly unknown[]; totalCount: number },
+  { pageIndex, pageSize }: PaginationState,
+): number | null {
+  return !data.items.length && data.totalCount > 0 && pageIndex * pageSize >= data.totalCount
+    ? Math.ceil(data.totalCount / pageSize)
+    : null;
+}
+
 export function sortingFromQuery(
   params: ParamMap,
   allowedColumns: readonly string[],

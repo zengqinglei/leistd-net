@@ -70,6 +70,7 @@ import { englishText } from '../../../../shared/utils/english-text';
 //#endif
 import {
   keywordMatchesQuery,
+  lastPageWhenEmptied,
   listRequests,
   paginationFromQuery,
   sortingFromQuery,
@@ -112,6 +113,21 @@ const USER_SORT_COLUMNS = ['username', 'email', 'lastLoginTime', 'creationTime']
 const USER_SORT_COLUMNS = ['username', 'email', 'creationTime'] as const;
 //#endif
 const DEFAULT_USER_SORTING: SortingState = [{ id: 'creationTime', desc: true }];
+
+type UserStatusScope = 'true' | 'false' | 'all';
+
+//#if (LocalIdentity)
+/** 停用的人会不断累积，列表默认只看启用的；默认范围不写进地址，看全部写 `isActive=all`。 */
+const DEFAULT_STATUS_SCOPE: UserStatusScope = 'true';
+//#else
+/** 本形态没有状态分段，默认看全部。 */
+const DEFAULT_STATUS_SCOPE: UserStatusScope = 'all';
+//#endif
+
+function readStatusScope(params: ParamMap): UserStatusScope {
+  const value = params.get('isActive');
+  return value === 'true' || value === 'false' || value === 'all' ? value : DEFAULT_STATUS_SCOPE;
+}
 
 @Component({
   selector: 'app-users',
@@ -225,25 +241,29 @@ export class Users {
 
   // 搜索框即时值：随 URL 回填，输入时乐观更新，防抖后写回 URL。
   readonly searchQuery = signal(this.route.snapshot.queryParamMap.get('keyword') ?? '');
-  // 筛选控件的取值由 URL 状态驱动；状态分段以 'all' 表示未筛选（`isActive=false` 是有效选项）。
-  readonly selectedIsActive = computed(() => readBoolean(this.queryParams().get('isActive')));
-  readonly activeSegment = computed(() => serializeBoolean(this.selectedIsActive()) ?? 'all');
+  // 筛选控件的取值由 URL 状态驱动。
+  readonly statusScope = computed(() => readStatusScope(this.queryParams()));
   //#if (LocalIdentity)
   readonly selectedIsEmailVerified = computed(() =>
     readBoolean(this.queryParams().get('isEmailVerified')),
   );
   //#endif
   readonly selectedRoles = computed(() => this.queryParams().getAll('roles'));
-  // 是否处于筛选/搜索态：用于区分「暂无数据」与「无匹配结果」的空状态。
-  readonly hasActiveFilters = computed(() => {
-    const commonFilters = this.searchQuery().trim().length > 0 || this.selectedIsActive() !== null;
-    const authorizationFilters = this.selectedRoles().length > 0;
+  /** 除状态外是否还有筛选或搜索。 */
+  private readonly hasOtherFilters = computed(() => {
+    const commonFilters = this.searchQuery().trim().length > 0 || this.selectedRoles().length > 0;
     //#if (LocalIdentity)
-    return commonFilters || authorizationFilters || this.selectedIsEmailVerified() !== null;
+    return commonFilters || this.selectedIsEmailVerified() !== null;
     //#else
-    return commonFilters || authorizationFilters;
+    return commonFilters;
     //#endif
   });
+  // 是否处于筛选/搜索态：用于区分「暂无数据」与「无匹配结果」的空状态；默认状态范围不算筛选。
+  readonly hasActiveFilters = computed(
+    () => this.hasOtherFilters() || this.statusScope() !== DEFAULT_STATUS_SCOPE,
+  );
+  /** 只看部分状态时，搜不到的人可能在别的状态里。 */
+  readonly canSearchAll = computed(() => this.hasOtherFilters() && this.statusScope() !== 'all');
   //#if (IncludeLocalization)
   private readonly activeOptionsTexts = {
     active: translateSignal('users.status.active', {}, { scope: 'users' }),
@@ -396,6 +416,11 @@ export class Users {
       )
       .subscribe((data) => {
         this.loadError.set(null);
+        const lastPage = lastPageWhenEmptied(data, this.pagination());
+        if (lastPage) {
+          this.updateQuery({ page: lastPage }, true);
+          return;
+        }
         this.users.set(data.items);
         // 刷新后已不在本页的行不再算作选中
         this.rowSelection.update((selection) =>
@@ -442,8 +467,8 @@ export class Users {
     });
   }
 
-  onActiveChange(value: boolean | null | undefined) {
-    this.updateQuery({ isActive: serializeBoolean(value), page: 1 });
+  onStatusScopeChange(scope: string): void {
+    this.updateQuery({ isActive: scope === DEFAULT_STATUS_SCOPE ? null : scope, page: 1 });
   }
 
   //#if (LocalIdentity)
@@ -756,12 +781,13 @@ export class Users {
   //#endif
   private queryFromParams(params: ParamMap): GetUsersInputDto {
     const pagination = paginationFromQuery(params);
+    const scope = readStatusScope(params);
     const roles = params.getAll('roles');
     return {
       offset: pagination.pageIndex * pagination.pageSize,
       limit: pagination.pageSize,
       keyword: params.get('keyword') || undefined,
-      isActive: readBoolean(params.get('isActive')) ?? undefined,
+      isActive: scope === 'all' ? undefined : scope === 'true',
       //#if (LocalIdentity)
       isEmailVerified: readBoolean(params.get('isEmailVerified')) ?? undefined,
       //#endif
@@ -946,6 +972,7 @@ export class Users {
     //#endif
   }
 }
+//#if (LocalIdentity)
 
 function readBoolean(value: string | null): boolean | null {
   return value === 'true' ? true : value === 'false' ? false : null;
@@ -954,6 +981,7 @@ function readBoolean(value: string | null): boolean | null {
 function serializeBoolean(value: boolean | null | undefined): string | null {
   return value === true ? 'true' : value === false ? 'false' : null;
 }
+//#endif
 //#if (!IncludeLocalization)
 
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
