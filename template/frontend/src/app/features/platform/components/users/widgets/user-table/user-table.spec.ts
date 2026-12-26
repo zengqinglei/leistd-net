@@ -142,11 +142,17 @@ describe('UserTable', () => {
       };
     };
     host.style.display = 'block';
-    for (const width of [356, 753]) {
-      host.style.width = `${width}px`;
-      await expect.poll(() => identity().avatar).toBe(false);
-      await expect.poll(() => identity().name).toBeGreaterThanOrEqual(92);
-    }
+    const level = () => host.querySelector('[data-table-fit]')?.getAttribute('data-table-fit');
+    host.style.width = '356px';
+    await expect.poll(level).toBe('mobile');
+    await expect.poll(() => identity().avatar).toBe(false);
+    expect(identity().name).toBeGreaterThanOrEqual(92);
+
+    // 平板档头像是否隐藏取决于列数（没有本地账号时列更少、主列更宽），姓名都要够宽
+    host.style.width = '753px';
+    await expect.poll(level).toBe('tablet');
+    await expect.poll(() => identity().name).toBeGreaterThanOrEqual(92);
+
     host.style.width = '1200px';
     await expect.poll(() => identity().avatar).toBe(true);
     await expect.poll(() => identity().name).toBeGreaterThanOrEqual(92);
