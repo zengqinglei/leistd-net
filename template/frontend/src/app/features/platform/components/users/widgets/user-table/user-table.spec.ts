@@ -102,7 +102,10 @@ describe('UserTable', () => {
     await table.render(DeferBlockState.Complete);
     fixture.detectChanges();
     const host = fixture.nativeElement as HTMLElement;
-    expect(host.textContent).toMatch(/platformBadge|Platform/);
+    // 平台人员标记写在第二行：与姓名同排会占掉姓名的宽度
+    expect(host.querySelector('tbody td[data-column-type="title"] .text-xs')?.textContent).toMatch(
+      /(platformStaff|Platform staff) ·\s+platform\.alice/,
+    );
     expect(component.isPlatformAccount(component.users()[0])).toBe(true);
     expect(host.querySelector('tbody button[aria-label="Edit"]')).toBeNull();
     expectAriaSortOnSortedHeaderOnly(host, null);
@@ -112,11 +115,48 @@ describe('UserTable', () => {
     expandButtons()[0].click();
     await fixture.whenStable();
     expect(host.querySelector('[data-detail-column="email"]')?.textContent?.trim()).toBe('-');
-    expect(
-      host.querySelector('[data-testid="user-detail-identity"] [hlmBadge]')?.textContent,
-    ).toMatch(/platformBadge|Platform/);
+    expect(host.querySelector('[data-testid="user-detail-identity"]')?.textContent).toMatch(
+      /(platformStaff|Platform staff) ·\s+platform\.alice/,
+    );
   });
   //#endif
+
+  // 头像是装饰：主列放不下时先让位，姓名至少留 92px；宽度够时照常显示
+  it('hides the avatar before the name gets too narrow to read', async () => {
+    await page.viewport(1280, 800);
+    const host = fixture.nativeElement as HTMLElement;
+    onTestFinished(() => host.removeAttribute('style'));
+    fixture.componentRef.setInput('users', [
+      { ...user('1', 'administrator'), displayName: 'Administrator of everything' },
+    ]);
+    fixture.componentRef.setInput('selectable', true);
+    fixture.autoDetectChanges();
+    const [table] = await fixture.getDeferBlocks();
+    await table.render(DeferBlockState.Complete);
+
+    const identity = () => {
+      const cell = host.querySelector('tbody td[data-column-type="title"]')!;
+      return {
+        name: cell.querySelector('.truncate.font-medium')!.clientWidth,
+        avatar: cell.querySelector('hlm-avatar')!.checkVisibility(),
+      };
+    };
+    host.style.display = 'block';
+    const level = () => host.querySelector('[data-table-fit]')?.getAttribute('data-table-fit');
+    host.style.width = '356px';
+    await expect.poll(level).toBe('mobile');
+    await expect.poll(() => identity().avatar).toBe(false);
+    expect(identity().name).toBeGreaterThanOrEqual(92);
+
+    // 平板档头像是否隐藏取决于列数（没有本地账号时列更少、主列更宽），姓名都要够宽
+    host.style.width = '753px';
+    await expect.poll(level).toBe('tablet');
+    await expect.poll(() => identity().name).toBeGreaterThanOrEqual(92);
+
+    host.style.width = '1200px';
+    await expect.poll(() => identity().avatar).toBe(true);
+    await expect.poll(() => identity().name).toBeGreaterThanOrEqual(92);
+  });
 
   it('keeps the same data rows and interactive actions while reloading', async () => {
     const [table] = await fixture.getDeferBlocks();
@@ -704,8 +744,8 @@ describe('UserTable', () => {
   });
   //#endif
 
-  // 最窄一档主列截断了姓名，展开详情给出全文；更宽的档位主列完整，详情不重复
-  it('shows the full name in the expanded row only at the narrowest level', async () => {
+  // 收列时主列可能截断姓名，触屏没有悬停提示，展开详情给出全文；全部列可见时没有展开行
+  it('shows the full name in the expanded row whenever columns are collapsed', async () => {
     await page.viewport(390, 844);
     onTestFinished(() => page.viewport(1280, 800));
     const longName = 'System Administrator of the Whole Organization';
@@ -731,13 +771,15 @@ describe('UserTable', () => {
     // 视口档位是表格档位的上限，加宽容器之外还要把视口放到桌面
     await page.viewport(1800, 900);
     viewport.next(desktop(true));
+    const level = () => host().querySelector('[data-table-fit]')?.getAttribute('data-table-fit');
+    const detail = () => host().querySelector('[data-testid="user-detail-identity"]');
+    host().style.width = '800px';
+    await expect.poll(level).toBe('tablet');
+    expect(detail()?.textContent).toContain(longName);
+
     host().style.width = '1600px';
-    await expect
-      .poll(() => host().querySelector('[data-table-fit]')?.getAttribute('data-table-fit'))
-      .not.toBe('mobile');
-    // 没有收起的列时展开行整个不渲染；渲染时这一项也不显示
-    const wide = host().querySelector<HTMLElement>('[data-testid="user-detail-identity"]');
-    expect(wide === null || getComputedStyle(wide).display === 'none').toBe(true);
+    await expect.poll(level).toBe('desktop');
+    await expect.poll(detail).toBeNull();
   });
 
   describe('roles column', () => {

@@ -9,7 +9,7 @@
     [loading]="loading()"
     [hasRows]="clients().length > 0"
     [columns]="table.getVisibleLeafColumns().length"
-    [rowHeight]="foldLevel() === 'mobile' ? 53 : 49"
+    [rowHeight]="53"
     [appTableFit]="tableViewport()"
   >
     @defer {
@@ -69,7 +69,7 @@
                                 />
                               </button>
                             }
-                            <div class="flex min-w-0 items-center gap-2">
+                            <div class="flex min-w-0 flex-col">
                               <span class="text-foreground max-w-full text-sm font-medium truncate">
                                 {{ row.original.displayName || row.original.clientId }}
                               </span>
@@ -207,22 +207,19 @@
                             />
                           </dd>
                         }
-                        @if (foldLevel() === 'mobile') {
-                          <dt class="text-muted-foreground">
-                            {{ t('openApp.serviceClient.col.client') }}
-                          </dt>
-                          <dd class="min-w-0">
-                            <span class="block font-medium wrap-anywhere">{{
-                              row.original.displayName || row.original.clientId
+                        <dt class="text-muted-foreground">
+                          {{ t('openApp.serviceClient.col.client') }}
+                        </dt>
+                        <dd class="min-w-0">
+                          <span class="block font-medium wrap-anywhere">{{
+                            row.original.displayName || row.original.clientId
+                          }}</span>
+                          @if (row.original.displayName) {
+                            <span class="text-muted-foreground block font-mono text-xs break-all">{{
+                              row.original.clientId
                             }}</span>
-                            @if (row.original.displayName) {
-                              <span
-                                class="text-muted-foreground block font-mono text-xs break-all"
-                                >{{ row.original.clientId }}</span
-                              >
-                            }
-                          </dd>
-                        }
+                          }
+                        </dd>
                       </dl>
                     </td>
                   </tr>

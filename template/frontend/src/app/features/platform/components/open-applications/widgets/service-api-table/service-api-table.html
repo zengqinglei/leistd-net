@@ -9,7 +9,7 @@
     [loading]="loading()"
     [hasRows]="apis().length > 0"
     [columns]="table.getVisibleLeafColumns().length"
-    [rowHeight]="foldLevel() === 'mobile' ? 53 : 49"
+    [rowHeight]="53"
     [appTableFit]="tableViewport()"
   >
     @defer {
@@ -69,10 +69,19 @@
                                 />
                               </button>
                             }
-                            <div class="flex min-w-0 items-center gap-2">
-                              <span class="text-foreground max-w-full text-sm font-medium truncate">
-                                {{ row.original.displayName || row.original.name }}
-                              </span>
+                            <div class="flex min-w-0 flex-col">
+                              <div class="flex flex-wrap items-center gap-x-2">
+                                <span
+                                  class="text-foreground max-w-full text-sm font-medium truncate"
+                                >
+                                  {{ row.original.displayName || row.original.name }}
+                                </span>
+                                @if (row.original.builtIn) {
+                                  <span hlmBadge variant="outline">{{
+                                    t('openApp.serviceApi.builtIn')
+                                  }}</span>
+                                }
+                              </div>
                               @if (row.original.displayName) {
                                 <span
                                   class="max-w-full text-xs text-muted-foreground font-mono truncate"
@@ -80,11 +89,6 @@
                                 >
                               }
                             </div>
-                            @if (row.original.builtIn) {
-                              <span hlmBadge variant="outline" class="shrink-0">{{
-                                t('openApp.serviceApi.builtIn')
-                              }}</span>
-                            }
                           </div>
                         }
                         @case ('actions') {
@@ -166,22 +170,19 @@
                             />
                           </dd>
                         }
-                        @if (foldLevel() === 'mobile') {
-                          <dt class="text-muted-foreground">
-                            {{ t('openApp.serviceApi.col.name') }}
-                          </dt>
-                          <dd class="min-w-0">
-                            <span class="block font-medium wrap-anywhere">{{
-                              row.original.displayName || row.original.name
+                        <dt class="text-muted-foreground">
+                          {{ t('openApp.serviceApi.col.name') }}
+                        </dt>
+                        <dd class="min-w-0">
+                          <span class="block font-medium wrap-anywhere">{{
+                            row.original.displayName || row.original.name
+                          }}</span>
+                          @if (row.original.displayName) {
+                            <span class="text-muted-foreground block font-mono text-xs break-all">{{
+                              row.original.name
                             }}</span>
-                            @if (row.original.displayName) {
-                              <span
-                                class="text-muted-foreground block font-mono text-xs break-all"
-                                >{{ row.original.name }}</span
-                              >
-                            }
-                          </dd>
-                        }
+                          }
+                        </dd>
                       </dl>
                     </td>
                   </tr>
