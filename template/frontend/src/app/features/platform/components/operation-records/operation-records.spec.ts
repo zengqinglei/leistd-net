@@ -102,7 +102,7 @@ describe('OperationRecords', () => {
   /** 结果分段的各项；值是绑定的输入，不反映到 DOM 属性上，从指令实例读。 */
   function outcomeItems(): { value: unknown; button: HTMLButtonElement }[] {
     return fixture.debugElement
-      .queryAll(By.css('[data-testid="operation-outcome-filter"] [hlmToggleGroupItem]'))
+      .queryAll(By.css('[data-testid="operation-outcome-filter"] [data-value]'))
       .map((node) => ({
         value: node.injector.get(BrnToggleGroupItem).value(),
         button: node.nativeElement as HTMLButtonElement,

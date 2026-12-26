@@ -13,7 +13,7 @@ import { ActivatedRoute, ParamMap, Params, Router } from '@angular/router';
 import { TranslocoDirective, TranslocoService, translateSignal } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucidePlus, lucideRefreshCw, lucideSearch } from '@ng-icons/lucide';
+import { lucidePlus, lucideRefreshCw, lucideSearch, lucideShieldCheck } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
 import { HlmButton } from '@spartan-ng/helm/button';
 import {
@@ -59,6 +59,7 @@ import {
   //#endif
 } from 'rxjs/operators';
 
+import { PageHeader } from '../../../../core/components/page-header/page-header';
 //#if (LocalIdentity)
 import { ReauthenticateDialog } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
 import { injectReauthentication } from '../../../../core/components/reauthenticate-dialog/reauthentication';
@@ -122,6 +123,7 @@ const SUBSCRIPTION_WAIT_MS = 2000;
   imports: [
     NgIcon,
     HlmButton,
+    PageHeader,
     ToolbarFit,
     ListFilterReset,
     HlmSpinner,
@@ -139,7 +141,7 @@ const SUBSCRIPTION_WAIT_MS = 2000;
     TranslocoDirective,
     //#endif
   ],
-  providers: [provideIcons({ lucidePlus, lucideRefreshCw, lucideSearch })],
+  providers: [provideIcons({ lucidePlus, lucideRefreshCw, lucideSearch, lucideShieldCheck })],
   templateUrl: './roles.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

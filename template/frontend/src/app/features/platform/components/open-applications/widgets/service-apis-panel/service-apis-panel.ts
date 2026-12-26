@@ -12,6 +12,7 @@ import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { defer, EMPTY, forkJoin, Subject, tap } from 'rxjs';
 import { catchError, finalize, startWith, switchMap } from 'rxjs/operators';
 
+import { PageHeaderSlot } from '../../../../../../core/components/page-header/page-header-slot';
 import { ReauthenticateDialog } from '../../../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
 import { injectReauthentication } from '../../../../../../core/components/reauthenticate-dialog/reauthentication';
 import { applicationErrorMessage } from '../../../../../../core/errors/application-http-error';
@@ -38,6 +39,7 @@ import { ServiceApiTable } from '../service-api-table/service-api-table';
   imports: [
     NgIcon,
     HlmButton,
+    PageHeaderSlot,
     ToolbarFit,
     HlmSpinner,
     ...HlmTooltipImports,

@@ -13,9 +13,8 @@ import { ActivatedRoute, Params, Router } from '@angular/router';
 import { TranslocoDirective, TranslocoService, translateSignal } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideRefreshCw, lucideSearch, lucideSend } from '@ng-icons/lucide';
+import { lucideRadioTower, lucideRefreshCw, lucideSearch, lucideSend } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
-import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
 // 日期区间输入框自带日历按钮及其图标，本页不必登记 lucideCalendar。
@@ -25,8 +24,6 @@ import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { HlmSelectImports } from '@spartan-ng/helm/select';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { HlmTabsImports } from '@spartan-ng/helm/tabs';
-import { HlmToggleGroupImports } from '@spartan-ng/helm/toggle-group';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import {
   Observable,
@@ -44,6 +41,8 @@ import {
   tap,
 } from 'rxjs';
 
+import { PageHeader } from '../../../../core/components/page-header/page-header';
+import { PageTab, PageTabs } from '../../../../core/components/page-tabs/page-tabs';
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 import { AccountPreferencesService } from '../../../../core/services/account-preferences-service';
 //#if (!(TenantWorkspace))
@@ -58,12 +57,14 @@ import { FacetedFilter } from '../../../../shared/components/faceted-filter/face
 import { ListFilterReset } from '../../../../shared/components/list-filter-reset/list-filter-reset';
 import { RelativeTimeLabel } from '../../../../shared/components/relative-time-label/relative-time-label';
 import { StatusBadge } from '../../../../shared/components/status-badge/status-badge';
+import {
+  StatusSegment,
+  StatusSegmentFilter,
+} from '../../../../shared/components/status-segment-filter/status-segment-filter';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
-import { TabsScroll } from '../../../../shared/directives/tabs-scroll';
 import { ToolbarFit } from '../../../../shared/directives/toolbar-fit';
 import { PagedResultDto } from '../../../../shared/dtos/paged-result.dto';
 import { formatAppDate } from '../../../../shared/pipes/app-date-pipe';
-import { AppNumber } from '../../../../shared/pipes/app-number-pipe';
 import {
   dateRangeFormatter,
   dateRangeFromQuery,
@@ -117,9 +118,7 @@ const LIST_FILTER_KEYS = [
   selector: 'app-distributed-events',
   imports: [
     NgIcon,
-    HlmBadge,
     HlmButton,
-    TabsScroll,
     ToolbarFit,
     ListFilterReset,
     HlmCheckbox,
@@ -130,13 +129,13 @@ const LIST_FILTER_KEYS = [
     ...HlmSelectImports,
     HlmSkeleton,
     HlmSpinner,
-    ...HlmTabsImports,
-    ...HlmToggleGroupImports,
+    PageHeader,
+    PageTabs,
+    StatusSegmentFilter,
     ...HlmTooltipImports,
     FacetedFilter,
     RelativeTimeLabel,
     StatusBadge,
-    AppNumber,
     DistributedEventStatistics,
     DistributedOutboxTable,
     DistributedInboxTable,
@@ -149,6 +148,7 @@ const LIST_FILTER_KEYS = [
   ],
   providers: [
     provideIcons({
+      lucideRadioTower,
       lucideRefreshCw,
       lucideSearch,
       lucideSend,
@@ -541,6 +541,34 @@ export class DistributedEvents {
           (discard ? canDiscard(row.record) : canRecover(row.record)),
       )
       .map((row) => row.id);
+  }
+  /**
+   * 页签与待关注件数：件数一组都显示或都不显示。
+   * 与 {@link statusOptions}、{@link options} 一样由模板取词，不做成 computed，否则切换语言后不更新。
+   */
+  protected tabs(): PageTab[] {
+    const status = this.status();
+    const count = (value: number | null | undefined): PageTab['count'] => {
+      if (status) return value || 0;
+      return this.statusLoading() ? 'loading' : this.statusFailed() ? 'failed' : undefined;
+    };
+    const tab = (value: string, attention: number | null | undefined, hint: string): PageTab => ({
+      value,
+      label: this.t(`distributedEvents.view.${value}`),
+      count: count(attention),
+      hint: this.t(hint),
+    });
+    return [
+      tab('outbox', status?.deadLettered, 'distributedEvents.deadLettered'),
+      tab('inbox', status?.failedInbox, 'distributedEvents.failedInbox'),
+      ...(this.isHost()
+        ? [tab('rejections', status?.pendingRejections, 'distributedEvents.pendingRejections')]
+        : []),
+      { value: 'catalog', label: this.t('distributedEvents.view.catalog') },
+    ];
+  }
+  protected statusOptions(): StatusSegment[] {
+    return this.states().map((state) => ({ value: state, label: this.stateText(state) }));
   }
   options(key: string) {
     const values =

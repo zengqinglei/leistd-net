@@ -142,7 +142,8 @@ describe('ServiceClientsPanel', () => {
     fixture.detectChanges();
 
     const host = fixture.nativeElement as HTMLElement;
-    const create = () => host.querySelector<HTMLButtonElement>('button[data-chevron]')!;
+    const create = () =>
+      host.querySelector<HTMLButtonElement>('[data-testid="service-client-create"]')!;
     expect(component.rows()).toEqual([]);
     expect(component.loadError()).toBe('offline');
     expect(notify).not.toHaveBeenCalled();

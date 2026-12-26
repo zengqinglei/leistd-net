@@ -3,6 +3,16 @@
 <!--#else-->
 <ng-container>
 <!--#endif-->
+  <button
+    *appPageHeaderSlot="'action'"
+    hlmBtn
+    class="shrink-0 max-sm:px-3"
+    [disabled]="!!loadError()"
+    (click)="openCreateDialog()"
+  >
+    <ng-icon name="lucidePlus" />
+    <span class="max-sm:sr-only">{{ t('openApp.serviceApi.create') }}</span>
+  </button>
   <div
     appToolbarFit
     #fit="appToolbarFit"
@@ -24,20 +34,6 @@
         <ng-icon name="lucideRefreshCw" data-icon="inline-start" />
       }
       <span [class.sr-only]="fit.collapsed()">{{ t('common.refresh') }}</span>
-    </button>
-    <button
-      hlmBtn
-      data-toolbar-action
-      [size]="fit.collapsed() ? 'icon' : 'default'"
-      [attr.aria-label]="t('openApp.serviceApi.create')"
-      [hlmTooltip]="t('openApp.serviceApi.create')"
-      [tooltipDisabled]="!fit.collapsed()"
-      variant="default"
-      [disabled]="!!loadError()"
-      (click)="openCreateDialog()"
-    >
-      <ng-icon name="lucidePlus" data-icon="inline-start" />
-      <span [class.sr-only]="fit.collapsed()">{{ t('openApp.serviceApi.create') }}</span>
     </button>
   </div>
 

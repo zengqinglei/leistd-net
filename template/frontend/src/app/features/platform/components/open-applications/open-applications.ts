@@ -15,6 +15,7 @@ import { TranslocoDirective, TranslocoService, translateSignal } from '@jsverse/
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideGlobe,
+  lucideIdCard,
   lucideLockKeyhole,
   lucideMonitor,
   lucidePlus,
@@ -30,12 +31,14 @@ import {
   HlmInputGroupAddon,
 } from '@spartan-ng/helm/input-group';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { HlmTabsImports } from '@spartan-ng/helm/tabs';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { PaginationState, SortingState } from '@tanstack/angular-table';
 import { tap, firstValueFrom, combineLatest, defer, EMPTY, Subject } from 'rxjs';
 import { catchError, debounceTime, finalize, startWith, switchMap } from 'rxjs/operators';
 
+import { PageHeader } from '../../../../core/components/page-header/page-header';
+import { PageHeaderHost } from '../../../../core/components/page-header/page-header-slot';
+import { PageTabs } from '../../../../core/components/page-tabs/page-tabs';
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
 import { AuthorizationService } from '../../../../core/services/authorization-service';
@@ -43,7 +46,6 @@ import { LayoutService } from '../../../../core/services/layout-service';
 import { FacetedFilter } from '../../../../shared/components/faceted-filter/faceted-filter';
 import { ListFilterReset } from '../../../../shared/components/list-filter-reset/list-filter-reset';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
-import { TabsScroll } from '../../../../shared/directives/tabs-scroll';
 import { ToolbarFit } from '../../../../shared/directives/toolbar-fit';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
@@ -86,7 +88,8 @@ type OpenApplicationTab = 'apps' | 'clients' | 'apis';
   imports: [
     NgIcon,
     HlmButton,
-    TabsScroll,
+    PageHeader,
+    PageTabs,
     ToolbarFit,
     ListFilterReset,
     HlmSpinner,
@@ -94,7 +97,6 @@ type OpenApplicationTab = 'apps' | 'clients' | 'apis';
     HlmInputGroupInput,
     HlmInputGroupAddon,
     ...HlmTooltipImports,
-    ...HlmTabsImports,
     FacetedFilter,
     //#if (IncludeLocalization)
     TranslocoDirective,
@@ -106,7 +108,9 @@ type OpenApplicationTab = 'apps' | 'clients' | 'apis';
     ServiceApisPanel,
   ],
   providers: [
+    PageHeaderHost,
     provideIcons({
+      lucideIdCard,
       lucidePlus,
       lucideRefreshCw,
       lucideSearch,

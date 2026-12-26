@@ -26,6 +26,7 @@ import {
   lucideSearch,
   lucideShieldCheck,
   lucideUser,
+  lucideUsers,
   lucideX,
 } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
@@ -37,9 +38,6 @@ import {
 } from '@spartan-ng/helm/input-group';
 import { HlmKbdImports } from '@spartan-ng/helm/kbd';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-//#if (LocalIdentity)
-import { HlmToggleGroupImports } from '@spartan-ng/helm/toggle-group';
-//#endif
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { PaginationState, RowSelectionState, SortingState } from '@tanstack/angular-table';
 //#if (LocalIdentity)
@@ -49,6 +47,7 @@ import { tap, combineLatest, defer, EMPTY, Observable, Subject } from 'rxjs';
 //#endif
 import { catchError, debounceTime, finalize, startWith, switchMap } from 'rxjs/operators';
 
+import { PageHeader } from '../../../../core/components/page-header/page-header';
 //#if (LocalIdentity)
 import { ReauthenticateDialog } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
 //#endif
@@ -61,6 +60,9 @@ import { AuthorizationService } from '../../../../core/services/authorization-se
 import { LayoutService } from '../../../../core/services/layout-service';
 import { FacetedFilter } from '../../../../shared/components/faceted-filter/faceted-filter';
 import { ListFilterReset } from '../../../../shared/components/list-filter-reset/list-filter-reset';
+//#if (LocalIdentity)
+import { StatusSegmentFilter } from '../../../../shared/components/status-segment-filter/status-segment-filter';
+//#endif
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
 import { ToolbarFit } from '../../../../shared/directives/toolbar-fit';
 //#if (!IncludeLocalization)
@@ -125,9 +127,10 @@ const DEFAULT_USER_SORTING: SortingState = [{ id: 'creationTime', desc: true }];
     ...HlmKbdImports,
     ...HlmTooltipImports,
     //#if (LocalIdentity)
-    ...HlmToggleGroupImports,
+    StatusSegmentFilter,
     //#endif
     FacetedFilter,
+    PageHeader,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif
@@ -154,6 +157,7 @@ const DEFAULT_USER_SORTING: SortingState = [{ id: 'creationTime', desc: true }];
       lucideShieldCheck,
       lucideBriefcase,
       lucideUser,
+      lucideUsers,
       lucideLockOpen,
       lucideX,
     }),

@@ -17,7 +17,13 @@ import { ActivatedRoute, ParamMap, Params, Router } from '@angular/router';
 import { TranslocoDirective, TranslocoService, translateSignal } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideListFilter, lucidePlus, lucideRefreshCw, lucideSearch } from '@ng-icons/lucide';
+import {
+  lucideListFilter,
+  lucidePlus,
+  lucideRefreshCw,
+  lucideSearch,
+  lucideWebhook,
+} from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
@@ -30,8 +36,6 @@ import {
 } from '@spartan-ng/helm/input-group';
 import { HlmSeparator } from '@spartan-ng/helm/separator';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { HlmTabsImports } from '@spartan-ng/helm/tabs';
-import { HlmToggleGroupImports } from '@spartan-ng/helm/toggle-group';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { PaginationState } from '@tanstack/angular-table';
 import {
@@ -56,6 +60,8 @@ import {
   switchMap,
 } from 'rxjs/operators';
 
+import { PageHeader } from '../../../../core/components/page-header/page-header';
+import { PageTabs } from '../../../../core/components/page-tabs/page-tabs';
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
 import { AccountPreferencesService } from '../../../../core/services/account-preferences-service';
@@ -63,8 +69,8 @@ import { AuthorizationService } from '../../../../core/services/authorization-se
 import { LayoutService } from '../../../../core/services/layout-service';
 import { FacetedFilter } from '../../../../shared/components/faceted-filter/faceted-filter';
 import { ListFilterReset } from '../../../../shared/components/list-filter-reset/list-filter-reset';
+import { StatusSegmentFilter } from '../../../../shared/components/status-segment-filter/status-segment-filter';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
-import { TabsScroll } from '../../../../shared/directives/tabs-scroll';
 import { ToolbarFit } from '../../../../shared/directives/toolbar-fit';
 import {
   dateRangeFormatter,
@@ -140,7 +146,8 @@ const LIST_PARAMS = [
   imports: [
     NgIcon,
     HlmButton,
-    TabsScroll,
+    PageHeader,
+    PageTabs,
     ToolbarFit,
     ListFilterReset,
     HlmBadge,
@@ -150,8 +157,7 @@ const LIST_PARAMS = [
     HlmInputGroup,
     HlmInputGroupInput,
     HlmInputGroupAddon,
-    ...HlmTabsImports,
-    ...HlmToggleGroupImports,
+    StatusSegmentFilter,
     ...HlmTooltipImports,
     HlmDateRangePicker,
     HlmDateRangeInput,
@@ -167,7 +173,9 @@ const LIST_PARAMS = [
     WebhookSecretDialog,
     WebhookEnableDialog,
   ],
-  providers: [provideIcons({ lucideListFilter, lucidePlus, lucideRefreshCw, lucideSearch })],
+  providers: [
+    provideIcons({ lucideListFilter, lucidePlus, lucideRefreshCw, lucideSearch, lucideWebhook }),
+  ],
   templateUrl: './webhooks.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

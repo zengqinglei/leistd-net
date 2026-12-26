@@ -18,7 +18,7 @@ import {
 } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideDownload, lucideRefreshCw, lucideSearch } from '@ng-icons/lucide';
+import { lucideDatabase, lucideDownload, lucideRefreshCw, lucideSearch } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
 import { HlmButton } from '@spartan-ng/helm/button';
 // 只引入范围选择器与其输入框形态（官方称 Input Picker），imports 面更干净；输入框自带清空与
@@ -32,13 +32,13 @@ import {
 } from '@spartan-ng/helm/input-group';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { HlmToggleGroupImports } from '@spartan-ng/helm/toggle-group';
-// 导出与刷新按钮上的 hlmTooltip 指令要在作用域内，否则只是无效属性。
+// 刷新按钮上的 hlmTooltip 指令要在作用域内，否则只是无效属性。
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { PaginationState } from '@tanstack/angular-table';
 import { combineLatest, defer, EMPTY, Subject } from 'rxjs';
 import { catchError, debounceTime, finalize, startWith, switchMap } from 'rxjs/operators';
 
+import { PageHeader } from '../../../../core/components/page-header/page-header';
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 //#if (IncludeLocalization)
 import { textAt } from '../../../../core/i18n/translation-text';
@@ -51,6 +51,7 @@ import {
   type FacetedFilterOption,
 } from '../../../../shared/components/faceted-filter/faceted-filter';
 import { ListFilterReset } from '../../../../shared/components/list-filter-reset/list-filter-reset';
+import { StatusSegmentFilter } from '../../../../shared/components/status-segment-filter/status-segment-filter';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
 import { ToolbarFit } from '../../../../shared/directives/toolbar-fit';
 import {
@@ -99,6 +100,7 @@ function outcomeFromParams(params: ParamMap): OperationRecordOutcome | null {
     HlmSpinner,
     NgIcon,
     HlmButton,
+    PageHeader,
     ToolbarFit,
     ListFilterReset,
     HlmInputGroup,
@@ -107,7 +109,7 @@ function outcomeFromParams(params: ParamMap): OperationRecordOutcome | null {
     HlmDateRangePicker,
     HlmDateRangeInput,
     FacetedFilter,
-    ...HlmToggleGroupImports,
+    StatusSegmentFilter,
     ...HlmTooltipImports,
     //#if (IncludeLocalization)
     TranslocoDirective,
@@ -117,6 +119,7 @@ function outcomeFromParams(params: ParamMap): OperationRecordOutcome | null {
   providers: [
     // 图标漏登记不报错，只是不渲染。
     provideIcons({
+      lucideDatabase,
       lucideDownload,
       lucideRefreshCw,
       lucideSearch,
@@ -404,8 +407,8 @@ export class OperationRecords {
   }
 
   /** 分段不可取消选中、重按已选项不发出；「全部」删去该参数。 */
-  onOutcomeChange(value: unknown): void {
-    this.updateQuery({ outcome: value === 'all' ? null : value, page: 1 });
+  onOutcomeChange(value: string | null): void {
+    this.updateQuery({ outcome: value, page: 1 });
   }
 
   onPaginationChange(pagination: PaginationState) {

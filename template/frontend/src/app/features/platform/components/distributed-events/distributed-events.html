@@ -5,87 +5,86 @@
 <!--#endif-->
   <div class="relative flex h-full min-w-0 flex-col overflow-y-auto p-4 sm:p-6">
     <div class="flex flex-col gap-6 *:shrink-0">
-      @if (status(); as status) {
-        <!-- 传输行：第一行名称与一枚健康徽章，下一行元信息用相对时间（完整时刻在 Tooltip）；
-         发送测试事件检验的是传输链路，与列表筛选无关，放在这一行右侧 -->
-        <div
-          class="flex flex-wrap items-start justify-between gap-3"
-          data-testid="event-transport-row"
-          [class.opacity-50]="statusLoading()"
-          [attr.aria-busy]="statusLoading() || null"
-        >
-          <div class="flex min-w-0 flex-col gap-1">
-            <div class="flex min-w-0 flex-wrap items-center gap-2 text-sm">
-              <span class="text-muted-foreground">{{ t('distributedEvents.transport') }}</span>
-              <span class="font-medium" data-testid="event-transport-name">{{
-                status.transportName || t('distributedEvents.noTransport')
-              }}</span>
-              <app-status-badge
-                data-testid="event-transport"
-                [label]="t('distributedEvents.health.' + status.transportStatus)"
-                [tone]="transportTones[status.transportStatus]"
-              />
+      <app-page-header icon="lucideRadioTower">
+        <!-- 传输名称与健康徽章；相对时间（完整时刻在 Tooltip）和 24 小时统计只在宽屏显示 -->
+        <div pageStatus>
+          @if (status(); as status) {
+            <div
+              class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
+              data-testid="event-transport-row"
+              [class.opacity-50]="statusLoading()"
+              [attr.aria-busy]="statusLoading() || null"
+            >
+              <div class="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+                <span class="text-muted-foreground">{{ t('distributedEvents.transport') }}</span>
+                <span class="font-medium" data-testid="event-transport-name">{{
+                  status.transportName || t('distributedEvents.noTransport')
+                }}</span>
+                <app-status-badge
+                  data-testid="event-transport"
+                  [label]="t('distributedEvents.health.' + status.transportStatus)"
+                  [tone]="transportTones[status.transportStatus]"
+                />
+              </div>
+              <p
+                class="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums max-sm:hidden"
+              >
+                <span class="whitespace-nowrap" data-testid="event-transport-changed">
+                  {{ t('distributedEvents.transportChanged') }}
+                  @if (status.transportStatusChangedAt; as changedAt) {
+                    <app-relative-time-label
+                      [instant]="changedAt"
+                      [now]="now()"
+                      [timeZone]="relativeTimeZone()"
+                      [locale]="displayLocale() || 'en'"
+                    />
+                  } @else {
+                    —
+                  }
+                </span>
+                <span class="whitespace-nowrap" data-testid="event-transport-reported">
+                  {{ t('distributedEvents.transportReported') }}
+                  @if (status.transportReportedAt; as reportedAt) {
+                    <app-relative-time-label
+                      [instant]="reportedAt"
+                      [now]="now()"
+                      [timeZone]="relativeTimeZone()"
+                      [locale]="displayLocale() || 'en'"
+                    />
+                  } @else {
+                    —
+                  }
+                </span>
+                <span class="whitespace-nowrap">{{
+                  t('distributedEvents.last24Hours', {
+                    sent: status.sentLast24Hours,
+                    processed: status.processedLast24Hours,
+                  })
+                }}</span>
+              </p>
             </div>
-            <p
-              class="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums"
-            >
-              <span class="whitespace-nowrap" data-testid="event-transport-changed">
-                {{ t('distributedEvents.transportChanged') }}
-                @if (status.transportStatusChangedAt; as changedAt) {
-                  <app-relative-time-label
-                    [instant]="changedAt"
-                    [now]="now()"
-                    [timeZone]="relativeTimeZone()"
-                    [locale]="displayLocale() || 'en'"
-                  />
-                } @else {
-                  —
-                }
-              </span>
-              <span aria-hidden="true">·</span>
-              <span class="whitespace-nowrap" data-testid="event-transport-reported">
-                {{ t('distributedEvents.transportReported') }}
-                @if (status.transportReportedAt; as reportedAt) {
-                  <app-relative-time-label
-                    [instant]="reportedAt"
-                    [now]="now()"
-                    [timeZone]="relativeTimeZone()"
-                    [locale]="displayLocale() || 'en'"
-                  />
-                } @else {
-                  —
-                }
-              </span>
-              <span aria-hidden="true">·</span>
-              <span class="whitespace-nowrap">{{
-                t('distributedEvents.last24Hours', {
-                  sent: status.sentLast24Hours,
-                  processed: status.processedLast24Hours,
-                })
-              }}</span>
-            </p>
-          </div>
-          @if (canTest()) {
-            <button
-              hlmBtn
-              variant="outline"
-              [disabled]="busy()"
-              (click)="sendTest()"
-              data-testid="event-send-test"
-            >
-              <ng-icon name="lucideSend" data-icon="inline-start" />{{
-                t('distributedEvents.sendTest')
-              }}
-            </button>
+          } @else if (statusLoading()) {
+            <hlm-skeleton
+              class="h-5 w-96 max-w-full"
+              aria-busy="true"
+              data-testid="event-transport-loading"
+            />
           }
         </div>
-      } @else if (statusLoading()) {
-        <div class="flex flex-col gap-2" aria-busy="true" data-testid="event-transport-loading">
-          <hlm-skeleton class="h-5 w-64 max-w-full" />
-          <hlm-skeleton class="h-4 w-96 max-w-full" />
-        </div>
-      }
-
+        @if (canTest()) {
+          <button
+            hlmBtn
+            class="shrink-0 max-sm:px-3"
+            variant="outline"
+            data-testid="event-send-test"
+            [disabled]="busy()"
+            (click)="sendTest()"
+          >
+            <ng-icon name="lucideSend" />
+            <span class="max-sm:sr-only">{{ t('distributedEvents.sendTest') }}</span>
+          </button>
+        }
+      </app-page-header>
       @if (statusFailed()) {
         <div hlmEmpty class="border" role="alert" data-testid="event-status-failed">
           <div hlmEmptyHeader>
@@ -105,113 +104,13 @@
         (navigate)="jump($event.view, $event.status)"
       />
 
-      <!-- 内容视图用 Tabs 默认变体，满宽单行。异常计数取自单独的状态请求，一组都显示或都不显示：
-       首屏未到时计数位是一位宽的小转圈，刷新时保留旧值，失败显示 —（frontend-lists.md §3） -->
-      <hlm-tabs [tab]="view()" (tabActivated)="setView($event)">
-        <hlm-tabs-list
-          appTabsScroll
-          class="w-full"
-          [attr.aria-label]="t('distributedEvents.views')"
-        >
-          <button hlmTabsTrigger="outbox">
-            {{ t('distributedEvents.view.outbox') }}
-            @if (status(); as snapshot) {
-              <span
-                hlmBadge
-                variant="secondary"
-                class="min-w-5 px-1 tabular-nums"
-                data-testid="event-tab-count"
-                [hlmTooltip]="t('distributedEvents.deadLettered')"
-                >{{ snapshot.deadLettered || 0 | appNumber: 'integer' : displayLocale() }}</span
-              >
-            } @else if (statusLoading()) {
-              <span
-                hlmBadge
-                variant="secondary"
-                class="min-w-5 px-1 tabular-nums"
-                data-testid="event-tab-count"
-              >
-                <hlm-spinner class="text-[length:--spacing(2.5)]" aria-hidden="true" />
-              </span>
-            } @else if (statusFailed()) {
-              <span
-                hlmBadge
-                variant="secondary"
-                class="min-w-5 px-1 tabular-nums"
-                data-testid="event-tab-count"
-                >—</span
-              >
-            }
-          </button>
-          <button hlmTabsTrigger="inbox">
-            {{ t('distributedEvents.view.inbox') }}
-            @if (status(); as snapshot) {
-              <span
-                hlmBadge
-                variant="secondary"
-                class="min-w-5 px-1 tabular-nums"
-                data-testid="event-tab-count"
-                [hlmTooltip]="t('distributedEvents.failedInbox')"
-                >{{ snapshot.failedInbox || 0 | appNumber: 'integer' : displayLocale() }}</span
-              >
-            } @else if (statusLoading()) {
-              <span
-                hlmBadge
-                variant="secondary"
-                class="min-w-5 px-1 tabular-nums"
-                data-testid="event-tab-count"
-              >
-                <hlm-spinner class="text-[length:--spacing(2.5)]" aria-hidden="true" />
-              </span>
-            } @else if (statusFailed()) {
-              <span
-                hlmBadge
-                variant="secondary"
-                class="min-w-5 px-1 tabular-nums"
-                data-testid="event-tab-count"
-                >—</span
-              >
-            }
-          </button>
-          @if (isHost()) {
-            <button hlmTabsTrigger="rejections">
-              {{ t('distributedEvents.view.rejections') }}
-              @if (status(); as snapshot) {
-                <span
-                  hlmBadge
-                  variant="secondary"
-                  class="min-w-5 px-1 tabular-nums"
-                  data-testid="event-tab-count"
-                  [hlmTooltip]="t('distributedEvents.pendingRejections')"
-                  >{{
-                    snapshot.pendingRejections || 0 | appNumber: 'integer' : displayLocale()
-                  }}</span
-                >
-              } @else if (statusLoading()) {
-                <span
-                  hlmBadge
-                  variant="secondary"
-                  class="min-w-5 px-1 tabular-nums"
-                  data-testid="event-tab-count"
-                >
-                  <hlm-spinner class="text-[length:--spacing(2.5)]" aria-hidden="true" />
-                </span>
-              } @else if (statusFailed()) {
-                <span
-                  hlmBadge
-                  variant="secondary"
-                  class="min-w-5 px-1 tabular-nums"
-                  data-testid="event-tab-count"
-                  >—</span
-                >
-              }
-            </button>
-          }
-          <button hlmTabsTrigger="catalog">
-            {{ t('distributedEvents.view.catalog') }}
-          </button>
-        </hlm-tabs-list>
-      </hlm-tabs>
+      <!-- 异常计数取自单独的状态请求，一组都显示或都不显示：首屏未到时放小转圈，刷新时保留旧值，失败显示 —（frontend-lists.md §3） -->
+      <app-page-tabs
+        [tabs]="tabs()"
+        [value]="view()"
+        [label]="t('distributedEvents.views')"
+        (valueChange)="setView($event)"
+      />
       <div
         role="tabpanel"
         class="flex flex-col gap-6"
@@ -254,23 +153,13 @@
               />
             </hlm-input-group>
             @if (view() !== 'catalog') {
-              <!-- 状态 ≤4 项，用单选描边分段，首项「全部」且不可取消选中，点「全部」只清本组；窄屏独占一行，放不下时组内横滑 -->
-              <div class="w-full overflow-x-auto sm:w-auto">
-                <hlm-toggle-group
-                  type="single"
-                  variant="outline"
-                  [nullable]="false"
-                  [value]="statusFilter() ?? 'all'"
-                  [attr.aria-label]="t('distributedEvents.field.status')"
-                  data-testid="event-status-filter"
-                  (valueChange)="setFilter('status', $event === 'all' ? null : $any($event))"
-                >
-                  <button hlmToggleGroupItem value="all">{{ t('common.all') }}</button>
-                  @for (state of states(); track state) {
-                    <button hlmToggleGroupItem [value]="state">{{ stateText(state) }}</button>
-                  }
-                </hlm-toggle-group>
-              </div>
+              <app-status-segment-filter
+                data-testid="event-status-filter"
+                [label]="t('distributedEvents.field.status')"
+                [options]="statusOptions()"
+                [value]="statusFilter()"
+                (valueChange)="setFilter('status', $event)"
+              />
             }
             @for (key of facetKeys(); track key) {
               <app-faceted-filter

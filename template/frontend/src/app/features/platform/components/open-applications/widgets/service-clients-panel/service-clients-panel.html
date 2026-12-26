@@ -3,6 +3,31 @@
 <!--#else-->
 <ng-container>
 <!--#endif-->
+  <button
+    *appPageHeaderSlot="'action'"
+    hlmBtn
+    class="shrink-0 max-sm:px-3"
+    align="end"
+    data-testid="service-client-create"
+    [disabled]="!!loadError()"
+    [hlmDropdownMenuTrigger]="createMenu"
+  >
+    <ng-icon name="lucidePlus" />
+    <span class="max-sm:sr-only">{{ t('openApp.serviceClient.create') }}</span>
+    <ng-icon name="lucideChevronDown" />
+  </button>
+  <ng-template #createMenu>
+    <hlm-dropdown-menu>
+      <button hlmDropdownMenuItem (click)="openCreateDialog('internal')">
+        <ng-icon name="lucideServer" />
+        {{ t('openApp.serviceClient.kind.internal') }}
+      </button>
+      <button hlmDropdownMenuItem (click)="openCreateDialog('partner')">
+        <ng-icon name="lucideHandshake" />
+        {{ t('openApp.serviceClient.kind.partner') }}
+      </button>
+    </hlm-dropdown-menu>
+  </ng-template>
   <div
     appToolbarFit
     #fit="appToolbarFit"
@@ -131,37 +156,6 @@
           >
             <ng-icon name="lucideUpload" />
             {{ t('openApp.serviceAccess.import') }}
-          </button>
-        </hlm-dropdown-menu>
-      </ng-template>
-      <button
-        hlmBtn
-        data-toolbar-action
-        data-chevron
-        [size]="fit.collapsed() ? 'icon' : 'default'"
-        [attr.aria-label]="t('openApp.serviceClient.create')"
-        [hlmTooltip]="t('openApp.serviceClient.create')"
-        [tooltipDisabled]="!fit.collapsed()"
-        variant="default"
-        align="end"
-        [disabled]="!!loadError()"
-        [hlmDropdownMenuTrigger]="createMenu"
-      >
-        <ng-icon name="lucidePlus" data-icon="inline-start" />
-        <span [class.sr-only]="fit.collapsed()">{{ t('openApp.serviceClient.create') }}</span>
-        @if (!fit.collapsed()) {
-          <ng-icon name="lucideChevronDown" data-icon="inline-end" />
-        }
-      </button>
-      <ng-template #createMenu>
-        <hlm-dropdown-menu>
-          <button hlmDropdownMenuItem (click)="openCreateDialog('internal')">
-            <ng-icon name="lucideServer" />
-            {{ t('openApp.serviceClient.kind.internal') }}
-          </button>
-          <button hlmDropdownMenuItem (click)="openCreateDialog('partner')">
-            <ng-icon name="lucideHandshake" />
-            {{ t('openApp.serviceClient.kind.partner') }}
           </button>
         </hlm-dropdown-menu>
       </ng-template>
