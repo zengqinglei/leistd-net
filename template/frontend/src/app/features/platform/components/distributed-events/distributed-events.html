@@ -15,12 +15,15 @@
               [class.opacity-50]="statusLoading()"
               [attr.aria-busy]="statusLoading() || null"
             >
-              <div class="flex min-w-0 flex-wrap items-center gap-2 text-sm">
-                <span class="text-muted-foreground">{{ t('distributedEvents.transport') }}</span>
-                <span class="font-medium" data-testid="event-transport-name">{{
+              <div class="flex min-w-0 items-center gap-2 text-sm">
+                <span class="text-muted-foreground max-sm:sr-only">{{
+                  t('distributedEvents.transport')
+                }}</span>
+                <span class="truncate font-medium" data-testid="event-transport-name">{{
                   status.transportName || t('distributedEvents.noTransport')
                 }}</span>
                 <app-status-badge
+                  class="shrink-0"
                   data-testid="event-transport"
                   [label]="t('distributedEvents.health.' + status.transportStatus)"
                   [tone]="transportTones[status.transportStatus]"

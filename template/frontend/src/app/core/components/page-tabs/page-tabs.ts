@@ -24,7 +24,7 @@ export interface PageTab {
   label: string;
   /** 待关注件数；`loading` 放小转圈，`failed` 显示 —，不给就不显示。 */
   count?: number | 'loading' | 'failed';
-  /** 件数的含义，悬停、聚焦与读屏给出。 */
+  /** 件数的含义：行内页签在悬停、聚焦与读屏时给出，「更多」里显示在名称下方。 */
   hint?: string;
 }
 

@@ -95,7 +95,12 @@
             [attr.data-page-tab]="tab.value"
             (triggered)="change(tab.value)"
           >
-            {{ tab.label }}
+            <span class="flex flex-col text-start">
+              {{ tab.label }}
+              @if (tab.hint) {
+                <span class="text-muted-foreground text-xs">{{ tab.hint }}</span>
+              }
+            </span>
             <ng-container *ngTemplateOutlet="badge; context: { $implicit: tab.count }" />
           </button>
         }

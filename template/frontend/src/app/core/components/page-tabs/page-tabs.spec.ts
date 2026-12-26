@@ -11,7 +11,7 @@ import { PageTab, PageTabs } from './page-tabs';
 const TABS: PageTab[] = [
   { value: 'outbox', label: 'Outbox', count: 1 },
   { value: 'inbox', label: 'Inbox messages', count: 1200 },
-  { value: 'rejections', label: 'Rejections', count: 34 },
+  { value: 'rejections', label: 'Rejections', count: 34, hint: 'Awaiting review' },
   { value: 'catalog', label: 'Event catalog' },
 ];
 
@@ -63,6 +63,8 @@ describe('PageTabs', () => {
     const item = () =>
       document.querySelector<HTMLElement>('hlm-dropdown-menu [data-page-tab="rejections"]');
     await expect.poll(item).not.toBeNull();
+    expect(item()!.textContent).toContain('Awaiting review');
+    expect(getComputedStyle(item()!.querySelector('span')!).textAlign).toBe('start');
     await userEvent.click(item()!);
     expect(changed).toEqual(['rejections']);
   });

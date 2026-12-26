@@ -34,8 +34,8 @@
 - `app-stat-panel` 用 `grid-cols-2 @[54rem]:grid-cols-4`（三卡三列）；可下钻用按钮带筛选跳转。
 - 异常数零用默认前景色、正数用 `text-destructive`；对比缺失显示「无可比数据」，不补零。
 - `appToolbarFit` 左组（`data-toolbar-left`）搜索、分面回显；右组时间范围（记录列表，切 Tab 清除）→ 重置 → 刷新 → 次要操作，都用 `secondary`；主操作在页面标题。`app-list-filter-reset` 默认条件禁用，与空态共用，回第一页，留排序与页大小。
-- 时间范围（`#dateRange`）传 `rangeFormat`、`rangePlaceholder` 按语言实测定宽；超宽时与重置进筛选 Sheet，没有时间范围时重置只收成图标；`data-toolbar-action` 用 `icon`、可访问名与 Tooltip。加载只换图标、保留焦点。
-- 主状态（含操作结果）用 `app-status-segment-filter`：首项「全部」只清本组，放不下的收进「更多」。其他条件用分面：选项文案收短，面板随内容 200–320px，再长折行不省略。
+- 时间范围（`#dateRange`）传 `rangeFormat`、`rangePlaceholder` 按语言实测定宽；超宽时与重置进筛选 Sheet，无时间范围时重置只收图标；`data-toolbar-action` 用 `icon`、可访问名与 Tooltip。加载只换图标、保留焦点。
+- 主状态（含操作结果）用 `app-status-segment-filter`：首项「全部」只清本组，放不下收进「更多」，选项收窄时保留选中项。其他用分面：选项文案收短，面板 200–320px，再长折行。
 - 有勾选或筛到可批量状态才显示选择条；不可操作行保留禁用复选框，原因按 §2。
 - 批量确认写明条数、范围、后果与重复执行副作用。
 - 只读记录整行与「详情」开抽屉（操作记录用展开），编辑实体只经操作列。
