@@ -13,7 +13,7 @@ import { ActivatedRoute, ParamMap, Params, Router } from '@angular/router';
 import { TranslocoDirective, TranslocoService, translateSignal } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucidePlus, lucideRefreshCw, lucideSearch } from '@ng-icons/lucide';
+import { lucideBuilding2, lucidePlus, lucideRefreshCw, lucideSearch } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
 import { HlmButton } from '@spartan-ng/helm/button';
 import {
@@ -27,6 +27,7 @@ import { PaginationState } from '@tanstack/angular-table';
 import { Observable, tap, combineLatest, defer, EMPTY, Subject } from 'rxjs';
 import { catchError, debounceTime, finalize, startWith, switchMap } from 'rxjs/operators';
 
+import { PageHeader } from '../../../../core/components/page-header/page-header';
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
 import { AuthorizationService } from '../../../../core/services/authorization-service';
@@ -66,6 +67,7 @@ import { TenantTable } from './widgets/tenant-table/tenant-table';
   imports: [
     NgIcon,
     HlmButton,
+    PageHeader,
     ToolbarFit,
     ListFilterReset,
     HlmSpinner,
@@ -83,7 +85,7 @@ import { TenantTable } from './widgets/tenant-table/tenant-table';
     TranslocoDirective,
     //#endif
   ],
-  providers: [provideIcons({ lucidePlus, lucideRefreshCw, lucideSearch })],
+  providers: [provideIcons({ lucideBuilding2, lucidePlus, lucideRefreshCw, lucideSearch })],
   templateUrl: './tenants.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

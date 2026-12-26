@@ -3,7 +3,11 @@
   <app-default-sidebar />
 
   <!-- 主内容区：Header + 内容。inset 所需的 peer 与状态属性由 app-default-sidebar 的宿主转出。 -->
-  <main hlmSidebarInset class="overflow-hidden">
+  <!-- 官方给折叠后的主区留 8px 起始外边距，用于侧栏完全隐藏的模式；这里收成图标轨，去掉它图标才居中 -->
+  <main
+    hlmSidebarInset
+    class="overflow-hidden md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ms-0"
+  >
     <app-default-header />
     <app-navigation-progress placement="content" />
     <!--#if (IncludeRealTime)-->

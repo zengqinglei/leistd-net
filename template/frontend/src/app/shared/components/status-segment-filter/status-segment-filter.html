@@ -1,0 +1,90 @@
+<!--#if (IncludeLocalization)-->
+<div *transloco="let t" [appOverflowFit]="selected()" #fit="appOverflowFit">
+<!--#else-->
+<div [appOverflowFit]="selected()" #fit="appOverflowFit">
+<!--#endif-->
+  <ng-template #segment let-option>
+    {{ option.value === 'all' ? t('common.all') : option.label }}
+  </ng-template>
+
+  <!-- 量尺：占位不占高，全部分段的宽度就是控件想要的宽度，与当前收起了几项无关 -->
+  <div
+    data-overflow-ruler
+    inert
+    aria-hidden="true"
+    class="invisible relative flex h-0 overflow-hidden"
+  >
+    <hlm-toggle-group type="single" variant="outline" class="shrink-0">
+      @for (option of segments(); track option.value) {
+        <button
+          hlmToggleGroupItem
+          data-overflow-item
+          class="whitespace-nowrap"
+          [value]="option.value"
+        >
+          <ng-container *ngTemplateOutlet="segment; context: { $implicit: option }" />
+        </button>
+      }
+    </hlm-toggle-group>
+    <!-- 连同与分段之间的间距一起量 -->
+    <span data-overflow-more class="absolute ps-2">
+      <button hlmBtn variant="outline" type="button">
+        {{ t('common.more') }}
+        <ng-icon name="lucideChevronDown" data-icon="inline-end" />
+      </button>
+    </span>
+  </div>
+
+  <div class="flex min-w-0 items-center gap-2">
+    <hlm-toggle-group
+      type="single"
+      variant="outline"
+      class="min-w-0 max-sm:grow"
+      [nullable]="false"
+      [value]="value() ?? 'all'"
+      [attr.aria-label]="label()"
+      (valueChange)="select($event)"
+    >
+      @for (option of segments(); track option.value; let index = $index) {
+        @if (fit.isVisible(index)) {
+          <button
+            hlmToggleGroupItem
+            class="whitespace-nowrap max-sm:grow"
+            [value]="option.value"
+            [attr.data-value]="option.value"
+          >
+            <ng-container *ngTemplateOutlet="segment; context: { $implicit: option }" />
+          </button>
+        }
+      }
+    </hlm-toggle-group>
+    @let hidden = hiddenSegments(fit);
+    @if (hidden.length) {
+      <button
+        hlmBtn
+        variant="outline"
+        type="button"
+        data-testid="segments-more"
+        align="end"
+        [hlmDropdownMenuTrigger]="menu"
+      >
+        {{ t('common.more') }}
+        <ng-icon name="lucideChevronDown" data-icon="inline-end" />
+      </button>
+    }
+    <ng-template #menu>
+      <hlm-dropdown-menu class="min-w-40">
+        @for (option of hidden; track option.value) {
+          <button
+            hlmDropdownMenuItem
+            type="button"
+            [attr.data-value]="option.value"
+            (triggered)="select(option.value)"
+          >
+            <ng-container *ngTemplateOutlet="segment; context: { $implicit: option }" />
+          </button>
+        }
+      </hlm-dropdown-menu>
+    </ng-template>
+  </div>
+</div>

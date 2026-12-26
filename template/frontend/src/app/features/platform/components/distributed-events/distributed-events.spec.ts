@@ -6,6 +6,9 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
+//#if (IncludeLocalization)
+import { TranslocoService } from '@jsverse/transloco';
+//#endif
 import { toast } from '@spartan-ng/brain/sonner';
 import { BrnToggleGroupItem } from '@spartan-ng/brain/toggle-group';
 import { of, Subject, throwError } from 'rxjs';
@@ -149,30 +152,36 @@ describe('DistributedEvents page', () => {
   }
   afterEach(() => fixture?.destroy());
 
-  // 主页签铺满内容宽度；带计数的标签在窄屏保持单行、不截断，放不下时在条内滑动（宿主四项、租户三项）
-  it('fills the row and scrolls inside the tab list on narrow screens', async () => {
+  // 放不下的页签收进「更多」，页面不横向滚动（宿主四项、租户三项）
+  it('collects the tabs that do not fit on narrow screens', async () => {
     await page.viewport(320, 800);
     onTestFinished(() => page.viewport(1280, 800));
     for (const tenantId of [null, 'tenant-1']) {
       TestBed.resetTestingModule();
       await setup(false, tenantId);
       await settle();
-      const list = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
-        'hlm-tabs-list',
-      )!;
-      const triggers = [...list.querySelectorAll<HTMLElement>('[hlmTabsTrigger]')];
-      expect(triggers).toHaveLength(tenantId === null ? 4 : 3);
-      expect(list.getBoundingClientRect().width).toBe(
-        list.parentElement!.getBoundingClientRect().width,
-      );
-      expect(getComputedStyle(list).overflowX).toBe('auto');
-      for (const trigger of triggers) {
-        expect(trigger.scrollWidth).toBeLessThanOrEqual(trigger.clientWidth);
-        expect(getComputedStyle(trigger).whiteSpace).toBe('nowrap');
-      }
+      const tabs = host().querySelector<HTMLElement>('app-page-tabs')!;
+      const more = () => tabs.querySelector('[data-testid=page-tabs-more]');
+      await expect.poll(more).not.toBeNull();
+      expect(tabs.querySelectorAll('[data-overflow-item]')).toHaveLength(tenantId === null ? 4 : 3);
+      expect(tabs.querySelector('[role=tab][aria-selected=true]')).not.toBeNull();
+      expect(tabs.scrollWidth).toBeLessThanOrEqual(tabs.clientWidth);
       fixture.destroy();
     }
   });
+  //#if (IncludeLocalization)
+
+  it('updates the tab and status names when the texts change', async () => {
+    await setup(true);
+    TestBed.inject(TranslocoService).setTranslation(
+      { distributedEvents: { view: { outbox: 'Sent messages' }, state: { sent: 'Delivered' } } },
+      'en',
+    );
+    await settle();
+    expect(host().querySelector('[data-page-tab=outbox]')!.textContent).toContain('Sent messages');
+    expect(statusItem('sent').textContent).toContain('Delivered');
+  });
+  //#endif
 
   it('shows read-only metadata and hides every management and payload entry point', async () => {
     await setup(false, null, { record: OUTBOX.id });
@@ -194,7 +203,7 @@ describe('DistributedEvents page', () => {
     expect(service.getRejectionList).not.toHaveBeenCalled();
     expect(fixture.nativeElement.querySelector('[data-testid="event-database"]')).toBeNull();
     expect(fixture.nativeElement.textContent).not.toMatch(/Current tenant|Physical database/);
-    expect(fixture.nativeElement.querySelector('[hlmTabsTrigger="rejections"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-page-tab="rejections"]')).toBeNull();
     expect(service.getOutboxList.mock.calls.at(-1)?.[0]).not.toHaveProperty('database');
   });
 
@@ -701,7 +710,7 @@ describe('DistributedEvents page', () => {
     stub.getStatus.mockReturnValueOnce(pending);
     await setup(true, null, {}, stub);
     const counts = () =>
-      Array.from(host().querySelectorAll('[role=tab] [data-testid=event-tab-count]'));
+      Array.from(host().querySelectorAll('[role=tab] [data-testid=page-tab-count]'));
     // 三个记录页签都放转圈，列表照常先到
     expect(counts()).toHaveLength(3);
     expect(counts().every((count) => count.querySelector('hlm-spinner'))).toBe(true);
@@ -729,30 +738,31 @@ describe('DistributedEvents page', () => {
     expect(counts()[0].textContent?.trim()).toBe('3');
   });
 
-  // 计数晚于页签到达并把前面的页签撑宽，直达的末项不能因此被挤出页签条
-  it('keeps a deep-linked last tab in view when the counts arrive later and widen the row', async () => {
+  // 计数晚到会把页签撑宽，直达的末项仍要留在行内，收起部分的件数合计标在「更多」上
+  it('keeps a deep-linked last tab in the row when the counts arrive later', async () => {
     await page.viewport(320, 800);
     onTestFinished(() => page.viewport(1280, 800));
     const pending = new Subject<Dto.DistributedEventStatusOutputDto>();
     const stub = mockService();
     stub.getStatus.mockReturnValueOnce(pending);
     await setup(true, null, { view: 'catalog' }, stub);
-    const list = host().querySelector<HTMLElement>('hlm-tabs-list')!;
-    const last = list.querySelector<HTMLElement>('[hlmTabsTrigger="catalog"]')!;
-    const hidden = () => last.getBoundingClientRect().right - list.getBoundingClientRect().right;
-    await expect.poll(hidden).toBeLessThanOrEqual(0);
-    const width = list.scrollWidth;
+    const tabs = host().querySelector<HTMLElement>('app-page-tabs')!;
+    const more = () => tabs.querySelector('[data-testid=page-tabs-more]');
+    await expect.poll(more).not.toBeNull();
     pending.next({ ...STATUS, deadLettered: 123, failedInbox: 456 });
     pending.complete();
     await settle();
-    expect(list.scrollWidth).toBeGreaterThan(width);
-    await expect.poll(hidden).toBeLessThanOrEqual(0);
+    await expect
+      .poll(() => more()!.querySelector('[data-testid=page-tab-count]')?.textContent?.trim())
+      .toBe('579');
+    expect(tabs.querySelector('[role=tab][data-page-tab=catalog]')).not.toBeNull();
+    expect(tabs.scrollWidth).toBeLessThanOrEqual(tabs.clientWidth);
   });
 
   it('clears the status snapshot when it fails, shows a dash in every tab count and retries in place', async () => {
     await setup(true);
     const counts = () =>
-      Array.from(host().querySelectorAll('[role=tab] [data-testid=event-tab-count]'));
+      Array.from(host().querySelectorAll('[role=tab] [data-testid=page-tab-count]'));
     expect(counts().map((count) => count.textContent?.trim())).toEqual(['1', '0', '0']);
     service.getStatus.mockReturnValueOnce(throwError(() => new Error('offline')));
     component.reload();
@@ -780,7 +790,7 @@ describe('DistributedEvents page', () => {
   // 分段项的值是绑定的输入，不反映到 DOM 属性上，从指令实例读
   const statusItems = () =>
     fixture.debugElement
-      .queryAll(By.css('[data-testid=event-status-filter] [hlmToggleGroupItem]'))
+      .queryAll(By.css('[data-testid=event-status-filter] [data-value]'))
       .map((node) => ({
         value: node.injector.get(BrnToggleGroupItem).value(),
         button: node.nativeElement as HTMLButtonElement,
@@ -868,7 +878,7 @@ describe('DistributedEvents page', () => {
       row.querySelector('[data-testid=event-transport-reported] time')?.getAttribute('datetime'),
     ).toBe('2026-01-01T11:22:33Z');
     expect(row.querySelector('p')?.classList).toContain('text-xs');
-    const send = row.querySelector('[data-testid=event-send-test]')!;
+    const send = host().querySelector('app-page-header [data-testid=event-send-test]')!;
     expect(send.classList).toContain('bg-background');
   });
 

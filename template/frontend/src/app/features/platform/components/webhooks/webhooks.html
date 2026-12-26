@@ -5,6 +5,14 @@
 <!--#endif-->
   <div class="flex flex-col h-full overflow-hidden">
     <div class="relative flex flex-1 flex-col gap-6 overflow-y-auto p-4 sm:p-6 *:shrink-0">
+      <app-page-header icon="lucideWebhook">
+        @if (canManage() && view() === 'subscriptions') {
+          <button hlmBtn class="shrink-0 max-sm:px-3" (click)="openCreateDialog()">
+            <ng-icon name="lucidePlus" />
+            <span class="max-sm:sr-only">{{ t('webhooks.action.create') }}</span>
+          </button>
+        }
+      </app-page-header>
       <app-webhook-statistics
         [statistics]="statistics()"
         [preset]="preset()"
@@ -16,19 +24,17 @@
         (showFailed)="showFailedDeliveries()"
       />
 
-      <div class="flex flex-col gap-4">
-        <!-- 标签列表做视图导航：Tabs 默认变体，列表页满宽单行；面板见下方 -->
-        <hlm-tabs [tab]="view()" (tabActivated)="setView($event)">
-          <hlm-tabs-list
-            appTabsScroll
-            class="w-full"
-            [attr.aria-label]="t('webhooks.view.label')"
-            data-testid="webhook-view"
-          >
-            <button hlmTabsTrigger="subscriptions">{{ t('webhooks.view.subscriptions') }}</button>
-            <button hlmTabsTrigger="deliveries">{{ t('webhooks.view.deliveries') }}</button>
-          </hlm-tabs-list>
-        </hlm-tabs>
+      <div class="flex flex-col gap-6">
+        <app-page-tabs
+          data-testid="webhook-view"
+          [tabs]="[
+            { value: 'subscriptions', label: t('webhooks.view.subscriptions') },
+            { value: 'deliveries', label: t('webhooks.view.deliveries') },
+          ]"
+          [value]="view()"
+          [label]="t('webhooks.view.label')"
+          (valueChange)="setView($event)"
+        />
 
         <!-- 视图面板：显隐仍由 view() 决定；id 与 aria-labelledby 对上 Brain 给当前标签生成的 aria-controls 与 id -->
         <div
@@ -69,30 +75,27 @@
                 />
               </hlm-input-group>
 
-              <!-- 状态只有两三个值：单选描边分段，首项「全部」且不可取消选中，点「全部」只清本组；窄屏独占一行，放不下时组内横滑 -->
+              <app-status-segment-filter
+                data-testid="webhook-status-filter"
+                [label]="t('webhooks.filter.status')"
+                [options]="
+                  view() === 'deliveries'
+                    ? [
+                        { value: 'succeeded', label: t('webhooks.deliveryStatus.succeeded') },
+                        { value: 'pending', label: t('webhooks.deliveryStatus.pending') },
+                        { value: 'failed', label: t('webhooks.deliveryStatus.failed') },
+                      ]
+                    : [
+                        { value: 'enabled', label: t('webhooks.subscriptionStatus.enabled') },
+                        { value: 'disabled', label: t('webhooks.subscriptionStatus.disabled') },
+                      ]
+                "
+                [value]="
+                  view() === 'deliveries' ? selectedDeliveryStatus() : selectedSubscriptionStatus()
+                "
+                (valueChange)="onFilterChange('status', $event)"
+              />
               @if (view() === 'deliveries') {
-                <div class="w-full overflow-x-auto sm:w-auto">
-                  <hlm-toggle-group
-                    type="single"
-                    variant="outline"
-                    [nullable]="false"
-                    [value]="selectedDeliveryStatus() ?? 'all'"
-                    [attr.aria-label]="t('webhooks.filter.status')"
-                    data-testid="webhook-status-filter"
-                    (valueChange)="onFilterChange('status', $event === 'all' ? null : $event)"
-                  >
-                    <button hlmToggleGroupItem value="all">{{ t('common.all') }}</button>
-                    <button hlmToggleGroupItem value="succeeded">
-                      {{ t('webhooks.deliveryStatus.succeeded') }}
-                    </button>
-                    <button hlmToggleGroupItem value="pending">
-                      {{ t('webhooks.deliveryStatus.pending') }}
-                    </button>
-                    <button hlmToggleGroupItem value="failed">
-                      {{ t('webhooks.deliveryStatus.failed') }}
-                    </button>
-                  </hlm-toggle-group>
-                </div>
                 <hlm-combobox
                   class="min-w-0 max-w-full"
                   data-testid="subscription-filter"
@@ -167,26 +170,6 @@
                     }
                   </hlm-combobox-content>
                 </hlm-combobox>
-              } @else {
-                <div class="w-full overflow-x-auto sm:w-auto">
-                  <hlm-toggle-group
-                    type="single"
-                    variant="outline"
-                    [nullable]="false"
-                    [value]="selectedSubscriptionStatus() ?? 'all'"
-                    [attr.aria-label]="t('webhooks.filter.status')"
-                    data-testid="webhook-status-filter"
-                    (valueChange)="onFilterChange('status', $event === 'all' ? null : $event)"
-                  >
-                    <button hlmToggleGroupItem value="all">{{ t('common.all') }}</button>
-                    <button hlmToggleGroupItem value="enabled">
-                      {{ t('webhooks.subscriptionStatus.enabled') }}
-                    </button>
-                    <button hlmToggleGroupItem value="disabled">
-                      {{ t('webhooks.subscriptionStatus.disabled') }}
-                    </button>
-                  </hlm-toggle-group>
-                </div>
               }
               <app-faceted-filter
                 [label]="t('webhooks.filter.eventType')"
@@ -254,21 +237,6 @@
                 }
                 <span [class.sr-only]="fit.collapsed()">{{ t('common.refresh') }}</span>
               </button>
-              @if (canManage() && view() === 'subscriptions') {
-                <button
-                  hlmBtn
-                  data-toolbar-action
-                  [size]="fit.collapsed() ? 'icon' : 'default'"
-                  [attr.aria-label]="t('webhooks.action.create')"
-                  [hlmTooltip]="t('webhooks.action.create')"
-                  [tooltipDisabled]="!fit.collapsed()"
-                  variant="default"
-                  (click)="openCreateDialog()"
-                >
-                  <ng-icon name="lucidePlus" data-icon="inline-start" />
-                  <span [class.sr-only]="fit.collapsed()">{{ t('webhooks.action.create') }}</span>
-                </button>
-              }
             </div>
           </div>
 

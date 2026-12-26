@@ -22,6 +22,7 @@ import {
   lucideUserRound,
   //#endif
   lucideSlidersHorizontal,
+  lucideUserCog,
 } from '@ng-icons/lucide';
 
 //#if (LocalIdentity)
@@ -67,6 +68,7 @@ import { SettingsPanelLink, SettingsShell } from '../../widgets/settings-shell/s
       lucideUserRound,
       //#endif
       lucideSlidersHorizontal,
+      lucideUserCog,
     }),
   ],
   // prettier-ignore

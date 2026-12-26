@@ -86,7 +86,7 @@ describe('Users page query round trip', () => {
   // 分段项的值是绑定的输入，不反映到 DOM 属性上，从指令实例读
   const statusItems = () =>
     fixture.debugElement
-      .queryAll(By.css('[data-testid="user-status-filter"] [hlmToggleGroupItem]'))
+      .queryAll(By.css('[data-testid="user-status-filter"] [data-value]'))
       .map((node) => ({
         value: node.injector.get(BrnToggleGroupItem).value(),
         button: node.nativeElement as HTMLButtonElement,

@@ -126,7 +126,7 @@ describe('Roles page query round trip', () => {
   });
   //#if (IncludeLocalization)
 
-  it('fits pseudo-localized actions to the container as permissions change and keeps refresh focused', async () => {
+  it('fits pseudo-localized actions to the container as labels change and keeps refresh focused', async () => {
     const host = fixture.nativeElement as HTMLElement;
     const toolbar = host.querySelector<HTMLElement>('[appToolbarFit]')!;
     const refresh = toolbar.querySelector<HTMLButtonElement>('button[data-toolbar-action]')!;
@@ -135,18 +135,16 @@ describe('Roles page query round trip', () => {
     TestBed.inject(TranslocoService).setTranslation(
       {
         common: { refresh: translated, resetFilters: pseudoLocalize('Reset') },
-        roles: { create: pseudoLocalize('Create a new administrator role') },
       },
       'en',
     );
     toolbar.style.width = '720px';
     await expect.poll(() => refresh.ariaLabel).toBe(translated);
     await expect.poll(fit).toBe('expanded');
-    TestBed.inject(AuthorizationService).setPermissions({
-      permissions: [PERMISSIONS.roles.default, PERMISSIONS.roles.create],
-      isSuperAdmin: false,
-      versionToken: 'r2',
-    });
+    TestBed.inject(TranslocoService).setTranslation(
+      { common: { refresh: pseudoLocalize('Refresh the list of administrator roles') } },
+      'en',
+    );
     await expect.poll(fit).toBe('collapsed');
     const centered = (selector: string) => {
       const inner = refresh.querySelector(selector)!.getBoundingClientRect();

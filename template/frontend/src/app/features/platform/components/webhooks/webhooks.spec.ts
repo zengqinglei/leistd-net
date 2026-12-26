@@ -284,23 +284,6 @@ describe('Webhooks page', () => {
     }
   });
 
-  // 主页签铺满内容宽度，两个触发器等宽平分
-  it('fills the row with two equal-width view tabs', async () => {
-    await setup(manage);
-    const list = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
-      '[data-testid="webhook-view"]',
-    )!;
-    const [subscriptions, deliveries] = [...list.querySelectorAll<HTMLElement>('[role="tab"]')];
-
-    expect(list.getBoundingClientRect().width).toBe(
-      list.parentElement!.getBoundingClientRect().width,
-    );
-    expect(subscriptions.getBoundingClientRect().width).toBeCloseTo(
-      deliveries.getBoundingClientRect().width,
-      0,
-    );
-  });
-
   it('jumps to the delivery log of one subscription and scopes the statistics to it', async () => {
     await setup(manage);
     const table = fixture.debugElement.query(By.directive(WebhookSubscriptionTable))
@@ -525,14 +508,18 @@ describe('Webhooks page', () => {
       expect(actions().querySelector('#webhook-delivery-date-range')).not.toBeNull();
     });
 
-    it('shows no time range on subscriptions and keeps creating last', async () => {
+    it('shows no time range on subscriptions and creates from the page header', async () => {
       await setup(manage);
 
       expect(actions().querySelector('hlm-date-range-picker')).toBeNull();
       const buttons = [...actions().querySelectorAll('button')];
       expect(buttons[0].getAttribute('data-testid')).toBe('reset-filters');
       expect(buttons[1]).toBe(refresh());
-      expect(buttons.at(-1)!.querySelector('ng-icon[name="lucidePlus"]')).not.toBeNull();
+      expect(buttons).toHaveLength(2);
+      const create = () => root().querySelector('app-page-header ng-icon[name="lucidePlus"]');
+      expect(create()).not.toBeNull();
+      await openView({ view: 'deliveries' });
+      expect(create()).toBeNull();
     });
 
     it('keeps the secondary refresh enabled and swaps its icon for a spinner while loading', async () => {
@@ -643,9 +630,9 @@ describe('Webhooks page', () => {
     const items = () =>
       [
         ...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
-          '[data-testid="webhook-status-filter"] button',
+          '[data-testid="webhook-status-filter"] button[data-value]',
         ),
-      ].map((button) => ({ value: button.getAttribute('value'), button }));
+      ].map((button) => ({ value: button.dataset['value']!, button }));
     const status = () => router.parseUrl(router.url).queryParamMap.get('status');
 
     const item = (value: string) => items().find((entry) => entry.value === value)!.button;

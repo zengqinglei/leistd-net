@@ -80,18 +80,13 @@ export class ToolbarFit {
     ) {
       this.labels = labels;
       this.ruler.replaceChildren(
-        ...labels.map((label, index) => {
+        ...labels.map((label) => {
           const span = document.createElement('span');
           span.className = buttonVariants();
           const icon = document.createElement('span');
           icon.dataset['icon'] = 'inline-start';
           icon.className = 'size-4';
           span.append(icon, label);
-          if (actions[index].hasAttribute('data-chevron')) {
-            const chevron = icon.cloneNode() as HTMLElement;
-            chevron.dataset['icon'] = 'inline-end';
-            span.append(chevron);
-          }
           return span;
         }),
       );
