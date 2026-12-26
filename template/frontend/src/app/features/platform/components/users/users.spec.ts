@@ -317,6 +317,16 @@ describe('Users page query round trip', () => {
     expect(lastQuery().sorting).toBe('creationTime desc');
   });
 
+  it('goes back to the last page when the current one runs out of rows', async () => {
+    vi.mocked(service.getUsers).mockImplementation(((query: { offset?: number }) =>
+      of({ items: [], totalCount: query.offset ? 20 : 0 })) as never);
+    await router.navigate(['/platform/users'], { queryParams: { page: 2, pageSize: 20 } });
+    await fixture.whenStable();
+
+    expect(router.parseUrl(router.url).queryParams['page']).toBe('1');
+    expect(lastQuery().offset).toBe(0);
+  });
+
   it('restores component state from the URL on reload and back/forward navigation', async () => {
     await router.navigate(['/platform/users'], {
       queryParams: { page: 2, pageSize: 50, keyword: 'alice' },
@@ -572,6 +582,19 @@ describe('Users page query round trip', () => {
     });
     expect(lastQuery().keyword).toBe('alice');
     expect(host.textContent).toContain('Alice');
+  });
+
+  it('does not offer to search every user while all of them are already searched', async () => {
+    await router.navigate(['/platform/users'], {
+      queryParams: { keyword: 'nobody', isActive: 'all' },
+    });
+    await fixture.whenStable();
+    const [deferred] = await fixture.getDeferBlocks();
+    await deferred.render(DeferBlockState.Complete);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('[data-testid="list-clear-filters"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="list-search-all"]')).toBeNull();
   });
   //#endif
 

@@ -3,6 +3,7 @@ import { SortingState } from '@tanstack/angular-table';
 
 import {
   DEFAULT_PAGE_SIZE,
+  lastPageWhenEmptied,
   paginationFromQuery,
   sortingFromQuery,
   tableStateToQuery,
@@ -105,6 +106,16 @@ describe('table-query-state', () => {
       });
       expect(paginationFromQuery(params)).toEqual(pagination);
       expect(sortingFromQuery(params, ALLOWED_COLUMNS, FALLBACK_SORTING)).toEqual(sorting);
+    });
+  });
+
+  describe('lastPageWhenEmptied', () => {
+    it('points at the last page only when the current one ran out of rows', () => {
+      const page3 = { pageIndex: 2, pageSize: 20 };
+      expect(lastPageWhenEmptied({ items: [], totalCount: 40 }, page3)).toBe(2);
+      expect(lastPageWhenEmptied({ items: [], totalCount: 5 }, page3)).toBe(1);
+      expect(lastPageWhenEmptied({ items: [], totalCount: 0 }, page3)).toBeNull();
+      expect(lastPageWhenEmptied({ items: [{}], totalCount: 41 }, page3)).toBeNull();
     });
   });
 

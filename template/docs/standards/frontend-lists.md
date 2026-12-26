@@ -27,13 +27,13 @@
 ## 3. 后台列表页
 
 - [页面标题](./frontend-navigation.md#2-布局与页面标题) → 指标卡 → 页签 → 工具栏 → 表格 → 分页。
-- 页签用 `app-page-tabs`，放不下自动收起；弹窗用 `appTabsScroll` 条内滑。
+- 页签用 `app-page-tabs`，放不下自动收，弹窗用 `appTabsScroll` 条内滑。
 - Tab 计数只标待关注异常，与实时推送计数单独取，全组同显同隐，首屏未到放小转圈，刷新留旧值；列表总数随列表返回。
 - `app-stat-panel` 用 `grid-cols-2 @[54rem]:grid-cols-4`（三卡三列）；可下钻用按钮带筛选跳转。
 - 异常数零用默认前景色、正数用 `text-destructive`；对比缺失显示「无可比数据」，不补零。
 - `appToolbarFit` 左组（`data-toolbar-left`）搜索、分面回显；右组时间范围（记录列表，切 Tab 清除）→ 重置 → 刷新 → 次要操作，都用 `secondary`；主操作在页面标题。`app-list-filter-reset` 默认条件禁用，与空态共用，回第一页，留排序与页大小。
 - 时间范围（`#dateRange`）传 `rangeFormat`、`rangePlaceholder` 按语言实测定宽；超宽时与重置进筛选 Sheet，无时间范围时重置只收图标；`data-toolbar-action` 用 `icon`、可访问名与 Tooltip。加载只换图标、保留焦点。
-- 主状态（含操作结果）用 `app-status-segment-filter`：含「全部」≤5 项，选项收窄时保留选中项，仅需关注项标件数。默认「全部」居首；停用项会累积的（如用户）默认有效项，用 `allLast`、`searchAllLabel`，地址「全部」写 `all`，件数跳转带上。其他用分面：选项文案收短，面板 200–320px，再长折行。
+- 主状态（含操作结果）用 `app-status-segment-filter`：含「全部」≤5 项，切换只改本组，选项收窄保留选中项，仅需关注项标件数。默认「全部」居首；停用项会累积的默认有效项，用 `allLast`、`searchAllLabel`，地址「全部」写 `all`，件数跳转带上。其他用分面：选项文案收短，面板 200–320px，再长折行。
 - 有勾选或筛到可批量状态才显示选择条；不可操作行保留禁用复选框，原因按 §2。
 - 批量确认写明条数、范围、后果与重复执行副作用。
 - 只读记录整行与「详情」开抽屉（操作记录用展开），编辑实体只经操作列。

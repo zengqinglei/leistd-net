@@ -70,6 +70,7 @@ import { englishText } from '../../../../shared/utils/english-text';
 //#endif
 import {
   keywordMatchesQuery,
+  lastPageWhenEmptied,
   listRequests,
   paginationFromQuery,
   sortingFromQuery,
@@ -415,6 +416,11 @@ export class Users {
       )
       .subscribe((data) => {
         this.loadError.set(null);
+        const lastPage = lastPageWhenEmptied(data, this.pagination());
+        if (lastPage) {
+          this.updateQuery({ page: lastPage }, true);
+          return;
+        }
         this.users.set(data.items);
         // 刷新后已不在本页的行不再算作选中
         this.rowSelection.update((selection) =>

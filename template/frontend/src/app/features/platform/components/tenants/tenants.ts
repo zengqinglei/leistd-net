@@ -43,6 +43,7 @@ import { englishText } from '../../../../shared/utils/english-text';
 //#endif
 import {
   keywordMatchesQuery,
+  lastPageWhenEmptied,
   listRequests,
   paginationFromQuery,
   tableStateToQuery,
@@ -198,6 +199,11 @@ export class Tenants {
       )
       .subscribe((result) => {
         this.loadError.set(null);
+        const lastPage = lastPageWhenEmptied(result, this.pagination());
+        if (lastPage) {
+          this.updateQuery({ page: lastPage }, true);
+          return;
+        }
         this.tenants.set([...result.items]);
         this.totalCount.set(result.totalCount);
       });

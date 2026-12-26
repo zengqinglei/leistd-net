@@ -224,6 +224,18 @@ describe('Webhooks page', () => {
     expect(component.loadError()).not.toBeNull();
   });
 
+  it('goes back to the last page when the current one runs out of rows', async () => {
+    await setup(manage);
+    service.getSubscriptions.mockImplementation((query) =>
+      of({ items: query?.offset ? [] : [subscription('sub-1')], totalCount: 20 }),
+    );
+    await router.navigate(['/platform/webhooks'], { queryParams: { page: 2 } });
+    await fixture.whenStable();
+
+    expect(router.parseUrl(router.url).queryParams['page']).toBe('1');
+    expect(component.subscriptions()).toHaveLength(1);
+  });
+
   it('drops the filters of the other view but keeps the range when switching views', async () => {
     await setup(manage);
     await router.navigate(['/platform/webhooks'], {
