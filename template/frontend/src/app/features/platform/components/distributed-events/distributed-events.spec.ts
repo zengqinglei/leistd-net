@@ -801,6 +801,22 @@ describe('DistributedEvents page', () => {
       .filter((item) => item.button.getAttribute('data-state') === 'on')
       .map((item) => item.value);
 
+  it('keeps handled rejections in the last cell and shows the selected one there', async () => {
+    await setup(true, null, { view: 'rejections' });
+    expect(statusItems().map((item) => item.value)).toEqual(['all', 'pending', 'redecodePending']);
+    const more = () => host().querySelector('[data-testid=segments-more]')!;
+    expect(more().getAttribute('data-state')).toBe('off');
+
+    await router.navigate(['/platform/distributed-events'], {
+      queryParams: { view: 'rejections', status: 'discarded' },
+    });
+    await settle();
+    expect(service.getRejectionList.mock.calls.at(-1)?.[0]?.status).toBe('discarded');
+    expect(more().getAttribute('data-state')).toBe('on');
+    expect(more().textContent).toMatch(/discarded/i);
+    expect(selectedStatus()).toEqual([]);
+  });
+
   // 首项「全部」；已选项再点不取消、不重复请求；点「全部」只清状态，保留其他筛选
   it('filters status with a segment whose All clears only the status', async () => {
     await setup(true, null, { eventName: 'order.paid' });
