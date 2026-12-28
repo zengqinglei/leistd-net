@@ -11,6 +11,7 @@
 - 日期范围选择器在 `app.config.ts` 用官方 `provideHlmDateRangePickerConfig` 设为单月（上游 1.11.2 起默认两个月）：模板的时间筛选结束日都不晚于今天，第二个月多为不可选日期，手机上两个月竖叠要在弹层内滚动；需要并排多月的位置单独传 `numberOfMonths`。
 - Sheet 关闭文案由调用处通过官方 `closeLabel` 传入；工作区导航与设置外壳读取共享读屏词条。
 - 覆盖 helm 带变体前缀的默认类时写同一前缀，并覆盖到同前缀的每一项，否则被属性选择器压住、`cn` 也不合并：Sheet 默认 `data-[side=right]:w-3/4 data-[side=right]:sm:max-w-sm`，官方示例 `w-[400px] sm:w-[540px] sm:max-w-none` 不生效；应写 `data-[side=right]:w-[400px] data-[side=right]:sm:w-[540px] data-[side=right]:sm:max-w-none`。
+- 两处默认样式要在使用处覆盖：`hlmSidebarSeparator` 有左右外边距，宽度又是 100%，放进图标轨会偏出 8px，加 `mx-0` 并限为与图标按钮等宽；`hlmDropdownMenuItem` 悬停、聚焦时改写全部子元素的文字色，项内实色角标写 `text-primary-foreground!`。
 - **已定制的 helm 组件**（升级时逐个对照上游手动合入）：
 
 | 组件 | 改动 | 原因 |
