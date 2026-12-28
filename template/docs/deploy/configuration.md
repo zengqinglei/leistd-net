@@ -186,6 +186,7 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
 ## 生产边界
 
 - 密钥和生产凭据由环境变量或密钥管理系统提供，不写入仓库。
+- 数据库连接默认以宿主应用名作为 `application_name`（API 与 DbMigrator 各用自己的程序集名），在 `pg_stat_activity` 里据此区分连接来自哪个服务或作业。要改名就给进程设环境变量 `PGAPPNAME`；连接串写了 `Application Name` 时以连接串为准。
 <!--#if (OpenIddictServer)-->
 - 浏览器整页进入授权端点，发现文档、JWKS、令牌与 UserInfo 由 Resource 后端访问，不要求为这些服务端协议通信开放浏览器 CORS。本机 Angular 开发代理将 `/api/**` 转到 API。
   生产 API 的 `Cors:AllowedOrigins` 默认为空；仅供显式需要的其他 API 集成使用，不负责浏览器认证导航。

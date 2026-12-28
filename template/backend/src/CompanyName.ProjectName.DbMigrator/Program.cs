@@ -1,5 +1,6 @@
 using CompanyName.ProjectName.DbMigrator;
 using CompanyName.ProjectName.DbMigrator.Runners;
+using CompanyName.ProjectName.Infrastructure.Persistence;
 #if (RemoteTokenAuth || LocalIdentity)
 using Leistd.DependencyInjection.DynamicProxy.Registration;
 #endif
@@ -162,6 +163,7 @@ if (serviceAccessManifest is not null && resetTwoFactorUser.HasValue)
 // 刻意不把 args 交给宿主：命令行配置提供程序会把 `--apply`（无值开关）当配置键解析。
 // 本作业的配置来自环境变量与 appsettings——K8s Job 的标准做法，不需要命令行覆盖。
 var builder = Host.CreateApplicationBuilder();
+builder.SetDefaultPostgresApplicationName();
 #if (RemoteTokenAuth || LocalIdentity)
 // 管理员命令走正式业务路径，要织入工作单元等拦截器；与 API 一样，生产以外都校验作用域与构建期依赖
 var validateServiceProvider = !builder.Environment.IsProduction();
