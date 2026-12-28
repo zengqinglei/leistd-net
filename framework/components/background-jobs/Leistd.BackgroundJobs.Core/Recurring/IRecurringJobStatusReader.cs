@@ -7,7 +7,7 @@ namespace Leistd.BackgroundJobs.Recurring;
 /// <para>集群任务的完成水位来自共享存储，须在与调度器相同的宿主上下文里读取（不在租户作用域内调用）。
 /// 开关求值或水位读取失败时整次读取抛出，不把失败显示成“已关闭”或“从未完成”。
 /// 是否错过窗口由消费方按 <see cref="RecurringJobStatus.CurrentSlot"/>、<see cref="RecurringJobStatus.LastCompletedSlot"/>
-/// 与自己的宽限判定：任务可能正在执行、在等启动抖动，或刚在本时段后重新开启。</para>
+/// 与自己的宽限判定：任务可能正在执行、还没到错开后的执行时刻（<see cref="RecurringJobSchedule.GetRunOffset"/>），或刚在本时段后重新开启。</para>
 /// </remarks>
 public interface IRecurringJobStatusReader
 {

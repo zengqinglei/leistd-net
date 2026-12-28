@@ -87,13 +87,15 @@ internal sealed class RecurringJobScheduler(
         logger.LogInformation(
             "Recurring job {Job} scheduled {Schedule} ({Scope}).", definition.Name, schedule, definition.Scope);
 
+        var offset = schedule.GetRunOffset(definition.Name);
         var first = true;
         while (!stoppingToken.IsCancellationRequested)
         {
             var now = timeProvider.GetUtcNow();
             var due = first && schedule.MaxStartupJitter > TimeSpan.Zero
                 ? now + TimeSpan.FromMilliseconds(Random.Shared.NextDouble() * schedule.MaxStartupJitter.TotalMilliseconds)
-                : schedule.GetNextRun(now);
+                // 按错开后的时刻排期：上一轮拖过时段起点、但还没到本时段的执行时刻时，本时段照常执行
+                : schedule.GetNextRun(now - offset) + offset;
             first = false;
 
             try

@@ -31,6 +31,7 @@ const unsavedChangesTitle = 'Unsaved changes';
     >
       <hlm-dialog-content *hlmDialogPortal [showCloseButton]="false">
         <h2 hlmDialogTitle>Edit</h2>
+        <input aria-label="Name" data-testid="draft" />
         <hlm-popover>
           <button type="button" hlmPopoverTrigger data-testid="popover-trigger">Pick</button>
           <hlm-popover-content *hlmPopoverPortal data-testid="popover-content">
@@ -158,6 +159,22 @@ describe('DialogClose', () => {
     await settle();
     expect(host.open()).toBe(true);
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+
+  // 在遮罩上按下鼠标会先让输入框失焦，确认框就只记得 body，关掉后焦点回不到原处
+  it('returns focus to the field when editing continues after a backdrop click', async () => {
+    host.dirty.set(true);
+    await render();
+    const field = document.querySelector<HTMLInputElement>('[data-testid="draft"]')!;
+    await userEvent.type(field, 'abc');
+
+    await clickTopBackdrop();
+    await vi.waitFor(() => expect(discardConfirmation()).not.toBeNull());
+    await userEvent.keyboard('{Escape}');
+
+    await vi.waitFor(() => expect(discardConfirmation()).toBeNull());
+    await vi.waitFor(() => expect(document.activeElement).toBe(field));
+    expect(field.value).toBe('abc');
   });
 
   it('ignores the backdrop while a write is in flight', async () => {

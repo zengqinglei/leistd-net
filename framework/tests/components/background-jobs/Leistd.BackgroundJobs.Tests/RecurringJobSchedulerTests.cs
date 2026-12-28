@@ -20,6 +20,9 @@ public sealed class RecurringJobSchedulerTests
 {
     private static readonly TimeSpan FailSafe = TimeSpan.FromSeconds(5);
     private static readonly RecurringJobSchedule Daily = RecurringJobSchedule.DailyAt(new TimeOnly(10, 0));
+    private static readonly RecurringJobSchedule EveryFiveMinutes = RecurringJobSchedule.Every(TimeSpan.FromMinutes(5));
+    // 假时钟从 9:59 开始，这是启动后的第一个时段起点
+    private static readonly DateTimeOffset Slot = new(2026, 10, 3, 10, 0, 0, TimeSpan.Zero);
 
     [Fact]
     public async Task A_daily_job_waits_until_due_and_runs_again_the_next_day()
@@ -189,6 +192,40 @@ public sealed class RecurringJobSchedulerTests
         }
     }
 
+    // 首轮之后按时段起点加任务的固定延迟执行，同周期的任务不在整分同时起跑
+    [Fact]
+    public async Task An_interval_job_runs_at_its_own_offset_after_the_slot_starts()
+    {
+        await using var host = new SchedulerHost(services =>
+            services.AddRecurringJob<ProbeJob>("orders.sweep", EveryFiveMinutes, RecurringJobScope.EveryInstance));
+        await host.StartAsync();
+        host.Time.Advance(await host.Time.NextTimerAsync());
+        Assert.Equal(Slot.AddMinutes(-5), (await host.Runs.NextAsync()).Slot);
+
+        for (var round = 0; round < 2; round++)
+        {
+            var delay = await host.Time.NextTimerAsync();
+            Assert.Equal(Slot.AddMinutes(5 * round) + EveryFiveMinutes.GetRunOffset("orders.sweep"), host.Time.GetUtcNow() + delay);
+            host.Time.Advance(delay);
+            Assert.Equal(Slot.AddMinutes(5 * round), (await host.Runs.NextAsync()).Slot);
+        }
+    }
+
+    // 上一轮拖过了时段起点，但还没到本时段的执行时刻：本时段不能漏掉
+    [Fact]
+    public async Task A_run_that_overlaps_the_next_slot_start_does_not_skip_that_slot()
+    {
+        await using var host = new SchedulerHost(services =>
+            services.AddRecurringJob<ProbeJob>("orders.sweep", EveryFiveMinutes, RecurringJobScope.EveryInstance));
+        host.Runs.OnFirstRun = () => host.Time.Advance(Slot.AddSeconds(10) - host.Time.GetUtcNow());
+        await host.StartAsync();
+        host.Time.Advance(await host.Time.NextTimerAsync());
+        await host.Runs.NextAsync();
+
+        host.Time.Advance(await host.Time.NextTimerAsync());
+        Assert.Equal(Slot, (await host.Runs.NextAsync()).Slot);
+    }
+
     private static void AddJob(IServiceCollection services, string name)
         => services.AddRecurringJob<ProbeJob>(name, Daily, RecurringJobScope.EveryInstance);
 
@@ -273,10 +310,12 @@ public sealed class RecurringJobSchedulerTests
     {
         private readonly Channel<RecurringJobContext> _runs = Channel.CreateUnbounded<RecurringJobContext>();
         public ConcurrentQueue<RecurringJobContext> All { get; } = new();
+        public Action? OnFirstRun { get; set; }
         public TaskCompletionSource Canceled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public void Record(RecurringJobContext context)
         {
+            if (All.IsEmpty) OnFirstRun?.Invoke();
             All.Enqueue(context);
             _runs.Writer.TryWrite(context);
         }

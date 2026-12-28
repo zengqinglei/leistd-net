@@ -1,3 +1,7 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text;
+
 namespace Leistd.BackgroundJobs.Recurring;
 
 /// <summary>周期任务的排期：把时间切成首尾相接的时段，每个时段执行一次。</summary>
@@ -9,6 +13,7 @@ public abstract class RecurringJobSchedule
     }
 
     /// <summary>每隔固定时长执行一次，时段从 UTC 纪元起按该时长对齐。</summary>
+    /// <remarks>时段开始后按任务名错开执行，见 <see cref="GetRunOffset"/>；要求准点执行时用 <see cref="DailyAt"/>。</remarks>
     /// <param name="interval">间隔，不小于 1 秒。</param>
     public static RecurringJobSchedule Every(TimeSpan interval)
     {
@@ -25,9 +30,16 @@ public abstract class RecurringJobSchedule
     /// <param name="now">当前时刻。</param>
     public abstract DateTimeOffset GetSlot(DateTimeOffset now);
 
-    /// <summary>返回 <paramref name="now"/> 之后的下一个执行时刻（下一时段的起点）。</summary>
+    /// <summary>返回 <paramref name="now"/> 之后下一时段的起点；实际执行时刻还要加上 <see cref="GetRunOffset"/>。</summary>
     /// <param name="now">当前时刻。</param>
     public abstract DateTimeOffset GetNextRun(DateTimeOffset now);
+
+    /// <summary>返回任务在每个时段内的执行时刻相对时段起点的固定延迟，让同周期的任务不在同一刻起跑。</summary>
+    /// <remarks>
+    /// 只由任务名与排期决定，不同副本与重启前后一致。按间隔排期的小于间隔的一半且小于 1 分钟；按每日时刻排期的为零。
+    /// </remarks>
+    /// <param name="jobName">登记时的任务名。</param>
+    public abstract TimeSpan GetRunOffset(string jobName);
 
     /// <summary>进程启动后首次执行前的最大随机延迟：按间隔排期的任务在此范围内先跑一次；按每日时刻排期的为零，只在排定时刻执行。</summary>
     public abstract TimeSpan MaxStartupJitter { get; }
@@ -41,6 +53,15 @@ public abstract class RecurringJobSchedule
         }
 
         public override DateTimeOffset GetNextRun(DateTimeOffset now) => GetSlot(now) + interval;
+
+        // 上限取间隔的一半：执行时刻离时段末尾太近，计时器稍晚就落进下一时段，隔一轮漏一次
+        public override TimeSpan GetRunOffset(string jobName)
+        {
+            var spread = Math.Min(interval.TotalMilliseconds / 2, TimeSpan.FromMinutes(1).TotalMilliseconds);
+            // string.GetHashCode 每个进程不同，各副本会算出不同的时刻
+            var hash = BinaryPrimitives.ReadUInt32BigEndian(SHA256.HashData(Encoding.UTF8.GetBytes(jobName)));
+            return TimeSpan.FromMilliseconds(Math.Floor(spread * hash / (1L << 32)));
+        }
 
         public override TimeSpan MaxStartupJitter =>
             interval < TimeSpan.FromSeconds(30) ? interval : TimeSpan.FromSeconds(30);
@@ -57,6 +78,8 @@ public abstract class RecurringJobSchedule
         }
 
         public override DateTimeOffset GetNextRun(DateTimeOffset now) => GetSlot(now).AddDays(1);
+
+        public override TimeSpan GetRunOffset(string jobName) => TimeSpan.Zero;
 
         public override TimeSpan MaxStartupJitter => TimeSpan.Zero;
 

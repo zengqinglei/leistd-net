@@ -49,4 +49,32 @@ public class RecurringJobScheduleTests
 
         Assert.Equal(At("2026-09-20T10:07:31Z"), schedule.GetNextRun(At("2026-09-20T10:07:30.500Z")));
     }
+
+    // 写死期望值：换算法或改用进程随机的哈希都会让滚动发布期间新旧副本算出不同时刻
+    [Theory]
+    [InlineData("orders.sweep", 60, 25_065)]
+    [InlineData("orders.sweep", 3600, 50_130)]
+    [InlineData("reports.refresh", 60, 17_487)]
+    public void An_interval_schedule_offsets_each_job_by_its_name(string jobName, int intervalSeconds, int offsetMilliseconds)
+        => Assert.Equal(
+            TimeSpan.FromMilliseconds(offsetMilliseconds),
+            RecurringJobSchedule.Every(TimeSpan.FromSeconds(intervalSeconds)).GetRunOffset(jobName));
+
+    [Theory]
+    [InlineData(1, 500)]
+    [InlineData(60, 30_000)]
+    [InlineData(86_400, 60_000)]
+    public void Run_offsets_spread_jobs_within_half_the_interval_and_one_minute(int intervalSeconds, int limitMilliseconds)
+    {
+        var schedule = RecurringJobSchedule.Every(TimeSpan.FromSeconds(intervalSeconds));
+        var offsets = Enumerable.Range(0, 200).Select(i => schedule.GetRunOffset($"job-{i}").TotalMilliseconds).ToList();
+
+        Assert.All(offsets, offset => Assert.InRange(offset, 0, limitMilliseconds - 1));
+        // 四等分后每一段都有任务，不是挤在一头
+        Assert.Equal(4, offsets.Select(offset => (int)(offset * 4 / limitMilliseconds)).Distinct().Count());
+    }
+
+    [Fact]
+    public void A_daily_schedule_has_no_run_offset()
+        => Assert.Equal(TimeSpan.Zero, RecurringJobSchedule.DailyAt(new TimeOnly(18, 0)).GetRunOffset("orders.sweep"));
 }
