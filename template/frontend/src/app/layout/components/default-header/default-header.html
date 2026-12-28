@@ -42,24 +42,23 @@
         }
       </div>
 
-      @if (layout() === 'sidebar') {
-        <div class="hidden flex-1 justify-center @4xl/header:flex">
+      <div class="flex shrink-0 items-center gap-3">
+        <!-- 搜索入口：打开命令面板（⌘K / Ctrl+K）。放在操作区最前，不居中：居中要左右等宽，宽页头里面包屑反而被截断。
+             页头窄时收成图标按钮；页面自带搜索入口时不重复显示。 -->
+        @if (!layoutService.pageHasSearch()) {
           <button
             type="button"
             hlmBtn
             variant="outline"
             size="sm"
-            class="w-56 justify-start text-muted-foreground"
+            class="text-muted-foreground hidden w-56 justify-start font-normal @4xl/header:inline-flex"
             data-testid="header-search"
             (click)="commandPalette.open()"
           >
-            <ng-icon name="lucideSearch" />{{ t('layout.commandPalette.search')
-            }}<kbd hlmKbd class="ms-auto">{{ searchShortcut }}</kbd>
+            <ng-icon name="lucideSearch" />
+            {{ t('layout.commandPalette.search') }}
+            <kbd hlmKbd class="ms-auto">{{ searchShortcut }}</kbd>
           </button>
-        </div>
-      }
-      <div class="flex items-center gap-3 @4xl/header:flex-1 @4xl/header:justify-end">
-        @if (layout() === 'sidebar') {
           <button
             type="button"
             hlmBtn
@@ -75,34 +74,6 @@
           </button>
         }
         @if (layout() === 'topbar') {
-          <!-- 搜索入口：打开命令面板（⌘K / Ctrl+K）。页头窄时收成图标按钮；页面自带搜索入口时不重复显示。 -->
-          @if (!layoutService.pageHasSearch()) {
-            <button
-              type="button"
-              hlmBtn
-              variant="outline"
-              size="sm"
-              class="text-muted-foreground hidden w-56 justify-start font-normal @3xl/header:inline-flex"
-              data-testid="topbar-search"
-              (click)="commandPalette.open()"
-            >
-              <ng-icon name="lucideSearch" />
-              {{ t('layout.commandPalette.search') }}
-              <kbd hlmKbd class="ms-auto">{{ searchShortcut }}</kbd>
-            </button>
-            <button
-              type="button"
-              hlmBtn
-              variant="ghost"
-              size="icon-sm"
-              class="@3xl/header:hidden"
-              [attr.aria-label]="t('layout.commandPalette.search')"
-              [hlmTooltip]="t('layout.commandPalette.search')"
-              (click)="commandPalette.open()"
-            >
-              <ng-icon name="lucideSearch" />
-            </button>
-          }
           <app-workspace-nav placement="end" />
         }
         <!--#if (Impersonation)-->

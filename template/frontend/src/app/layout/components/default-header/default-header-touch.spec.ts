@@ -185,6 +185,22 @@ describe('DefaultHeader on touch phones', () => {
     expect(title.right).toBeLessThanOrEqual(nav.right + 0.5);
   });
 
+  it('gives the breadcrumb all the room left of the search on wide headers', async () => {
+    await page.viewport(1440, 800);
+    onTestFinished(() => page.viewport(1280, 800));
+    const host = (await renderHeader(1176)).nativeElement as HTMLElement;
+
+    // 搜索框排在操作区最前；它居中时左右要等宽，面包屑只剩三分之一，长标题在宽屏上也被截断
+    const search = host.querySelector<HTMLElement>('[data-testid="header-search"]')!;
+    expect(search.offsetWidth).toBeGreaterThan(0);
+    expect(search.parentElement!.firstElementChild).toBe(search);
+    expect(widthOf(host, '[data-testid="header-search-icon"]')).toBe(0);
+    const crumb = host.querySelector('app-page-breadcrumb')!.getBoundingClientRect();
+    expect(search.getBoundingClientRect().left - crumb.right).toBeLessThanOrEqual(8.5);
+    const container = host.querySelector<HTMLElement>('header > div')!;
+    expect(container.scrollWidth).toBeLessThanOrEqual(container.clientWidth);
+  });
+
   it('keeps the parent legible beside a long title with a mouse', async () => {
     // 细指针没有 44px 命中区撑着：只靠收缩权重时，长标题会把上级压成零宽，只剩两个相邻分隔符
     await page.viewport(900, 800);

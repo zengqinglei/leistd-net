@@ -240,7 +240,7 @@ describe('Layout page heading', () => {
     await visit(harness, '/platform/users');
     expect(host.querySelector('[data-testid="header-search"] kbd')!.textContent).toBe('Ctrl K');
     await visit(harness, '/workspace/users');
-    expect(host.querySelector('[data-testid="topbar-search"] kbd')!.textContent).toBe('Ctrl K');
+    expect(host.querySelector('[data-testid="header-search"] kbd')!.textContent).toBe('Ctrl K');
   });
 
   it('follows route changes and outputs no h1 for a page without a title', async () => {
