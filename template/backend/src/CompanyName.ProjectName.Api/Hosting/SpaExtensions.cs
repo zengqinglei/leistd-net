@@ -58,16 +58,31 @@ public static class SpaExtensions
             return RevalidateCacheControl;
         }
 
-        return requestPath.StartsWithSegments("/media") || IsRootLevelBundle(requestPath)
-            ? FingerprintedCacheControl
-            : RevalidateCacheControl;
+        return IsFingerprinted(requestPath) ? FingerprintedCacheControl : RevalidateCacheControl;
     }
+
+    /// <summary>带内容哈希的构建产物找不到时答 404 且不许缓存；接在静态文件之后。</summary>
+    /// <remarks>
+    /// 滚动更新期间，新页面引用的文件可能请求到还没更新的实例。不带缓存头的 404 会被 CDN 与浏览器留住，
+    /// 文件就位后页面仍打不开。
+    /// </remarks>
+    public static IApplicationBuilder UseMyProjectMissingBundleResponse(this IApplicationBuilder app) =>
+        app.MapWhen(context => IsFingerprinted(context.Request.Path), missing => missing.Run(context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            context.Response.Headers.CacheControl = "no-store";
+            return Task.CompletedTask;
+        }));
 
     /// <summary>发出的是否为 index.html。SPA 回退时请求路径是前端路由，只能按文件名判断。</summary>
     private static bool IsSpaShell(string fileName) =>
         string.Equals(fileName, "index.html", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>是否请求根目录下的 .js/.css，即带内容哈希的构建产物（目录约定见 <see cref="CreateSpaStaticFileOptions"/>）。</summary>
+    /// <summary>是否请求带内容哈希的构建产物（目录约定见 <see cref="CreateSpaStaticFileOptions"/>）；<c>/media</c> 下不带扩展名的是前端路由。</summary>
+    private static bool IsFingerprinted(PathString requestPath) =>
+        (requestPath.StartsWithSegments("/media") && Path.HasExtension(requestPath.Value)) || IsRootLevelBundle(requestPath);
+
+    /// <summary>是否请求根目录下的 .js/.css。</summary>
     private static bool IsRootLevelBundle(PathString requestPath)
     {
         var path = requestPath.Value ?? string.Empty;

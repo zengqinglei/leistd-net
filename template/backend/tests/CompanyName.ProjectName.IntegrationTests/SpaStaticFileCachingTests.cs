@@ -94,6 +94,28 @@ public sealed class SpaStaticFileCachingTests : IDisposable
         Assert.Empty(mismatches);
     }
 
+    /// <summary>滚动更新期间请求到还没更新的实例时，404 不能被 CDN 与浏览器留住；其余路径照旧。</summary>
+    [Theory]
+    [InlineData("/chunk-B6s-Xnrj.js", HttpStatusCode.NotFound, "no-store")]
+    [InlineData("/styles-BTJSTJZA.css", HttpStatusCode.NotFound, "no-store")]
+    [InlineData("/media/geist-latin-400-normal-3YTLMAJE.woff2", HttpStatusCode.NotFound, "no-store")]
+    [InlineData("/media/123", HttpStatusCode.OK, Revalidate)]
+    [InlineData("/assets/legacy.js", HttpStatusCode.Unauthorized, null)]
+    public async Task Missing_bundles_answer_an_uncacheable_404_and_other_paths_are_unaffected(
+        string path, HttpStatusCode expectedStatus, string? expectedCache)
+    {
+        await File.WriteAllTextAsync(Path.Combine(webRoot.FullName, "index.html"), "index.html");
+        using var factory = new ProjectWebApplicationFactory();
+        using var host = factory.WithWebHostBuilder(builder =>
+            builder.UseSetting(WebHostDefaults.WebRootKey, webRoot.FullName));
+        using var client = ProjectWebApplicationFactory.CreateProjectClient(host);
+
+        using var response = await client.GetAsync(path);
+
+        Assert.Equal(expectedStatus, response.StatusCode);
+        Assert.Equal(expectedCache, response.Headers.CacheControl?.ToString());
+    }
+
     /// <summary>内容安全策略只随前端外壳下发，且不放行内联脚本。</summary>
     [Theory]
     [InlineData("/", true)]

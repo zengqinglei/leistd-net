@@ -203,6 +203,7 @@ app.UseJsonRequestLocalization();
 app.UseMyProjectSpaCompression();
 app.UseDefaultFiles();
 app.UseStaticFiles(SpaExtensions.CreateSpaStaticFileOptions());
+app.UseMyProjectMissingBundleResponse();
 #endif
 
 app.UseCorrelationId();

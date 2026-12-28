@@ -56,11 +56,11 @@ public sealed class RouteConventionTests(ProjectWebApplicationFactory factory)
         Assert.Contains(policy.Requirements, requirement => requirement is DenyAnonymousAuthorizationRequirement);
     }
 
-    /// <summary>未知路径（含带扩展名的路径）也受兜底策略约束：未登录答 401（ASP.NET Core 的设计），登录后答 404。</summary>
+    /// <summary>未知路径（含带扩展名的路径，前端构建产物除外）也受兜底策略约束：未登录答 401（ASP.NET Core 的设计），登录后答 404。</summary>
     [Theory]
     [InlineData("/api/v1/route-convention-missing")]
     [InlineData("/api/v1/route-convention-missing.json")]
-    [InlineData("/route-convention-missing.js")]
+    [InlineData("/route-convention-missing.json")]
     public async Task Unknown_paths_challenge_anonymous_requests_and_answer_404_after_login(string path)
     {
         using var anonymous = factory.CreateClient();
