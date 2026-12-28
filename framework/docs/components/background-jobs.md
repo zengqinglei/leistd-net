@@ -276,7 +276,7 @@ builder.Services.AddRecurringJob<OrderFulfillmentSweepJob>(
 | --- | --- |
 | `IRecurringJob.ExecuteAsync(context, ct)` | 执行一次；每次在新作用域里解析实例，令牌在停机或失去集群锁时取消 |
 | `RecurringJobContext` | `JobName` 与所属时段起点 `Slot` |
-| `RecurringJobSchedule.Every(interval)` / `DailyAt(timeOfDayUtc)` | 排期；时段按 UTC 对齐，间隔不小于 1 秒 |
+| `RecurringJobSchedule.Every(interval)` / `DailyAt(timeOfDayUtc)` | 排期；时段按 UTC 对齐，间隔不小于 1 秒；`GetRunOffset(jobName)` 返回任务在时段内的固定延迟 |
 | `RecurringJobScope` | `Cluster`（锁 + 水位，全集群一份）/ `EveryInstance`（每副本一份），没有默认值 |
 | `AddRecurringJob<TJob>(name, schedule \| scheduleFactory, scope, isEnabled?)` | Core 包：登记任务；同名同类型幂等（保留首次登记的排期、范围与开关），同名不同类型抛出 |
 | `RecurringJobDefinition.IsEnabled` | 任务自身的开关，`null` 为总是开启；自研调度器须按下文“实现行为”的同一语义求值 |
@@ -304,7 +304,8 @@ builder.Services.AddRecurringJob<OrderFulfillmentSweepJob>(
 ## 实现行为
 
 - 时段对齐 UTC：`Every` 从 UTC 纪元按间隔切分，`DailyAt` 按每天的 UTC 时刻切分；不同副本、重启前后算出同一时段。
-- 到点按墙钟判定：计时器提前唤醒时补等到时段起点再执行，不会把本时段当成上一时段处理。
+- 按间隔排期的任务在时段起点之后按任务名错开执行：延迟固定，小于间隔的一半且小于 1 分钟，不同副本、重启前后一致，时段与完成水位不受影响。同周期的任务因此不再集中在整分、整点同一刻起跑。`DailyAt` 不错开，要求准点执行就用它。
+- 到点按墙钟判定：计时器提前唤醒时补等到执行时刻再执行，不会把本时段当成上一时段处理。
 - 集群任务零等待抢锁并比对水位：抢不到锁或本时段已完成即跳过，这两种跳过只记 Debug 日志（多副本下每轮都会出现）。锁丢失时取消传给任务的令牌。
 - 任务自身的开关每轮到点后、抢锁之前在本轮作用域里求值：关闭时本轮不执行、不记水位；只在开关切换时各记一条 Information 日志。重新打开后在下一次正常到点时恢复，不补跑关闭期间的时段，也不因打开而立即执行。已按开启放行的一轮照常做完，不被中途关闭取消。开关求值抛出按本轮失败处理，不当成关闭。
 - 总开关、停用名单与排期在调度器启动时定一次；状态读取用的是这同一份结果，任务自身的开关在读取时求值。读取时开关求值或水位读取失败，整次读取抛出；取消照常传播。
@@ -315,7 +316,7 @@ builder.Services.AddRecurringJob<OrderFulfillmentSweepJob>(
 - 周期执行从开作用域至 Completed 结束拥有独立根 Activity，名称为 "Leistd.RecurringJob"，源为 `Leistd.BackgroundJobs`；带任务名、时段、终态标签，Failed/LockLost 标为 Error。结束后还原原 Activity；源返回 null（无监听者或采样拒绝）时手建 Activity，仅保证本地 TraceId 关联。跳过也有 Activity，但没有观察者回调。
 - 注册了环境上下文（`AddAmbientContext()`，Web 宿主由 `AddSecurity()` 提供）时，本轮的开关判断、跳过、观察者与任务都在 `IAmbientContext.Begin(空主体)` 里进行，环境上下文从本轮作用域解析（贡献者可以是 Scoped）：周期任务没有主体，不继承调度线程上的主体，租户保持进入前的状态；追踪维度打开日志作用域 `leistd.correlationId`，取值为本次执行的 TraceId（与 `IRecurringJobRunObserver` 记录的执行同一条链路）。日志键还需要追踪维度（`AddCorrelationIdCore()` / `AddCorrelationId()`）；两者都注册时任务不必自己再开关联标识作用域。需要按租户执行的任务仍在任务内 `ICurrentTenant.Change()`。退出环境上下文时某个维度抛错只记 Warning，不改变本轮终态。
 - 本进程启用了未列入 `DisabledJobs` 的集群任务却没有 `IDistributedLock` 时宿主启动失败；总开关关闭或集群任务全部停用时不要求锁。
-- 按间隔排期的任务启动后在不超过 30 秒（或一个间隔）的随机延迟内先执行一次；按每日时刻排期的只在排定时刻执行。
+- 按间隔排期的任务启动后在不超过 30 秒（或一个间隔）的随机延迟内先执行一次，之后按错开的时刻执行（首轮早于本时段的错开时刻时，每副本任务在本时段会再执行一次）；按每日时刻排期的只在排定时刻执行。
 - 队列入队时经 `IAmbientContext.Capture()` 捕获主体、租户与关联标识，执行时还原；工作单元与请求对象不随行。未注册环境上下文时工作项在空上下文里执行。
 - 工作项在自己的 Activity 里执行，父链路是入队时的那一条（没有则开新的根链路）。有监听者时经 `ActivitySource` `Leistd.BackgroundJobs` 创建，OpenTelemetry 订阅这个名字即可导出。
 - 停机时队列先关写入口；正在执行的工作项收到取消令牌，尚未开始的项被丢弃。
@@ -333,7 +334,7 @@ builder.Services.AddRecurringJob<OrderFulfillmentSweepJob>(
 - 队列不持久：进程退出时未执行的工作项丢失，`TryQueue` 的返回值必须处理。
 - 任务名同时是锁与水位的键，发布后改名会让旧水位作废。
 - 状态读取描述的是调用方所在进程：任务跑在独立 Worker 时，在 Worker 里读取或由它上报；某个进程总开关关闭不代表整个集群都不跑。集群任务的水位来自共享存储，在与调度器相同的宿主上下文里读取（不在租户作用域内）。
-- `CurrentSlot` 只是当前所在时段：任务可能正在执行、在等启动抖动，或刚在本时段之后重新打开。是否错过窗口由监控按自己的宽限判定，框架不内置告警。
+- `CurrentSlot` 只是当前所在时段：任务可能正在执行、还没到错开后的执行时刻（`Schedule.GetRunOffset(Name)`），或刚在本时段之后重新打开。是否错过窗口由监控按自己的宽限判定，框架不内置告警。
 - `AddRecurringJob` 末尾新增了可选参数 `isEnabled`：普通源码调用不用改，但方法签名变了，依赖它的组件与业务程序集要一起升级并重新编译；自研调度器要实现开关语义。
 
 ## 相关
