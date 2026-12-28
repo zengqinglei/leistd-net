@@ -23,6 +23,7 @@ using CompanyName.ProjectName.Application.Settings.Provider;
 #endif
 using CompanyName.ProjectName.Domain;
 using CompanyName.ProjectName.Infrastructure;
+using CompanyName.ProjectName.Infrastructure.Persistence;
 #if (!SpaFrontend && (IncludeNotifications || IncludeRealTime))
 using Leistd.AspNetCore.SignalR;
 #endif
@@ -66,6 +67,7 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 // 启动失败照常非零退出：宿主构建前的异常由运行时输出到标准错误，构建后由宿主日志记录
 var builder = WebApplication.CreateBuilder(args);
+builder.SetDefaultPostgresApplicationName();
 
 // 生产以外都校验作用域与构建期依赖：开发、集成测试宿主（Testing）、预发在启动时就暴露注册错误，
 // 只有生产为启动耗时省掉这一步
