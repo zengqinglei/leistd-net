@@ -11,30 +11,56 @@ export const HLM_VIEWPORT_MARGIN = 8;
  * 所以每次定位后按面板最终渲染的矩形再修正一次，修正量写在独立的 CSS `translate` 上，重算前先清掉，
  * CDK 的锚点选择与 Brain 的偏移照常生效。
  *
- * @param locked 锁定位置（配合 `withLockedPosition(true)`）：只在打开后首次定位时修正，之后沿用同一修正量，
- *   面板随锚点滚动（锚点滚出视口时面板跟着出去），不在每次重算时被夹回视口里。
+ * @param locked 锁定位置：首次定位或视口尺寸变化时重新定位并修正，
+ *   滚动时沿用修正量，让面板随锚点滚出视口。面板尺寸变化后越出边距（内容异步读回、候选变多）时，
+ *   重新选一次方向；仍在边距内则不动，避免筛选时来回跳。
  */
 export function fitInsideViewport(
   strategy: FlexibleConnectedPositionStrategy,
   locked = false,
 ): FlexibleConnectedPositionStrategy {
   let pane: HTMLElement | undefined;
-  let corrected = false;
+  let correctedAt: { width: number; height: number } | undefined;
+  const resized = new ResizeObserver(() => {
+    const shift = pane && shiftInside(pane);
+    if (!shift?.dx && !shift?.dy) return;
+    correctedAt = undefined;
+    strategy.apply();
+  });
   const attach = strategy.attach.bind(strategy);
   strategy.attach = (overlayRef: OverlayRef) => {
     pane = overlayRef.overlayElement;
-    corrected = false;
+    correctedAt = undefined;
     attach(overlayRef);
+    if (locked) resized.observe(pane);
+  };
+  const detach = strategy.detach.bind(strategy);
+  strategy.detach = () => {
+    resized.disconnect();
+    detach();
   };
   const apply = strategy.apply.bind(strategy);
   strategy.apply = () => {
-    if (!pane || (locked && corrected)) {
-      apply();
-      return;
+    if (!pane) return apply();
+    const viewport = pane.ownerDocument.documentElement;
+    if (
+      correctedAt &&
+      correctedAt.width === viewport.clientWidth &&
+      correctedAt.height === viewport.clientHeight
+    ) {
+      return apply();
     }
     pane.style.translate = '';
+    // CDK 锁定后只沿用上次的方向与推入量，临时解锁才会重选
+    strategy.withLockedPosition(false);
     apply();
-    corrected = keepInside(pane);
+    strategy.withLockedPosition(locked);
+    const shift = shiftInside(pane);
+    if (shift?.dx || shift?.dy) pane.style.translate = `${shift.dx}px ${shift.dy}px`;
+    correctedAt =
+      shift && locked
+        ? { width: viewport.clientWidth, height: viewport.clientHeight }
+        : undefined;
   };
   return strategy
     .withViewportMargin(HLM_VIEWPORT_MARGIN)
@@ -42,10 +68,10 @@ export function fitInsideViewport(
     .withPush(true);
 }
 
-/** 把面板平移回视口边距以内；面板比可用宽（高）度还大时贴起始侧边距。面板还没有尺寸时返回 false。 */
-function keepInside(pane: HTMLElement): boolean {
+/** 面板移回视口边距以内所需的平移；比可用宽（高）度还大时贴起始侧边距。面板还没有尺寸时返回 undefined。 */
+function shiftInside(pane: HTMLElement): { dx: number; dy: number } | undefined {
   const rect = pane.getBoundingClientRect();
-  if (!rect.width && !rect.height) return false;
+  if (!rect.width && !rect.height) return undefined;
   const { clientWidth, clientHeight } = pane.ownerDocument.documentElement;
   const shift = (start: number, end: number, size: number) =>
     start < HLM_VIEWPORT_MARGIN || end - start > size - 2 * HLM_VIEWPORT_MARGIN
@@ -53,8 +79,8 @@ function keepInside(pane: HTMLElement): boolean {
       : end > size - HLM_VIEWPORT_MARGIN
         ? size - HLM_VIEWPORT_MARGIN - end
         : 0;
-  const dx = shift(rect.left, rect.right, clientWidth);
-  const dy = shift(rect.top, rect.bottom, clientHeight);
-  if (dx || dy) pane.style.translate = `${dx}px ${dy}px`;
-  return true;
+  return {
+    dx: shift(rect.left, rect.right, clientWidth),
+    dy: shift(rect.top, rect.bottom, clientHeight),
+  };
 }
