@@ -10,7 +10,7 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideX } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { injectHlmA11yLabels } from '@spartan-ng/helm/utils';
-import { filter } from 'rxjs';
+import { filter, fromEvent } from 'rxjs';
 
 import { ConfirmService } from '../../feedback/confirm-service';
 import { UnsavedChangesService } from '../../routing/unsaved-changes-service';
@@ -71,6 +71,13 @@ export class DialogClose {
     dialogRef?.backdropClick.pipe(takeUntilDestroyed()).subscribe(() => {
       if (this.closeOnBackdrop()) void this.requestClose();
     });
+    // 在遮罩上按下鼠标会让输入框失焦，继续编辑时焦点就回不到原处；阻止默认行为不影响 backdropClick
+    const backdrop = dialogRef?.overlayRef.backdropElement;
+    if (backdrop) {
+      fromEvent(backdrop, 'mousedown')
+        .pipe(takeUntilDestroyed())
+        .subscribe((event) => event.preventDefault());
+    }
     // Esc 同理只交给最上层浮层（CDK 键盘分派器）：弹窗里展开的日期、下拉、Popover 先关，
     // 下一次 Esc 才轮到这里。不要在弹窗内容上另绑 (keydown.escape)，它会先于浮层收到按键。
     dialogRef?.keydownEvents

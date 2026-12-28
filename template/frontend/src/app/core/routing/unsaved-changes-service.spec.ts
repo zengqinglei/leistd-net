@@ -151,6 +151,28 @@ describe('unsaved changes and browser history', () => {
     expect(confirm).toHaveBeenCalledOnce();
   });
 
+  // 弹窗登记的是组件输入，下一次渲染才刷新：保存后同一轮里导航，守卫先读到的是保存前的值
+  it('does not ask when the page navigates in the same turn as a successful save', async () => {
+    await openDialog('abc');
+
+    pages[0].dirty.set(false);
+    await router.navigateByUrl('/home');
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(location.path()).toBe('/home');
+  });
+
+  it('asks once when the dialog is edited again after saving', async () => {
+    await openDialog('abc');
+    pages[0].dirty.set(false);
+    await userEvent.type(draft(), 'd');
+
+    await router.navigateByUrl('/home');
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(location.path()).toBe('/list');
+  });
+
   it('warns before unload only while an open dialog has changes', async () => {
     const blocked = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
     await openDialog();

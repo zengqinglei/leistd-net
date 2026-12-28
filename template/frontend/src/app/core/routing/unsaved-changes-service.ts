@@ -1,4 +1,13 @@
-import { DestroyRef, DOCUMENT, effect, inject, Injectable, signal } from '@angular/core';
+import {
+  afterNextRender,
+  DestroyRef,
+  DOCUMENT,
+  effect,
+  inject,
+  Injectable,
+  Injector,
+  signal,
+} from '@angular/core';
 import {
   ActivatedRoute,
   ActivatedRouteSnapshot,
@@ -49,14 +58,21 @@ export class UnsavedChangesService {
   }
 }
 
-export const unsavedChangesGuard: CanDeactivateFn<unknown> = (_, route) => {
-  if (!inject(UnsavedChangesService).hasChanges(route)) return true;
+export const unsavedChangesGuard: CanDeactivateFn<unknown> = async (_, route) => {
+  const unsavedChanges = inject(UnsavedChangesService);
+  if (!unsavedChanges.hasChanges(route)) return true;
+  const injector = inject(Injector);
+  const progress = inject(NavigationProgressService);
+  const confirm = inject(ConfirmService);
   //#if (IncludeLocalization)
   const transloco = inject(TranslocoService);
   //#endif
+  // 弹窗登记的是组件输入，渲染后才刷新：保存后同一轮里导航会先读到保存前的值，渲染后再读一次
+  await new Promise<void>((resolve) => afterNextRender(() => resolve(), { injector }));
+  if (!unsavedChanges.hasChanges(route)) return true;
   // 等用户决定期间不是在加载，不显示导航进度
-  const resume = inject(NavigationProgressService).pauseNavigation();
-  const decision = inject(ConfirmService).open({
+  const resume = progress.pauseNavigation();
+  const decision = confirm.open({
     variant: 'destructive',
     //#if (IncludeLocalization)
     header: transloco.translate('common.unsavedChangesTitle'),
