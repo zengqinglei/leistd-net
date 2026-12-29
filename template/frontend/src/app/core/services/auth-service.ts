@@ -247,7 +247,7 @@ export class AuthService {
   //#endif
   //#if (RemoteTokenAuth)
 
-  startLogin(returnUrl = '/workspace'): void {
+  startLogin(returnUrl = '/home'): void {
     if (this.waitingForVisibleLogin) return;
 
     if (this.document.visibilityState !== 'visible') {

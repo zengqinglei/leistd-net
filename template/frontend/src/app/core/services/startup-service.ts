@@ -25,6 +25,9 @@ export type StartupStatus = 'loading' | 'success' | 'failed';
 export const PROTECTED_ROUTE_PREFIXES = [
   '/workspace',
   '/platform',
+  //#if (RemoteTokenAuth)
+  '/home',
+  //#endif
   //#if (TenantWorkspace)
   '/w/',
   '/workspace-denied',

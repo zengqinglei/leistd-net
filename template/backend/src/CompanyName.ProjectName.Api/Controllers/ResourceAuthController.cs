@@ -34,13 +34,13 @@ public sealed class ResourceAuthController(IUserAppService userAppService) : Bas
     [HttpGet("login")]
     public async Task<IActionResult> LoginAsync(
         [FromServices] IOptions<ClaimTypeOptions> claimTypes,
-        string returnUrl = "/workspace",
+        string returnUrl = "/home",
         bool stepUp = false,
         string? maxAge = null)
     {
         var properties = new OpenIdConnectChallengeProperties
         {
-            RedirectUri = Url.IsLocalUrl(returnUrl) ? returnUrl : "/workspace"
+            RedirectUri = Url.IsLocalUrl(returnUrl) ? returnUrl : "/home"
         };
         if (stepUp)
         {

@@ -496,7 +496,6 @@ describe('Login', () => {
     await setUp();
     fillValidCredentials();
     vi.spyOn(toast, 'success').mockReturnValue('');
-    vi.mocked(router.navigate).mockResolvedValue(false);
     vi.mocked(router.navigateByUrl).mockResolvedValue(false);
     await component.onSubmit();
     fixture.detectChanges();
@@ -521,10 +520,7 @@ describe('Login', () => {
         });
       if (step === 'loadUser') authService.loadUser.mockReturnValue(throwError(() => error));
       if (step === 'establish') vi.mocked(session.establish).mockRejectedValue(error);
-      if (step === 'navigate') {
-        vi.mocked(router.navigate).mockRejectedValue(error);
-        vi.mocked(router.navigateByUrl).mockRejectedValue(error);
-      }
+      if (step === 'navigate') vi.mocked(router.navigateByUrl).mockRejectedValue(error);
       await component.onSubmit();
       fixture.detectChanges();
       expect((fixture.nativeElement as HTMLElement).querySelector('[inert]')).toBeNull();
@@ -659,12 +655,7 @@ describe('Login', () => {
       await component.onSubmit();
 
       // 登录成功后被送到外站，是钓鱼链接最省事的一种玩法。
-      //#if (TenantWorkspace)
-      expect(navigatedUrls()).toEqual(['/platform']);
-      //#else
-      expect(router.navigateByUrl).not.toHaveBeenCalled();
-      expect(router.navigate).toHaveBeenCalled();
-      //#endif
+      expect(navigatedUrls()).toEqual(['/workspace']);
     });
   }
 
@@ -851,9 +842,9 @@ describe('Login', () => {
     });
 
     await component.onSubmit();
-    expect(router.navigate).toHaveBeenCalledWith(['/workspace']);
+    expect(navigatedUrls()).toEqual(['/workspace']);
 
-    (router.navigate as Mock).mockClear();
+    (router.navigateByUrl as Mock).mockClear();
     establish.mockImplementation(async () => {
       authorization.setPermissions({
         permissions: [PERMISSIONS.users.default],
@@ -863,7 +854,7 @@ describe('Login', () => {
     });
 
     await component.onSubmit();
-    expect(router.navigate).toHaveBeenCalledWith(['/platform']);
+    expect(navigatedUrls()).toEqual(['/platform']);
   });
   //#endif
   //#if (IncludeMultiTenancy)
@@ -1670,11 +1661,7 @@ describe('Login', () => {
         credential: expect.objectContaining({ id: 'cred-1' }),
       });
       expect(authService.loadUser).toHaveBeenCalled();
-      //#if (TenantWorkspace)
-      expect(navigatedUrls()).toEqual(['/platform']);
-      //#else
-      expect(router.navigate).toHaveBeenCalledWith(['/workspace']);
-      //#endif
+      expect(navigatedUrls()).toEqual(['/workspace']);
     });
     //#if (IncludeMultiTenancy)
 
@@ -1873,6 +1860,7 @@ describe('Login', () => {
     const workspace = TestBed.inject(WorkspaceContextService);
     vi.mocked(workspace.refresh).mockImplementation(async () => {
       workspace.workspaces.set([{ name: 'acme', tenantId: 'tenant-1', userId: 'member-1' }]);
+      workspace.canAccessConsole.set(true);
     });
     await component.onSubmit();
     expect(router.navigateByUrl).toHaveBeenCalledWith('/platform');

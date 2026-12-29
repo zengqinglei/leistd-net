@@ -66,7 +66,7 @@ export class ReturnUrlService {
   }
 
   /**
-   * 回到原目标；没有可接续的目标时执行 `fallback`（通常按权限去默认页）。
+   * 回到原目标；没有可接续的目标时执行 `fallback`（通常去默认去向，见 HomeRouteService）。
    * 应用内跳转与 `fallback` 之前会话上下文（用户、权限、设置）必须已经就位：SPA 内跳转不会重跑应用初始化器。
 //#if (OpenIddictServer)
    * 服务端整页地址（见 {@link isServerPage}）不需要：新页面自己建立上下文，调用方可以跳过这些准备直接离开。

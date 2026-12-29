@@ -2,9 +2,9 @@ import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { lastValueFrom } from 'rxjs';
 
+import { HomeRouteService } from '../../../core/routing/home-route-service';
 import { ReturnUrlService } from '../../../core/routing/return-url-service';
 import { AuthService } from '../../../core/services/auth-service';
-import { AuthorizationService } from '../../../core/services/authorization-service';
 import { SessionContextService } from '../../../core/services/session-context-service';
 
 /**
@@ -18,7 +18,7 @@ import { SessionContextService } from '../../../core/services/session-context-se
  */
 export const twoFactorSetupGuard: CanActivateFn = async (route) => {
   const authService = inject(AuthService);
-  const authorizationService = inject(AuthorizationService);
+  const home = inject(HomeRouteService);
   const sessionContext = inject(SessionContextService);
   const returnUrls = inject(ReturnUrlService);
   const router = inject(Router);
@@ -43,11 +43,5 @@ export const twoFactorSetupGuard: CanActivateFn = async (route) => {
   //#endif
 
   // 原目标可能在需要权限的区域：先把权限与设置就位，SPA 内跳转不会重跑应用初始化器
-  return sessionContext.enter(async () =>
-    target
-      ? router.parseUrl(target)
-      : router.createUrlTree([
-          authorizationService.canAccessPlatform() ? '/platform' : '/workspace',
-        ]),
-  );
+  return sessionContext.enter(async () => router.parseUrl(target ?? (await home.url())));
 };

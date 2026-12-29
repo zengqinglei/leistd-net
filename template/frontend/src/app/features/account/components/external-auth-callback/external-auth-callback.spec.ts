@@ -20,6 +20,7 @@ import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing
 //#if (OpenIddictServer)
 import { FullPageNavigationService } from '../../../../core/routing/full-page-navigation-service';
 //#endif
+import { HomeRouteService } from '../../../../core/routing/home-route-service';
 import { AuthService } from '../../../../core/services/auth-service';
 import { SessionContextService } from '../../../../core/services/session-context-service';
 import { AccountService } from '../../services/account-service';
@@ -79,6 +80,7 @@ describe('ExternalAuthCallback', () => {
         { provide: AccountService, useValue: accountService },
         { provide: AuthService, useValue: authService },
         { provide: SessionContextService, useValue: sessionContext },
+        { provide: HomeRouteService, useValue: { url: async () => '/workspace' } },
         {
           provide: ActivatedRoute,
           useValue: {
@@ -91,10 +93,12 @@ describe('ExternalAuthCallback', () => {
       ],
     }).compileComponents();
 
-    vi.spyOn(TestBed.inject(Router), 'navigate').mockImplementation(async () => {
-      calls.push('navigate');
-      return true;
-    });
+    for (const method of ['navigate', 'navigateByUrl'] as const) {
+      vi.spyOn(TestBed.inject(Router), method).mockImplementation(async () => {
+        calls.push('navigate');
+        return true;
+      });
+    }
 
     fixture = TestBed.createComponent(ExternalAuthCallback);
   });
@@ -136,7 +140,8 @@ describe('ExternalAuthCallback', () => {
       if (step === 'loadUser') authService.loadUser.mockReturnValue(throwError(() => error));
       if (step === 'establish')
         vi.mocked(TestBed.inject(SessionContextService).establish).mockRejectedValue(error);
-      if (step === 'navigate') vi.mocked(TestBed.inject(Router).navigate).mockRejectedValue(error);
+      if (step === 'navigate')
+        vi.mocked(TestBed.inject(Router).navigateByUrl).mockRejectedValue(error);
       fixture.detectChanges();
       const host = fixture.nativeElement as HTMLElement;
       await expect.poll(() => host.querySelector('a')?.getAttribute('href')).toBe('/auth/login');

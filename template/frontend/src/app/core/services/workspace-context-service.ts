@@ -10,6 +10,7 @@ import { CurrentPermissionsOutputDto } from '../../shared/dtos/permission.dto';
 import { WorkspaceOutputDto } from '../dtos/workspace.dto';
 import { workspaceDenial } from '../errors/workspace-access-error';
 import { WORKSPACE_SCOPE } from '../interceptors/http-context-tokens';
+import { lastArea } from '../routing/last-area';
 import { AuthService } from './auth-service';
 import { AuthorizationService } from './authorization-service';
 import { SessionContextService } from './session-context-service';
@@ -212,11 +213,14 @@ export class WorkspaceContextService {
     return name ? `/w/${encodeURIComponent(name)}${route}` : route;
   }
 
+  /** 登录后的默认去向；目录与宿主权限须已由 {@link refresh} 读好。工作区内的权限进入后才知道，不在这里判断。 */
   landingUrl(): string {
     const last = localStorage.getItem('last-workspace');
-    if (last === '' && !this.auth.currentUser()?.tenantId) return '/platform';
+    const area = lastArea() ?? 'platform';
+    const host = this.canAccessConsole() ? `/${area}` : '/workspace';
+    if (last === '' && !this.auth.currentUser()?.tenantId) return host;
     const selected = this.workspaces().find((item) => item.name === last) ?? this.workspaces()[0];
-    return selected ? `/w/${encodeURIComponent(selected.name)}/platform` : '/platform';
+    return selected ? `/w/${encodeURIComponent(selected.name)}/${area}` : host;
   }
 
   switchTo(name: string | null): void {

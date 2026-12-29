@@ -17,9 +17,9 @@ import {
 //#if (OpenIddictServer)
 import { FullPageNavigationService } from '../../../../core/routing/full-page-navigation-service';
 //#endif
+import { HomeRouteService } from '../../../../core/routing/home-route-service';
 import { ReturnUrlService } from '../../../../core/routing/return-url-service';
 import { AuthService } from '../../../../core/services/auth-service';
-import { AuthorizationService } from '../../../../core/services/authorization-service';
 import { SessionContextService } from '../../../../core/services/session-context-service';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
@@ -28,7 +28,7 @@ import { AccountService } from '../../services/account-service';
 
 /**
  * 外部登录回调：从路由取 provider（`/auth/external-callback/{provider}`）并读取完成意图，
- * 由后端消费短时外部票据完成登录或绑定，再按权限跳转。
+ * 由后端消费短时外部票据完成登录或绑定，再跳转。
  */
 @Component({
   selector: 'app-external-auth-callback',
@@ -47,7 +47,7 @@ import { AccountService } from '../../services/account-service';
 })
 export class ExternalAuthCallback implements OnInit {
   private authService = inject(AuthService);
-  private readonly authorizationService = inject(AuthorizationService);
+  private readonly home = inject(HomeRouteService);
   private readonly sessionContext = inject(SessionContextService);
   private accountService = inject(AccountService);
   private route = inject(ActivatedRoute);
@@ -167,7 +167,7 @@ export class ExternalAuthCallback implements OnInit {
   }
 
   /**
-   * 建立会话上下文（权限 + 设置）并按权限跳转；调用前当前用户已加载。
+   * 建立会话上下文（权限 + 设置）并跳转；调用前当前用户已加载。
    * 设置也必须在这里就位：SPA 内跳转不会重跑应用初始化器。
    */
   private async enterApplication(returnUrl?: string | null): Promise<void> {
@@ -177,10 +177,8 @@ export class ExternalAuthCallback implements OnInit {
       return;
     }
     await this.sessionContext.enter(() =>
-      this.returnUrls.navigate(returnUrl, () =>
-        this.router.navigate([
-          this.authorizationService.canAccessPlatform() ? '/platform' : '/workspace',
-        ]),
+      this.returnUrls.navigate(returnUrl, async () =>
+        this.router.navigateByUrl(await this.home.url()),
       ),
     );
   }

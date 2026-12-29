@@ -21,10 +21,12 @@ import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing
 //#endif
 //#if (OpenIddictServer)
 import { FullPageNavigationService } from '../../../../core/routing/full-page-navigation-service';
+//#endif
+import { HomeRouteService } from '../../../../core/routing/home-route-service';
+//#if (OpenIddictServer)
 import { ReturnUrlService } from '../../../../core/routing/return-url-service';
 //#endif
 import { AuthService } from '../../../../core/services/auth-service';
-import { AuthorizationService } from '../../../../core/services/authorization-service';
 import { SecurityConfigService } from '../../../../core/services/security-config-service';
 import { SessionContextService } from '../../../../core/services/session-context-service';
 import { CREATION_OPTIONS, fakeAttestation } from '../../../../core/webauthn/webauthn.testing';
@@ -45,7 +47,8 @@ describe('TwoFactorRequired', () => {
     currentUser: () => unknown;
   };
   let establish: Mock<() => Promise<void>>;
-  let canAccessPlatform: Mock<() => boolean>;
+  /** 默认去向；规则由 HomeRouteService 自己的用例负责。 */
+  let homeUrl: Mock<() => Promise<string>>;
   let navigate: Mock;
   let navigateByUrl: Mock;
   /** 设置页地址上的查询参数；页面在离开时才读，用例可以在那之前设定。 */
@@ -88,7 +91,7 @@ describe('TwoFactorRequired', () => {
       currentUser: () => ({ hasPassword: true, isTwoFactorEnabled: false }),
     };
     establish = vi.fn(async () => undefined);
-    canAccessPlatform = vi.fn(() => false);
+    homeUrl = vi.fn(async () => '/workspace');
     queryParams = {};
     config = signal<SecurityConfigOutputDto | null | undefined>({
       registrationEnabled: true,
@@ -113,7 +116,7 @@ describe('TwoFactorRequired', () => {
         ...provideTranslocoTesting(['en']),
         //#endif
         { provide: AuthService, useValue: auth },
-        { provide: AuthorizationService, useValue: { canAccessPlatform } },
+        { provide: HomeRouteService, useValue: { url: homeUrl } },
         { provide: SessionContextService, useValue: { establish, enter: async (navigate: () => Promise<unknown>) => { await establish(); return navigate(); } } },
         // 设置组件只需能完成首次加载，它自己的流程由它的用例负责
         { provide: AccountService, useValue: account },
@@ -196,7 +199,7 @@ describe('TwoFactorRequired', () => {
     expect(auth.loadUser.mock.invocationCallOrder[0]).toBeLessThan(
       establish.mock.invocationCallOrder[0],
     );
-    expect(navigate).toHaveBeenCalledExactlyOnceWith(['/workspace']);
+    expect(navigateByUrl).toHaveBeenCalledExactlyOnceWith('/workspace');
   });
 
   it.each(['loadUser', 'establish', 'navigate'])(
@@ -206,7 +209,7 @@ describe('TwoFactorRequired', () => {
       const error = new Error('Preparation failed');
       if (step === 'loadUser') auth.loadUser.mockReturnValue(throwError(() => error));
       if (step === 'establish') establish.mockRejectedValue(error);
-      if (step === 'navigate') navigate.mockRejectedValue(error);
+      if (step === 'navigate') navigateByUrl.mockRejectedValue(error);
       const host = fixture.nativeElement as HTMLElement;
       host.querySelector<HTMLButtonElement>('#recovery-codes-acknowledged')!.click();
       await fixture.whenStable();
@@ -221,13 +224,14 @@ describe('TwoFactorRequired', () => {
     },
   );
 
-  it('enters the platform when the user may access it', async () => {
-    canAccessPlatform.mockReturnValue(true);
+  it('reads the default page after the session context is in place', async () => {
+    homeUrl.mockResolvedValue('/platform');
     await enable();
 
     await confirmCodesSaved();
 
-    expect(navigate).toHaveBeenCalledExactlyOnceWith(['/platform']);
+    expect(navigateByUrl).toHaveBeenCalledExactlyOnceWith('/platform');
+    expect(establish.mock.invocationCallOrder[0]).toBeLessThan(homeUrl.mock.invocationCallOrder[0]);
   });
 
   // 被拦下时要去的地方：设置完成、会话上下文就位之后回到那里，而不是固定的首页
@@ -251,8 +255,7 @@ describe('TwoFactorRequired', () => {
 
     await confirmCodesSaved();
 
-    expect(navigateByUrl).not.toHaveBeenCalled();
-    expect(navigate).toHaveBeenCalledExactlyOnceWith(['/workspace']);
+    expect(navigateByUrl).toHaveBeenCalledExactlyOnceWith('/workspace');
   });
   //#if (OpenIddictServer)
 
@@ -341,7 +344,7 @@ describe('TwoFactorRequired', () => {
       await confirmCodesSaved();
 
       expect(auth.loadUser).toHaveBeenCalledOnce();
-      expect(navigate).toHaveBeenCalledExactlyOnceWith(['/workspace']);
+      expect(navigateByUrl).toHaveBeenCalledExactlyOnceWith('/workspace');
     });
 
     it('continues right away when no recovery codes come back', async () => {
@@ -355,7 +358,7 @@ describe('TwoFactorRequired', () => {
 
       expect(recoveryCodes()).toBeUndefined();
       expect(auth.loadUser).toHaveBeenCalledOnce();
-      expect(navigate).toHaveBeenCalledExactlyOnceWith(['/workspace']);
+      expect(navigateByUrl).toHaveBeenCalledExactlyOnceWith('/workspace');
     });
 
     // 会话不够新：确认身份之后停在"创建通行密钥"，本人再点一次才调起浏览器
