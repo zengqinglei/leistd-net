@@ -114,6 +114,16 @@ describe('Popover whose content or viewport changes after opening', () => {
     await expect.poll(() => pane()!.getBoundingClientRect().top).toBeCloseTo(after.top - 400, 0);
   });
 
+  // 尺寸通知可能在滚动之后才到；触发器已滚走，面板不能单独被拉回视口
+  it('stays with a trigger that has scrolled away when the content changes size', async () => {
+    const { before, grow } = await open(100, (host) => host.scrollable.set(true));
+    onTestFinished(() => window.scrollTo(0, 0));
+    window.scrollTo(0, 400);
+    await expect.poll(() => pane()!.getBoundingClientRect().top).toBeCloseTo(before.top - 400, 0);
+
+    expect((await grow(60)).top).toBeCloseTo(before.top - 400, 0);
+  });
+
   it('starts at the top margin and stays put when it is taller than the viewport', async () => {
     const { grow } = await open(300);
 

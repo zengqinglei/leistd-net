@@ -52,6 +52,8 @@ class Host {
   readonly extra = signal(false);
   /** 全是定宽列的表（下限之和 336px），各档相同。 */
   readonly fixedOnly = signal(false);
+  /** 透视表：一列维度加一组同类数值列，各档相同。 */
+  readonly figures = signal(false);
   readonly text = signal('x');
   readonly fit = viewChild.required(TableFit);
   /** 大于 0 时改用「主列 + 日期（desktop）+ 操作列」，操作列按此槽数定宽。 */
@@ -70,7 +72,11 @@ class Host {
   });
   private readonly typed = computed<TableColumnType[]>(() => [
     ...(this.extra() ? (['control'] as const) : []),
-    ...(this.fixedOnly() ? (['date', 'status', 'count'] as const) : COLUMNS[this.fit().level()]),
+    ...(this.figures()
+      ? (['title', 'figure', 'figure', 'figure'] as const)
+      : this.fixedOnly()
+        ? (['date', 'status', 'count'] as const)
+        : COLUMNS[this.fit().level()]),
   ]);
 }
 
@@ -107,6 +113,19 @@ describe('TableFit', () => {
       [1400, [325, 381, 188, 172, 96, 236]],
       [1920, [480, 480, 277, 261, 96, 325]],
       [900, [159, 215, 133, 117, 96, 181]],
+    ] as const) {
+      host.width.set(width);
+      await expect.poll(() => widths()).toEqual(expected);
+    }
+  });
+
+  it('shares the spare width evenly between grouped figure columns', async () => {
+    const { host, widths } = create((h) => h.figures.set(true));
+    // 下限 144+128×3=528，余量按 3:1:1:1 分；维度列到 480 后余量全给数值列
+    for (const [width, expected] of [
+      [828, [294, 178, 178, 178]],
+      [1920, [480, 480, 480, 480]],
+      [2100, [480, 540, 540, 540]],
     ] as const) {
       host.width.set(width);
       await expect.poll(() => widths()).toEqual(expected);

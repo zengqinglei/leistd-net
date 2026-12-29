@@ -51,6 +51,19 @@ internal sealed class TenantConnectionManagementService(
         return [.. entries.Select(entry => new TenantConnectionOutputDto { TenantId = tenantId, Name = entry.Name, Version = entry.Version })];
     }
 
+    public async Task<TenantConnectionNameListOutputDto> GetNameListAsync(
+        Guid tenantId,
+        string prefix,
+        CancellationToken cancellationToken = default)
+    {
+        // 前缀来自 URL：缺失或非法为 400，不当成"列出全部"
+        var normalized = TenantConnectionNames.NormalizeInput(prefix);
+        var entries = await directory.ListAsync(tenantId, cancellationToken)
+            ?? throw new TenantNotFoundException(tenantId.ToString());
+
+        return new TenantConnectionNameListOutputDto { Names = TenantConnectionNames.StartingWith(entries, normalized) };
+    }
+
     public async Task<TenantRuntimeConnectionOutputDto> GetRuntimeAsync(
         Guid tenantId,
         string name,

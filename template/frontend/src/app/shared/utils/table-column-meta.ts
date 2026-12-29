@@ -36,6 +36,7 @@ export interface ColumnPreset {
  * | `title` 名称主列 / `summary` 摘要 | 144 / 200，放大到 480 封顶 | 3 | 左 |
  * | `wrap` 可折行说明 | 160 | 3 | 左 |
  * | `metric` 统计表同组指标 | 96 | 1 | 居中，等宽数字 |
+ * | `figure` 同组数值列（如每个日期一列） | 128 | 1 | 右，等宽数字 |
  * | `text` 短文本 / `code` 短编号 | 144 / 120 | 2 | 左 |
  * | `status` 状态 | 112 | 1 | 左 |
  * | `date` 日期 / `datetime` 日期时间 / `dateRange` 起止日期（一行 `起 ~ 止`） | 128 / 176 / 224 | 1 | 左 |
@@ -47,13 +48,18 @@ export interface ColumnPreset {
  * `title` 的 144 是展开箭头加约 90px 文字；头像等装饰不计入下限，放不下时自行隐藏（见用户表的 `@container/identity`）。
  *
  * 下限之和决定放不放得下（`TableFit`）；放得下时余量按权重分给各列，主列到上限后让给其他列，
- * 宽屏下各列一起变宽而不是只拉长首列。数字列不放大：变宽只会让数字离表头更远、与右侧列更挤。最窄档仍放不下时各列保持下限，表格在容器内横向滚动。
+ * 宽屏下各列一起变宽而不是只拉长首列。`count`、`percent`、`amount`、`rate` 不放大：零散的数字列变宽只会与右侧列更挤。
+ * 左侧是维度、右侧整组都是同类数值时用 `figure`，各列均分余量，余量不会全给维度列；要上下比位数的用它，不比位数的少量指标用 `metric`。
+ * 内容比 `figure` 的下限宽或窄（如「已用 / 上限」、纯计数）时，展开后改 `minSize`：`{ ...columnType('figure'), minSize: 192 }`。
+ *
+ * 最窄档仍放不下时各列保持下限，表格在容器内横向滚动。
  */
 export const COLUMN_PRESETS: Readonly<Record<TableColumnType, ColumnPreset>> = {
   title: { minSize: 144, align: 'start', grow: 3, maxSize: 480 },
   summary: { minSize: 200, align: 'start', grow: 3, maxSize: 480 },
   wrap: { minSize: 160, align: 'start', grow: 3 },
   metric: { minSize: 96, align: 'center', numeric: true, grow: 1 },
+  figure: { minSize: 128, align: 'end', numeric: true, grow: 1 },
   text: { size: 144, minSize: 144, align: 'start', grow: 2 },
   code: { size: 120, minSize: 120, align: 'start', grow: 2 },
   status: { size: 112, minSize: 112, align: 'start', grow: 1 },
@@ -72,7 +78,13 @@ export const COLUMN_PRESETS: Readonly<Record<TableColumnType, ColumnPreset>> = {
 /** 列内行展开箭头占的宽度（px）：按钮 2rem，负外边距与间距相抵。 */
 export const EXPANDER_SIZE = 32;
 
-const FLEXIBLE: ReadonlySet<TableColumnType> = new Set(['title', 'summary', 'wrap', 'metric']);
+const FLEXIBLE: ReadonlySet<TableColumnType> = new Set([
+  'title',
+  'summary',
+  'wrap',
+  'metric',
+  'figure',
+]);
 
 /** 弹性列（只声明下限，余量按权重放大）还是定宽列。 */
 export function isFlexibleColumn(type: TableColumnType): boolean {

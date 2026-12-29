@@ -11,13 +11,13 @@
 ## 2. 数据表格
 
 - 滚动列 `flex-1 overflow-y-auto` 加 `*:shrink-0`。
-- 用 TanStack Table（服务端 `manualPagination`/`manualSorting`/`rowCount`）、`app-table-paginator` 和 `app-faceted-filter`。
-- 列按优先级 `primary`/`secondary`/`tertiary` 裁剪，`tableViewportSignal()` 给上限；外框挂 `[appTableFit]="tableViewport()"`，列类型下限之和放不下再降档，手写表用 `fit.shows(priority)`。不加「列设置」。
-- 列用 `columnType(<类型>)` 生成宽度与 `meta`，`th`/`td` 挂 `[appColumn]`，不手写宽度、对齐与 `max-w-*`，各类型取值见 `COLUMN_PRESETS`。操作列传 `slots`，定宽列含展开箭头传 `expander: true`；最窄档必显定宽列合计 ≤200px。截断格由 `td[appColumn]` 提示全文。验收看 390/1067/1280/1440/1920。
-- 数据列标 `detail: true`；TanStack 按 `getRowId` 的实体 id 管展开，不另建状态，箭头在首个数据列；按定义顺序补 `hiddenDetailColumns(table)`，复用 `columnLabelKeys` 和 `ng-template[appColumnValue]`（`cell`/`detail`），显示全文和完整时刻；末尾补主行未列字段。
-- 有界标量、枚举、短文本随行返回，展开即渲染；无上界的快照、正文、JSON、日志、嵌套集合只返摘要，展开或开抽屉时按 id 查详情。分页子数据按需取，按行记状态、丢弃迟到响应。
+- 用 TanStack Table（服务端 `manualPagination`/`manualSorting`/`rowCount`）、`app-table-paginator`、`app-faceted-filter`。
+- 列按优先级 `primary`/`secondary`/`tertiary` 裁剪，`tableViewportSignal()` 给上限；外框挂 `[appTableFit]="tableViewport()"`，放不下再降档，手写表用 `fit.shows(priority)`。不加「列设置」。
+- 列用 `columnType(<类型>)` 生成宽度与 `meta`，`th`/`td` 挂 `[appColumn]`，不手写宽度、对齐与 `max-w-*`，选型见 `COLUMN_PRESETS`：同类数值组用 `figure`（靠右、均分余量），居中用 `metric`。操作列传 `slots`，定宽列含展开箭头传 `expander: true`；最窄档必显定宽列合计 ≤200px。截断由 `td[appColumn]` 提示全文。验收 390/1067/1280/1440/1920。
+- 数据列标 `detail: true`；TanStack 按 `getRowId` 的实体 id 管展开，不另建状态，箭头在首个数据列；按定义顺序补 `hiddenDetailColumns(table)`，复用 `columnLabelKeys` 和 `ng-template[appColumnValue]`（`cell`/`detail`），显示全文和完整时刻；末尾补未列字段。
+- 有界标量、枚举、短文本随行返回；无上界的（快照、正文、日志、嵌套集合）只返摘要，展开或开抽屉时按 id 查。子数据按需分页，按行记状态、丢弃迟到响应。
 - 抽屉刷新、分享后还原：query 写实体 id；摘要列齐表格各列。
-- 可排序列在表头放官方排序按钮 `hlmBtn variant="ghost" size="sm"`，文字与列对齐；`[attr.aria-sort]` 用 `tableSortAria`。
+- 可排序表头用 `hlmBtn variant="ghost" size="sm"`，与列对齐；`[attr.aria-sort]` 用 `tableSortAria`。
 - 骨架用 `app-table-loading`，传实际行高；`@defer` 配 `@error`，放 `app-table-load-error`。暂无、筛选无匹配、失败用 `app-list-empty`，暂无态可投影动作；表格放跨列格（仅此用 `h-(--table-placeholder-height)`），非表格三态同容器定高，不够加骨架行；`clearFilters` 由页面清空筛选。时间列用 `appDate` 的 `short`，`full` 放可聚焦 Tooltip；审计表按秒对时用 `full`。
 - 操作常用在前；桌面 ≤3 项平铺图标按钮，>3 留两项，余进「…」，`<sm` 全收。破坏性项（删除、停用、重置凭据、移除访问）用 `destructive`，菜单里放分隔线后（前无项不画）。
 - 只读溢出用 `readonly-list-popover`，摘要全可点、数量完整；仅此处条目截断可免键盘与触屏全文入口。

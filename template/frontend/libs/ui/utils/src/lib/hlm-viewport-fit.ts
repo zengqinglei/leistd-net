@@ -13,7 +13,7 @@ export const HLM_VIEWPORT_MARGIN = 8;
  *
  * @param locked 锁定位置：首次定位或视口尺寸变化时重新定位并修正，
  *   滚动时沿用修正量，让面板随锚点滚出视口。面板尺寸变化后越出边距（内容异步读回、候选变多）时，
- *   重新选一次方向；仍在边距内则不动，避免筛选时来回跳。
+ *   重新选一次方向；仍在边距内则不动，避免筛选时来回跳。已随锚点滚出边距的面板不重选，否则会离开锚点跳回视口。
  */
 export function fitInsideViewport(
   strategy: FlexibleConnectedPositionStrategy,
@@ -21,7 +21,9 @@ export function fitInsideViewport(
 ): FlexibleConnectedPositionStrategy {
   let pane: HTMLElement | undefined;
   let correctedAt: { width: number; height: number } | undefined;
+  let scrolledOut = false;
   const resized = new ResizeObserver(() => {
+    if (scrolledOut) return;
     const shift = pane && shiftInside(pane);
     if (!shift?.dx && !shift?.dy) return;
     correctedAt = undefined;
@@ -48,8 +50,12 @@ export function fitInsideViewport(
       correctedAt.width === viewport.clientWidth &&
       correctedAt.height === viewport.clientHeight
     ) {
-      return apply();
+      apply();
+      const shift = shiftInside(pane);
+      scrolledOut = !!shift?.dx || !!shift?.dy;
+      return;
     }
+    scrolledOut = false;
     pane.style.translate = '';
     // CDK 锁定后只沿用上次的方向与推入量，临时解锁才会重选
     strategy.withLockedPosition(false);

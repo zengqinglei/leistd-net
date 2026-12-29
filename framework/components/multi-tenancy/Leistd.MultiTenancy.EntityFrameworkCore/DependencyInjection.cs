@@ -58,6 +58,7 @@ public static class DependencyInjection
         services.TryAddTransient<ITenantConnectionConfigurationManager,
             EfCoreTenantConnectionConfigurationManager<TDbContext>>();
         services.TryAddTransient<ITenantConnectionDirectory, EfCoreTenantConnectionDirectory<TDbContext>>();
+        services.TryAddTransient<ITenantConnectionNameDirectory, LocalTenantConnectionNameDirectory>();
         // 库目录属于控制库存储，随这里注册：只承担控制面、自己不分库的服务不调用
         // AddLocalTenantConnectionResolution，却仍要对外提供库清单端点。
         services.TryAddTransient<ITenantDatabaseDirectory, EfCoreTenantDatabaseDirectory<TDbContext>>();

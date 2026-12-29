@@ -46,7 +46,7 @@ public sealed class TenantConnectionEndpointOptions
 /// <remarks>策略为空的端点不映射，不留无人可用的内部端点。</remarks>
 public sealed class TenantConnectionMachineReadEndpointOptions
 {
-    /// <summary>资源服务读取运行时连接（<c>GET runtime/{tenantId}</c>）与库目录（<c>GET databases</c>）所需的策略名；为空不映射。</summary>
+    /// <summary>资源服务读取运行时连接（<c>GET runtime/{tenantId}</c>）、连接名（<c>GET names/{tenantId}</c>）与库目录（<c>GET databases</c>）所需的策略名；为空不映射。</summary>
     public string? RuntimeReadPolicy { get; set; }
 
     /// <summary>迁移作业枚举迁移目标（<c>GET migration</c>）所需的策略名；为空不映射。</summary>

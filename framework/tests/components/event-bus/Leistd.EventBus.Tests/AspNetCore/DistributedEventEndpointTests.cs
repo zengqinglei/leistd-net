@@ -177,6 +177,20 @@ public sealed class DistributedEventEndpointTests : IAsyncLifetime
         Assert.Equal(expected, response.StatusCode);
     }
 
+    /// <summary>三个列表都接受按最近修改时间排序；其他字段或写法返回 400，不静默忽略。</summary>
+    [Theory]
+    [InlineData("outbox", "lastModificationTime%20asc", HttpStatusCode.OK)]
+    [InlineData("inbox", "lastModificationTime%20desc", HttpStatusCode.OK)]
+    [InlineData("rejections", "lastModificationTime", HttpStatusCode.OK)]
+    [InlineData("outbox", "eventName%20asc", HttpStatusCode.BadRequest)]
+    [InlineData("inbox", "lastModificationTime%20up", HttpStatusCode.BadRequest)]
+    [InlineData("rejections", "lastModificationTime%20asc,id%20desc", HttpStatusCode.BadRequest)]
+    public async Task List_sorting_accepts_only_the_last_modification_time(string route, string sorting, HttpStatusCode expected)
+    {
+        var response = await SendAsync("GET", route + "?sorting=" + sorting, "read");
+        Assert.Equal(expected, response.StatusCode);
+    }
+
     /// <summary>显式偏移在绑定后换算为 UTC 再筛选（宿主时钟起点 2026-11-08T00:00Z）。</summary>
     [Theory]
     [InlineData("startTime=2026-11-08T08:00:00%2B08:00", 1)]

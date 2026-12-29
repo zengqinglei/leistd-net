@@ -12,7 +12,7 @@
 | 服务间需传递租户 | 使用 ServiceClient Token Exchange；本家族从已验证令牌解析上下文 |
 | 租户管理界面（查询、创建开通与补偿、启停、删除、连接登记） | `MapTenantManagement()`、`MapTenantConnections()`，宿主实现 `ITenantProvisioner` |
 | 登录前的匿名租户发现（按主机名、按邮箱域名） | `MapTenantDiscovery()` |
-| 资源服务回源租户连接（运行时连接、库目录、迁移目标） | 控制面 `MapTenantConnectionMachineReads()`，资源服务 `AddRemoteTenantConnectionStore()` |
+| 资源服务回源租户连接（运行时连接、连接名、库目录、迁移目标） | 控制面 `MapTenantConnectionMachineReads()`，资源服务 `AddRemoteTenantConnectionStore()` |
 | 资源服务回源控制面取租户连接 | `Leistd.MultiTenancy.ServiceClient` 的 `AddRemoteTenantConnectionStore()` |
 | 非多租户项目 | 不引用、不注册 |
 
@@ -450,8 +450,9 @@ public sealed class IdentityControlDbContext : DbContext;
 | `ITenantActivationGuard` | 宿主实现：手动启用前的前置条件，不满足时抛带码异常 |
 | `ITenantDatabaseErrorDescriber` | 把开通时的数据库错误翻成带码的 400；默认不翻译，宿主按自己的数据库实现并在组件注册前登记 |
 | `TenantChangedEvent` | 管理用例成功后发布：`TenantId`、`DisplayName`、`Change`（`Created`/`Updated`/`ActivationChanged`/`Deleted`） |
-| `ITenantConnectionManagementService` | 连接管理用例：`GetListAsync`、`GetRuntimeAsync`、`GetMigrationListAsync`、`GetDatabaseListAsync`、`SetAsync`、`RemoveAsync`；Management 包注册 |
+| `ITenantConnectionManagementService` | 连接管理用例：`GetListAsync`、`GetRuntimeAsync`、`GetNameListAsync`、`GetMigrationListAsync`、`GetDatabaseListAsync`、`SetAsync`、`RemoveAsync`；Management 包注册 |
 | `ITenantConnectionDirectory` | 列出租户已登记的连接名与版本；租户不存在返回 `null`，不分库返回空列表 |
+| `ITenantConnectionNameDirectory.GetNamesAsync(tenantId, prefix, ct)` | 列出租户以必填前缀登记的连接名（升序，不含连接串），供一个租户登记多条同类连接的服务选择；租户不存在返回 `null`。`AddMultiTenancyEfCore` 读控制库，`AddRemoteTenantConnectionStore` 每次回源、不缓存 |
 | `MultiTenancyErrorCodes` | 组件错误码，默认中英译文随包分发 |
 | `TenantConnectionStringDecryptionException` | 租户连接串用当前密钥环解不开：`TenantId`、`ConnectionName`、`Purpose`、`KeyId`（密文头读不出时为 `null`），内层为原始 `CryptographicException`；按调用点降级时捕获它 |
 | `MultiTenancyLogEvents` | 日志事件号常量，见注意事项的排障表 |
@@ -459,7 +460,7 @@ public sealed class IdentityControlDbContext : DbContext;
 | 默认 HTTP 状态 | 组件默认状态：租户停用（`Tenant:NotActive`）→ 403，不存在（`Tenant:NotFound`）→ 404；租户版本冲突（`Tenant:ConcurrencyConflict`）、重名（`Tenant:DuplicateName`）、站点域名被占用（`Tenant:SiteHostTaken`）、连接版本冲突（`TenantConnection:VersionConflict`）与租户未停用时修改连接（`TenantConnection:ChangeRequiresInactiveTenant`）→ 409。其余（如 `Tenant:NameInvalid`、`TenantConnection:NameInvalid`）按业务异常默认 400。由 `AddMultiTenancyCore()` 自动登记；宿主 `MapCode` 可覆盖 |
 | `MapTenantManagement<TCreateInput>(configure)` / `MapTenantConnections(configure)` | AspNetCore 包：租户管理与连接管理端点，全部需要授权；策略名必填，端点名前缀 `TenantManagementEndpoints.NamePrefix` |
 | `MapTenantDiscovery(configure?)` | AspNetCore 包：登录前的匿名发现端点，只有两条：`GET by-host` 复用中间件对本请求的解析结论，与真实请求给出同一个答案；`POST by-email-domain` 见“登记站点域名与登录邮箱域名”，`TenantDiscoveryEndpointOptions.MapEmailDomainDiscovery`（默认 `true`）可关 |
-| `MapTenantConnectionMachineReads(configure)` | AspNetCore 包：连接的机器读端点（`runtime`、`databases`、`migration`）；策略可空，为空的端点不映射，建议挂在内部前缀下 |
+| `MapTenantConnectionMachineReads(configure)` | AspNetCore 包：连接的机器读端点（`runtime`、`names`、`databases`、`migration`）；策略可空，为空的端点不映射，建议挂在内部前缀下 |
 | `UseTenantSessionRecovery(configure?)` | AspNetCore 包：租户会话自恢复中间件；按 `ClaimTypeOptions.ReadTenant` 判定租户会话（主体属于某个租户；声明非法时保留原始错误）；`SignOutScheme`、`TenantInvalidHeader`（默认 `X-Tenant-Invalid`） |
 | `AddRemoteTenantConnectionStore(serviceName, configure?, configSectionPath?)` | ServiceClient 包：远端连接存储，返回 `IHttpClientBuilder`；与控制库的 EF 存储二选一，相同参数重复调用幂等，换用另一服务名或配置节时抛出；默认绑定 `Leistd:ServiceClients:{serviceName}`，`BaseAddress` 填了但不是绝对地址时启动失败，缺失时在回源时失败，都报出实际键名（地址可由启动后才推进的配置源提供，每次回源按当前值建立客户端）；该客户端不转发用户与租户上下文（控制面查询，租户 Id 在路径里） |
 | `ITenantConnectionConfigurationManager` | `SetAsync(tenantId, name, connectionString, expectedVersion, ct)` 登记或更新一条；`RemoveAsync(tenantId, name, expectedVersion, ct)` 删除一条（该名字随即回落到服务自己的配置）。会改变数据落点的写入要求租户已停用，判据见上文表格 |
@@ -498,7 +499,7 @@ public sealed class IdentityControlDbContext : DbContext;
 
 - 中间件顺序必须是 `UseAuthentication()` →（`UseTenantSessionRecovery()`）→ `UseMultiTenancy()` → `UseAuthorization()`。不挂会话自恢复时，被停用租户的用户连登录页与注销端点都访问不了；跨域部署要把恢复标记头加进 CORS 暴露头。
 - 连接的机器端点只对机器主体开放，敏感度不同：`GET /migration?name=` 下发全部租户的明文连接串，只给一次性迁移作业的 DDL 身份（`MigrationReadPolicy`），不要给常驻 API；
-  `GET /runtime/{tenantId}?name=` 下发被问到的那一条；`GET /databases?name=` 不下发连接串，与 `/runtime` 同属 `RuntimeReadPolicy`，供常驻服务的逐库作业使用。
+  `GET /runtime/{tenantId}?name=` 下发被问到的那一条；`GET /names/{tenantId}?prefix=` 只回该租户以此前缀登记的连接名，前缀缺失或非法返回 400；`GET /databases?name=` 只回库指纹与租户归属。后两条不下发连接串，与 `/runtime` 同属 `RuntimeReadPolicy`，供常驻服务的逐库作业使用。
   不签发机器令牌的部署不要调用 `MapTenantConnectionMachineReads`。
 - 认证端必须向租户用户签发单一、有效的租户 claim（类型见 `ClaimTypeOptions.TenantId`，签发与读取两端同一配置）；漏写会将 Resource 请求当作宿主上下文。
 - `IgnoreQueryFilters()` 与 raw SQL 会绕过租户隔离。合法的跨租户操作使用 `IDataFilter.Disable<IMultiTenant>()` 显式表达。

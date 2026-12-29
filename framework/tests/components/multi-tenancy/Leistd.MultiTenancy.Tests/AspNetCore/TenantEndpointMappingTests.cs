@@ -97,6 +97,7 @@ public sealed class TenantEndpointMappingTests
         Assert.DoesNotContain(withoutMachines.Routes(), r => r.Pattern.Contains("runtime", StringComparison.Ordinal));
         Assert.Contains(withMachines.Routes(), r => r.Pattern == "/runtime/{tenantId:guid}");
         Assert.Contains(withMachines.Routes(), r => r.Pattern == "/migration");
+        Assert.Contains(runtimeOnly.Routes(), r => r.Pattern == "/names/{tenantId:guid}");
         Assert.DoesNotContain(runtimeOnly.Routes(), r => r.Pattern == "/migration");
     }
 

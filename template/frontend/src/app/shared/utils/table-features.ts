@@ -14,13 +14,14 @@ export type TableColumnPriority = 'primary' | 'secondary' | 'tertiary';
 
 /**
  * 列类型：共享层按类型给出宽度、对齐与截断（见 `COLUMN_PRESETS`），页面不手写列宽、对齐或 `max-w-*`。
- * `title`、`summary`、`wrap`、`metric` 是弹性列，其余定宽。
+ * `title`、`summary`、`wrap`、`metric`、`figure` 是弹性列，其余定宽。
  */
 export type TableColumnType =
   | 'title'
   | 'summary'
   | 'wrap'
   | 'metric'
+  | 'figure'
   | 'text'
   | 'date'
   | 'datetime'

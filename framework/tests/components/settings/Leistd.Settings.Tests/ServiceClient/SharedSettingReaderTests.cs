@@ -73,6 +73,29 @@ public sealed class SharedSettingReaderTests : IAsyncDisposable
             _remote.Requests.Select(request => request.Path));
     }
 
+    /// <summary>进程级设置在哪个租户下都读宿主那一份；租户的响应里没有它是正常的，不告警。</summary>
+    [Fact]
+    public async Task Host_declarations_always_read_the_host_values()
+    {
+        var tenant = Guid.NewGuid();
+        _remote.Respond(Ok(new() { ["Security.StepUp.Enabled"] = "true", ["Security.StepUp.WindowMinutes"] = "15", ["Security.ClientIpHeader"] = "X-Real-IP" }));
+        _remote.Respond(Ok(new() { ["Security.StepUp.Enabled"] = "false", ["Security.StepUp.WindowMinutes"] = "15" }));
+        var services = Services(new Dictionary<string, string?>(), captureLogs: true, declare: shared => shared
+            .Add("Security.StepUp.Enabled", "true")
+            .AddHost("Security.ClientIpHeader", "X-Forwarded-For"));
+        services.AddSingleton<ICurrentTenant>(Tenant);
+        _services = Build(services);
+        using var callerScope = _services.CreateScope();
+        var reader = callerScope.ServiceProvider.GetRequiredService<ISharedSettingReader>();
+        using var scope = Tenant.Change(tenant);
+
+        Assert.Equal(new SharedSettingValue("X-Real-IP", SharedSettingSource.Current), await reader.GetAsync(Provider, "Security.ClientIpHeader"));
+        Assert.Equal("false", (await reader.GetAsync(Provider, "Security.StepUp.Enabled")).Value);
+
+        Assert.Equal(["/internal/v1/shared-settings/host", $"/internal/v1/shared-settings/{tenant}"], _remote.Requests.Select(request => request.Path));
+        Assert.Empty(Logs(LogLevel.Warning));
+    }
+
     [Fact]
     public async Task Cold_cache_with_a_cancelable_token_fetches_the_tenant_path()
     {
@@ -343,7 +366,8 @@ public sealed class SharedSettingReaderTests : IAsyncDisposable
     private IServiceCollection Services(
         Dictionary<string, string?> configuration,
         Action<IdentityOptions>? configure = null,
-        bool captureLogs = false)
+        bool captureLogs = false,
+        Action<SharedSettingDeclarations>? declare = null)
     {
         configuration["Leistd:ServiceClients:Identity:BaseAddress"] = "https://identity.test/";
         var services = new ServiceCollection();
@@ -356,7 +380,7 @@ public sealed class SharedSettingReaderTests : IAsyncDisposable
         services.Configure<MemoryCacheOptions>(options => options.Clock = new CacheClock(_clock));
         services.AddSharedSettingsClient(
                 Provider,
-                shared => shared.Add("Security.StepUp.Enabled", "true").Add("Security.StepUp.WindowMinutes", "15"),
+                declare ?? (shared => shared.Add("Security.StepUp.Enabled", "true").Add("Security.StepUp.WindowMinutes", "15")),
                 configure,
                 "Leistd:ServiceClients:Identity")
             .ConfigurePrimaryHttpMessageHandler(() => _remote);

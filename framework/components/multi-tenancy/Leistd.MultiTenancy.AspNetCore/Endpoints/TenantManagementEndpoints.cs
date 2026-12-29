@@ -255,11 +255,11 @@ public static class TenantManagementEndpoints
         return group;
     }
 
-    /// <summary>映射租户连接的机器读端点：运行时连接、库目录与迁移目标。</summary>
+    /// <summary>映射租户连接的机器读端点：运行时连接、连接名、库目录与迁移目标。</summary>
     /// <remarks>
     /// <para><c>/runtime</c> 与 <c>/migration</c> 下发明文连接串，一次只回被问到的那个连接名；
-    /// <c>/databases</c> 不下发连接串，只回指纹与租户归属，因此与 <c>/runtime</c> 同属读路由权限。
-    /// 远端连接存储（<c>Leistd.MultiTenancy.ServiceClient</c>）按这三条路由回源，默认前缀见
+    /// <c>/databases</c> 只回指纹与租户归属，<c>/names</c> 只回以必填前缀开头的连接名，都不下发连接串，因此与 <c>/runtime</c> 同属读路由权限。
+    /// 远端连接存储（<c>Leistd.MultiTenancy.ServiceClient</c>）按这四条路由回源，默认前缀见
     /// <c>RemoteTenantConnectionClientOptions.DefaultRoutePrefix</c>。</para>
     /// <para>策略为空的端点不映射：不签发机器令牌的部署不必调用本方法。</para>
     /// </remarks>
@@ -296,6 +296,15 @@ public static class TenantManagementEndpoints
                     CancellationToken cancellationToken)
                     => service.GetRuntimeAsync(tenantId, name ?? string.Empty, cancellationToken))
                 .WithName(NamePrefix + "GetRuntimeTenantConnection")
+                .RequireAuthorization(options.RuntimeReadPolicy);
+
+            group.MapGet("names/{tenantId:guid}", (
+                    Guid tenantId,
+                    string? prefix,
+                    ITenantConnectionManagementService service,
+                    CancellationToken cancellationToken)
+                    => service.GetNameListAsync(tenantId, prefix ?? string.Empty, cancellationToken))
+                .WithName(NamePrefix + "GetTenantConnectionNames")
                 .RequireAuthorization(options.RuntimeReadPolicy);
         }
 

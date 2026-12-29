@@ -19,7 +19,7 @@ public static class DependencyInjection
     /// 解析、缓存与单飞另由 <c>AddRemoteTenantConnectionResolution()</c> 注册。</para>
     /// <para>同一客户端兼作 <see cref="ITenantDatabaseDirectory"/>：按连接名与 <c>activeOnly</c> 在进程内缓存
     /// <c>DatabaseDirectoryCacheLifetime</c>（默认 30 秒，大于 0、不超过 1 小时，越界启动失败），同键并发回源合并；不可达时按 <c>TenantRouteCacheOptions.MaxStaleness</c> 回落最后确认值并以 30 秒节流，明确拒绝作废旧值；
-    /// 为此注册 <c>IMemoryCache</c>。</para>
+    /// 为此注册 <c>IMemoryCache</c>。它也提供 <see cref="ITenantConnectionNameDirectory"/>，每次调用都回源。</para>
     /// <para>先绑定 <paramref name="configSectionPath"/>（默认 <c>Leistd:ServiceClients:{serviceName}</c>），再应用
     /// <paramref name="configure"/>；已填写的 <c>BaseAddress</c> 须为绝对地址，启动时校验；缺失时在首次回源时失败，都报出实际键名。
     /// 地址可由启动后才推进的配置源提供，每次回源按当前值建立客户端。</para>
@@ -88,6 +88,8 @@ public static class DependencyInjection
         services.AddMemoryCache();
         services.TryAddSingleton<TenantRouteCache>();
         services.TryAddTransient<ITenantDatabaseDirectory, CachedTenantDatabaseDirectory>();
+        services.TryAddTransient(static provider =>
+            (ITenantConnectionNameDirectory)provider.GetRequiredService<ITenantConnectionConfigurationStore>());
 
         return builder;
     }

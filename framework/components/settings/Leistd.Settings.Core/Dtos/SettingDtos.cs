@@ -61,6 +61,7 @@ public record SetSettingInputDto(string Name, string? Value);
 /// <summary>一个租户的共享设置生效值，由 <c>MapSharedSettings</c> 映射的端点返回。</summary>
 /// <remarks>
 /// 只含标记了 <see cref="Definitions.ISettingDefinition.IsShared"/> 的设置；值为租户层的值，没有时为代码默认值，可以是 <see langword="null"/>。
+/// 进程级设置只在 <see cref="HostSegment"/> 的响应里。
 /// 两端都按 <c>JsonSerializerDefaults.Web</c> 序列化，不随宿主的 JSON 配置变化。
 /// </remarks>
 /// <param name="Values">设置名 → 生效值。</param>

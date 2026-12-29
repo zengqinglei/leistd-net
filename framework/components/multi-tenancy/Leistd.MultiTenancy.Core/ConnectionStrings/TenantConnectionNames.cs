@@ -30,6 +30,10 @@ internal static class TenantConnectionNames
             .WithData("Name", name)
             .WithData("Pattern", TenantConnectionConfiguration.NamePattern);
 
+    /// <summary>取以前缀开头的名字；前缀须已归一化。</summary>
+    public static IReadOnlyList<string> StartingWith(IEnumerable<TenantConnectionEntry> entries, string normalizedPrefix)
+        => [.. entries.Select(entry => entry.Name).Where(name => name.StartsWith(normalizedPrefix, StringComparison.Ordinal))];
+
     private static string? TryNormalize(string? name)
     {
         if (string.IsNullOrWhiteSpace(name))

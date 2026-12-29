@@ -1,6 +1,11 @@
 import { ColumnDef } from '@tanstack/angular-table';
 
-import { columnType, EXPANDER_SIZE, tableColumnVisibility } from './table-column-meta';
+import {
+  columnType,
+  EXPANDER_SIZE,
+  isFlexibleColumn,
+  tableColumnVisibility,
+} from './table-column-meta';
 
 import type { AppTableFeatures } from './table-features';
 
@@ -64,6 +69,12 @@ describe('columnType', () => {
         numeric: true,
       },
     });
+  });
+
+  it('lets grouped figures share the spare width, right-aligned, with an adjustable floor', () => {
+    const quota = { ...columnType('figure', { detail: true }), minSize: 192 };
+    expect(isFlexibleColumn('figure')).toBe(true);
+    expect(quota).toMatchObject({ minSize: 192, meta: { align: 'end', numeric: true } });
   });
 
   it('defaults data columns to secondary and keeps the title, control and actions columns shown', () => {

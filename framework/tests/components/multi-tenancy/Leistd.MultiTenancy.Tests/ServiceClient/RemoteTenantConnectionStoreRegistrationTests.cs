@@ -33,6 +33,7 @@ public sealed class RemoteTenantConnectionStoreRegistrationTests
         Assert.Equal("Identity", builder.Name);
         services.AssertSingle<ITenantConnectionConfigurationStore>(ServiceLifetime.Transient);
         services.AssertSingle<ITenantDatabaseDirectory>(ServiceLifetime.Transient);
+        services.AssertSingle<ITenantConnectionNameDirectory>(ServiceLifetime.Transient);
     }
 
     [Fact]
