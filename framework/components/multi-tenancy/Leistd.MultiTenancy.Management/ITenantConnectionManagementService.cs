@@ -23,6 +23,13 @@ public interface ITenantConnectionManagementService
     /// <exception cref="Exceptions.TenantNotFoundException">租户不存在或已删除。</exception>
     Task<TenantRuntimeConnectionOutputDto> GetRuntimeAsync(Guid tenantId, string name, CancellationToken cancellationToken = default);
 
+    /// <summary>列出该租户以指定前缀登记的连接名（不含连接串），供资源服务选择连接。</summary>
+    /// <param name="tenantId">租户标识。</param>
+    /// <param name="prefix">连接名前缀，必填，允许的字符与连接名相同。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <exception cref="Exceptions.TenantNotFoundException">租户不存在或已删除。</exception>
+    Task<TenantConnectionNameListOutputDto> GetNameListAsync(Guid tenantId, string prefix, CancellationToken cancellationToken = default);
+
     /// <summary>按连接名枚举全部登记了连接的租户，供迁移作业使用；取不出连接的租户单列。</summary>
     /// <param name="name">连接名。</param>
     /// <param name="cancellationToken">取消令牌。</param>

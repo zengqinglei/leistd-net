@@ -381,6 +381,27 @@ public sealed class TenantManagementTests : IAsyncLifetime
         Assert.Empty(await Connections().GetListAsync(tenant.Id));
     }
 
+    /// <summary>资源服务只列得出自己约定前缀的名字：前缀不分大小写，缺失或非法是输入错误，租户不存在与"没有登记"分开。</summary>
+    [Fact]
+    public async Task Connection_names_are_listed_by_a_required_prefix()
+    {
+        var tenant = await _service.CreateAsync(Create("acme",
+            ("default", "Host=acme"), ("mirror-b", "Host=b"), ("mirror-a", "Host=a"), ("billing", "Host=billing")));
+        var names = _provider.GetRequiredService<ITenantConnectionNameDirectory>();
+
+        Assert.Equal(["mirror-a", "mirror-b"], (await Connections().GetNameListAsync(tenant.Id, "Mirror-")).Names);
+        Assert.Equal(["mirror-a", "mirror-b"], await names.GetNamesAsync(tenant.Id, "Mirror-"));
+        Assert.Empty((await Connections().GetNameListAsync(tenant.Id, "report-")).Names);
+        foreach (var invalid in new[] { "", "mirror_" })
+        {
+            var error = await Assert.ThrowsAsync<BusinessException>(() => Connections().GetNameListAsync(tenant.Id, invalid));
+            Assert.Equal(MultiTenancyErrorCodes.ConnectionNameInvalid, error.Code);
+        }
+
+        await Assert.ThrowsAsync<TenantNotFoundException>(() => Connections().GetNameListAsync(Guid.NewGuid(), "mirror-"));
+        Assert.Null(await names.GetNamesAsync(Guid.NewGuid(), "mirror-"));
+    }
+
     private ITenantConnectionManagementService Connections() => _provider.GetRequiredService<ITenantConnectionManagementService>();
 
     private sealed class RecordingProvisioner : ITenantProvisioner

@@ -174,6 +174,28 @@ public sealed class RemoteTenantConnectionStoreTests
     }
 
     [Fact]
+    public async Task Connection_names_are_asked_by_prefix()
+    {
+        _handler.Responder = _ => Json(HttpStatusCode.OK, """{"names":["mirror-a","mirror-b"]}""");
+
+        var names = await Store().GetNamesAsync(TenantId, "Mirror-");
+
+        Assert.Equal(["mirror-a", "mirror-b"], names);
+        Assert.Equal($"/internal/v1/tenant-connections/names/{TenantId}?prefix=mirror-", _handler.Requests[0].RequestUri!.PathAndQuery);
+    }
+
+    // 控制面还没升级时这条路由答不带码的 404，不能当成"租户不存在"
+    [Fact]
+    public async Task Connection_names_tell_a_missing_tenant_from_a_missing_route()
+    {
+        _handler.Responder = _ => Json(HttpStatusCode.NotFound, """{"status":404,"code":"Tenant:NotFound"}""");
+        Assert.Null(await Store().GetNamesAsync(TenantId, "mirror-"));
+
+        _handler.Responder = _ => new HttpResponseMessage(HttpStatusCode.NotFound);
+        await Assert.ThrowsAsync<RemoteServiceException>(() => Store().GetNamesAsync(TenantId, "mirror-"));
+    }
+
+    [Fact]
     public void Database_directory_resolves_the_registered_control_plane_client()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
