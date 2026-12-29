@@ -106,7 +106,7 @@ describe.each(TABLES)('$name loading and active records', ({ component: table })
 });
 
 describe('DistributedCatalogTable direction', () => {
-  it('keeps the outgoing and incoming badges apart', async () => {
+  it('keeps the outgoing and incoming badges apart on one line', async () => {
     await TestBed.configureTestingModule({
       imports: [DistributedCatalogTable],
       providers: [
@@ -128,8 +128,10 @@ describe('DistributedCatalogTable direction', () => {
     );
     expect(badges).toHaveLength(2);
     const [outgoing, incoming] = [...badges].map((badge) => badge.getBoundingClientRect());
-    const gap = Math.max(incoming.left - outgoing.right, incoming.top - outgoing.bottom);
-    expect(gap).toBeGreaterThanOrEqual(4);
+    expect(incoming.left - outgoing.right).toBeGreaterThanOrEqual(4);
+    expect(incoming.top).toBe(outgoing.top);
+    const cell = badges[1].closest('td')!.getBoundingClientRect();
+    expect(incoming.right).toBeLessThanOrEqual(cell.right);
   });
 });
 

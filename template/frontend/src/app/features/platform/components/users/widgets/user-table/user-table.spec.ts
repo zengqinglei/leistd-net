@@ -56,7 +56,7 @@ describe('UserTable', () => {
       email: `${username}@example.test`,
       displayName: username,
       isActive: true,
-      emailConfirmed: true,
+      isEmailVerified: true,
       creationTime: '2026-01-01T00:00:00Z',
       roles: [],
     } as unknown as UserManagementOutputDto;
@@ -621,32 +621,48 @@ describe('UserTable', () => {
   });
 
   //#if (LocalIdentity)
-  // 窄容器里状态列不放"邮箱未验证"徽章，展开详情补上；只读权限也能看到
+  // 状态只标最要紧的一枚，邮箱未验证写在邮箱列：多枚徽章并排会把行撑高
+  it('keeps every row two lines high whatever the account state', async () => {
+    await page.viewport(1600, 900);
+    onTestFinished(() => page.viewport(1280, 800));
+    fixture.componentRef.setInput('users', [
+      user('1', 'alice'),
+      { ...user('2', 'bob'), isEmailVerified: false, isLockedOut: true, lockoutEnd: null },
+      { ...user('3', 'carol'), isActive: false, isLockedOut: true },
+    ]);
+    const [table] = await fixture.getDeferBlocks();
+    await table.render(DeferBlockState.Complete);
+    await fixture.whenStable();
+
+    const rows = [...(fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr')];
+    expect(rows.map((row) => row.querySelectorAll('app-status-badge').length)).toEqual([1, 1, 1]);
+    const locked = (row: Element) => row.querySelector('[data-testid="user-locked"]') !== null;
+    expect(rows.map(locked)).toEqual([false, true, false]);
+    expect(rows[1].querySelector('[data-testid="user-email-unverified"]')).not.toBeNull();
+    // 末行没有下边框，差半个像素
+    const heights = rows.map((row) => row.getBoundingClientRect().height);
+    expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(1);
+  });
+
+  // 邮箱列收起后随展开详情给出；只读权限也能看到
   it('shows an unverified email in the expanded row of a narrow table', async () => {
-    const host = fixture.nativeElement as HTMLElement;
-    host.style.display = 'block';
-    host.style.width = '480px';
     viewport.next(desktop(false));
     fixture.componentRef.setInput('users', [{ ...user('1', 'alice'), isEmailVerified: false }]);
     fixture.componentRef.setInput('canUpdate', false);
     const [table] = await fixture.getDeferBlocks();
     await table.render(DeferBlockState.Complete);
     fixture.detectChanges();
+    const unverified = () =>
+      (fixture.nativeElement as HTMLElement).querySelectorAll(
+        '[data-testid="user-email-unverified"]',
+      );
+    expect(unverified()).toHaveLength(0);
 
     expandButtons()[0].click();
     await fixture.whenStable();
-    fixture.detectChanges();
 
-    const status = host.querySelector<HTMLElement>('[data-testid="user-detail-email-status"]');
-    expect(status).not.toBeNull();
-    expect(getComputedStyle(status!).display).not.toBe('none');
-    // 主行状态列里的同一枚徽章在窄容器隐藏（组件宿主自带 inline-flex，隐藏规则要压得住）
-    const inline = host.querySelector<HTMLElement>('[data-testid="user-email-unverified"]');
-    expect(inline).not.toBeNull();
-    expect(getComputedStyle(inline!).display).toBe('none');
-
-    host.style.width = '1200px';
-    await expect.poll(() => getComputedStyle(inline!).display).not.toBe('none');
+    expect(unverified()).toHaveLength(1);
+    expect(unverified()[0].closest('[data-detail-column="email"]')).not.toBeNull();
   });
 
   //#endif

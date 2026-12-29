@@ -91,22 +91,18 @@
                                 </button>
                               }
                               <div class="min-w-0 flex flex-col">
-                                <div class="flex flex-wrap items-center gap-2">
-                                  <span class="text-foreground text-sm font-medium truncate">{{
-                                    row.original.displayName
-                                  }}</span>
+                                <span class="text-foreground text-sm font-medium truncate">{{
+                                  row.original.displayName
+                                }}</span>
+                                <span class="text-xs text-muted-foreground truncate">
                                   @if (row.original.isStatic) {
-                                    <span hlmBadge variant="secondary">{{
-                                      t('roles.static')
-                                    }}</span>
+                                    {{ t('roles.static') }} ·
                                   }
                                   @if (row.original.isDefault) {
-                                    <span hlmBadge variant="outline">{{ t('roles.default') }}</span>
+                                    {{ t('roles.default') }} ·
                                   }
-                                </div>
-                                <span class="text-xs text-muted-foreground truncate">{{
-                                  row.original.name
-                                }}</span>
+                                  {{ row.original.name }}
+                                </span>
                               </div>
                             </div>
                           }
@@ -248,7 +244,7 @@
                       </td>
                     }
                   </tr>
-                  <!-- 行展开：按列定义顺序列出被折叠的数据列（meta.detail） -->
+                  <!-- 行展开：按列定义顺序列出被折叠的数据列（meta.detail），再接不对应列的附加项 -->
                   @if (hasCollapsedColumns() && row.getIsExpanded()) {
                     <tr hlmTr class="bg-muted/30 hover:bg-muted/30">
                       <td
@@ -276,6 +272,22 @@
                               />
                             </dd>
                           }
+                          <!-- 附加项：收列时主列可能截断名称与标识，触屏又没有悬停提示，这里给出全文 -->
+                          <dt class="text-muted-foreground">{{ t('roles.colName') }}</dt>
+                          <dd class="min-w-0" data-testid="role-detail-identity">
+                            <span class="block font-medium wrap-anywhere">{{
+                              row.original.displayName
+                            }}</span>
+                            <span class="text-muted-foreground block text-xs wrap-anywhere">
+                              @if (row.original.isStatic) {
+                                {{ t('roles.static') }} ·
+                              }
+                              @if (row.original.isDefault) {
+                                {{ t('roles.default') }} ·
+                              }
+                              {{ row.original.name }}
+                            </span>
+                          </dd>
                         </dl>
                       </td>
                     </tr>

@@ -490,20 +490,6 @@
                               {{ row.original.username }}
                             </span>
                           </dd>
-                          <!--#if (LocalIdentity)-->
-                          <!-- 附加项：窄容器里状态列不放"邮箱未验证"徽章（同一 @2xl 判定），在这里补上；宽容器主行已有，不重复 -->
-                          @if (!row.original.isEmailVerified) {
-                            <dt class="text-muted-foreground @2xl:hidden">
-                              {{ t('users.filter.emailLabel') }}
-                            </dt>
-                            <dd class="@2xl:hidden" data-testid="user-detail-email-status">
-                              <app-status-badge
-                                tone="warning"
-                                [label]="t('users.status.emailUnverified')"
-                              />
-                            </dd>
-                          }
-                          <!--#endif-->
                         </dl>
                       </td>
                     </tr>
@@ -537,11 +523,19 @@
         <ng-template #columnValue [appColumnValue]="users()" let-user let-id="id" let-mode="mode">
           @switch (id) {
             @case ('email') {
-              <span
-                class="text-sm"
-                [class]="mode === 'detail' ? 'block wrap-anywhere' : 'whitespace-nowrap'"
-                >{{ user.email || '-' }}</span
-              >
+              <div class="flex min-w-0 flex-col">
+                <span class="text-sm" [class]="mode === 'detail' ? 'wrap-anywhere' : 'truncate'">{{
+                  user.email || '-'
+                }}</span>
+                <!--#if (LocalIdentity)-->
+                <!-- 只标例外：已验证是常态，不占地方 -->
+                @if (!user.isEmailVerified) {
+                  <span class="text-warning truncate text-xs" data-testid="user-email-unverified">{{
+                    t('users.status.emailUnverified')
+                  }}</span>
+                }
+                <!--#endif-->
+              </div>
             }
             @case ('roles') {
               @if (mode === 'detail') {
@@ -599,42 +593,35 @@
               }
             }
             @case ('status') {
-              <!-- 状态列定宽：多枚徽章换行排，不挤成截断的半个字 -->
-              <div class="flex flex-wrap items-center gap-1.5">
-                @if (user.isActive) {
-                  <app-status-badge [label]="t('users.status.active')" />
-                } @else {
-                  <app-status-badge tone="muted" [label]="t('users.status.inactive')" />
-                }
-                <!--#if (LocalIdentity)-->
-                @if (user.isLockedOut) {
-                  <app-status-badge
-                    data-testid="user-locked"
-                    tone="destructive"
-                    [label]="t('users.status.locked')"
-                    [reason]="
-                      user.lockoutEnd
-                        ? t('users.status.lockedUntil', {
-                            time:
-                              user.lockoutEnd
-                              | appDate: 'short' : displayTimeZone() : displayLocale(),
-                          })
-                        : t('users.status.lockedIndefinitely')
-                    "
-                  />
-                }
-                <!-- 邮箱只标例外：已验证是常态不占列宽，未验证才提醒；窄容器里状态列只留主状态 -->
-                @if (!user.isEmailVerified) {
-                  <!-- 组件宿主自带 inline-flex，窄容器用 max 变体隐藏才压得住 -->
-                  <app-status-badge
-                    class="@max-2xl:hidden"
-                    data-testid="user-email-unverified"
-                    tone="warning"
-                    [label]="t('users.status.emailUnverified')"
-                  />
-                }
-                <!--#endif-->
-              </div>
+              <!-- 只标最要紧的一枚：停用、锁定、启用依次取第一个成立的；邮箱未验证写在邮箱列 -->
+              @if (!user.isActive) {
+                <app-status-badge tone="muted" [label]="t('users.status.inactive')" />
+              }
+              <!--#if (LocalIdentity)-->
+              @if (user.isActive && user.isLockedOut) {
+                <app-status-badge
+                  data-testid="user-locked"
+                  tone="destructive"
+                  [label]="t('users.status.locked')"
+                  [reason]="
+                    user.lockoutEnd
+                      ? t('users.status.lockedUntil', {
+                          time:
+                            user.lockoutEnd
+                            | appDate: 'short' : displayTimeZone() : displayLocale(),
+                        })
+                      : t('users.status.lockedIndefinitely')
+                  "
+                />
+              }
+              @if (user.isActive && !user.isLockedOut) {
+                <app-status-badge [label]="t('users.status.active')" />
+              }
+              <!--#else-->
+              @if (user.isActive) {
+                <app-status-badge [label]="t('users.status.active')" />
+              }
+              <!--#endif-->
             }
             <!--#if (LocalIdentity)-->
             @case ('lastLoginTime') {
