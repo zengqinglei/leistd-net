@@ -1386,7 +1386,7 @@ function Test-S14 {
     $earlier = "E2E.Orders.SignedOut=" + [DateTimeOffset]::UtcNow.AddSeconds(-60).ToUnixTimeSeconds()
     $again = Assert-Http "signout-later-challenge" 302 ($urls.orders + "/api/v1/auth/login?returnUrl=/workspace") -Headers @{ Cookie = $earlier }
     $later = Read-Query $again.Location
-    Assert-Value "signout-later-no-prompt" $true ([string]::IsNullOrEmpty($later.prompt))
+    Assert-Value "signout-later-no-prompt" $false $later.ContainsKey("prompt")
     Assert-Value "signout-later-max-age" $true ([int]$later.max_age -ge 60)
     $issued = Assert-CachedHttp "signout-later-authorize" 302 $again.Location -Session $sharedSession
     Assert-Value "signout-later-sso" ($urls.orders + "/api/v1/auth/signin") ([Uri]::new([Uri]$urls.idp, $issued.Location)).GetLeftPart([UriPartial]::Path)
