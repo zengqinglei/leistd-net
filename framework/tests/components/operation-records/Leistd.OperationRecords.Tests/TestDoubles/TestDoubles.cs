@@ -18,13 +18,15 @@ internal sealed class FakeOperationActionDefinition(
     OperationVisibility visibility,
     string category = "test",
     OperationSeverity severity = OperationSeverity.Info,
-    bool targetIsActor = false) : IOperationActionDefinition
+    bool targetIsActor = false,
+    string? targetType = null) : IOperationActionDefinition
 {
     public string Code { get; } = code;
     public string Category { get; } = category;
     public OperationVisibility Visibility { get; } = visibility;
     public OperationSeverity Severity { get; } = severity;
     public bool TargetIsActor { get; } = targetIsActor;
+    public string? TargetType { get; } = targetType;
 }
 
 /// <summary>按给定的"动作码 → 可见性"表作答；表里没有的码按 <paramref name="otherCodes"/> 作答。</summary>
@@ -90,6 +92,17 @@ internal sealed class RecordingOperationRecordStore : IOperationRecordWriter, IO
         bool distinctTargets = false,
         CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
+
+    /// <summary>最近一次查询最近处理的对象时收到的条件。</summary>
+    public RecentOperationTargetCriteria? LastRecentTargets { get; private set; }
+
+    public Task<IReadOnlyList<RecentOperationTarget>> GetRecentTargetsAsync(
+        RecentOperationTargetCriteria criteria,
+        CancellationToken cancellationToken = default)
+    {
+        LastRecentTargets = criteria;
+        return Task.FromResult<IReadOnlyList<RecentOperationTarget>>([]);
+    }
 }
 
 /// <summary>写入必定失败的存储，用于区分"吞掉"与"上抛"两条策略。</summary>

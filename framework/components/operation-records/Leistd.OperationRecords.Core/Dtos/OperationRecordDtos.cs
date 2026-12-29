@@ -185,6 +185,21 @@ public sealed record ExportOperationRecordsInputDto : IValidatableObject
     }
 }
 
+/// <summary>查询本人最近处理过的对象。</summary>
+public sealed record GetRecentOperationTargetsInputDto
+{
+    /// <summary>单次最多返回多少个对象。</summary>
+    public const int MaximumLimit = 50;
+
+    /// <summary>返回多少个对象，1 到 <see cref="MaximumLimit"/>，默认 10。</summary>
+    [Range(1, MaximumLimit)]
+    public int Limit { get; init; } = 10;
+
+    /// <summary>只看此刻（含）之后的操作，UTC；为空则回看全部历史。</summary>
+    /// <remarks>记录很多时应给出（如最近 90 天）：处理过的对象凑不满条数时，不设下界会一直读到最早的记录。</remarks>
+    public DateTime? StartTime { get; init; }
+}
+
 /// <summary>导出文件。</summary>
 /// <param name="Content">文件内容（带 BOM 的 UTF-8 CSV）。</param>
 /// <param name="ContentType">内容类型。</param>

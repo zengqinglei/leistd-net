@@ -7,7 +7,7 @@ namespace Leistd.OperationRecords.Stores;
 /// <remarks>
 /// <para>只由能回读历史的存储实现（如数据库存储）；只写不读的输出适配不实现本接口，也就不注册查询、导出与归档。</para>
 /// <para>只读当前租户层：租户隔离由实现按当前租户上下文与数据过滤器承担，因此本契约不带租户参数。</para>
-/// <para>分页只读未归档的记录；计数覆盖存储保存的全部历史，含保留期已搬走的记录，按统计区间回看时不因归档而变少。</para>
+/// <para>分页只读未归档的记录；计数与最近处理的对象覆盖存储保存的全部历史，含保留期已搬走的记录，结果不因归档而变少。</para>
 /// </remarks>
 public interface IOperationRecordReader
 {
@@ -44,5 +44,13 @@ public interface IOperationRecordReader
         IReadOnlyList<DateTime> edges,
         IReadOnlyCollection<string>? actions = null,
         bool distinctTargets = false,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>某人在当前租户层最近成功处理过的对象，按最后一次操作时间倒序，同一对象只出现一次。</summary>
+    /// <remarks>对象按类型与标识去重；没有目标的记录（<see cref="OperationTarget.NoTargetId"/>）不计入。</remarks>
+    /// <param name="criteria">查询条件。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    Task<IReadOnlyList<RecentOperationTarget>> GetRecentTargetsAsync(
+        RecentOperationTargetCriteria criteria,
         CancellationToken cancellationToken = default);
 }

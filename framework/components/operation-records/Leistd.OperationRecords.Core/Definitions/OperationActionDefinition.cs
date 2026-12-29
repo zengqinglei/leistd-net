@@ -7,13 +7,15 @@ internal sealed class OperationActionDefinition(
     string category,
     OperationVisibility visibility,
     OperationSeverity severity,
-    bool targetIsActor) : IOperationActionDefinition
+    bool targetIsActor,
+    string? targetType) : IOperationActionDefinition
 {
     public string Code { get; } = code;
     public string Category { get; } = category;
     public OperationVisibility Visibility { get; } = visibility;
     public OperationSeverity Severity { get; } = severity;
     public bool TargetIsActor { get; } = targetIsActor;
+    public string? TargetType { get; } = string.IsNullOrWhiteSpace(targetType) ? null : targetType.Trim();
 }
 
 // 动作码到定义的全局注册表：重复即抛（启动期），提供 O(1) 查找。
@@ -52,9 +54,10 @@ internal sealed class OperationActionDefinitionContext : IOperationActionDefinit
         string category,
         OperationVisibility visibility,
         OperationSeverity severity = OperationSeverity.Info,
-        bool targetIsActor = false)
+        bool targetIsActor = false,
+        string? targetType = null)
     {
-        var action = new OperationActionDefinition(code, category, visibility, severity, targetIsActor);
+        var action = new OperationActionDefinition(code, category, visibility, severity, targetIsActor, targetType);
         _registry.Register(action);
         return action;
     }
