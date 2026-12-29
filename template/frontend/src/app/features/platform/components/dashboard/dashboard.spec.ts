@@ -563,6 +563,32 @@ describe('Dashboard', () => {
     }
   }
 
+  // 时段少、图又宽时，两点之间离哪个点都远；那里也要给出最近时段的数据，不能只在点附近才有提示
+  it('shows the nearest period between two distant points', async () => {
+    getStatistics.mockImplementation((statisticsQuery) => {
+      const result = statistics(statisticsQuery);
+      // 前几天贴着横轴，高峰在最后一天：前两天之间靠上的位置不压在线或面积上
+      result.succeededLogins.series = [0, 0, 0, 0, 0, 0, 10];
+      return of(result);
+    });
+    await setup([PERMISSIONS.dashboard.default]);
+    const chart = query('dashboard-trend')!.querySelector('tanstack-chart')!;
+    const [first, second] = (await axisLabels()).map((label) => {
+      const box = label.getBoundingClientRect();
+      return box.left + box.width / 2;
+    });
+    // 间距不足时指针仍在默认距离内，用例就证明不了什么
+    expect(second - first).toBeGreaterThan(110);
+
+    await userEvent.hover(chart, {
+      position: { x: (first + second) / 2 - chart.getBoundingClientRect().left, y: 24 },
+    });
+
+    await expect
+      .poll(() => chart.querySelector('[role="status"]')?.getAttribute('aria-label'))
+      .toMatch(/succeeded: 0\n.*(?:failure alerts|failed): 1$/i);
+  });
+
   // 横轴刻度等间隔、最近一个时段必有标签：类目轴把每天都当刻度候选，图表库的碰撞去重只防重叠、不保证等间隔
   it('spaces the trend axis labels evenly and labels the latest day', async () => {
     await setup([PERMISSIONS.dashboard.default]);
