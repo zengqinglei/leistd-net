@@ -23,7 +23,7 @@ dotnet add package Leistd.ServiceClient.OAuth
 dotnet add package Leistd.ServiceClient.AspNetCore
 ```
 
-声明 Refit 接口的项目直接引用 `Refit` 17，以激活源生成器；接口为 public。`Leistd.ServiceClient.Refit` 提供 `AddRefitServiceClient`，并携带反射构建器 `Refit.Reflection` 和用于注册的 `Refit.HttpClientFactory.Reflection`。
+声明 Refit 接口的项目直接引用 `Refit` 18.2.1 或 18.x 的更高版本，以激活源生成器；接口为 public。`Leistd.ServiceClient.Refit` 提供 `AddRefitServiceClient`，并携带反射构建器 `Refit.Reflection` 和用于注册的 `Refit.HttpClientFactory.Reflection`。
 
 ## 注册
 
@@ -82,7 +82,9 @@ var order = await response.ReadContentAsync<OrderDto>();
 
 `ReadResultAsync<T>()` 仅用于被调方产出 `{code, message, data}` 信封的互操作路径；Refit 接口对应写成 `Task<Result<T>>`。两条路径的错误处理相同。
 
-返回 `HttpResponseMessage` 的 Refit 方法不经错误工厂；读取流前必须调用 `EnsureRemoteSuccessAsync()`。
+Refit 默认最多读取 16 MiB 的字符串或反序列化响应，流式 JSON 数组的单个元素、JSON Lines 的单行和 SSE 的单帧上限为 1 MiB。下载大文件时返回 `HttpResponseMessage` 或 `Stream`，由调用方控制读取时限和大小。返回 `HttpResponseMessage` 的方法不经错误工厂，读取流前必须调用 `EnsureRemoteSuccessAsync()`。
+
+响应头到达后，Refit 自行缓冲和反序列化响应体的默认时限为 100 秒（`RefitSettings.ResponseBodyTimeout`）。到期抛出内含 `TimeoutException` 的 `TaskCanceledException`。调用方令牌未取消时，`ServiceClientFailureClassifier.Classify` 将它归为 `Timeout`。
 
 `Task<ApiResponse<T>>` 与 `Task<IApiResponse<T>>` 遇到非成功响应不抛异常，用 `GetRemoteError()`（命名空间 `Leistd.ServiceClient.Refit.Responses`）取得与 `Task<T>` 抛出的相同的 `RemoteServiceException`：
 
@@ -95,7 +97,7 @@ if (response.GetRemoteError() is { ErrorCode: "Order:Duplicated" } error)
 }
 ```
 
-`response.Error` 同时保有 Refit 的 `ApiException`，`Content` 为响应原文，`InnerException` 为该远端错误。同名重载混用 `Task<T>` 与 `Task<ApiResponse<T>>` 时无法区分：前者照常抛出，后者的 `Error` 为空、只剩状态码，请改用不同的方法名。测试里手写的主处理器要给响应设置 `RequestMessage`，否则同样读不到。
+`response.Error` 同时保有 Refit 的 `ApiException`，`Content` 默认只保留响应原文的前 65,536 个字符（`RefitSettings.MaxExceptionContentLength`）。完整的远端错误在截断前解析，保存在 `InnerException` 中，通过 `GetRemoteError()` 读取。同名重载混用 `Task<T>` 与 `Task<ApiResponse<T>>` 时无法区分：前者照常抛出，后者的 `Error` 为空、只剩状态码，请改用不同的方法名。测试里手写的主处理器要给响应设置 `RequestMessage`，否则同样读不到。
 
 默认 Refit 配置通过 `TransportExceptionFactory` 原样传递发送阶段的异常，保留标准管道的故障分类与 .NET 原生取消语义。全局异常处理中，远端故障映射为 502、不可达映射为 503、弹性管道超时映射为 504。`Task<ApiResponse<T>>` 的发送阶段遇到组件异常时也会直接抛出，不写入 Refit 的 `Error`；自定义配置请从 `ServiceClientRefitSettings.Create()` 开始，以保留此契约。
 
@@ -123,7 +125,7 @@ if (response.GetRemoteError() is { ErrorCode: "Order:Duplicated" } error)
 API 边界的默认响应：未处理的远端拒绝及无效或提前中断的响应返回 502（不透传上游状态或消息），本地配置及未分类故障返回 500，连接不可达返回 503，等待超时返回 504。
 宿主知道某个上游的稳定契约时，可用 `MapException<RemoteServiceException>` 显式分类。
 
-超时由宿主在返回的 `IHttpClientBuilder` 上叠加的弹性管道负责（如 `AddStandardResilienceHandler()`，只加一个）；其超时被包装为 `FailureKind = Timeout` 的 `ServiceClientException`，API 边界返回 504。
+发送阶段的超时由宿主在返回的 `IHttpClientBuilder` 上叠加的弹性管道负责（如 `AddStandardResilienceHandler()`，只加一个）；其超时被包装为 `FailureKind = Timeout` 的 `ServiceClientException`，API 边界返回 504。
 组件不设置 `HttpClient.Timeout`（.NET 默认 100 秒作外层兜底），它到期时抛出的 `TaskCanceledException` 不被包装。调整兜底时长用 `ConfigureHttpClient`，并保持它大于弹性管道的总超时。
 
 ### 身份与调用管道

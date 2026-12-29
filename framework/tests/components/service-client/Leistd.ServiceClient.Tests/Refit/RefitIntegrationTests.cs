@@ -86,7 +86,7 @@ public sealed class RefitIntegrationTests(RefitIntegrationTests.HostFixture fixt
 
     private static readonly byte[] DownloadPayload = Encoding.UTF8.GetBytes("binary-payload-0123456789");
 
-    private ServiceProvider CreateCaller(ICurrentUser? currentUser = null)
+    private ServiceProvider CreateCaller(ICurrentUser? currentUser = null, HttpMessageHandler? handler = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -100,7 +100,7 @@ public sealed class RefitIntegrationTests(RefitIntegrationTests.HostFixture fixt
         services.AddRefitServiceClient<IFormatApi, FormatApiOptions>(
                 "FormatService",
                 options => options.BaseAddress = "http://format-service")
-            .ConfigurePrimaryHttpMessageHandler(() => _host.GetTestServer().CreateHandler());
+            .ConfigurePrimaryHttpMessageHandler(() => handler ?? _host.GetTestServer().CreateHandler());
 
         return services.BuildServiceProvider();
     }
@@ -220,6 +220,30 @@ public sealed class RefitIntegrationTests(RefitIntegrationTests.HostFixture fixt
         Assert.Equal("rt-error", exception.RemoteTraceId);
         Assert.Equal("条目不存在", exception.Detail);
         Assert.IsNotAssignableFrom<ApiException>(exception); // 错误契约与手写路径统一
+    }
+
+    [Fact]
+    public async Task Remote_error_fields_are_read_before_exception_content_is_truncated()
+    {
+        var padding = new string('x', 65_536);
+        var body = $$"""{"padding":"{{padding}}","code":"Item:NotFound","traceId":"rt-error"}""";
+        var handler = new CapturingHttpMessageHandler
+        {
+            Responder = _ => new HttpResponseMessage(System.Net.HttpStatusCode.NotFound)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json"),
+            },
+        };
+        await using var caller = CreateCaller(handler: handler);
+        var api = caller.GetRequiredService<IFormatApi>();
+
+        using var response = await api.TryFailAsync("missing");
+
+        var error = response.GetRemoteError();
+        Assert.NotNull(error);
+        Assert.Equal(("Item:NotFound", "rt-error"), (error.ErrorCode, error.RemoteTraceId));
+        Assert.True(response.HasResponseError(out var refitError));
+        Assert.Equal(65_536, refitError.Content!.Length);
     }
 
     /// <summary>返回响应包装的方法不抛异常，<c>Error</c> 携带与抛出形态相同的远端错误，原文仍可读。</summary>
