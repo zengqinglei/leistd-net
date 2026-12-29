@@ -128,7 +128,10 @@ internal sealed class ResourceSessionRefresher(
                          exception is OperationCanceledException && timeout.IsCancellationRequested))
                     {
                         if (clock.GetUtcNow() >= deadline) { await RejectAsync(); return; }
-                        await cache.SetStringAsync(retryKey, clock.GetUtcNow().AddSeconds(30).ToString("o", CultureInfo.InvariantCulture),
+                        // 失败的请求可能已兑换旧令牌、只是响应没回来；超出签发方的复用宽限（OpenIddict 默认 30 秒）再用旧令牌会撤销整条授权。
+                        // 首次失败后尽快重试一次，仍失败才按 30 秒节流。
+                        var retryDelay = TimeSpan.FromSeconds(retryText is null ? 5 : 30);
+                        await cache.SetStringAsync(retryKey, clock.GetUtcNow().Add(retryDelay).ToString("o", CultureInfo.InvariantCulture),
                             new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(30) }, operation.Token);
                         context.HttpContext.RequestServices.GetRequiredService<ILogger<ResourceSessionRefresher>>()
                             .LogWarning("Identity is unavailable; using the server-side session until {Deadline} (stale for {Staleness}).", deadline, clock.GetUtcNow() - expiration);
