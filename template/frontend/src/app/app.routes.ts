@@ -4,6 +4,9 @@ import { provideTranslocoScope } from '@jsverse/transloco';
 //#endif
 
 import { authGuard } from './core/guards/auth-guard';
+//#if (RemoteTokenAuth)
+import { homeGuard } from './core/guards/home-guard';
+//#endif
 import { forbiddenGuard, permissionGuard } from './core/guards/permission-guard';
 //#if (TenantWorkspace)
 import { workspaceDeniedGuard, workspaceGuard } from './core/guards/workspace-guard';
@@ -80,6 +83,14 @@ const baseRoutes: Routes = [
     path: 'auth/login',
     loadComponent: () =>
       import('./core/components/resource-login/resource-login').then((m) => m.ResourceLogin),
+  },
+  //#endif
+  //#if (RemoteTokenAuth)
+  // 登录后的中转：先由父路由确认已登录，再决定去管理后台还是工作空间
+  {
+    path: 'home',
+    canActivate: [authGuard],
+    children: [{ path: '', pathMatch: 'full', canActivate: [homeGuard], children: [] }],
   },
   //#endif
   // 工作空间：面向业务用户，顶栏导航。入口多了需要分组时换回 DefaultLayout（见 frontend-navigation.md §2）

@@ -23,6 +23,7 @@ import {
   applicationErrorMessage,
 } from './core/errors/application-http-error';
 import { FirstNavigationRecovery } from './core/routing/first-navigation-recovery';
+import { HomeRouteService } from './core/routing/home-route-service';
 import { LayoutService } from './core/services/layout-service';
 import { StartupService } from './core/services/startup-service';
 import { ThemeService } from './core/services/theme-service';
@@ -162,6 +163,8 @@ export class App {
   public readonly isRetrying = this._isRetrying.asReadonly();
 
   constructor() {
+    // 创建即开始记录停留的区，供下次登录的默认去向使用
+    inject(HomeRouteService);
     // 浏览器标签页标题只在这里设：页面标题取自各页已经在设的布局标题（随语言切换已是新语言），
     // 没有页面标题的页（登录、注册等认证页，落地页）只显示应用名
     const layoutService = inject(LayoutService);

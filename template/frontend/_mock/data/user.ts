@@ -276,8 +276,8 @@ export function toUserOutput(user: MockUser): UserOutputDto {
     //#if (LocalIdentity)
     creationTime: user.creationTime,
     //#endif
-    // 当前用户模型只需要角色名（用于展示徽章），不需要 Id。
-    roles: user.roles,
+    // 只用于展示，给显示名称
+    roles: ROLES.filter((role) => user.roles.includes(role.name)).map((role) => role.displayName),
   };
 }
 

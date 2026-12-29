@@ -66,6 +66,7 @@ export interface UserOutputDto {
   //#if (LocalIdentity)
   creationTime: string;
   //#endif
+  /** 角色的显示名称，只用于展示；权限判断走当前权限接口。 */
   roles: string[];
   /**
    * 账户偏好的生效值与个人覆盖原值，只在 `GET /auth/me` 上下发；其他返回当前用户的接口（改资料、头像等）

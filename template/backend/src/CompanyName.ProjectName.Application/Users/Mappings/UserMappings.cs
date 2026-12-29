@@ -15,7 +15,7 @@ namespace CompanyName.ProjectName.Application.Users.Mappings;
 public class UserMappings : IRegister
 {
 #if (LocalIdentity)
-    /// <summary>MapContext 参数名：调用方已解析好的角色名称。</summary>
+    /// <summary>MapContext 参数名：调用方已解析好的角色显示名称。</summary>
     /// <remarks>
     /// 写路径（注册、首次外部登录）在同一事务边界内刚分配完角色，成员关系尚未落库，
     /// 按名称回查查不到。传本键即可绕开回查——调用方本来就知道它刚分配了哪些角色。
@@ -57,7 +57,7 @@ public class UserMappings : IRegister
     }
 
 #if (LocalIdentity)
-    // 优先用调用方直接给出的角色名；没有时按角色实体取
+    // 优先用调用方直接给出的角色显示名；没有时按角色实体取
     private static string[] ResolveRoles(User source)
     {
         if (MapContext.Current?.Parameters.TryGetValue(RoleNamesKey, out var roleNamesObj) == true &&
@@ -66,7 +66,7 @@ public class UserMappings : IRegister
             return [.. roleNames];
         }
 
-        return [.. ResolveRoleEntities(source).Select(role => role.Name)];
+        return [.. ResolveRoleEntities(source).Select(role => role.DisplayName)];
     }
 
     // 调用方没给时刻时按库里的字段报：宁可多报一个已过期的锁定，也不要漏报一个生效中的

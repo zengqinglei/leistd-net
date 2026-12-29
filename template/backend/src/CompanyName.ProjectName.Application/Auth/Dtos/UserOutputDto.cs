@@ -34,7 +34,7 @@ public record UserOutputDto
     public bool TwoFactorSetupRequired { get; init; }
     public bool IsSuperAdmin { get; init; }
     public DateTime CreationTime { get; init; }
-    /// <summary>已分配角色名，仅用于展示；权限判断一律走 /api/v1/permissions/current。</summary>
+    /// <summary>已分配角色的显示名称，仅用于展示；权限判断一律走 /api/v1/permissions/current。</summary>
     public required string[] Roles { get; init; }
 
     /// <summary>账户偏好的生效值；只在获取当前用户（<c>GET /me</c>）时下发，与 <see cref="PreferenceOverrides"/> 同时为 <see langword="null"/> 表示暂时读不到。</summary>

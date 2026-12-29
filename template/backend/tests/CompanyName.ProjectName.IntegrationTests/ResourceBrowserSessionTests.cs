@@ -652,6 +652,51 @@ public sealed class ResourceBrowserSessionTests
         Assert.Equal("login", AuthorizationRequest(challenge)["prompt"]);
     }
 
+    /// <summary>
+    /// 退出后先在 Identity 重新登录、再回到本服务的人不用再登一次：挑战只要求认证晚于退出时刻。
+    /// 分不清先后时（刚退出、旧标记、解析不出或在将来的时刻）仍要求重新登录。
+    /// </summary>
+    [Theory]
+    [InlineData(3600, false)]
+    [InlineData(40, false)]
+    [InlineData(5, true)]
+    [InlineData(-600, true)]
+    [InlineData(null, true)]
+    public async Task A_sign_out_only_rejects_authentication_that_happened_before_it(int? secondsAgo, bool requiresLogin)
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = Host(factory, issuer);
+        var before = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        using var browser = Client(host, SignedOutCookieName + "=" + (secondsAgo is { } ago ? (before - ago).ToString() : "1"));
+
+        using var challenge = await browser.GetAsync("/api/v1/auth/login?returnUrl=/workspace");
+
+        var query = AuthorizationRequest(challenge);
+        Assert.Equal(requiresLogin, query.ContainsKey("prompt"));
+        Assert.Equal(!requiresLogin, query.ContainsKey("max_age"));
+        if (!requiresLogin)
+            Assert.InRange(long.Parse(query["max_age"]), secondsAgo!.Value, secondsAgo.Value + DateTimeOffset.UtcNow.ToUnixTimeSeconds() - before);
+    }
+
+    /// <summary>二次验证的挑战自带 max_age：与退出标记同时存在时取较小的，哪一边都不放宽。</summary>
+    [Theory]
+    [InlineData(3600, 120, 120)]
+    [InlineData(60, 300, 60)]
+    public async Task A_sign_out_marker_never_relaxes_the_step_up_window(int signedOutSecondsAgo, int stepUpMaxAge, int expected)
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = Host(factory, issuer);
+        var cookie = await LoginAsync(host, issuer);
+        var before = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        using var browser = Client(host, $"{cookie}; {SignedOutCookieName}={before - signedOutSecondsAgo}");
+
+        using var challenge = await browser.GetAsync($"/api/v1/auth/login?returnUrl=/workspace&stepUp=true&maxAge={stepUpMaxAge}");
+
+        Assert.InRange(long.Parse(AuthorizationRequest(challenge)["max_age"]), expected, expected + DateTimeOffset.UtcNow.ToUnixTimeSeconds() - before);
+    }
+
     /// <summary>会话自然过期等没有显式退出的自动登录，照常由 SSO 静默放行。</summary>
     [Fact]
     public async Task A_challenge_without_an_explicit_sign_out_does_not_force_login()

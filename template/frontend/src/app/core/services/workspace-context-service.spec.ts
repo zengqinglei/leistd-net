@@ -37,8 +37,52 @@ describe('WorkspaceContextService', () => {
     localStorage.setItem('last-workspace', 'removed');
     expect(service.landingUrl()).toBe('/w/acme/platform');
     service.workspaces.set([]);
+    service.canAccessConsole.set(true);
     expect(service.landingUrl()).toBe('/platform');
   });
+
+  it('returns to the area used last, both inside a workspace and on the host', () => {
+    const stored = new Map([['last-area', 'workspace']]);
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+    });
+    onTestFinished(() => void vi.unstubAllGlobals());
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: AuthService, useValue: { currentUser: () => ({}) } },
+      ],
+    });
+    const service = TestBed.inject(WorkspaceContextService);
+    service.workspaces.set([{ name: 'acme', tenantId: 'a', userId: 'member-a' }]);
+
+    stored.set('last-workspace', 'acme');
+    expect(service.landingUrl()).toBe('/w/acme/workspace');
+    stored.set('last-workspace', '');
+    service.canAccessConsole.set(true);
+    expect(service.landingUrl()).toBe('/workspace');
+  });
+
+  it.each([null, 'platform'])(
+    'sends a host user without platform access to the workspace (last area: %s)',
+    (area) => {
+      const stored = new Map(area ? [['last-area', area]] : []);
+      vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null });
+      onTestFinished(() => void vi.unstubAllGlobals());
+      TestBed.configureTestingModule({
+        providers: [
+          provideRouter([]),
+          { provide: AuthService, useValue: { currentUser: () => ({}) } },
+        ],
+      });
+      const service = TestBed.inject(WorkspaceContextService);
+
+      expect(service.landingUrl()).toBe('/workspace');
+      stored.set('last-workspace', '');
+      expect(service.landingUrl()).toBe('/workspace');
+    },
+  );
 
   describe('switchTo', () => {
     function setup(url: string) {

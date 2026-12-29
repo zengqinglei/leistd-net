@@ -25,9 +25,9 @@ import { applicationErrorMessage } from '../../../../core/errors/application-htt
 //#if (OpenIddictServer)
 import { FullPageNavigationService } from '../../../../core/routing/full-page-navigation-service';
 //#endif
+import { HomeRouteService } from '../../../../core/routing/home-route-service';
 import { ReturnUrlService } from '../../../../core/routing/return-url-service';
 import { AuthService } from '../../../../core/services/auth-service';
-import { AuthorizationService } from '../../../../core/services/authorization-service';
 import { SecurityConfigService } from '../../../../core/services/security-config-service';
 import { SessionContextService } from '../../../../core/services/session-context-service';
 import { passkeySupport } from '../../../../core/webauthn/webauthn';
@@ -42,7 +42,7 @@ import { TwoFactorSetup } from '../two-factor-setup/two-factor-setup';
 
 /**
  * 组织要求两步验证而本人尚未启用时的设置页：受限会话调不了设置之外的接口，因此不进主布局；
- * 启用后同一个会话即不再受限，重建会话上下文后回到原目标（`returnUrl`），没有可接续的目标时按权限进入应用。
+ * 启用后同一个会话即不再受限，重建会话上下文后回到原目标（`returnUrl`），没有可接续的目标时去默认去向。
  *
  * 部署配了通行密钥、浏览器也支持时，首选"创建通行密钥"（一步完成、抗钓鱼，满足组织要求），
  * 也可以改用身份验证器；否则只给身份验证器的设置。两条路都在第一个独立因子时发下恢复码，先展示再离开。
@@ -69,7 +69,7 @@ import { TwoFactorSetup } from '../two-factor-setup/two-factor-setup';
 })
 export class TwoFactorRequired {
   private readonly authService = inject(AuthService);
-  private readonly authorizationService = inject(AuthorizationService);
+  private readonly home = inject(HomeRouteService);
   private readonly sessionContext = inject(SessionContextService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
@@ -151,7 +151,7 @@ export class TwoFactorRequired {
     void this.continue();
   }
 
-  /** 恢复码已保存：回授权端点时直接整页离开；否则刷新当前用户、权限与设置，再回到原目标或按权限进入应用。 */
+  /** 恢复码已保存：回授权端点时直接整页离开；否则刷新当前用户、权限与设置，再回到原目标或默认去向。 */
   protected async continue(): Promise<void> {
     const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
     //#if (OpenIddictServer)
@@ -164,10 +164,8 @@ export class TwoFactorRequired {
     try {
       await lastValueFrom(this.authService.loadUser());
       await this.sessionContext.enter(() =>
-        this.returnUrls.navigate(returnUrl, () =>
-          this.router.navigate([
-            this.authorizationService.canAccessPlatform() ? '/platform' : '/workspace',
-          ]),
+        this.returnUrls.navigate(returnUrl, async () =>
+          this.router.navigateByUrl(await this.home.url()),
         ),
       );
     } catch (error) {

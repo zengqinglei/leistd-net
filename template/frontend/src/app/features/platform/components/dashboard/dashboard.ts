@@ -662,6 +662,8 @@ export class Dashboard {
           theme: HLM_CHART_THEME,
         }),
         focus: 'group-x',
+        // 默认只认 48px 内的点；时段少时两点之间会没有提示
+        maxFocusDistance: Number.POSITIVE_INFINITY,
         focusRing: false,
         tooltip: hlmChartTooltip<TrendRow, string, number>({
           content: (points) => {

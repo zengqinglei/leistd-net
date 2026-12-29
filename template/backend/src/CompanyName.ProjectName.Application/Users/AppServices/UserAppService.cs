@@ -192,7 +192,7 @@ internal sealed class UserAppService(
             DisplayName = currentUser.Name,
             IsEmailVerified = bool.TryParse(currentUser.FindClaim(EmailVerifiedClaimType)?.Value, out var emailVerified) && emailVerified,
             IsSuperAdmin = local?.IsSuperAdmin ?? false,
-            Roles = local?.Roles.Select(role => role.Name).ToArray() ?? [],
+            Roles = local?.Roles.Select(role => role.DisplayName).ToArray() ?? [],
             TenantId = currentTenant.Id,
             Preferences = preferences?.Preferences,
             PreferenceOverrides = preferences?.PreferenceOverrides,

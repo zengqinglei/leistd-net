@@ -152,9 +152,8 @@ internal static class RemoteTokenAuthenticationExtensions
             options.SignedOutCallbackPath = "/api/v1/auth/signout";
             options.Events.OnRedirectToIdentityProvider = context =>
             {
-                // 显式退出之后，SSO 可能尚未结束：同一浏览器发起的下一次登录（包括其他标签页因 401 自动发起的）须重新认证
-                if (ResourceSignOutMarker.IsSet(context.HttpContext))
-                    context.ProtocolMessage.Prompt = OpenIdConnectPrompt.Login;
+                // 显式退出之后，SSO 可能尚未结束：同一浏览器发起的下一次登录（包括其他标签页因 401 自动发起的）只认退出之后的认证
+                ResourceSignOutMarker.ApplyTo(context.HttpContext, context.ProtocolMessage);
                 // 二次验证：要求多因素；max_age 已由登录入口放进本次挑战的属性
                 if (ResourceStepUpChallenge.IsStepUp(context.Properties))
                     context.ProtocolMessage.AcrValues = context.HttpContext.RequestServices

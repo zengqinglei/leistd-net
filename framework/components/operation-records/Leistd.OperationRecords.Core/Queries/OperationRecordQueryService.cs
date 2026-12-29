@@ -70,6 +70,34 @@ internal sealed class OperationRecordQueryService(
         });
     }
 
+    public async Task<IReadOnlyList<RecentOperationTarget>> GetRecentTargetsAsync(
+        GetRecentOperationTargetsInputDto input,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        Validator.ValidateObject(input, new ValidationContext(input), validateAllProperties: true);
+
+        var targetTypes = VisibleDefinitions(currentTenant.Id is null)
+            .Where(definition => definition.TargetType is not null)
+            .ToDictionary(definition => definition.Code, definition => definition.TargetType!, StringComparer.Ordinal);
+        if (targetTypes.Count == 0 || string.IsNullOrWhiteSpace(currentUser.SubjectId))
+        {
+            return [];
+        }
+
+        return await store.GetRecentTargetsAsync(
+            new RecentOperationTargetCriteria
+            {
+                // 与记录器取操作人、ResolveReader 认定"本人"同一口径
+                ActorId = currentUser.SubjectId.Trim(),
+                ActorTenantId = currentUser.TenantId,
+                TargetTypes = targetTypes,
+                StartTime = input.StartTime,
+                Limit = input.Limit
+            },
+            cancellationToken);
+    }
+
     public async Task<OperationRecordExportFileDto> ExportAsync(
         ExportOperationRecordsInputDto input,
         OperationRecordExportAudit audit,

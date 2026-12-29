@@ -10,9 +10,9 @@ import {
 import { Observable, of, throwError } from 'rxjs';
 
 import { authGuard } from '../../../core/guards/auth-guard';
+import { HomeRouteService } from '../../../core/routing/home-route-service';
 import { provideAppRouter } from '../../../core/routing/router-config';
 import { AuthService } from '../../../core/services/auth-service';
-import { AuthorizationService } from '../../../core/services/authorization-service';
 import { SessionContextService } from '../../../core/services/session-context-service';
 import { StartupService } from '../../../core/services/startup-service';
 import { User } from '../../../shared/models/user.model';
@@ -22,13 +22,13 @@ describe('twoFactorSetupGuard', () => {
   const currentUser = signal<User | null>(null);
   let loadUser: () => Observable<unknown>;
   const establish = vi.fn<() => Promise<void>>();
-  const canAccessPlatform = vi.fn<() => boolean>();
+  const homeUrl = vi.fn<() => Promise<string>>();
 
   beforeEach(() => {
     currentUser.set(null);
     loadUser = vi.fn(() => throwError(() => new Error('401')));
     establish.mockReset().mockResolvedValue();
-    canAccessPlatform.mockReset().mockReturnValue(false);
+    homeUrl.mockReset().mockResolvedValue('/workspace');
     TestBed.configureTestingModule({
       providers: [
         provideAppRouter([]),
@@ -40,7 +40,7 @@ describe('twoFactorSetupGuard', () => {
             loadUser: () => loadUser(),
           },
         },
-        { provide: AuthorizationService, useValue: { canAccessPlatform } },
+        { provide: HomeRouteService, useValue: { url: homeUrl } },
         {
           provide: SessionContextService,
           useValue: {
@@ -106,7 +106,7 @@ describe('twoFactorSetupGuard', () => {
 
   it('sends an unrestricted session without a usable target to its default page', async () => {
     serverSays(false);
-    canAccessPlatform.mockReturnValue(true);
+    homeUrl.mockResolvedValue('/platform');
 
     expect(await activate()).toBe('/platform');
   });

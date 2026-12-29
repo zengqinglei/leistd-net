@@ -880,8 +880,8 @@ internal sealed class AuthAppService(
         var defaultRoles = await roleRepository.GetDefaultRolesAsync(cancellationToken);
         user.AssignRoles(defaultRoles.Select(role => role.Id));
         await userRepository.UpdateAsync(user, cancellationToken);
-        // 用刚分配的角色名，不回查：成员关系在本工作单元内尚未落库
-        var roleNames = defaultRoles.Select(role => role.Name).ToList();
+        // 用刚分配的角色，不回查：成员关系在本工作单元内尚未落库
+        var roleNames = defaultRoles.Select(role => role.DisplayName).ToList();
 
         logger.LogInformation("User registered (ID: {Id})", user.Id);
 
@@ -1154,12 +1154,11 @@ internal sealed class AuthAppService(
     /// </remarks>
     private async Task<UserOutputDto> ToOutputAsync(User user, CancellationToken cancellationToken)
     {
-        var roleNames = await userRepository.GetRoleNamesAsync(user.Id, cancellationToken);
-        return ToOutput(user, roleNames);
+        return ToOutput(user, await userRepository.GetRoleDisplayNamesAsync(user.Id, cancellationToken));
     }
 
     /// <remarks>
-    /// 角色名由调用方给出：写路径刚分配完角色、关联行尚未落库，映射配置里的实体连接查不到。
+    /// 角色显示名由调用方给出：写路径刚分配完角色、关联行尚未落库，映射配置里的实体连接查不到。
     /// 经 <see cref="UserMappings.RoleNamesKey"/> 传入，仍走已注册的 <c>User → UserOutputDto</c> 映射。
     /// </remarks>
     private UserOutputDto ToOutput(User user, List<string> roleNames)

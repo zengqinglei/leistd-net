@@ -6,15 +6,10 @@ import { TranslocoService } from '@jsverse/transloco';
 import { toast } from '@spartan-ng/brain/sonner';
 import { lastValueFrom } from 'rxjs';
 
+import { HomeRouteService } from '../../../core/routing/home-route-service';
 import { ReturnNavigation, ReturnUrlService } from '../../../core/routing/return-url-service';
 import { AuthService } from '../../../core/services/auth-service';
-//#if (!TenantWorkspace)
-import { AuthorizationService } from '../../../core/services/authorization-service';
-//#endif
 import { SessionContextService } from '../../../core/services/session-context-service';
-//#if (TenantWorkspace)
-import { WorkspaceContextService } from '../../../core/services/workspace-context-service';
-//#endif
 
 /**
  * 会话已下发之后的共同收尾（口令单步、免口令、第二步通过）：回授权端点时直接整页离开；
@@ -23,28 +18,15 @@ import { WorkspaceContextService } from '../../../core/services/workspace-contex
  */
 export function injectLoginCompletion(): (returnUrl: string | null) => Promise<ReturnNavigation> {
   const authService = inject(AuthService);
-  //#if (!TenantWorkspace)
-  const authorizationService = inject(AuthorizationService);
-  //#endif
   const sessionContext = inject(SessionContextService);
   const returnUrls = inject(ReturnUrlService);
   const router = inject(Router);
-  //#if (TenantWorkspace)
-  const workspace = inject(WorkspaceContextService);
-  //#endif
+  const home = inject(HomeRouteService);
   //#if (IncludeLocalization)
   const transloco = inject(TranslocoService);
   //#endif
 
-  // 按权限进入默认页：拥有任一平台入口权限才进管理区，而不是按角色名或超管标志判断
-  const enterLandingPage = async () => {
-    //#if (TenantWorkspace)
-    await workspace.refresh('reload');
-    return router.navigateByUrl(workspace.landingUrl());
-    //#else
-    return router.navigate([authorizationService.canAccessPlatform() ? '/platform' : '/workspace']);
-    //#endif
-  };
+  const enterLandingPage = async () => router.navigateByUrl(await home.url());
 
   return async (returnUrl) => {
     //#if (OpenIddictServer)

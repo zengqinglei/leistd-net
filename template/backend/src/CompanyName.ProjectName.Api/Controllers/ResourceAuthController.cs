@@ -34,13 +34,13 @@ public sealed class ResourceAuthController(IUserAppService userAppService) : Bas
     [HttpGet("login")]
     public async Task<IActionResult> LoginAsync(
         [FromServices] IOptions<ClaimTypeOptions> claimTypes,
-        string returnUrl = "/workspace",
+        string returnUrl = "/home",
         bool stepUp = false,
         string? maxAge = null)
     {
         var properties = new OpenIdConnectChallengeProperties
         {
-            RedirectUri = Url.IsLocalUrl(returnUrl) ? returnUrl : "/workspace"
+            RedirectUri = Url.IsLocalUrl(returnUrl) ? returnUrl : "/home"
         };
         if (stepUp)
         {
@@ -72,7 +72,7 @@ public sealed class ResourceAuthController(IUserAppService userAppService) : Bas
     {
         // 本地会话单独退出且不带回跳地址：Cookie 处理器见到回跳地址就写 302，会盖过随后输出的退出表单（表单不改状态码）
         await HttpContext.SignOutAsync(AuthenticationSchemeNames.SessionCookie);
-        // 本地先退出，Identity 不可达或用户中途离开时也已生效；SSO 结束之前，本浏览器的下一次登录要求重新认证
+        // 本地先退出，Identity 不可达或用户中途离开时也已生效；本浏览器的下一次登录只认退出之后的认证
         ResourceSignOutMarker.Set(HttpContext);
         return SignOut(AuthenticationSchemeNames.OpenIdConnect);
     }

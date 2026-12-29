@@ -12,6 +12,7 @@
 | 授权通过后，控制器或组件端点被业务规则拒绝 | 同一个注解，紧接授权启用 `UseOperationFailureRecording()` |
 | 管理界面要列表、筛选、导出操作记录 | 路由组上调 `MapOperationRecords(...)`；自定义路由或 DTO 时直接用 `IOperationRecordQueryService` |
 | 仪表盘要按区间或按日/按小时统计记录数、涉及的人数（含已归档的记录） | `IOperationRecordReader.CountByBucketsAsync`，桶边界按业务时区由调用方算好 |
+| 工作台要列出本人最近处理过的对象 | 动作定义声明 `targetType`，调 `IOperationRecordQueryService.GetRecentTargetsAsync` |
 | 记录要有保留期（到期搬入归档表） | `AddOperationRecordRetention<TDbContext>()`，默认关闭 |
 | 不要产品内的历史查询，记录交给日志采集链路（SIEM 等） | `AddOperationRecordsLogging()` 代替数据库存储；记录器与调用点完全不变 |
 | 想知道某次请求的完整细节（入参、堆栈、耗时） | **不要往这里加字段**，按 `CorrelationId` 去请求日志里查 |
@@ -383,6 +384,8 @@ app.UseOperationFailureRecording();
 | `AddOperationRecordsLogging(services)` | Logging 包：注册结构化日志写入方，不注册读取与查询；启动期校验日志类别与工作单元前置 |
 | `OperationRecordLogging` | Logging 包：日志类别 `CategoryName`、`DeliveryCategoryName` 与事件标识常量 |
 | `ConfigureOperationRecords(modelBuilder)` | 映射 `OperationRecord` 与归档表 `OperationRecordArchive` |
+| `IOperationRecordQueryService.GetRecentTargetsAsync(input, ct)` | 本人在当前租户层最近成功处理过的对象（`RecentOperationTarget`：类型、标识、名字快照、最后一次的动作与时间），倒序，按类型与标识去重，含已归档的记录。只计入声明了 `targetType` 的动作。`Limit` 1–50，默认 10；记录很多时用 `StartTime` 限定回看范围。只含本人的记录，入口要求已登录即可；组件不映射端点，由宿主放进自己的接口 |
+| `IOperationActionDefinitionContext.Add(..., targetType)` | 目标的对象类型（如 `order`），同一类对象的各个动作写同一个值；登录退出、改自己的偏好这类动作不声明 |
 | `IOperationActionDefinitionContext.Add(..., targetIsActor)` | 标记自证类动作：有目标且成功、且未显式指定操作人时操作人是目标，查询输出的 `ActorIsTarget` 为真；没有目标（`OperationTarget.None`）时沿用请求主体 |
 | `[OperationRecordAction(action, params targetRouteKeys)]` | 声明写端点的动作码；`TargetIdPrefix` 可对齐成功路径的目标标识写法 |
 | `HttpContext.RecordDeniedOperationAsync()` | 在授权结果处理器里补记一条失败；端点有注解才记，匿名请求（没有任何已认证身份）一律不记；授权依据取实际未通过的具名策略 |

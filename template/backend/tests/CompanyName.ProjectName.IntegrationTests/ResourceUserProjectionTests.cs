@@ -140,21 +140,21 @@ public sealed class ResourceUserProjectionTests(ProjectWebApplicationFactory fac
         Assert.False(before.GetProperty("isSuperAdmin").GetBoolean());
         Assert.Empty(before.GetProperty("roles").EnumerateArray());
 
-        string roleName;
+        string roleDisplayName;
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<MyProjectDbContext>();
             var user = await db.Set<User>().SingleAsync(user => user.Id == subjectId);
             user.MarkAsSuperAdmin();
             var role = await db.Set<Role>().OrderBy(role => role.Name).FirstAsync();
-            roleName = role.Name;
+            roleDisplayName = role.DisplayName;
             user.AssignRoles([role.Id]);
             await db.SaveChangesAsync();
         }
 
         var after = await session.Client.GetFromJsonAsync<JsonElement>("/api/v1/auth/me");
         Assert.True(after.GetProperty("isSuperAdmin").GetBoolean());
-        Assert.Equal([roleName], after.GetProperty("roles").EnumerateArray().Select(role => role.GetString()));
+        Assert.Equal([roleDisplayName], after.GetProperty("roles").EnumerateArray().Select(role => role.GetString()));
     }
 
     /// <summary>同一个 sub 的并发首访：输的一方重试后投影成功，只建一行，两个请求都成功。</summary>

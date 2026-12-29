@@ -257,6 +257,75 @@ public sealed class OperationRecordCountTests : IDisposable
         await Assert.ThrowsAsync<ArgumentNullException>(() => store.CountByBucketsAsync(null!, [Day1, Day2]));
     }
 
+    /// <summary>最近处理的对象跨两张表按类型与标识去重，取最后一次；反复处理同一对象不占掉其他对象的名额。</summary>
+    [Fact]
+    public async Task Recent_targets_span_archived_records_and_list_each_object_once()
+    {
+        await SeedAsync(
+            Live("order.updated", "1", Day3.AddHours(3), actorId: "me"),
+            Live("order.created", "1", Day3.AddHours(2), actorId: "me"),
+            Live("customer.updated", "1", Day3.AddHours(1), actorId: "me"),
+            Live("profile.updated", "me", Day3, actorId: "me"),
+            Live("order.updated", OperationTarget.NoTargetId, Day3, actorId: "me"),
+            Archived("order.created", "2", Day2, actorId: "me"),
+            Archived("order.created", "3", Day1, actorId: "me"));
+
+        var recent = await RecentAsync(Store(null), limit: 3);
+
+        Assert.Equal([("order", "1", "order.updated"), ("customer", "1", "customer.updated"), ("order", "2", "order.created")],
+            recent.Select(target => (target.TargetType, target.TargetId, target.Action)));
+        Assert.Equal(["1", "1"], (await RecentAsync(Store(null), limit: 10, since: Day3)).Select(target => target.TargetId));
+    }
+
+    /// <summary>最近一直在处理同一个对象，记录超过一批时继续往前找其他对象。</summary>
+    [Fact]
+    public async Task Recent_targets_look_past_a_long_run_of_the_same_object()
+    {
+        await SeedAsync([
+            .. Enumerable.Range(0, 450).Select(i => Live("order.updated", "busy", Day2.AddSeconds(i), actorId: "me")),
+            Archived("order.created", "older", Day1, actorId: "me")]);
+
+        var recent = await RecentAsync(Store(null), limit: 2);
+
+        Assert.Equal(["busy", "older"], recent.Select(target => target.TargetId));
+        Assert.Equal(Day2.AddSeconds(449), recent[0].CreationTime);
+    }
+
+    /// <summary>只算本人成功的操作：别人的、失败的、同标识但属于另一租户的、别的租户层里的都不算。</summary>
+    [Fact]
+    public async Task Recent_targets_contain_only_the_actors_own_successes_in_the_current_tenant()
+    {
+        var failed = Live("order.updated", "failed", Day2, TenantA, actorId: "me", actorTenantId: TenantA);
+        failed.Outcome = OperationRecordOutcome.Failed;
+        await SeedAsync(
+            failed,
+            Live("order.updated", "mine", Day1, TenantA, actorId: "me", actorTenantId: TenantA),
+            Live("order.updated", "someone", Day2, TenantA, actorId: "other", actorTenantId: TenantA),
+            Live("order.updated", "host-namesake", Day2, TenantA, actorId: "me"),
+            Live("order.updated", "elsewhere", Day2, TenantB, actorId: "me", actorTenantId: TenantA),
+            Archived("order.updated", "elsewhere-archived", Day2, TenantB, actorId: "me", actorTenantId: TenantA));
+
+        var recent = await RecentAsync(Store(TenantA), limit: 10, actorTenantId: TenantA);
+
+        Assert.Equal(["mine"], recent.Select(target => target.TargetId));
+    }
+
+    private static Task<IReadOnlyList<RecentOperationTarget>> RecentAsync(
+        IOperationRecordReader reader, int limit, Guid? actorTenantId = null, DateTime? since = null)
+        => reader.GetRecentTargetsAsync(new RecentOperationTargetCriteria
+        {
+            ActorId = "me",
+            ActorTenantId = actorTenantId,
+            TargetTypes = new Dictionary<string, string>
+            {
+                ["order.created"] = "order",
+                ["order.updated"] = "order",
+                ["customer.updated"] = "customer"
+            },
+            StartTime = since,
+            Limit = limit
+        });
+
     private static Task<IReadOnlyList<int>> CountAsync(IOperationRecordReader reader, params DateTime[] edges)
         => reader.CountByBucketsAsync(OperationRecordVisibilityScope.Unrestricted, edges);
 
