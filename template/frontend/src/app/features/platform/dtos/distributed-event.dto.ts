@@ -252,7 +252,7 @@ export interface DistributedEventTestOutputDto {
   eventId: string;
 }
 
-/** 按 Id 倒序的偏移分页查询；Sorting 不生效。 */
+/** 偏移分页查询，默认按 Id 倒序；sorting 只接受 `lastModificationTime asc|desc`。 */
 export interface GetDistributedEventInboxInputDto extends PagedRequestDto {
   /** 宿主物理库选择键：host 或代表租户 Id；租户不得传。 */
   eventName?: string | null;
@@ -270,7 +270,7 @@ export interface GetDistributedEventInboxInputDto extends PagedRequestDto {
   consumer?: string | null;
 }
 
-/** 按 Id 倒序的偏移分页查询；Sorting 不生效。 */
+/** 偏移分页查询，默认按 Id 倒序；sorting 只接受 `lastModificationTime asc|desc`。 */
 export interface GetDistributedEventOutboxInputDto extends PagedRequestDto {
   /** 宿主物理库选择键：host 或代表租户 Id；租户不得传。 */
   eventName?: string | null;
@@ -287,7 +287,7 @@ export interface GetDistributedEventOutboxInputDto extends PagedRequestDto {
   errorCode?: string | null;
 }
 
-/** 按 Id 倒序的偏移分页查询；Sorting 不生效。 */
+/** 偏移分页查询，默认按 Id 倒序；sorting 只接受 `lastModificationTime asc|desc`。 */
 export interface GetDistributedEventRejectionsInputDto extends PagedRequestDto {
   /** 宿主物理库选择键：host 或代表租户 Id；租户不得传。 */
   eventName?: string | null;
