@@ -198,7 +198,8 @@ describe('TenantTable', () => {
     const host = fixture.nativeElement as HTMLElement;
     // 点击按行的可访问名定位，名字随列收起而变：等窄屏布局生效再点，否则拿着宽屏的名字永远找不到
     const row = host.querySelector<HTMLElement>('tbody tr')!;
-    await expect.poll(() => row.innerText).not.toContain('Active');
+    // 多语言形态显示词条键 tenants.active，大小写都要认
+    await expect.poll(() => row.innerText).not.toMatch(/active/i);
     const trigger = host.querySelector('tbody ng-icon[name="lucideEllipsis"]')!.closest('button')!;
     await userEvent.click(trigger);
     await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('true');
