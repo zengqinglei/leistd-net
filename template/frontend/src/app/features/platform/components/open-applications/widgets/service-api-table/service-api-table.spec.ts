@@ -81,6 +81,7 @@ describe('ServiceApiTable', () => {
     await page.viewport(1280, 800);
     const host = await render([
       api({ name: 'identity-service-api', displayName: 'Identity service API', builtIn: true }),
+      api({ name: 'plain-api', displayName: 'Plain' }),
     ]);
     host.style.display = 'block';
     host.style.width = '356px';
@@ -93,6 +94,12 @@ describe('ServiceApiTable', () => {
     expect(host.querySelector('tbody .truncate.font-medium')!.clientWidth).toBeGreaterThanOrEqual(
       84,
     );
+    // 「内置」写在次行，不另占一行
+    const [builtIn, plain] = [...host.querySelectorAll('tbody tr')];
+    // 末行没有下边框，差半个像素
+    expect(
+      builtIn.getBoundingClientRect().height - plain.getBoundingClientRect().height,
+    ).toBeLessThan(1);
   });
 
   it('marks the built-in API and gives it no actions', async () => {

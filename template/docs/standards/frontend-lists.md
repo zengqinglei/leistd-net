@@ -10,19 +10,20 @@
 
 ## 2. 数据表格
 
-- 滚动列 `flex-1 overflow-y-auto` 加 `*:shrink-0`，防子项压扁。
+- 滚动列 `flex-1 overflow-y-auto` 加 `*:shrink-0`。
 - 用 TanStack Table（服务端 `manualPagination`/`manualSorting`/`rowCount`）、`app-table-paginator` 和 `app-faceted-filter`。
-- 列按优先级 `primary`/`secondary`/`tertiary` 裁剪，`tableViewportSignal()` 给上限；外框挂 `[appTableFit]="tableViewport()"`，列类型下限之和放不下再降档，手写表用 `fit.shows(priority)`。先保主要列看全，次要信息只放行展开，不加「列设置」。
+- 列按优先级 `primary`/`secondary`/`tertiary` 裁剪，`tableViewportSignal()` 给上限；外框挂 `[appTableFit]="tableViewport()"`，列类型下限之和放不下再降档，手写表用 `fit.shows(priority)`。不加「列设置」。
 - 列用 `columnType(<类型>)` 生成宽度与 `meta`，`th`/`td` 挂 `[appColumn]`，不手写宽度、对齐与 `max-w-*`，各类型取值见 `COLUMN_PRESETS`。操作列传 `slots`，定宽列含展开箭头传 `expander: true`；最窄档必显定宽列合计 ≤200px。截断格由 `td[appColumn]` 提示全文。验收看 390/1067/1280/1440/1920。
 - 数据列标 `detail: true`；TanStack 按 `getRowId` 的实体 id 管展开，不另建状态，箭头在首个数据列；按定义顺序补 `hiddenDetailColumns(table)`，复用 `columnLabelKeys` 和 `ng-template[appColumnValue]`（`cell`/`detail`），显示全文和完整时刻；末尾补主行未列字段。
 - 有界标量、枚举、短文本随行返回，展开即渲染；无上界的快照、正文、JSON、日志、嵌套集合只返摘要，展开或开抽屉时按 id 查详情。分页子数据按需取，按行记状态、丢弃迟到响应。
-- 抽屉在刷新或分享后还原：query 写实体 id；摘要列齐表格各列。
+- 抽屉刷新、分享后还原：query 写实体 id；摘要列齐表格各列。
 - 可排序列在表头放官方排序按钮 `hlmBtn variant="ghost" size="sm"`，文字与列对齐；`[attr.aria-sort]` 用 `tableSortAria`。
-- 骨架用 `app-table-loading`，传实际行高；`@defer` 配 `@error`，放 `app-table-load-error`。暂无、筛选无匹配、失败用 `app-list-empty`，暂无态可投影动作；表格放跨列格（仅此用 `h-(--table-placeholder-height)`），非表格三态同容器定高，不够加骨架行；`clearFilters` 由所属页面或面板清空筛选。时间列用 `appDate` 的 `short`，`full` 放可聚焦 Tooltip；审计表按秒对时用 `full`。
+- 骨架用 `app-table-loading`，传实际行高；`@defer` 配 `@error`，放 `app-table-load-error`。暂无、筛选无匹配、失败用 `app-list-empty`，暂无态可投影动作；表格放跨列格（仅此用 `h-(--table-placeholder-height)`），非表格三态同容器定高，不够加骨架行；`clearFilters` 由页面清空筛选。时间列用 `appDate` 的 `short`，`full` 放可聚焦 Tooltip；审计表按秒对时用 `full`。
 - 操作常用在前；桌面 ≤3 项平铺图标按钮，>3 留两项，余进「…」，`<sm` 全收。破坏性项（删除、停用、重置凭据、移除访问）用 `destructive`，菜单里放分隔线后（前无项不画）。
-- 只读溢出用 `readonly-list-popover`；摘要全可点、数量完整，浮层可聚焦并按视口限高。仅此处条目单行截断可免键盘与触屏全文入口。
-- 禁用原因跟随控件，以 `aria-describedby` 关联；自身弹 Tooltip 的元素（会改写它）并进可访问名称；置灰按钮的 Tooltip 挂外层，菜单说明放该项下方（`text-xs text-muted-foreground`）。原因不进数据格。
-- 主列两行：名称，次要标识。名称至少留约 90px：头像先隐藏（`@container/identity`，见用户表），同排只放「你」，其他标记写进次行或折行。
+- 只读溢出用 `readonly-list-popover`，摘要全可点、数量完整；仅此处条目截断可免键盘与触屏全文入口。
+- 禁用原因跟随控件，以 `aria-describedby` 关联；自身弹 Tooltip 的元素（会改写它）并进可访问名称；置灰按钮的 Tooltip 挂外层，菜单说明放该项下方。原因不进数据格。
+- 单元格默认一行、最多两行（主值加一条 `text-xs`），徽章不折行；放不下依次并进次行、单独成列、徽章留最要紧一枚、移进展开行；长文 `line-clamp-2`，矩阵、对照表不限。
+- 主列为名称加次要标识，名称至少约 90px：头像先隐藏（见用户表 `@container/identity`），同排只放「你」，其余写次行。
 
 ## 3. 后台列表页
 

@@ -462,7 +462,6 @@ const ENGLISH: Record<string, string> = {
   'users.status.lockedIndefinitely': 'Locked until an administrator unlocks it',
   'users.status.locked': 'Locked',
   'users.status.emailUnverified': 'Email not verified',
-  'users.filter.emailLabel': 'Email status',
   'common.edit': 'Edit',
   'users.actions.manageRoles': 'Assign roles',
   'users.tooltip.resetPassword': 'Reset password',

@@ -23,7 +23,6 @@ import {
   lucideSortDesc,
   lucideTrash2,
 } from '@ng-icons/lucide';
-import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmTableImports } from '@spartan-ng/helm/table';
@@ -80,7 +79,6 @@ import { RoleOutputDto } from '../../../../dtos/role.dto';
     AppDate,
     AppNumber,
     NgIcon,
-    HlmBadge,
     HlmButton,
     TablePaginator,
     ...HlmDropdownMenuImports,

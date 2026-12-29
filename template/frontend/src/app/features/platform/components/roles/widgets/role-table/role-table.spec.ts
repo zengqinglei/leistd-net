@@ -183,6 +183,37 @@ describe('RoleTable', () => {
     expect(expandedStates()).toEqual(['false', 'false']);
   });
 
+  it('keeps the identity to two lines and gives it in full when expanded', async () => {
+    const host = fixture.nativeElement as HTMLElement;
+    host.style.display = 'block';
+    host.style.width = '480px';
+    viewport.next(desktop(false));
+    const displayName = 'Regional customer support team member';
+    fixture.componentRef.setInput('roles', [
+      { ...role('1', 'member'), displayName, isStatic: true, isDefault: true },
+      role('2', 'plain'),
+    ]);
+    const [table] = await fixture.getDeferBlocks();
+    await table.render(DeferBlockState.Complete);
+    await fixture.whenStable();
+
+    const [marked, plain] = [...host.querySelectorAll('tbody tr')];
+    const text = (element: Element) => element.textContent!.replace(/\s+/g, ' ').trim();
+    expect(text(marked.querySelector('.text-xs')!)).toMatch(
+      /^(Built-in|roles\.static) · (Default|roles\.default) · member$/,
+    );
+    // 末行没有下边框，差半个像素
+    expect(
+      marked.getBoundingClientRect().height - plain.getBoundingClientRect().height,
+    ).toBeLessThan(1);
+
+    expandButtons()[0].click();
+    await fixture.whenStable();
+    const identity = text(host.querySelector('[data-testid="role-detail-identity"]')!);
+    expect(identity.startsWith(displayName)).toBe(true);
+    expect(identity.endsWith('· member')).toBe(true);
+  });
+
   function expandButtons(): HTMLButtonElement[] {
     const host = fixture.nativeElement as HTMLElement;
     return Array.from(host.querySelectorAll('tbody ng-icon[name="lucideChevronRight"]')).map(
