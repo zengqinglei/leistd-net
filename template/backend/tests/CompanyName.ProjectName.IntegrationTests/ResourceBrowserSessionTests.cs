@@ -1,5 +1,6 @@
 #if (RemoteTokenAuth)
 using Leistd.Security.AspNetCore.Cookies;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -512,6 +513,13 @@ public sealed class ResourceBrowserSessionTests
         {
             Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/api/v1/auth/me")).StatusCode);
             Assert.Equal(1, issuer.RefreshCount);
+            if (issuerStatus == 200) return;
+
+            // 首次失败很快重试一次，仍失败才拉长到 30 秒
+            await PassRetryDelayAsync(host, key, maxSeconds: 5);
+            Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/api/v1/auth/me")).StatusCode);
+            Assert.Equal(2, issuer.RefreshCount);
+            Assert.InRange(await RetryDelayAsync(host, key), 20, 30);
         }
     }
 
@@ -547,6 +555,27 @@ public sealed class ResourceBrowserSessionTests
         issuer.ContinueRefresh.TrySetResult(true);
         Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/api/v1/auth/me")).StatusCode);
         Assert.Equal(cancelRequest ? 2 : 1, issuer.RefreshCount);
+        if (cancelRequest) return;
+
+        // 签发方已兑换、只是响应超时：重试仍带旧令牌，超时与等待相加要留在 30 秒的复用宽限内
+        await PassRetryDelayAsync(host, key, maxSeconds: 5);
+        Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/api/v1/auth/me")).StatusCode);
+        Assert.Equal("refresh-1", issuer.LastRefreshToken);
+        Assert.Equal("refresh-2", (await options.SessionStore.RetrieveAsync(key))!.Properties.GetTokenValue("refresh_token"));
+    }
+
+    private static async Task<double> RetryDelayAsync(WebApplicationFactory<Program> host, string key)
+    {
+        var retryAt = await host.Services.GetRequiredService<IDistributedCache>().GetStringAsync(key + ":refresh:retry");
+        return (DateTimeOffset.Parse(retryAt!, CultureInfo.InvariantCulture) - TimeProvider.System.GetUtcNow()).TotalSeconds;
+    }
+
+    /// <summary>核对重试间隔不超过上限，再把重试时刻改到过去，不真等。</summary>
+    private static async Task PassRetryDelayAsync(WebApplicationFactory<Program> host, string key, double maxSeconds)
+    {
+        Assert.InRange(await RetryDelayAsync(host, key), 0, maxSeconds);
+        await host.Services.GetRequiredService<IDistributedCache>().SetStringAsync(key + ":refresh:retry",
+            TimeProvider.System.GetUtcNow().AddSeconds(-1).ToString("o"));
     }
 
     [Theory]

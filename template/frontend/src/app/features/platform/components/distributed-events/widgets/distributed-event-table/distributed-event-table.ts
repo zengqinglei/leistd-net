@@ -146,6 +146,10 @@ export abstract class DistributedEventTable {
     const eligible = this.selectableRows();
     return eligible.length > 0 && eligible.every((row) => this.selected().includes(row.id));
   });
+  protected readonly someChecked = computed(
+    () =>
+      !this.allChecked() && this.selectableRows().some((row) => this.selected().includes(row.id)),
+  );
   /** 禁用复选框的原因只有一种，全表共用一个说明元素。 */
   protected readonly selectReasonId = `event-select-reason-${++DistributedEventTable.sequence}`;
   protected abstract columnsForView(): ColumnDef<AppTableFeatures, EventRow>[];
