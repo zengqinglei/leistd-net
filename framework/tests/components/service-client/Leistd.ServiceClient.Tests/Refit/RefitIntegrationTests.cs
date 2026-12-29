@@ -5,6 +5,7 @@ using Leistd.ServiceClient.Exceptions;
 using Leistd.ServiceClient.Http;
 using Leistd.ServiceClient.Options;
 using Leistd.ServiceClient.Refit;
+using Leistd.ServiceClient.Refit.Responses;
 using Leistd.TestBase.Doubles;
 using Leistd.Tracing;
 using Microsoft.AspNetCore.Builder;
@@ -63,6 +64,24 @@ public sealed class RefitIntegrationTests(RefitIntegrationTests.HostFixture fixt
 
         [Get("/api/error/{id}")]
         Task<ItemDto> FailAsync(string id, [Query] string query, CancellationToken cancellationToken = default);
+
+        [Get("/api/error/{id}")]
+        Task<ApiResponse<ItemDto>> TryFailAsync(string id, CancellationToken cancellationToken = default);
+
+        [Get("/api/error/{id}")]
+        Task<IApiResponse<ItemDto>> TryFailAsInterfaceAsync(string id, CancellationToken cancellationToken = default);
+
+        [Get("/api/error-problem/{id}")]
+        Task<IApiResponse> TryFailWithProblemAsync(string id, CancellationToken cancellationToken = default);
+
+        [Get("/api/items/{id}")]
+        Task<ApiResponse<ItemDto>> TryGetItemAsync(Guid id, [Query] string q, CancellationToken cancellationToken = default);
+
+        [Get("/api/error/{id}")]
+        Task<ItemDto> MixedAsync(string id, CancellationToken cancellationToken = default);
+
+        [Get("/api/error/{id}")]
+        Task<ApiResponse<ItemDto>> MixedAsync(int id, CancellationToken cancellationToken = default);
     }
 
     private static readonly byte[] DownloadPayload = Encoding.UTF8.GetBytes("binary-payload-0123456789");
@@ -203,6 +222,57 @@ public sealed class RefitIntegrationTests(RefitIntegrationTests.HostFixture fixt
         Assert.IsNotAssignableFrom<ApiException>(exception); // 错误契约与手写路径统一
     }
 
+    /// <summary>返回响应包装的方法不抛异常，<c>Error</c> 携带与抛出形态相同的远端错误，原文仍可读。</summary>
+    [Fact]
+    public async Task Response_wrappers_carry_the_remote_error()
+    {
+        await using var caller = CreateCaller();
+        var api = caller.GetRequiredService<IFormatApi>();
+
+        using var typed = await api.TryFailAsync("private-path-value");
+        using var byInterface = await api.TryFailAsInterfaceAsync("x");
+        using var problem = await api.TryFailWithProblemAsync("x");
+
+        foreach (var response in new IApiResponse[] { typed, byInterface, problem })
+        {
+            Assert.Equal(404, (int)response.StatusCode!);
+            var error = response.GetRemoteError();
+            Assert.NotNull(error);
+            Assert.Equal((404, "Item:NotFound", "rt-error"), (error.RemoteStatusCode, error.ErrorCode, error.RemoteTraceId));
+        }
+
+        Assert.DoesNotContain("private-path-value", typed.Error!.Message);
+        Assert.True(typed.HasResponseError(out var refitError));
+        Assert.Contains("Item:NotFound", refitError.Content, StringComparison.Ordinal);
+        var thrown = await Assert.ThrowsAnyAsync<ApiException>(async () => await typed.EnsureSuccessfulAsync());
+        Assert.IsType<RemoteServiceException>(thrown.InnerException);
+    }
+
+    [Fact]
+    public async Task A_successful_response_wrapper_has_no_remote_error()
+    {
+        await using var caller = CreateCaller();
+        var id = Guid.NewGuid();
+
+        using var response = await caller.GetRequiredService<IFormatApi>().TryGetItemAsync(id, "q");
+
+        Assert.Equal(id, response.Content!.Id);
+        Assert.Null(response.GetRemoteError());
+    }
+
+    /// <summary>请求里没有参数类型，分不清同名重载：保住 <c>Task&lt;T&gt;</c> 的异常契约，包装形态只剩状态码。</summary>
+    [Fact]
+    public async Task Overloads_mixing_both_return_shapes_keep_the_throwing_contract()
+    {
+        await using var caller = CreateCaller();
+        var api = caller.GetRequiredService<IFormatApi>();
+
+        Assert.Equal("Item:NotFound", (await Assert.ThrowsAsync<RemoteServiceException>(() => api.MixedAsync("x"))).ErrorCode);
+        using var wrapped = await api.MixedAsync(1);
+        Assert.Equal(404, (int)wrapped.StatusCode!);
+        Assert.Null(wrapped.GetRemoteError());
+    }
+
     /// <summary>本类用例共享的远端服务：端点固定、只回显请求，用例之间没有逐测可变的宿主状态。</summary>
     public sealed class HostFixture : IAsyncLifetime
     {
@@ -261,6 +331,11 @@ public sealed class RefitIntegrationTests(RefitIntegrationTests.HostFixture fixt
 
             app.MapGet("/api/error/{id}", () => Results.Json(
                 new { status = 404, code = "Item:NotFound", message = "条目不存在", traceId = "rt-error" },
+                statusCode: 404));
+
+            app.MapGet("/api/error-problem/{id}", () => Results.Json(
+                new { status = 404, code = "Item:NotFound", detail = "条目不存在", traceId = "rt-error" },
+                contentType: "application/problem+json",
                 statusCode: 404));
 
             await app.StartAsync();

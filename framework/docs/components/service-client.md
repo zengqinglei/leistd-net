@@ -84,6 +84,19 @@ var order = await response.ReadContentAsync<OrderDto>();
 
 返回 `HttpResponseMessage` 的 Refit 方法不经错误工厂；读取流前必须调用 `EnsureRemoteSuccessAsync()`。
 
+`Task<ApiResponse<T>>` 与 `Task<IApiResponse<T>>` 遇到非成功响应不抛异常，用 `GetRemoteError()`（命名空间 `Leistd.ServiceClient.Refit.Responses`）取得与 `Task<T>` 抛出的相同的 `RemoteServiceException`：
+
+<!-- no-compile: api 为返回 ApiResponse<T> 的 Refit 客户端 -->
+```csharp
+using var response = await api.CreateAsync(input, ct);
+if (response.GetRemoteError() is { ErrorCode: "Order:Duplicated" } error)
+{
+    return Existing(error);
+}
+```
+
+`response.Error` 同时保有 Refit 的 `ApiException`，`Content` 为响应原文，`InnerException` 为该远端错误。同名重载混用 `Task<T>` 与 `Task<ApiResponse<T>>` 时无法区分：前者照常抛出，后者的 `Error` 为空、只剩状态码，请改用不同的方法名。测试里手写的主处理器要给响应设置 `RequestMessage`，否则同样读不到。
+
 默认 Refit 配置通过 `TransportExceptionFactory` 原样传递发送阶段的异常，保留标准管道的故障分类与 .NET 原生取消语义。全局异常处理中，远端故障映射为 502、不可达映射为 503、弹性管道超时映射为 504。`Task<ApiResponse<T>>` 的发送阶段遇到组件异常时也会直接抛出，不写入 Refit 的 `Error`；自定义配置请从 `ServiceClientRefitSettings.Create()` 开始，以保留此契约。
 
 管道内处理器抛出的 `BusinessException`（如令牌交换要求重新认证的 `AuthenticationRequiredException`）是本服务对调用方的语义，标准管道不把它包成 `ServiceClientException`，`Task<T>`、`Task<ApiResponse<T>>` 与手写客户端都原样抛出，由全局异常处理生成响应，`AuthenticationRequiredException` 默认返回 401。宿主自加的处理器要表达上游或内部故障时，抛 `ServiceClientException` 及其派生类型。
