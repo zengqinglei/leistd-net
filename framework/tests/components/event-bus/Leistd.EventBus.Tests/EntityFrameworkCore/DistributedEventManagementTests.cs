@@ -150,6 +150,42 @@ public sealed class DistributedEventManagementTests
         Assert.Equal("{}", (await service.GetOutboxPayloadAsync(page.Items.Single().Id)).Payload);
     }
 
+    /// <summary>等得最久的排第一页：Id 顺序与等待顺序相反、每页一条，翻页不重不漏；不传排序仍按 Id 倒序。</summary>
+    [Fact]
+    public async Task Outbox_can_be_paged_by_the_longest_waiting_first()
+    {
+        await using var host = await DistributedEventTestHost.CreateAsync();
+        var now = host.Clock.GetUtcNow().UtcDateTime;
+        foreach (var waited in new[] { 1, 3, 3 })
+        {
+            await host.InTenantAsync(null, (_, db) => { db.Add(DeadLetter(now.AddHours(-waited))); return Task.CompletedTask; });
+        }
+
+        var ids = (await host.ReadAsync(db => db.Set<DistributedEventOutbox>().Select(x => x.Id).ToListAsync())).Order().ToList();
+        await using var scope = host.Services.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<IDistributedEventManagementService>();
+
+        Assert.Equal([ids[1], ids[2], ids[0]], await PagesAsync("lastModificationTime asc"));
+        Assert.Equal([ids[1], ids[2], ids[0]], await PagesAsync("LastModificationTime"));
+        Assert.Equal([ids[0], ids[2], ids[1]], await PagesAsync("lastModificationTime DESC"));
+        Assert.Equal([ids[2], ids[1], ids[0]], await PagesAsync(null));
+
+        async Task<List<long>> PagesAsync(string? sorting)
+        {
+            var result = new List<long>();
+            for (var offset = 0; offset < 3; offset++)
+            {
+                var page = await service.GetOutboxListAsync(new()
+                {
+                    Offset = offset, Limit = 1, Sorting = sorting, Status = DistributedEventOutboxStatus.DeadLettered
+                });
+                result.Add(Assert.Single(page.Items).Id);
+            }
+
+            return result;
+        }
+    }
+
     /// <summary>D19 与直接用例校验：禁用测试事件、ids/filter 互斥、筛选截止与状态均不能绕过。</summary>
     [Fact]
     public async Task Management_validation_applies_outside_http_and_test_disabled_is_a_business_error()

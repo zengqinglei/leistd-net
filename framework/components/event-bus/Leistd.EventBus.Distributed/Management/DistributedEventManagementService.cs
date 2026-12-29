@@ -123,6 +123,8 @@ internal sealed class DistributedEventManagementService(IDistributedEventManagem
             case GetDistributedEventInboxInputDto value: ValidateTimes(value.Before, value.StartTime, value.EndTime); break;
             case GetDistributedEventRejectionsInputDto value: ValidateTimes(value.Before, value.StartTime, value.EndTime); break;
         }
+
+        if (input is PageRequest page) DistributedEventSorting.ParseDescending(page.Sorting);
     }
 
     private static void ValidateRecovery(IReadOnlyList<long>? ids, object? filter)

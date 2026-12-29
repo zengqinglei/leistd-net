@@ -11,7 +11,7 @@ public interface IDistributedEventManagementService
     /// <summary>获取事件目录。</summary>
     Task<IReadOnlyList<DistributedEventCatalogOutputDto>> GetCatalogAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>按 Id 倒序分页读取概要，不含载荷。</summary>
+    /// <summary>分页读取（默认按 Id 倒序，可按最近修改时间排序）概要，不含载荷。</summary>
     Task<PagedResult<DistributedEventOutboxOutputDto>> GetOutboxListAsync(GetDistributedEventOutboxInputDto input, CancellationToken cancellationToken = default);
 
     /// <summary>读取详情概要；不存在时抛 RecordNotFound。</summary>
@@ -20,7 +20,7 @@ public interface IDistributedEventManagementService
     /// <summary>读取冻结载荷，须由 Manage 策略授权。</summary>
     Task<DistributedEventPayloadOutputDto> GetOutboxPayloadAsync(long id, CancellationToken cancellationToken = default);
 
-    /// <summary>按 Id 倒序分页读取概要，不含载荷。</summary>
+    /// <summary>分页读取（默认按 Id 倒序，可按最近修改时间排序）概要，不含载荷。</summary>
     Task<PagedResult<DistributedEventInboxOutputDto>> GetInboxListAsync(GetDistributedEventInboxInputDto input, CancellationToken cancellationToken = default);
 
     /// <summary>读取详情概要；不存在时抛 RecordNotFound。</summary>
@@ -29,7 +29,7 @@ public interface IDistributedEventManagementService
     /// <summary>读取冻结载荷，须由 Manage 策略授权。</summary>
     Task<DistributedEventPayloadOutputDto> GetInboxPayloadAsync(long id, CancellationToken cancellationToken = default);
 
-    /// <summary>按 Id 倒序分页读取概要，不含载荷。</summary>
+    /// <summary>分页读取（默认按 Id 倒序，可按最近修改时间排序）概要，不含载荷。</summary>
     Task<PagedResult<DistributedEventRejectionOutputDto>> GetRejectionsAsync(GetDistributedEventRejectionsInputDto input, CancellationToken cancellationToken = default);
 
     /// <summary>读取详情概要；不存在时抛 RecordNotFound。</summary>

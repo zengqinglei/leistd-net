@@ -5,7 +5,9 @@ using Leistd.EventBus.Distributed.Stores;
 
 namespace Leistd.EventBus.Distributed.Dtos;
 
-/// <summary>按 Id 倒序的偏移分页查询；Sorting 不生效。</summary>
+/// <summary>偏移分页查询，默认按 Id 倒序。</summary>
+/// <remarks><see cref="PageRequest.Sorting"/> 只接受 <c>lastModificationTime asc</c> 或 <c>lastModificationTime desc</c>（不区分大小写，省略方向为升序），
+/// 同一时刻按 Id 同向排序；其他表达式产生验证错误。</remarks>
 public record GetDistributedEventInboxInputDto : PageRequest
 {
     /// <summary>事件名精确匹配。</summary>
