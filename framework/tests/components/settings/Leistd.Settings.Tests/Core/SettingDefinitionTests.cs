@@ -50,10 +50,10 @@ public class SettingDefinitionTests
         Assert.Contains("host scope is exclusive", error.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>共享端点下发明文的租户值：机密、进程级与只有用户层的设置不能共享，首次访问定义时列出全部违规项。</summary>
+    /// <summary>共享端点下发明文的租户层或进程级值：机密与只有用户层的设置不能共享，首次访问定义时列出全部违规项。</summary>
     /// <remarks>标记可能在 <c>PostDefine</c> 里才加上，所以在全部定义完成之后才校验。</remarks>
     [Fact]
-    public void Only_plain_tenant_settings_can_be_shared()
+    public void Only_plain_tenant_or_host_settings_can_be_shared()
     {
         var manager = Build(
             new DelegateProvider(c =>
@@ -69,8 +69,8 @@ public class SettingDefinitionTests
         var error = Assert.Throws<InvalidOperationException>(() => manager.GetAll());
 
         Assert.Contains("'Captcha.Secret' is encrypted", error.Message, StringComparison.Ordinal);
-        Assert.Contains("'Logging.MinimumLevel' is a host-scope setting", error.Message, StringComparison.Ordinal);
-        Assert.Contains("'Display.Theme' does not allow the tenant scope", error.Message, StringComparison.Ordinal);
+        Assert.Contains("'Display.Theme' allows neither the tenant nor the host scope", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Logging.MinimumLevel", error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("Security.StepUp.Enabled", error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("Display.Language", error.Message, StringComparison.Ordinal);
     }

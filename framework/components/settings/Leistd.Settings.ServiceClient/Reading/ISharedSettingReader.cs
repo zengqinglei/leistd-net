@@ -4,7 +4,7 @@ namespace Leistd.Settings.ServiceClient.Reading;
 /// <remarks>
 /// <para>与本地 <c>ISettingProvider</c> 是两种语义：本地读的是数据库当前值，这里新鲜期内用缓存、提供方暂不可达时用保留期内的旧值，
 /// 读不到时用注册时声明的兜底值，并经 <see cref="SharedSettingValue.Source"/> 告诉调用方。除取消与调用错误外不抛异常。</para>
-/// <para>Scoped，当前租户取自调用方作用域的 <c>ICurrentTenant</c>，没有租户上下文时读宿主那一份；缓存在进程内各作用域共享。</para>
+/// <para>Scoped，当前租户取自调用方作用域的 <c>ICurrentTenant</c>，没有租户上下文时读宿主那一份，以 <c>AddHost</c> 声明的进程级设置始终读宿主那一份；缓存在进程内各作用域共享。</para>
 /// </remarks>
 public interface ISharedSettingReader
 {

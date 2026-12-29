@@ -28,8 +28,9 @@ public interface ISettingDefinition
     /// <summary>是否共享给其他服务只读，默认 <see langword="false"/>。</summary>
     /// <remarks>
     /// <para>共享设置经 <c>MapSharedSettings</c> 映射的端点按租户下发生效值（租户层的值，没有时为代码默认值），
-    /// 不含个人覆盖；其他服务用 <c>Leistd.Settings.ServiceClient</c> 的读取器读取。</para>
-    /// <para>只有允许租户层、非机密、非进程级的设置可以共享，否则首次访问定义时抛出 <see cref="InvalidOperationException"/>。</para>
+    /// 不含个人覆盖；进程级（<see cref="SettingScopes.Host"/>）设置只随宿主那一份下发，不出现在租户的响应里。
+    /// 其他服务用 <c>Leistd.Settings.ServiceClient</c> 的读取器读取。</para>
+    /// <para>只有非机密、允许租户层或进程级的设置可以共享，否则首次访问定义时抛出 <see cref="InvalidOperationException"/>。</para>
     /// </remarks>
     bool IsShared { get; set; }
 

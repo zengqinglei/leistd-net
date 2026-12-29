@@ -22,18 +22,18 @@ internal sealed class SharedSettingReader(
         var registration = _providers.GetValueOrDefault(provider)
                            ?? throw new InvalidOperationException(
                                $"Shared settings provider '{provider}' is not registered. Register it with AddSharedSettingsClient.");
-        if (!registration.Fallbacks.TryGetValue(name, out var fallback))
+        if (!registration.Settings.TryGetValue(name, out var declaration))
         {
             throw new InvalidOperationException(
                 $"Shared setting '{name}' is not declared for provider '{provider}'. Declare it, with its fallback, in AddSharedSettingsClient.");
         }
 
-        // 多租户可选：没有注册时只有宿主那一份
-        var tenantSegment = services.GetService<ICurrentTenant>()?.Id?.ToString() ?? SharedSettingsDto.HostSegment;
+        // 进程级设置只有宿主那一份；多租户可选，没有注册时同样只有宿主那一份
+        var tenantSegment = (declaration.IsHost ? null : services.GetService<ICurrentTenant>()?.Id?.ToString()) ?? SharedSettingsDto.HostSegment;
         var values = await cache.GetAsync(registration, tenantSegment, cancellationToken);
         return values is not null && values.Values.TryGetValue(name, out var value)
             ? new SharedSettingValue(value, values.Stale ? SharedSettingSource.Stale : SharedSettingSource.Current)
-            : new SharedSettingValue(fallback, SharedSettingSource.Fallback);
+            : new SharedSettingValue(declaration.Fallback, SharedSettingSource.Fallback);
     }
 
     public async Task<T?> GetAsync<T>(string provider, string name, CancellationToken cancellationToken = default)

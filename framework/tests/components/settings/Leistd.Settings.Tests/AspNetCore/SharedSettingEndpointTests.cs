@@ -124,6 +124,20 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
         Assert.Equal([null], _store.ReadTenants);
     }
 
+    /// <summary>进程级设置只随宿主段下发：有宿主值用它、没有用代码默认值；租户的响应不含它，也不去读宿主层。</summary>
+    [Fact]
+    public async Task Host_scope_settings_are_served_only_under_the_host_segment()
+    {
+        var baseline = await _client.GetFromJsonAsync<SharedSettingsDto>($"/internal/v1/shared-settings/{SharedSettingsDto.HostSegment}");
+        _store.HostRows["Security.ClientIpHeader"] = "X-Real-IP";
+        var changed = await _client.GetFromJsonAsync<SharedSettingsDto>($"/internal/v1/shared-settings/{SharedSettingsDto.HostSegment}");
+        var tenant = await _client.GetFromJsonAsync<SharedSettingsDto>($"/internal/v1/shared-settings/{TenantA}");
+
+        Assert.Equal("X-Forwarded-For", baseline!.Values["Security.ClientIpHeader"]);
+        Assert.Equal("X-Real-IP", changed!.Values["Security.ClientIpHeader"]);
+        Assert.DoesNotContain("Security.ClientIpHeader", tenant!.Values.Keys);
+    }
+
     /// <summary>只读设置与读取器一致：库中留存的旧租户值不下发，只给代码默认值。</summary>
     [Fact]
     public async Task A_read_only_shared_setting_ignores_a_stale_tenant_value()
@@ -198,6 +212,8 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
             context.Add("Display.Language", scopes: SettingScopes.All).IsShared = true;
             context.Add("Export.MaxRowsPerFile", "50000");
             context.Add("Security.AuditTrail", "true").AsBoolean().AsReadOnly().IsShared = true;
+            context.Add("Security.ClientIpHeader", "X-Forwarded-For", SettingScopes.Host).IsShared = true;
+            context.Add("Logging.MinimumLevel", "Information", SettingScopes.Host);
         }
     }
 
@@ -217,6 +233,8 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
     {
         public Dictionary<Guid, Dictionary<string, string>> Rows { get; } = [];
 
+        public Dictionary<string, string> HostRows { get; } = [];
+
         public List<Guid?> ReadTenants { get; } = [];
 
         public bool UserRead { get; private set; }
@@ -228,7 +246,9 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
         {
             if (scope == SettingScopes.Host)
             {
-                return Task.FromException<IReadOnlyDictionary<string, string>>(new HostScopeUnavailableException());
+                return CanAccessHostScope
+                    ? Task.FromResult<IReadOnlyDictionary<string, string>>(HostRows)
+                    : Task.FromException<IReadOnlyDictionary<string, string>>(new HostScopeUnavailableException());
             }
 
             if (scope == SettingScopes.User)
