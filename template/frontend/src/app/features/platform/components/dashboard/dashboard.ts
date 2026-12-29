@@ -48,7 +48,7 @@ import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmToggleGroupImports } from '@spartan-ng/helm/toggle-group';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 //#if (IncludeOperationRecords && LocalIdentity)
-import { areaY, defineChart, lineY } from '@tanstack/charts';
+import { areaY, defineChart, dot, lineY, whenFocused } from '@tanstack/charts';
 //#endif
 //#if (IncludeOperationRecords && LocalIdentity)
 import { scaleLinear } from '@tanstack/charts/scales/linear';
@@ -591,6 +591,21 @@ export class Dashboard {
     }));
     const succeededText = this.succeededLabel();
     const failedText = this.failedLabel();
+    // 默认焦点环只跟随主点。用同组的两个标记分别指明两条线在该时段的值。
+    const trendLine = (rows: TrendRow[], stroke: string) => [
+      lineY(rows, { x: 'key', y: 'count', z: 'series', stroke, strokeWidth: 2 }),
+      whenFocused(
+        dot(rows, {
+          x: 'key',
+          y: 'count',
+          r: 5,
+          fill: 'var(--ts-chart-focus-fill)',
+          stroke,
+          strokeWidth: 2.5,
+        }),
+        { match: 'group' },
+      ),
+    ];
 
     return {
       // 响应式定义：横轴刻度要按图表实际宽度决定步长
@@ -616,20 +631,8 @@ export class Dashboard {
               y2: 'count',
               fill: 'url(#dashboard-trend-fill)',
             }),
-            lineY(succeededRows, {
-              x: 'key',
-              y: 'count',
-              z: 'series',
-              stroke: 'var(--chart-1)',
-              strokeWidth: 2,
-            }),
-            lineY(failedRows, {
-              x: 'key',
-              y: 'count',
-              z: 'series',
-              stroke: 'var(--chart-3)',
-              strokeWidth: 2,
-            }),
+            ...trendLine(succeededRows, 'var(--chart-1)'),
+            ...trendLine(failedRows, 'var(--chart-3)'),
           ],
           scales: {
             x: {
@@ -658,6 +661,8 @@ export class Dashboard {
           },
           theme: HLM_CHART_THEME,
         }),
+        focus: 'group-x',
+        focusRing: false,
         tooltip: hlmChartTooltip<TrendRow, string, number>({
           content: (points) => {
             const key = points[0]?.datum.key ?? '';
