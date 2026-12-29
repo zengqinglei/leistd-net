@@ -1112,7 +1112,7 @@ function Test-S5 {
         $subject = (Read-TokenClaims $token).sub
         Assert-Http "project-$($tenant.name)-orders" 200 ($urls.orders + "/api/e2e/natural") -Token $token | Out-Null
         $me = (Assert-Http "project-$($tenant.name)-admin" 200 ($urls.orders + "/api/v1/auth/me") -Token $token).Data
-        Assert-Value "project-$($tenant.name)-admin-role" $true ($me.roles -contains "Admin")
+        Assert-Value "project-$($tenant.name)-admin-role" $true ($me.roles -contains "Administrator")
         $query = 'SELECT count(*) FROM "e2e-orders"."Users" WHERE "Id"=''{0}'' AND "TenantId"=''{1}'';' -f $subject, $tenant.id
         Assert-Value "projection-target-$($tenant.name)-orders" "1" (Invoke-Sql $database $query)
         Assert-Value "projection-no-leak-$($tenant.name)-orders" "0" (Invoke-Sql $other $query)
@@ -1380,6 +1380,16 @@ function Test-S14 {
     Assert-Http "signout-gap-identity-ended" 401 ($urls.idp + "/api/v1/auth/me") -Session $sharedSession | Out-Null
     Assert-Http "signout-gap-me-other-tab" 401 ($urls.orders + "/api/v1/auth/me") -Headers @{ Cookie = $marker } | Out-Null
     Assert-Http "signout-gap-me-old-cookie" 401 ($urls.orders + "/api/v1/auth/me") -Headers @{ Cookie = $cookie } | Out-Null
+
+    # 一分钟前退出、之后已在 Identity 重新登录：挑战只带 max_age，Identity 直接签发授权码，不用再登一次
+    $script:sharedSession = (Get-TenantToken $sharedTenant).Session
+    $earlier = "E2E.Orders.SignedOut=" + [DateTimeOffset]::UtcNow.AddSeconds(-60).ToUnixTimeSeconds()
+    $again = Assert-Http "signout-later-challenge" 302 ($urls.orders + "/api/v1/auth/login?returnUrl=/workspace") -Headers @{ Cookie = $earlier }
+    $later = Read-Query $again.Location
+    Assert-Value "signout-later-no-prompt" $true ([string]::IsNullOrEmpty($later.prompt))
+    Assert-Value "signout-later-max-age" $true ([int]$later.max_age -ge 60)
+    $issued = Assert-CachedHttp "signout-later-authorize" 302 $again.Location -Session $sharedSession
+    Assert-Value "signout-later-sso" ($urls.orders + "/api/v1/auth/signin") ([Uri]::new([Uri]$urls.idp, $issued.Location)).GetLeftPart([UriPartial]::Path)
 }
 
 # S15 资源服务二次验证（step-up）：管理员只用口令登录、没有第二因子。

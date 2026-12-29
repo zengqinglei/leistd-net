@@ -136,7 +136,7 @@ public sealed class ServiceInvocationTests
         var me = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/me");
 
         Assert.Equal(subject, me.GetProperty("id").GetGuid());
-        Assert.Equal("Admin", Assert.Single(me.GetProperty("roles").EnumerateArray()).GetString());
+        Assert.Equal("Administrator", Assert.Single(me.GetProperty("roles").EnumerateArray()).GetString());
     }
 
     [Fact]

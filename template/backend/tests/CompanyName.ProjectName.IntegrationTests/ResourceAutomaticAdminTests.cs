@@ -216,7 +216,8 @@ public sealed class ResourceAutomaticAdminTests(ProjectWebApplicationFactory fac
     private static async Task<JsonElement> AssertAdminAsync(HttpClient client)
     {
         var me = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/me");
-        Assert.Equal(AdminConstant.RoleName, Assert.Single(me.GetProperty("roles").EnumerateArray()).GetString());
+        // 供界面展示，给的是显示名称而不是内部名
+        Assert.Equal("Administrator", Assert.Single(me.GetProperty("roles").EnumerateArray()).GetString());
         return me;
     }
 }
