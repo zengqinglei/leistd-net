@@ -167,17 +167,21 @@ full 的八个逻辑组按最近三次 full 运行（release.yml run 47501196551
 
 本仓和生成项目的 GitHub CI、GitLab CI 与本地验证共用前端的 `node scripts/audit-dependencies.mjs`。脚本读取 `npm audit --json --omit=dev --package-lock-only` 的报告。生产依赖的 high/critical 公告在 `fixAvailable` 为 `true`，或建议版本大于等于建议包在锁文件中的版本时阻断。暂无修复版本或建议降级时输出公告编号、包名和受影响区间。GitHub 使用工作流警告，其他环境打印警告。查询或解析报告失败会阻断，只有查询遇到网络错误才有限重试。生成项目的 `verify` 不含审计，CI 只在前端锁文件变化、定时和手动时运行；本仓同理：模板发布放行（stable）必须审计，PR 与 develop 只在依赖闭包或审计输入有改动时审计，依赖未变时新出的公告由每个工作日的定时检查发现（触发规则与覆盖核对见 [CI 与发布闸门](../framework/ci-release-gates.md)）。生产审计通过不代表工具链或部署产物没有漏洞。
 
-开发工具链和生产依赖中暂无修复版本的公告须逐条记下：哪个工具引入、用途、相关输入能否到达、为何暂时接受、何时复查。"没有可达路径"与"没有兼容修复"是两种理由，分开写；没有修复不能单独证明不可达，dev 标记也不等于安全。2026-10 的现状：
+开发工具链和生产依赖中暂无修复版本的公告须逐条记下：哪个工具引入、用途、相关输入能否到达、为何暂时接受、何时复查。"没有可达路径"与"没有兼容修复"是两种理由，分开写；没有修复不能单独证明不可达，dev 标记也不等于安全。2026-12-29 两套锁文件的生产依赖审计均为零。以下公告来自开发工具，按相同的引入路径和处理方式合并列出。仓库文件、生成器参数和依赖元数据都可能成为工具输入，审查外部贡献时也要检查这些输入。
 
-| 公告 | 引入路径 | 情况 | 复查时机 |
-| --- | --- | --- | --- |
-| `braces` 3.0.3（[GHSA-vfj7-8cjw-p6xm](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm)） | Stylelint 与 Spartan CLI→`ts-morph` 经 `micromatch` 引入，只在本地 lint 与组件生成时匹配仓库内的 glob | 上游无补丁版本 | 上游发布修复或 Stylelint/Spartan CLI 换掉该依赖时 |
-| `undici` 7.29.0（如 [GHSA-rfgv-xxqx-mfg5](https://github.com/advisories/GHSA-rfgv-xxqx-mfg5)） | Nx 23.3.0 精确依赖，经 Spartan CLI 引入，属于本地开发与 CI 都会执行的开发工具链（Spartan CLI 的 info/healthcheck 与组件生成），不进入生产前端运行载荷。Nx 只在其 http-client 发起请求（Nx Cloud、`nx release` 的 GitHub 客户端等）且设置了 `HTTP(S)_PROXY`/`ALL_PROXY` 时才加载 undici，输入是远端服务的响应；本仓不配置 Nx Cloud 或 `nx release` | 7.29.1 已有修复，但被 Nx 精确钉住。没有证明所有 CLI 路径都不可达；考虑到维护成本暂时接受，不强行 override 父工具链钉住的版本 | Nx 放宽或升级该依赖时，与 Spartan CLI 配套升级 |
-| `picomatch` 4.0.7（[GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf)） | Angular CLI 的 `@angular-devkit/core` 经 schematics 引入，用于开发工具的文件匹配 | picomatch 暂无修复版本，审计输出警告。它在构建时匹配项目自身的 glob，不进入浏览器包 | picomatch 发布修复或引入路径变化时，重新审计两套锁文件 |
+| 依赖与公告 | 引入路径与输入 | 暂时接受的理由与复查时机 |
+| --- | --- | --- |
+| `css-what` 6.2.2（[GHSA-4x64-245j-54h4](https://github.com/advisories/GHSA-4x64-245j-54h4)、[GHSA-2xp8-p559-r942](https://github.com/advisories/GHSA-2xp8-p559-r942)、[GHSA-9j36-46c5-8qff](https://github.com/advisories/GHSA-9j36-46c5-8qff)） | Spartan CLI → `node-html-parser` → `css-select`。组件迁移解析项目模板，复杂选择器可耗尽栈，含结构分隔符的选择器可能改变匹配范围 | 迁移使用工具内的选择器，未接收业务请求中的选择器。`css-select` 5 限定 6.x，待解析链支持 8.1.0 以上时复查 |
+| `domutils` 3.2.2（[GHSA-42h4-gpjh-8xhf](https://github.com/advisories/GHSA-42h4-gpjh-8xhf)、[GHSA-qx47-vpjg-465w](https://github.com/advisories/GHSA-qx47-vpjg-465w)、[GHSA-f3vc-4w2g-4762](https://github.com/advisories/GHSA-f3vc-4w2g-4762)、[GHSA-5pwf-qwq7-cwxj](https://github.com/advisories/GHSA-5pwf-qwq7-cwxj)、[GHSA-pvqx-4ghw-x6gp](https://github.com/advisories/GHSA-pvqx-4ghw-x6gp)、[GHSA-67qx-9g9r-35qr](https://github.com/advisories/GHSA-67qx-9g9r-35qr)） | 同一 HTML 解析链。深层或宽树可耗尽栈或占用大量 CPU，嵌套 feed 可放大结果集 | 组件迁移只处理项目 HTML，不解析外部 feed。恶意模板仍可能中断迁移。`css-select` 5 限定 3.x，待支持 4.1.0 以上时复查 |
+| `minimatch` 9.0.9（[GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249)、[GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4)） | Spartan CLI → `ts-morph` → `@ts-morph/common`，本地化构建还经 `@jsverse/transloco-optimize` → `glob` 引入。复杂模式可能放大计算量，转义结果可能错配 | 文件匹配范围由项目和工具指定。两条路径均限定 9.x，待父包支持同时修复下列缓存问题的 11.0.10 或更高版本时复查 |
+| `minimatch` 11.0.8（[GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w)） | Spartan CLI 引入的 `nx`、`@nx/devkit` 精确指定，ESLint 也复用该版本。特制模式可能绕过缓存权重限制 | 只在工具进程中匹配项目文件，进程结束即释放缓存。Nx 将 `minimatch` 升至 11.0.10 或更高版本时复查 |
+| `glob` 10.5.0（[GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4)） | 仅本地化构建的 `@jsverse/transloco-optimize`。取消后文件遍历仍可能继续 | 构建只遍历生成的翻译目录，不依赖取消信号限制目录访问。工具限定 10.x，待支持 13.0.7 以上时复查 |
+| `semver` 7.5.4（[GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)） | Spartan CLI 生成与健康检查解析项目依赖的版本范围，特制范围可能耗尽 CPU | 清单版本受审查，健康检查也查询注册表，不能排除全部外部输入。CLI 精确指定该版本，待它将 `semver` 升至 7.8.6 或更高版本时复查 |
+| `zod` 3.25.76（[GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)） | Spartan CLI 校验项目配置和样式映射，超大集合可能耗尽内存 | 输入来自项目文件和 CLI 自带样式，构建不处理用户提交的集合。CLI 限定 3.x，待支持 4.6.6 以上时复查 |
 
 清零方式按本项目的维护取舍：不用 `npm audit fix --force` 降级 Angular/Spartan/Nx，不加未经验证的 `overrides` 强行替换父工具链钉住的版本，优先等上游后配套升级；确需 override 时按上一段的隔离验证执行并写明退出条件。这是控制维护成本的决定，不是 npm 的规定。
 
-Angular 22.3.0 的 Oxc WASM 绑定在 npm 发布包里要求 `@napi-rs/wasm-runtime` 1.2.7 系列，但绑定使用的 emnapi alpha 超出该系列的 peer 范围。两套清单只对 `@oxc-parser/binding-wasm32-wasi@0.158.0` 指定 runtime 1.2.5，与 [Oxc 该版本的构建配置](https://github.com/oxc-project/oxc/blob/crates_v0.158.0/pnpm-workspace.yaml#L12-L19)一致。Angular 升级后，先在生成副本去掉覆盖，严格 peer 解析和 WASM 加载通过后再移除两套覆盖。
+`@angular/build` 22.3.2 的 Oxc WASM 绑定在 npm 发布包里要求 `@napi-rs/wasm-runtime` 1.2.7 系列，但绑定使用的 emnapi alpha 超出该系列的 peer 范围。两套清单只对 `@oxc-parser/binding-wasm32-wasi@0.158.0` 指定 runtime 1.2.5，与 [Oxc 该版本的构建配置](https://github.com/oxc-project/oxc/blob/crates_v0.158.0/pnpm-workspace.yaml#L12-L19)一致。Angular 升级后，先在生成副本去掉覆盖，严格 peer 解析和 WASM 加载通过后再移除两套覆盖。
 
 ## lint 缓存与失效
 
