@@ -26,6 +26,7 @@ internal sealed class RemoteApiException : ApiException
             content = string.Empty;
         }
 
+        content = settings.MaxExceptionContentLength is int limit ? content[..Math.Clamp(limit, 0, content.Length)] : content;
         var exception = new RemoteApiException(response.RequestMessage!, response, content, error, settings);
         settings.ExceptionRedactor?.Invoke(exception);
         return exception;

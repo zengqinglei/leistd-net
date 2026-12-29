@@ -513,6 +513,24 @@ describe('Dashboard', () => {
     expect([dashboard.trendView(), dashboard.canChooseTrendView()]).toEqual(['hour', false]);
   });
 
+  it('shows both sign-in counts for the hovered period', async () => {
+    await setup([PERMISSIONS.dashboard.default]);
+    const chart = query('dashboard-trend')!.querySelector('tanstack-chart')!;
+    await expect.poll(() => chart.querySelector('svg path')).not.toBeNull();
+
+    await userEvent.hover(chart);
+
+    await expect
+      .poll(() => chart.querySelector('[role="status"]')?.getAttribute('aria-label'))
+      .toMatch(/succeeded: 5\n.*(?:failure alerts|failed): 1$/i);
+
+    const markers = Array.from(chart.querySelectorAll('svg circle')).filter(
+      (circle) => getComputedStyle(circle).visibility === 'visible',
+    );
+    expect(markers).toHaveLength(2);
+    expect(markers[0].getAttribute('cy')).not.toBe(markers[1].getAttribute('cy'));
+  });
+
   /** 实际渲染出来的横轴标签：最下面一行的文字，按从左到右的顺序。 */
   async function axisLabels(): Promise<SVGTextElement[]> {
     const chart = query('dashboard-trend')!;

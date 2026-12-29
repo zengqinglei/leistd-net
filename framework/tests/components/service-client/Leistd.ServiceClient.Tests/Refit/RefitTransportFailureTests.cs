@@ -1,8 +1,11 @@
+using System.IO.Pipelines;
 using Leistd.ExceptionHandling;
 using Leistd.ExceptionHandling.AspNetCore;
 using Leistd.ServiceClient.Exceptions;
 using Leistd.ServiceClient.Options;
 using Leistd.ServiceClient.Refit;
+using Leistd.ServiceClient.Refit.Options;
+using Leistd.TestBase.Doubles;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -62,6 +65,19 @@ public sealed class RefitTransportFailureTests
 
         Assert.Equal(ServiceClientFailureKind.Unavailable, failure.FailureKind);
         Assert.Same(cause, failure.InnerException);
+    }
+
+    [Theory]
+    [InlineData(".")]
+    [InlineData("..")]
+    public async Task Dot_segments_in_route_parameters_are_rejected_before_sending(string id)
+    {
+        var handler = new CapturingHttpMessageHandler();
+        using var provider = Build(handler);
+        var api = provider.GetRequiredService<IFailureApi>();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => api.GetItemAsync(id, "query"));
+        Assert.Empty(handler.Requests);
     }
 
     [Fact]
@@ -139,6 +155,29 @@ public sealed class RefitTransportFailureTests
     }
 
     [Fact]
+    public async Task A_stalled_response_body_times_out_without_canceling_the_caller()
+    {
+        var settings = ServiceClientRefitSettings.Create();
+        settings.ResponseBodyTimeout = TimeSpan.FromMilliseconds(200);
+        var pipe = new Pipe();
+        await using var writer = pipe.Writer.AsStream();
+        var handler = new CapturingHttpMessageHandler
+        {
+            Responder = _ => new HttpResponseMessage { Content = new StreamContent(pipe.Reader.AsStream()) },
+        };
+        using var provider = Build(handler, settings: settings);
+        using var caller = new CancellationTokenSource();
+        var api = provider.GetRequiredService<IFailureApi>();
+
+        var failure = await Assert.ThrowsAsync<TaskCanceledException>(
+            () => api.GetAsync(caller.Token).WaitAsync(TimeSpan.FromSeconds(5)));
+
+        Assert.False(caller.IsCancellationRequested);
+        Assert.IsType<TimeoutException>(failure.InnerException);
+        Assert.Equal(ServiceClientFailureKind.Timeout, ServiceClientFailureClassifier.Classify(failure));
+    }
+
+    [Fact]
     public async Task Resilience_timeout_keeps_the_component_classification()
     {
         using var provider = Build(new WaitingHandler(), builder => builder.AddResilienceHandler(
@@ -150,19 +189,21 @@ public sealed class RefitTransportFailureTests
         Assert.Equal(ServiceClientFailureKind.Timeout, failure.FailureKind);
     }
 
-    private static ServiceProvider Build(HttpMessageHandler handler, Action<IHttpClientBuilder>? configure = null)
+    private static ServiceProvider Build(HttpMessageHandler handler, Action<IHttpClientBuilder>? configure = null,
+        RefitSettings? settings = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-        var builder = Register(services, handler);
+        var builder = Register(services, handler, settings);
         configure?.Invoke(builder);
         return services.BuildServiceProvider();
     }
 
-    private static IHttpClientBuilder Register(IServiceCollection services, HttpMessageHandler handler) =>
+    private static IHttpClientBuilder Register(IServiceCollection services, HttpMessageHandler handler,
+        RefitSettings? settings = null) =>
         services.AddRefitServiceClient<IFailureApi, FailureOptions>(
-                "Failure", options => options.BaseAddress = "http://failure-service")
+                "Failure", options => options.BaseAddress = "http://failure-service", settings: settings)
             .ConfigurePrimaryHttpMessageHandler(() => handler);
 
     private static async Task InvokeAsync(IFailureApi api, bool wrappedResponse,
