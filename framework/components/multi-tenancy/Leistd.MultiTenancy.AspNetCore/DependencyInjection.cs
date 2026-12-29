@@ -79,7 +79,8 @@ public static class DependencyInjection
 
                 options.Contributors.Add(new CurrentPrincipalTenantResolveContributor());
 
-                // 已配置域名时优先于外部可控的请求头和查询串。
+                // 域名优先于外部可控的请求头和查询串；精确登记的站点域名先于格式匹配。
+                options.Contributors.Add(new SiteHostTenantResolveContributor());
                 options.Contributors.Add(new DomainTenantResolveContributor());
                 options.Contributors.Add(new HeaderTenantResolveContributor());
                 options.Contributors.Add(new QueryStringTenantResolveContributor());

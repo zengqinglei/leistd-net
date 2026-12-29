@@ -40,6 +40,7 @@ import { PopoverAria } from '../../../shared/directives/popover-aria';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../shared/utils/english-text';
 //#endif
+import { shortcutLabel } from '../../../shared/utils/shortcut-label';
 //#if (IncludeNotifications)
 import { Notifications } from '../notifications/notifications';
 //#endif
@@ -84,13 +85,15 @@ import { WorkspaceNav } from '../workspace-nav/workspace-nav';
 })
 export class DefaultHeader {
   /**
-   * `sidebar`：配合侧栏，左侧是折叠按钮与面包屑，搜索居中，头像在最右。
+   * `sidebar`：配合侧栏，左侧是折叠按钮与面包屑，搜索在右侧控件最前，头像在最右。
    * `topbar`：没有侧栏，左侧是品牌与导航，头像放在最右。
    */
   readonly layout = input<'sidebar' | 'topbar'>('sidebar');
 
   readonly layoutService = inject(LayoutService);
   protected readonly commandPalette = inject(CommandPaletteService);
+  protected readonly sidebarShortcut = shortcutLabel('B');
+  protected readonly searchShortcut = shortcutLabel('K');
   //#if (!IncludeLocalization)
   protected readonly t = englishText(ENGLISH);
   //#endif

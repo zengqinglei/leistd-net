@@ -60,7 +60,7 @@ public static class DependencyInjection
 
         var declarations = new SharedSettingDeclarations();
         declare(declarations);
-        if (declarations.Fallbacks.Count == 0)
+        if (declarations.Items.Count == 0)
         {
             throw new InvalidOperationException($"Shared settings provider '{provider}' declares no settings.");
         }
@@ -78,7 +78,7 @@ public static class DependencyInjection
         services.TryAddScoped<ISharedSettingReader, SharedSettingReader>();
         services.AddSingleton(new SharedSettingProviderRegistration(
             provider,
-            declarations.Fallbacks,
+            declarations.Items,
             serviceProvider => serviceProvider.GetRequiredService<IOptions<TOptions>>().Value,
             (serviceProvider, tenant, etag, cancellationToken) =>
                 serviceProvider.GetRequiredService<SharedSettingHttpClient<TOptions>>().GetAsync(tenant, etag, cancellationToken)));

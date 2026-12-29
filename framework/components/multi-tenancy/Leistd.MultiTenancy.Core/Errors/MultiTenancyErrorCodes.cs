@@ -18,6 +18,18 @@ public static class MultiTenancyErrorCodes
     /// <summary>租户被并发修改。</summary>
     public const string ConcurrencyConflict = "Tenant:ConcurrencyConflict";
 
+    /// <summary>站点域名已被其他租户登记。占位：<c>Host</c>。</summary>
+    public const string SiteHostTaken = "Tenant:SiteHostTaken";
+
+    /// <summary>站点域名不是合法的主机名。占位：<c>Name</c>。</summary>
+    public const string SiteHostInvalid = "Tenant:SiteHostInvalid";
+
+    /// <summary>登录邮箱域名不是合法的域名。占位：<c>Name</c>。</summary>
+    public const string LoginEmailDomainInvalid = "Tenant:LoginEmailDomainInvalid";
+
+    /// <summary>宿主未注册租户域名能力，却提交了域名。</summary>
+    public const string DomainsNotSupported = "Tenant:DomainsNotSupported";
+
     /// <summary>主体的租户声明非法（多于一条或不是租户 GUID）。</summary>
     public const string InvalidTenantClaim = "Tenant:InvalidClaim";
 

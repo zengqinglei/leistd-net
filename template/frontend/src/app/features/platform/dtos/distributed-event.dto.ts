@@ -50,7 +50,7 @@ export interface DistributedEventInboxFilterDto {
   before: string;
   /** 接收时间下限（UTC），含等于该时刻的记录。 */
   startTime?: string | null;
-  /** 接收时间上限（UTC），含等于该时刻的记录；与 before 同时生效。 */
+  /** 接收时间上限（UTC，不含），与 before 同时生效。 */
   endTime?: string | null;
   eventName?: string | null;
   /** 事件标识、排序键、TraceId 或 CorrelationId 精确匹配。 */
@@ -106,7 +106,7 @@ export interface DistributedEventOutboxFilterDto {
   before: string;
   /** 创建时间下限（UTC），含等于该时刻的记录。 */
   startTime?: string | null;
-  /** 创建时间上限（UTC），含等于该时刻的记录；与 before 同时生效。 */
+  /** 创建时间上限（UTC，不含），与 before 同时生效。 */
   endTime?: string | null;
   eventName?: string | null;
   /** 事件标识、排序键、TraceId 或 CorrelationId 精确匹配。 */
@@ -190,7 +190,7 @@ export interface DistributedEventRejectionFilterDto {
   before: string;
   /** 接收时间下限（UTC），含等于该时刻的记录。 */
   startTime?: string | null;
-  /** 接收时间上限（UTC），含等于该时刻的记录；与 before 同时生效。 */
+  /** 接收时间上限（UTC，不含），与 before 同时生效。 */
   endTime?: string | null;
   eventName?: string | null;
   /** 事件标识、TraceId 或 CorrelationId 精确匹配。 */
@@ -252,7 +252,7 @@ export interface DistributedEventTestOutputDto {
   eventId: string;
 }
 
-/** 按 Id 倒序的偏移分页查询；Sorting 不生效。 */
+/** 偏移分页查询，默认按 Id 倒序；sorting 只接受 `lastModificationTime asc|desc`。 */
 export interface GetDistributedEventInboxInputDto extends PagedRequestDto {
   /** 宿主物理库选择键：host 或代表租户 Id；租户不得传。 */
   eventName?: string | null;
@@ -262,7 +262,7 @@ export interface GetDistributedEventInboxInputDto extends PagedRequestDto {
   before?: string | null;
   /** 接收时间下限（UTC），含等于该时刻的记录。 */
   startTime?: string | null;
-  /** 接收时间上限（UTC），含等于该时刻的记录；与 before 同时生效。 */
+  /** 接收时间上限（UTC，不含），与 before 同时生效。 */
   endTime?: string | null;
   /** 状态精确匹配；查询串只接受 camelCase 名称。 */
   status?: DistributedEventInboxStatus | null;
@@ -270,7 +270,7 @@ export interface GetDistributedEventInboxInputDto extends PagedRequestDto {
   consumer?: string | null;
 }
 
-/** 按 Id 倒序的偏移分页查询；Sorting 不生效。 */
+/** 偏移分页查询，默认按 Id 倒序；sorting 只接受 `lastModificationTime asc|desc`。 */
 export interface GetDistributedEventOutboxInputDto extends PagedRequestDto {
   /** 宿主物理库选择键：host 或代表租户 Id；租户不得传。 */
   eventName?: string | null;
@@ -280,14 +280,14 @@ export interface GetDistributedEventOutboxInputDto extends PagedRequestDto {
   before?: string | null;
   /** 创建时间下限（UTC），含等于该时刻的记录。 */
   startTime?: string | null;
-  /** 创建时间上限（UTC），含等于该时刻的记录；与 before 同时生效。 */
+  /** 创建时间上限（UTC，不含），与 before 同时生效。 */
   endTime?: string | null;
   /** 状态精确匹配；查询串只接受 camelCase 名称。 */
   status?: DistributedEventOutboxStatus | null;
   errorCode?: string | null;
 }
 
-/** 按 Id 倒序的偏移分页查询；Sorting 不生效。 */
+/** 偏移分页查询，默认按 Id 倒序；sorting 只接受 `lastModificationTime asc|desc`。 */
 export interface GetDistributedEventRejectionsInputDto extends PagedRequestDto {
   /** 宿主物理库选择键：host 或代表租户 Id；租户不得传。 */
   eventName?: string | null;
@@ -297,7 +297,7 @@ export interface GetDistributedEventRejectionsInputDto extends PagedRequestDto {
   before?: string | null;
   /** 接收时间下限（UTC），含等于该时刻的记录。 */
   startTime?: string | null;
-  /** 接收时间上限（UTC），含等于该时刻的记录；与 before 同时生效。 */
+  /** 接收时间上限（UTC，不含），与 before 同时生效。 */
   endTime?: string | null;
   /** 状态精确匹配；查询串只接受 camelCase 名称。 */
   status?: DistributedEventRejectionStatus | null;

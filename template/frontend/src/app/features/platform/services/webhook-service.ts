@@ -37,7 +37,7 @@ function toParams(values: Record<string, string | number | boolean | undefined |
 @Injectable({ providedIn: 'root' })
 export class WebhookService {
   private readonly http = inject(HttpClient);
-  private readonly baseUrl = '/api/v1/webhooks';
+  private readonly baseUrl = '/api/v1/outbound-webhooks';
 
   getEventTypes(): Observable<WebhookEventTypeOutputDto[]> {
     return this.http.get<WebhookEventTypeOutputDto[]>(`${this.baseUrl}/event-types`);

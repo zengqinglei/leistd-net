@@ -30,12 +30,16 @@ public static class SettingConstant
         /// <summary>数据保留：过期数据（操作记录、通知）保留多久、是否清理，进程级。</summary>
         public const string Retention = "Retention";
 #endif
+#if (RemoteTokenAuth)
+        /// <summary>服务连接：本服务调用 Identity 的机器凭据与地址，进程级。</summary>
+        public const string ServiceConnections = "ServiceConnections";
+#endif
 
 #if (LocalIdentity)
         /// <summary>注册与验证：租户各自的注册策略。</summary>
         public const string Registration = "Registration";
 
-        /// <summary>登录与会话：租户各自的登录失败锁定、两步验证与会话策略。</summary>
+        /// <summary>登录与会话：租户各自的登录失败锁定、两步验证、会话与敏感操作二次验证策略。</summary>
         public const string Security = "Security";
 
 #if (Email)
@@ -121,6 +125,28 @@ public static class SettingConstant
         public const string ExportHeaders = "Telemetry.Export.Headers";
     }
 
+#if (RemoteTokenAuth)
+    /// <summary>服务连接：本服务的工作负载凭据与 Identity 地址。</summary>
+    /// <remarks>
+    /// <para><b>进程级</b>：一个进程只有一个工作负载身份。设置值经宿主级设置配置源覆盖 <c>Leistd:ServiceAuth</c> 的
+    /// ClientId、ClientSecret 与 <c>Leistd:ServiceClients:Identity:BaseAddress</c>；ClientId 与地址的代码默认值是部署基线，
+    /// 密钥是机密设置、没有默认值，未设置时就是部署配置里的密钥，清除覆盖值即回到部署配置。</para>
+    /// <para>不必重启：换 ClientId 后下一次机器调用取新令牌；只换密钥时已缓存的令牌用到过期，下一次实际取令牌用新密钥；
+    /// 地址在新建客户端时读取。签发者（Authority）与 scope 是部署键，不在这里。</para>
+    /// </remarks>
+    public static class ServiceConnections
+    {
+        /// <summary>机器客户端 ID（<c>Leistd:ServiceAuth:ClientId</c>）。</summary>
+        public const string ClientId = "ServiceConnections.ClientId";
+
+        /// <summary>机器客户端密钥（<c>Leistd:ServiceAuth:ClientSecret</c>）。机密设置：加密落库、只写不读。</summary>
+        public const string ClientSecret = "ServiceConnections.ClientSecret";
+
+        /// <summary>Identity 基址（<c>Leistd:ServiceClients:Identity:BaseAddress</c>），绝对 http/https 地址。</summary>
+        public const string IdentityBaseAddress = "ServiceConnections.Identity.BaseAddress";
+    }
+
+#endif
 #if (IncludeOperationRecords)
     /// <summary>操作记录保留期。</summary>
     /// <remarks>
@@ -166,9 +192,15 @@ public static class SettingConstant
     /// </remarks>
     public static class Registration
     {
-        /// <summary>是否开放自助注册；不影响外部登录首次登录自动建号。</summary>
+        /// <summary>是否开放自助注册；不影响外部登录建号。</summary>
         public const string Enabled = "Registration.Enabled";
 
+#if (ExternalLogin)
+        /// <summary>外部登录是否自动创建账号。</summary>
+        /// <remarks>不以 <c>Registration.</c> 开头：同前缀的设置在界面上归 <see cref="Enabled"/> 管，关闭自助注册会把它一起藏起来。</remarks>
+        public const string ExternalEnabled = "ExternalRegistration.Enabled";
+
+#endif
 #if (Email)
         /// <summary>是否要求邮箱验证。</summary>
         public const string EnableEmailVerification = "Registration.EnableEmailVerification";
@@ -191,9 +223,27 @@ public static class SettingConstant
     }
 
     /// <summary>登录安全策略（租户级）。</summary>
-    /// <remarks>代码默认值即推荐值，不另设配置节：它们不是部署环境相关的参数。</remarks>
+    /// <remarks>
+    /// 代码默认值即推荐值，不另设配置节：它们不是部署环境相关的参数。
+    /// 敏感操作二次验证两项在签发本人访问令牌时写进声明，资源服务据此判定（见 <c>StepUpStateClaimTypes</c>）。
+    /// </remarks>
     public static class Security
     {
+        /// <summary>敏感操作二次验证：管理他人的敏感操作是否要求近期验证（本人账户安全与这组设置本身始终要求）。</summary>
+        public const string RecentVerificationEnabled = "Security.RecentVerification.Enabled";
+
+        /// <summary>敏感操作二次验证的有效期（分钟）：认证时刻在此时长内算作近期验证过。</summary>
+        public const string RecentVerificationWindowMinutes = "Security.RecentVerification.WindowMinutes";
+
+        /// <summary>有效期的默认值（分钟）。</summary>
+        public const int DefaultRecentVerificationWindowMinutes = 5;
+
+        /// <summary>有效期的下限（分钟）。</summary>
+        public const int MinRecentVerificationWindowMinutes = 1;
+
+        /// <summary>有效期的上限（分钟）。</summary>
+        public const int MaxRecentVerificationWindowMinutes = 60;
+
         /// <summary>连续登录失败多少次后锁定账号；0 表示不锁定。</summary>
         public const string LockoutMaxFailedAttempts = "Security.LockoutMaxFailedAttempts";
 
@@ -290,7 +340,8 @@ public static class SettingConstant
     /// <remarks>
     /// 类别即通知的 <c>Type</c>，渠道即 <c>INotificationChannel.Name</c>：通知偏好组件按这两者拼出设置名，
     /// 读<b>收件人</b>的生效值；没有对应设置的组合一律投递——新加一个类别不会因为忘了定义偏好而收不到。
-    /// 安全提醒的站内通知是必达组合（见 Program 里的 <c>AddNotificationPreferences</c>），因此没有 <c>Notifications.Security.InApp</c>。
+    /// 安全提醒的站内通知是必达组合（见 <c>AddMyProjectNotifications</c> 里的 <c>AddNotificationPreferences</c>）：
+    /// <c>Notifications.Security.InApp</c> 由框架定义为只读设置并锁定开启，这里不再定义。
     /// </remarks>
     public static class Notifications
     {

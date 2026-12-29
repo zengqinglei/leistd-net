@@ -12,7 +12,7 @@ namespace CompanyName.ProjectName.Application.Auth.Passkeys;
 /// <summary>进行中的通行密钥仪式：生成选项之后、浏览器交回响应之前，服务端保存的那一份状态。</summary>
 /// <remarks>
 /// <para>仪式状态里有挑战：只能放在服务端，交给浏览器的只有选项。完成时取出并删除，同一份状态只认一次。</para>
-/// <para>登记与确认身份按"本人 + 会话"一个槽位：重新开始即覆盖旧的，别的会话拿不到。
+/// <para>登记按"本人 + 会话"一个槽位：重新开始即覆盖旧的，别的会话拿不到。
 /// 免口令登录还没有用户，按服务端签发的随机凭据保存，绑定发起时的租户。登录第二步的状态记在第二步挑战上，不在这里。</para>
 /// <para>取出与删除在按仪式加的分布式锁内完成：缓存没有原子的取删，只靠先读后删，并发的两次提交会读到同一份状态，
 /// 而计数器始终为 0 的认证器又让同一断言两次都校验得过。这把锁只包住取删，持有期间不再取别的锁。</para>
@@ -25,7 +25,7 @@ internal sealed class PasskeyCeremonyStore(IDistributedCache cache, IDistributed
 
     private const string KeyPrefix = "auth:passkey:";
 
-    /// <summary>保存本人在这个会话里的一次登记或确认身份，返回时覆盖之前未完成的同类仪式。</summary>
+    /// <summary>保存本人在这个会话里的一次登记，返回时覆盖之前未完成的同类仪式。</summary>
     public Task SaveForSessionAsync(
         PasskeyCeremonyPurpose purpose,
         Guid userId,
@@ -101,9 +101,6 @@ internal sealed class PasskeyCeremonyStore(IDistributedCache cache, IDistributed
 internal enum PasskeyCeremonyPurpose
 {
     /// <summary>登记一把新的通行密钥。</summary>
-    Registration,
-
-    /// <summary>用通行密钥确认身份。</summary>
-    Reauthentication
+    Registration
 }
 #endif

@@ -27,7 +27,7 @@ describe('DistributedEventService', () => {
     const list = service[method].bind(service) as (input: object) => Observable<unknown>;
     list({
       startTime: '2026-11-11T16:00:00.000Z',
-      endTime: '2026-11-19T15:59:59.999Z',
+      endTime: '2026-11-19T16:00:00.000Z',
       before: '2026-11-19T10:00:00.000Z',
       offset: 10,
       limit: 10,
@@ -35,7 +35,7 @@ describe('DistributedEventService', () => {
 
     const request = http.expectOne((req) => req.url === url);
     expect(request.request.params.toString()).toBe(
-      'startTime=2026-11-11T16:00:00.000Z&endTime=2026-11-19T15:59:59.999Z' +
+      'startTime=2026-11-11T16:00:00.000Z&endTime=2026-11-19T16:00:00.000Z' +
         '&before=2026-11-19T10:00:00.000Z&offset=10&limit=10',
     );
     request.flush({ items: [], totalCount: 0 });
@@ -55,7 +55,7 @@ describe('DistributedEventService', () => {
     const filter = {
       before: '2026-11-19T10:00:00.000Z',
       startTime: '2026-11-11T16:00:00.000Z',
-      endTime: '2026-11-19T15:59:59.999Z',
+      endTime: '2026-11-19T16:00:00.000Z',
     };
     service.redeliver({ filter }).subscribe();
 

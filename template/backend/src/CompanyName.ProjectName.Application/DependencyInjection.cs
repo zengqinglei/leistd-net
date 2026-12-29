@@ -45,6 +45,8 @@ using CompanyName.ProjectName.Domain.Auth.Events;
 using Leistd.BackgroundJobs;
 using Leistd.BackgroundJobs.Recurring;
 #if (OpenIddictServer)
+using CompanyName.ProjectName.Application.Auth.OAuth;
+using CompanyName.ProjectName.Application.OpenApplications;
 using CompanyName.ProjectName.Application.OpenApplications.AppServices;
 using CompanyName.ProjectName.Application.OpenApplications.Validators;
 using CompanyName.ProjectName.Application.Auth.Options;
@@ -156,19 +158,13 @@ public static class DependencyInjection
         services.TryAddTransient<IAuthAppService, AuthAppService>();
 
 #if (OpenIddictServer)
-        // 验证器与变更令牌源共同标识已绑定；重复绑定会追加资源数组。
-        if (!services.Any(descriptor => descriptor.ServiceType == typeof(IOptionsChangeTokenSource<OAuthResourceOptions>)) ||
-            !services.Any(descriptor => descriptor.ServiceType == typeof(IValidateOptions<OAuthResourceOptions>) &&
-                descriptor.ImplementationType == typeof(OAuthResourceOptionsValidator)))
-        {
-            services.AddOptions<OAuthResourceOptions>()
-                .BindConfiguration(OAuthResourceOptions.SectionName)
-                .ValidateOnStart();
-            services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<OAuthResourceOptions>, OAuthResourceOptionsValidator>());
-        }
         // OAuth 主体工厂与开放应用管理仅供自签发令牌模式使用。
         services.TryAddTransient<IAuthPrincipalFactory, AuthPrincipalFactory>();
         services.TryAddTransient<IOpenApplicationAppService, OpenApplicationAppService>();
+        services.AddServiceAccessManifest();
+        services.TryAddTransient<IServiceClientAppService, ServiceClientAppService>();
+        services.TryAddTransient<IServiceAccessAppService, ServiceAccessAppService>();
+        services.TryAddTransient<IServiceApiAppService, ServiceApiAppService>();
         services.TryAddTransient<OpenApplicationHomeUrlValidator>();
         services.TryAddTransient<ISystemAppService, SystemAppService>();
 #endif
@@ -180,6 +176,7 @@ public static class DependencyInjection
         services.TryAddTransient<IUserAppService, UserAppService>();
 #if (OpenIddictServer)
         services.TryAddTransient<IAdministratorAppService, AdministratorAppService>();
+        services.TryAddTransient<ISecondFactorStatusAppService, SecondFactorStatusAppService>();
 #endif
 
         services.TryAddTransient<IRoleAppService, RoleAppService>();
@@ -218,6 +215,9 @@ public static class DependencyInjection
         services.TryAddEnumerable(ServiceDescriptor.Transient<ISettingValueValidator, TimeZoneSettingValidator>());
 #endif
         services.TryAddEnumerable(ServiceDescriptor.Transient<ISettingValueValidator, TelemetryExportSettingValidator>());
+#if (RemoteTokenAuth)
+        services.TryAddEnumerable(ServiceDescriptor.Transient<ISettingValueValidator, ServiceConnectionSettingValidator>());
+#endif
 #if (IncludeNotifications)
         services.TryAddEnumerable(ServiceDescriptor.Transient<ISettingValueValidator, NotificationRetentionSettingValidator>());
 #endif
@@ -254,6 +254,11 @@ public static class DependencyInjection
         // 口令登录、两步验证登录、再认证三条路径共用同一份失败计数与锁定
         services.TryAddTransient<IAccessFailureCounter, AccessFailureCounter>();
         services.TryAddTransient<IReauthenticationGuard, ReauthenticationGuard>();
+        // 敏感操作二次验证：策略按租户从设置读；写敏感设置（含这组设置本身）的判定在设置写入端点，见 SensitiveSettings
+        services.TryAddTransient<IRecentVerificationPolicyProvider, RecentVerificationPolicyProvider>();
+#if (IncludeNotifications)
+        services.TryAddEnumerable(ServiceDescriptor.Transient<IEventHandler<SettingChangedEvent>, RecentVerificationPolicyChangedEventHandler>());
+#endif
 #endif
 
 #if (LocalIdentity && IncludeMultiTenancy)
@@ -296,6 +301,32 @@ public static class DependencyInjection
     public static IServiceCollection AddUserSessionCacheEviction(this IServiceCollection services)
     {
         services.TryAddEnumerable(ServiceDescriptor.Transient<IEventHandler<UserSessionRevokedEvent>, UserSessionRevokedEventHandler>());
+        return services;
+    }
+
+#endif
+#if (OpenIddictServer)
+    /// <summary>绑定并在启动期校验 OAuth 资源选项（本服务 API 的资源标识）。</summary>
+    public static IServiceCollection AddOAuthResourceOptions(this IServiceCollection services)
+    {
+        // 变更令牌源标识已绑定：API 与 DbMigrator 的组合都会经过这里，重复调用不重复登记
+        if (services.Any(descriptor => descriptor.ServiceType == typeof(IOptionsChangeTokenSource<OAuthResourceOptions>)))
+            return services;
+        services.AddOptions<OAuthResourceOptions>()
+            .BindConfiguration(OAuthResourceOptions.SectionName)
+            .ValidateOnStart();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<OAuthResourceOptions>, OAuthResourceOptionsValidator>());
+        return services;
+    }
+
+    /// <summary>服务 API 目录、固定 scope 对齐与服务访问清单的应用；API 与 DbMigrator 的 <c>--service-access</c> 共用。</summary>
+    /// <remarks>依赖 OpenIddict 的存储与 Infrastructure 持久化注册的 <c>IOpenIddictStoreTransaction</c>。</remarks>
+    public static IServiceCollection AddServiceAccessManifest(this IServiceCollection services)
+    {
+        services.AddOAuthResourceOptions();
+        services.TryAddScoped<ServiceApiCatalog>();
+        services.TryAddTransient<BuiltInScopeAligner>();
+        services.TryAddTransient<ServiceAccessManifestApplier>();
         return services;
     }
 

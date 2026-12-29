@@ -7,7 +7,9 @@ using System.Text;
 using System.Text.Json;
 using CompanyName.ProjectName.Application.OpenApplications.Dtos;
 #if (TenantWorkspace)
+using CompanyName.ProjectName.Application.Auth.SignIn;
 using CompanyName.ProjectName.Application.Roles.Dtos;
+using CompanyName.ProjectName.Application.Settings.Provider;
 #endif
 using CompanyName.ProjectName.Domain.Auth.Entities;
 using CompanyName.ProjectName.Domain.Auth.Options;
@@ -80,8 +82,13 @@ public sealed class OpenApplicationSessionBindingTests(ProjectWebApplicationFact
             $"/api/v1/tenants/{tenantId}/staff/roles"))!;
         (await admin.Client.PostAsJsonAsync($"/api/v1/tenants/{tenantId}/staff", new
         { HomeUserId = homeId, RoleIds = new[] { roles.Single(role => role.Name == "Admin").Id } })).EnsureSuccessStatusCode();
+        // 本人会话经过了多因素认证：工作区令牌与其后的下游交换都带上同一份认证时刻与方式
+        SessionCookieTickets.Change(factory, other.Cookie, identity => identity.AddClaim(MultiFactorClaims.Create()));
         var tokens = await AuthorizeAsync(resource, other.Cookie, secret);
         Assert.Null(Claim(tokens.AccessToken, "sid"));
+        var authenticatedAt = Claim(tokens.AccessToken, "auth_time");
+        Assert.NotNull(authenticatedAt);
+        Assert.Equal("mfa", Claim(tokens.AccessToken, "acr"));
         Dictionary<string, string> Exchange(string token, string? workspace) => new()
         {
             ["grant_type"] = GrantTypes.TokenExchange, ["client_id"] = resource, ["client_secret"] = secret,
@@ -89,6 +96,9 @@ public sealed class OpenApplicationSessionBindingTests(ProjectWebApplicationFact
             ["requested_token_type"] = TokenTypeIdentifiers.AccessToken, ["audience"] = resource,
             ["scope"] = resource, ["workspace"] = workspace ?? ""
         };
+        // 二次验证状态按令牌所属租户签：工作区令牌取工作区租户的有效期，因子查完成认证的宿主账号
+        await ProjectWebApplicationFactory.SetTenantSettingAsync(factory, SettingConstant.Security.RecentVerificationWindowMinutes, "3", tenantId);
+        Assert.Equal("300", Claim(tokens.AccessToken, "step_up_max_age"));
         var entered = await TokenAsync(Exchange(tokens.AccessToken, tenantName));
         Assert.True(entered.Status == HttpStatusCode.OK, $"Workspace exchange failed: {entered.Error}: {entered.Description}");
         Assert.Equal(homeId.ToString(), Claim(entered.AccessToken!, "home_sub"));
@@ -96,6 +106,11 @@ public sealed class OpenApplicationSessionBindingTests(ProjectWebApplicationFact
         Assert.Null(Claim(entered.AccessToken!, "act"));
         Assert.Null(entered.RefreshToken);
         Assert.Null(Claim(entered.AccessToken!, "sid"));
+        Assert.Equal(authenticatedAt, Claim(entered.AccessToken!, "auth_time"));
+        Assert.Equal("mfa", Claim(entered.AccessToken!, "acr"));
+        Assert.Equal("[\"mfa\"]", Claim(entered.AccessToken!, "amr"));
+        Assert.Equal("180", Claim(entered.AccessToken!, "step_up_max_age"));
+        Assert.Equal("false", Claim(entered.AccessToken!, "has_second_factor"));
         var workspaceExpiry = long.Parse(Claim(entered.AccessToken!, "exp")!, System.Globalization.CultureInfo.InvariantCulture);
         var workspaceIssued = long.Parse(Claim(entered.AccessToken!, "iat")!, System.Globalization.CultureInfo.InvariantCulture);
         Assert.InRange(workspaceExpiry - workspaceIssued, 1, 300);
@@ -103,9 +118,14 @@ public sealed class OpenApplicationSessionBindingTests(ProjectWebApplicationFact
         var downstream = await TokenAsync(Exchange(entered.AccessToken!, null));
         Assert.Equal(HttpStatusCode.OK, downstream.Status);
         Assert.NotNull(Claim(downstream.AccessToken!, "act"));
+        Assert.Equal(authenticatedAt, Claim(downstream.AccessToken!, "auth_time"));
+        Assert.Equal("mfa", Claim(downstream.AccessToken!, "acr"));
+        // 工作区令牌再普通交换：仍按工作区租户与宿主账号重算
+        Assert.Equal("180", Claim(downstream.AccessToken!, "step_up_max_age"));
+        Assert.Equal("false", Claim(downstream.AccessToken!, "has_second_factor"));
         using var delegated = Browser();
         delegated.DefaultRequestHeaders.Authorization = new("Bearer", downstream.AccessToken);
-        using var rejectedMachineCall = await delegated.GetAsync($"/api/v1/internal/administrators/{tenantId}/{homeId}");
+        using var rejectedMachineCall = await delegated.GetAsync($"/internal/v1/administrators/{tenantId}/{homeId}");
         Assert.Equal(HttpStatusCode.Forbidden, rejectedMachineCall.StatusCode);
         var nestedWorkspace = await TokenAsync(Exchange(entered.AccessToken!, tenantName));
         Assert.Equal(Errors.InvalidTarget, nestedWorkspace.Error);
@@ -131,7 +151,7 @@ public sealed class OpenApplicationSessionBindingTests(ProjectWebApplicationFact
         machine.DefaultRequestHeaders.Authorization = new("Bearer", machineToken.AccessToken);
         foreach (var lookupName in new[] { tenantName, tenantName.ToUpperInvariant() })
         {
-            using var lookup = await machine.GetAsync($"/api/v1/workspace-tenants/by-name/{lookupName}");
+            using var lookup = await machine.GetAsync($"/internal/v1/workspace-tenants/by-name/{lookupName}");
             lookup.EnsureSuccessStatusCode();
             using var tenantBody = JsonDocument.Parse(await lookup.Content.ReadAsStringAsync());
             Assert.Equal(tenantId, tenantBody.RootElement.GetProperty("id").GetGuid());
@@ -171,10 +191,10 @@ public sealed class OpenApplicationSessionBindingTests(ProjectWebApplicationFact
         switch (end)
         {
             case SessionEnd.SignOut:
-                Assert.Equal(HttpStatusCode.OK, (await other.Client.PostAsync("/api/v1/auth/logout", null)).StatusCode);
+                Assert.Equal(HttpStatusCode.NoContent, (await other.Client.PostAsync("/api/v1/auth/logout", null)).StatusCode);
                 break;
             case SessionEnd.Revoke:
-                Assert.Equal(HttpStatusCode.OK, (await mine.Client.DeleteAsync($"/api/v1/auth/me/sessions/{sessionId}")).StatusCode);
+                Assert.Equal(HttpStatusCode.NoContent, (await mine.Client.DeleteAsync($"/api/v1/auth/me/sessions/{sessionId}")).StatusCode);
                 break;
             case SessionEnd.Idle:
                 await AgeSessionPastIdleTimeoutAsync(sessionId);
@@ -245,7 +265,7 @@ public sealed class OpenApplicationSessionBindingTests(ProjectWebApplicationFact
         var tokens = await AuthorizeAsync(client, session.Cookie);
         Assert.Null(Claim(tokens.IdentityToken, "sid"));
 
-        Assert.Equal(HttpStatusCode.OK, (await session.Client.PostAsync("/api/v1/auth/logout", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await session.Client.PostAsync("/api/v1/auth/logout", null)).StatusCode);
 
         Assert.Equal(HttpStatusCode.OK, (await RefreshAsync(client, tokens.RefreshToken)).Status);
     }
@@ -279,7 +299,7 @@ public sealed class OpenApplicationSessionBindingTests(ProjectWebApplicationFact
         var tokens = await AuthorizeAsync(client, session.Cookie);
 
         await UpdateClientAsync(admin.Client, client, sessionBound: false);
-        Assert.Equal(HttpStatusCode.OK, (await session.Client.PostAsync("/api/v1/auth/logout", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await session.Client.PostAsync("/api/v1/auth/logout", null)).StatusCode);
 
         var rejected = await RefreshAsync(client, tokens.RefreshToken);
         Assert.Equal(HttpStatusCode.BadRequest, rejected.Status);

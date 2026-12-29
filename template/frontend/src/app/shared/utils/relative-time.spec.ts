@@ -53,6 +53,14 @@ describe('formatRelativeTime', () => {
     });
   });
 
+  it('shows a dash for an unrecognized instant instead of throwing', () => {
+    const now = at('2026-10-13T12:00:00Z');
+
+    for (const instant of ['', 'not-a-date']) {
+      expect(formatRelativeTime(instant, now, 'UTC', 'en')).toEqual({ kind: 'text', text: '-' });
+    }
+  });
+
   it('writes only the date beyond a week, with the year only for another year', () => {
     const now = at('2026-10-13T12:00:00Z');
 

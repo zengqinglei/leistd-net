@@ -10,6 +10,7 @@ using Leistd.Settings.Hosting.Runtime;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
@@ -94,6 +95,22 @@ public static class DependencyInjection
         return services;
     }
 
+    /// <summary>登记宿主设置就绪检查：首次成功应用前为 Unhealthy，之后保持 Healthy。</summary>
+    /// <remarks>须先调用 <c>AddHostSettings()</c>。启动时应用失败不阻断启动，由这项检查让就绪探针挡住流量，直到周期刷新或写入后应用成功。</remarks>
+    /// <param name="builder">健康检查构建器。</param>
+    /// <param name="name">检查名称。</param>
+    /// <param name="tags">宿主标签，例如 ready。</param>
+    /// <example><code>services.AddHealthChecks().AddHostSettings(tags: ["ready"]);</code></example>
+    public static IHealthChecksBuilder AddHostSettings(
+        this IHealthChecksBuilder builder,
+        string name = "host-settings",
+        IEnumerable<string>? tags = null)
+        => builder.Add(new HealthCheckRegistration(
+            name,
+            provider => new HostSettingsHealthCheck(provider.GetRequiredService<HostSettingsConfigurationProvider>()),
+            failureStatus: null,
+            tags));
+
     /// <summary>把宿主级设置作为优先级最高的配置源挂到宿主配置上。</summary>
     /// <remarks>
     /// 须在构建之后调用：构建期间追加的配置源（如测试宿主的覆盖配置）否则会排在后面、压过设置。
@@ -120,5 +137,24 @@ public static class DependencyInjection
 
         configuration.Add(new HostSettingsConfigurationSource(provider));
         return host;
+    }
+
+    /// <summary>立即把库里的宿主级设置推进配置，供不调用 <c>StartAsync</c> 的一次性宿主（如迁移程序）使用。</summary>
+    /// <remarks>
+    /// 须先 <see cref="UseHostSettings{THost}"/>。规则与启动时那次相同（机密设置解密、绑定的选项整组校验），但读取失败照常抛给调用方，
+    /// 由一次性宿主决定是否继续。选项在首次读取时才计算：在这之前读过的 <c>IOptions&lt;T&gt;</c> 保持旧值。
+    /// </remarks>
+    /// <param name="host">已构建的宿主。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    public static async Task ApplyHostSettingsAsync(this IHost host, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        if (host.Services.GetService<HostSettingsConfigurationProvider>() is not { IsAttached: true })
+        {
+            throw new InvalidOperationException("Call AddHostSettings() and UseHostSettings() before ApplyHostSettingsAsync().");
+        }
+
+        await using var scope = host.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<HostSettingApplier>().ApplyAsync(cancellationToken);
     }
 }

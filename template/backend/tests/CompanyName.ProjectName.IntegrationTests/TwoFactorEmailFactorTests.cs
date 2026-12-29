@@ -179,7 +179,7 @@ public sealed class TwoFactorEmailFactorTests(ProjectWebApplicationFactory facto
         using var current = await SignInAsync(host, user, clock);
         using (var prefer = await current.PutAsJsonAsync("/api/v1/auth/me/two-factor/preferred-method", new { Method = "email" }))
         {
-            Assert.Equal(HttpStatusCode.OK, prefer.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, prefer.StatusCode);
         }
 
         using (var change = await current.PutAsJsonAsync("/api/v1/auth/me", new
@@ -328,7 +328,7 @@ public sealed class TwoFactorEmailFactorTests(ProjectWebApplicationFactory facto
         using (var session = await SignInAsync(host, user, clock))
         using (var prefer = await session.PutAsJsonAsync("/api/v1/auth/me/two-factor/preferred-method", new { Method = "email" }))
         {
-            Assert.Equal(HttpStatusCode.OK, prefer.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, prefer.StatusCode);
         }
 
         using var admin = await ProjectWebApplicationFactory.LoginAsync(host, "admin", ProjectWebApplicationFactory.TestAdminPassword);
@@ -365,7 +365,7 @@ public sealed class TwoFactorEmailFactorTests(ProjectWebApplicationFactory facto
             using var client = ProjectWebApplicationFactory.CreateProjectClient(emailOnly.Host);
             var flow = await ExternalOAuthBackchannel.StartAsync(client);
             client.DefaultRequestHeaders.Add("Cookie", flow.Cookie);
-            using var complete = await client.PostAsJsonAsync("/api/v1/external-auth/github/complete", new { });
+            using var complete = await client.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { });
             Assert.Equal("Auth:TwoFactorIndependentFactorRequired", await ErrorCodeAsync(complete));
         }
     }
@@ -399,7 +399,7 @@ public sealed class TwoFactorEmailFactorTests(ProjectWebApplicationFactory facto
         using var client = ProjectWebApplicationFactory.CreateProjectClient(host);
         var flow = await ExternalOAuthBackchannel.StartAsync(client);
         client.DefaultRequestHeaders.Add("Cookie", flow.Cookie);
-        using var complete = await client.PostAsJsonAsync("/api/v1/external-auth/github/complete", new { });
+        using var complete = await client.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { });
         Assert.True(complete.IsSuccessStatusCode, await complete.Content.ReadAsStringAsync());
         var body = await complete.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(body.GetProperty("requiresTwoFactor").GetBoolean());
@@ -480,7 +480,7 @@ public sealed class TwoFactorEmailFactorTests(ProjectWebApplicationFactory facto
         var code = await Mailbox(host).NextCodeAsync(user.Email);
         using var enable = await session.PostAsJsonAsync(
             "/api/v1/auth/me/two-factor/email/enable", new { challengeId, code });
-        Assert.Equal(HttpStatusCode.OK, enable.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, enable.StatusCode);
         user.EmailEnabled = true;
         clock.Advance(TimeSpan.FromMinutes(1));
     }

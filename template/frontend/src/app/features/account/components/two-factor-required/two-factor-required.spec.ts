@@ -6,9 +6,14 @@ import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angul
 import { toast } from '@spartan-ng/brain/sonner';
 import { EMPTY, of, throwError } from 'rxjs';
 
+// prettier-ignore
 import {
   confirmWithPassword,
+  //#if (OpenIddictServer)
+  reauthenticateForm,
+  //#endif
   reauthenticateMethod,
+  reauthenticationAuthStub,
 } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog.testing';
 import { ApplicationHttpError } from '../../../../core/errors/application-http-error';
 //#if (IncludeLocalization)
@@ -17,8 +22,11 @@ import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing
 //#if (OpenIddictServer)
 import { FullPageNavigationService } from '../../../../core/routing/full-page-navigation-service';
 //#endif
+import { HomeRouteService } from '../../../../core/routing/home-route-service';
+//#if (OpenIddictServer)
+import { ReturnUrlService } from '../../../../core/routing/return-url-service';
+//#endif
 import { AuthService } from '../../../../core/services/auth-service';
-import { AuthorizationService } from '../../../../core/services/authorization-service';
 import { SecurityConfigService } from '../../../../core/services/security-config-service';
 import { SessionContextService } from '../../../../core/services/session-context-service';
 import { CREATION_OPTIONS, fakeAttestation } from '../../../../core/webauthn/webauthn.testing';
@@ -33,9 +41,14 @@ import type { Mock } from 'vitest';
 /** 组织强制两步验证时的受限会话页：设置完成 → 展示恢复码 → 刷新会话上下文后回到原目标或进入应用。 */
 describe('TwoFactorRequired', () => {
   let fixture: ComponentFixture<TwoFactorRequired>;
-  let auth: { loadUser: Mock; logout: Mock; currentUser: () => unknown };
+  let auth: ReturnType<typeof reauthenticationAuthStub> & {
+    loadUser: Mock;
+    logout: Mock;
+    currentUser: () => unknown;
+  };
   let establish: Mock<() => Promise<void>>;
-  let canAccessPlatform: Mock<() => boolean>;
+  /** 默认去向；规则由 HomeRouteService 自己的用例负责。 */
+  let homeUrl: Mock<() => Promise<string>>;
   let navigate: Mock;
   let navigateByUrl: Mock;
   /** 设置页地址上的查询参数；页面在离开时才读，用例可以在那之前设定。 */
@@ -43,7 +56,8 @@ describe('TwoFactorRequired', () => {
   /** 注册摘要：默认部署没配通行密钥，页面只给身份验证器（与改造前一致）。 */
   let config: WritableSignal<SecurityConfigOutputDto | null | undefined>;
   let account: {
-    beginTwoFactorSetup: () => unknown;
+    beginTwoFactorSetup: Mock;
+    enableTwoFactor: Mock;
     beginPasskeyRegistration: Mock;
     completePasskeyRegistration: Mock;
   };
@@ -71,20 +85,21 @@ describe('TwoFactorRequired', () => {
 
   beforeEach(async () => {
     auth = {
+      ...reauthenticationAuthStub(),
       loadUser: vi.fn(() => of(undefined)),
       logout: vi.fn(),
-      // 设置组件按当前用户决定确认身份时能出示什么；本页用例不走到那一步
       currentUser: () => ({ hasPassword: true, isTwoFactorEnabled: false }),
     };
     establish = vi.fn(async () => undefined);
-    canAccessPlatform = vi.fn(() => false);
+    homeUrl = vi.fn(async () => '/workspace');
     queryParams = {};
     config = signal<SecurityConfigOutputDto | null | undefined>({
       registrationEnabled: true,
       passkeysAvailable: false,
     } as SecurityConfigOutputDto);
     account = {
-      beginTwoFactorSetup: () => EMPTY,
+      beginTwoFactorSetup: vi.fn(() => EMPTY),
+      enableTwoFactor: vi.fn(),
       beginPasskeyRegistration: vi.fn(() => of({ options: CREATION_OPTIONS })),
       completePasskeyRegistration: vi.fn(() =>
         of({ passkey: { id: 'passkey-1' }, recoveryCodes: ['code-1', 'code-2'] }),
@@ -101,7 +116,7 @@ describe('TwoFactorRequired', () => {
         ...provideTranslocoTesting(['en']),
         //#endif
         { provide: AuthService, useValue: auth },
-        { provide: AuthorizationService, useValue: { canAccessPlatform } },
+        { provide: HomeRouteService, useValue: { url: homeUrl } },
         { provide: SessionContextService, useValue: { establish, enter: async (navigate: () => Promise<unknown>) => { await establish(); return navigate(); } } },
         // 设置组件只需能完成首次加载，它自己的流程由它的用例负责
         { provide: AccountService, useValue: account },
@@ -122,6 +137,41 @@ describe('TwoFactorRequired', () => {
   });
 
   afterEach(() => fixture.destroy());
+
+  function description(): string {
+    return (fixture.nativeElement as HTMLElement)
+      .querySelector('[data-testid="two-factor-required-description"]')!
+      .textContent!.trim();
+  }
+
+  // 授权请求要求多因素而送来登记的会话不受组织强制：不说组织要求，只说明这次操作需要
+  it('tells only a restricted session that the organization requires two-factor authentication', async () => {
+    //#if (IncludeLocalization)
+    // 单测词条为空、文案回落成键名
+    expect(description()).toBe('account.twoFactorRequired.actionDescription');
+    //#else
+    expect(description()).toBe(
+      'This action requires two-factor authentication. Turn on a verification method first.',
+    );
+    //#endif
+
+    fixture.destroy();
+    auth.currentUser = () => ({
+      hasPassword: true,
+      isTwoFactorEnabled: false,
+      twoFactorSetupRequired: true,
+    });
+    fixture = TestBed.createComponent(TwoFactorRequired);
+    await fixture.whenStable();
+
+    //#if (IncludeLocalization)
+    expect(description()).toBe('account.twoFactorRequired.description');
+    //#else
+    expect(description()).toBe(
+      'Your organization requires two-factor authentication. Set it up to continue.',
+    );
+    //#endif
+  });
 
   it('starts at the setup step and cannot be cancelled', () => {
     expect(setup()).toBeDefined();
@@ -149,7 +199,7 @@ describe('TwoFactorRequired', () => {
     expect(auth.loadUser.mock.invocationCallOrder[0]).toBeLessThan(
       establish.mock.invocationCallOrder[0],
     );
-    expect(navigate).toHaveBeenCalledExactlyOnceWith(['/workspace']);
+    expect(navigateByUrl).toHaveBeenCalledExactlyOnceWith('/workspace');
   });
 
   it.each(['loadUser', 'establish', 'navigate'])(
@@ -159,7 +209,7 @@ describe('TwoFactorRequired', () => {
       const error = new Error('Preparation failed');
       if (step === 'loadUser') auth.loadUser.mockReturnValue(throwError(() => error));
       if (step === 'establish') establish.mockRejectedValue(error);
-      if (step === 'navigate') navigate.mockRejectedValue(error);
+      if (step === 'navigate') navigateByUrl.mockRejectedValue(error);
       const host = fixture.nativeElement as HTMLElement;
       host.querySelector<HTMLButtonElement>('#recovery-codes-acknowledged')!.click();
       await fixture.whenStable();
@@ -174,13 +224,14 @@ describe('TwoFactorRequired', () => {
     },
   );
 
-  it('enters the platform when the user may access it', async () => {
-    canAccessPlatform.mockReturnValue(true);
+  it('reads the default page after the session context is in place', async () => {
+    homeUrl.mockResolvedValue('/platform');
     await enable();
 
     await confirmCodesSaved();
 
-    expect(navigate).toHaveBeenCalledExactlyOnceWith(['/platform']);
+    expect(navigateByUrl).toHaveBeenCalledExactlyOnceWith('/platform');
+    expect(establish.mock.invocationCallOrder[0]).toBeLessThan(homeUrl.mock.invocationCallOrder[0]);
   });
 
   // 被拦下时要去的地方：设置完成、会话上下文就位之后回到那里，而不是固定的首页
@@ -204,8 +255,7 @@ describe('TwoFactorRequired', () => {
 
     await confirmCodesSaved();
 
-    expect(navigateByUrl).not.toHaveBeenCalled();
-    expect(navigate).toHaveBeenCalledExactlyOnceWith(['/workspace']);
+    expect(navigateByUrl).toHaveBeenCalledExactlyOnceWith('/workspace');
   });
   //#if (OpenIddictServer)
 
@@ -294,7 +344,7 @@ describe('TwoFactorRequired', () => {
       await confirmCodesSaved();
 
       expect(auth.loadUser).toHaveBeenCalledOnce();
-      expect(navigate).toHaveBeenCalledExactlyOnceWith(['/workspace']);
+      expect(navigateByUrl).toHaveBeenCalledExactlyOnceWith('/workspace');
     });
 
     it('continues right away when no recovery codes come back', async () => {
@@ -308,7 +358,7 @@ describe('TwoFactorRequired', () => {
 
       expect(recoveryCodes()).toBeUndefined();
       expect(auth.loadUser).toHaveBeenCalledOnce();
-      expect(navigate).toHaveBeenCalledExactlyOnceWith(['/workspace']);
+      expect(navigateByUrl).toHaveBeenCalledExactlyOnceWith('/workspace');
     });
 
     // 会话不够新：确认身份之后停在"创建通行密钥"，本人再点一次才调起浏览器
@@ -335,11 +385,8 @@ describe('TwoFactorRequired', () => {
       await confirmWithPassword(fixture, 'Secret#123456');
       await settle();
 
-      expect(account.beginPasskeyRegistration).toHaveBeenLastCalledWith({
-        password: 'Secret#123456',
-        twoFactorCode: undefined,
-        passkey: undefined,
-      });
+      expect(auth.verifyPassword).toHaveBeenCalledExactlyOnceWith('Secret#123456');
+      expect(account.beginPasskeyRegistration).toHaveBeenCalledTimes(2);
       expect(create).not.toHaveBeenCalled();
       expect(byTestId('two-factor-required-passkey-continue')).not.toBeNull();
 
@@ -349,6 +396,100 @@ describe('TwoFactorRequired', () => {
       expect(create).toHaveBeenCalledTimes(1);
       expect(recoveryCodes()).toBeDefined();
     });
+    //#if (OpenIddictServer)
+
+    // 授权请求要求多因素而送来首次登记，登记途中跨过了有效期：两种登记的确认身份都只能重新登录。
+    // 登录回跳不认设置页自身的地址，重新登录的目标必须是内层的授权请求，登录后整页回到同一个请求
+    describe('when signing in again during an enrollment sent by an authorization request', () => {
+      const target = '/connect/authorize?client_id=resource&request_uri=urn%3Aabc';
+
+      function signInAgainRequired(): ApplicationHttpError {
+        return ApplicationHttpError.from(
+          new HttpErrorResponse({
+            status: 400,
+            error: { status: 400, code: 'Auth:SignInAgainRequired', detail: 'Sign in again.' },
+          }),
+          { method: 'POST' },
+        );
+      }
+
+      async function signInAgain(): Promise<void> {
+        await vi.waitFor(() => expect(reauthenticateMethod()).toBe('signInAgain'));
+        reauthenticateForm()!
+          .querySelector<HTMLButtonElement>('[data-testid="reauthenticate-sign-in-again-submit"]')!
+          .click();
+        await settle();
+      }
+
+      /**
+       * 重新登录之后的回跳：`AuthService.signInAgain` 退出后去 `/auth/login?returnUrl=…`，登录成功后登录页
+       * 把同一个 `returnUrl` 交给 `ReturnUrlService.navigate`。这里按同一条路径走一遍，断言整页回到原授权请求。
+       */
+      async function expectSameAuthorizationRequestContinues(): Promise<void> {
+        expect(auth.signInAgain).toHaveBeenCalledOnce();
+        const [returnUrl] = auth.signInAgain.mock.calls[0] as [string];
+        const login = TestBed.inject(Router).parseUrl(
+          `/auth/login?returnUrl=${encodeURIComponent(returnUrl)}`,
+        );
+        const leave = vi
+          .spyOn(TestBed.inject(FullPageNavigationService), 'replace')
+          .mockImplementation(() => undefined);
+        const fallback = vi.fn(async () => true);
+
+        const outcome = await TestBed.inject(ReturnUrlService).navigate(
+          login.queryParamMap.get('returnUrl'),
+          fallback,
+        );
+
+        expect(outcome).toBe('left');
+        expect(leave).toHaveBeenCalledExactlyOnceWith(target);
+        expect(fallback).not.toHaveBeenCalled();
+      }
+
+      beforeEach(() => {
+        queryParams = { returnUrl: target };
+      });
+
+      it('continues the authorization request after signing in again from the passkey enrollment', async () => {
+        vi.spyOn(navigator.credentials, 'create').mockResolvedValue(fakeAttestation());
+        account.completePasskeyRegistration.mockReturnValue(
+          throwError(() => signInAgainRequired()),
+        );
+
+        byTestId('two-factor-required-create-passkey')!.click();
+        await settle();
+        await signInAgain();
+
+        await expectSameAuthorizationRequestContinues();
+      });
+
+      it('continues the authorization request after signing in again from the authenticator setup', async () => {
+        account.beginTwoFactorSetup.mockReturnValue(
+          of({
+            setupId: 'setup-1',
+            secret: 'JBSWY3DPEHPK3PXP',
+            otpAuthUri: 'otpauth://totp/App:alice?secret=JBSWY3DPEHPK3PXP',
+          }),
+        );
+        account.enableTwoFactor.mockReturnValue(throwError(() => signInAgainRequired()));
+        byTestId('two-factor-required-use-authenticator')!.click();
+        await settle();
+
+        const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>(
+          'input#two-factor-setup-code',
+        )!;
+        input.value = '123456';
+        input.dispatchEvent(new Event('input'));
+        await settle();
+        byTestId('two-factor-enable')!.click();
+        await settle();
+        await signInAgain();
+
+        expect(account.enableTwoFactor).toHaveBeenCalledExactlyOnceWith('setup-1', '123456');
+        await expectSameAuthorizationRequestContinues();
+      });
+    });
+    //#endif
 
     it('switches to the authenticator setup and back', async () => {
       byTestId('two-factor-required-use-authenticator')!.click();

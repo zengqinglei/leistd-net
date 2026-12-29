@@ -1,13 +1,19 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import type { BooleanInput } from '@angular/cdk/coercion';
+import {
+  booleanAttribute,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  input,
+} from '@angular/core';
 import { BrnInputOtp, BrnInputOtpInput, type InputMode } from '@spartan-ng/brain/input-otp';
-import { BrnFieldControlDescribedBy } from '@spartan-ng/brain/field';
 import { classes, hlm } from '@spartan-ng/helm/utils';
 import type { ClassValue } from 'cn';
 
 @Component({
   selector: 'hlm-input-otp',
   exportAs: 'hlmInputOtp',
-  imports: [BrnInputOtpInput, BrnFieldControlDescribedBy],
+  imports: [BrnInputOtpInput],
   changeDetection: ChangeDetectionStrategy.OnPush,
   hostDirectives: [
     {
@@ -23,28 +29,31 @@ import type { ClassValue } from 'cn';
         'mask',
         'maskChar',
         'slotPattern',
+        'forceInvalid',
       ],
       outputs: ['valueChange', 'completed'],
     },
   ],
-  host: { 'data-slot': 'input-otp' },
+  host: {
+    'data-slot': 'input-otp',
+    // ARIA attributes belong on the inner <input>, the host has no role.
+    '[attr.aria-invalid]': 'null',
+    '[attr.aria-describedby]': 'null',
+  },
   template: `
     <ng-content />
     <input
       brnInputOtpInput
-      brnFieldControlDescribedBy
-      [attr.aria-invalid]="_ariaInvalid()"
       [autocomplete]="inputAutocomplete()"
       [inputMode]="inputMode()"
       [class]="_inputClass()"
       [inputStyles]="inputStyles()"
+      [aria-invalid]="ariaInvalidInput()"
+      [aria-describedby]="ariaDescribedBy()"
     />
   `,
 })
 export class HlmInputOtp {
-  private readonly _otp = inject(BrnInputOtp);
-  protected readonly _ariaInvalid = computed(() => (this._otp.spartanInvalid?.() ? 'true' : null));
-
   /** Custom autocomplete attribute applied to the input element */
   public readonly inputAutocomplete = input<'one-time-code' | 'off'>('one-time-code');
 
@@ -56,6 +65,15 @@ export class HlmInputOtp {
 
   /** Overrides the default styles applied to the input element. */
   public readonly inputStyles = input<string | undefined>(undefined);
+
+  /** Overrides the invalid state announced for the input. When not set, follows the error state matcher. */
+  public readonly ariaInvalidInput = input<boolean | undefined, BooleanInput>(undefined, {
+    transform: (v: BooleanInput) => (v === '' || v === undefined ? undefined : booleanAttribute(v)),
+    alias: 'aria-invalid',
+  });
+
+  /** Additional IDs describing the input. */
+  public readonly ariaDescribedBy = input<string | null>(null, { alias: 'aria-describedby' });
 
   protected readonly _inputClass = computed(() =>
     hlm('disabled:cursor-not-allowed', this.inputClass()),

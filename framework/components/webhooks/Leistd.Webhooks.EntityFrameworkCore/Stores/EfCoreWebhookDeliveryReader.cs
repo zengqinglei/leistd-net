@@ -3,6 +3,7 @@ using Leistd.UnitOfWork.EntityFrameworkCore.Database;
 using Leistd.Webhooks.Delivery;
 using Leistd.Webhooks.EntityFrameworkCore.Entities;
 using Leistd.Webhooks.EntityFrameworkCore.Options;
+using Leistd.Webhooks.Management;
 using Leistd.Webhooks.Stores;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -13,6 +14,7 @@ namespace Leistd.Webhooks.EntityFrameworkCore.Stores;
 // retention 只在宿主调用了 AddWebhookRetention 时存在，此时保留期下限才有意义。
 internal sealed class EfCoreWebhookDeliveryReader<TDbContext>(
     IDbContextProvider<TDbContext> dbContextProvider,
+    IWebhookRecipientScope recipientScope,
     TimeProvider timeProvider,
     WebhookRetentionRegistration? retention = null) : IWebhookDeliveryReader
     where TDbContext : DbContext
@@ -55,7 +57,8 @@ internal sealed class EfCoreWebhookDeliveryReader<TDbContext>(
             .CountAsync(x => x.Status == WebhookDeliveryStatus.Pending, cancellationToken);
 
         var dbContext = await dbContextProvider.GetDbContextAsync(cancellationToken);
-        var subscriptions = dbContext.Set<WebhookSubscription>().AsNoTracking();
+        var recipient = recipientScope.Recipient;
+        var subscriptions = dbContext.Set<WebhookSubscription>().AsNoTracking().Where(x => x.Recipient == recipient);
         if (subscriptionId is { } id)
         {
             subscriptions = subscriptions.Where(x => x.Id == id);
@@ -73,7 +76,11 @@ internal sealed class EfCoreWebhookDeliveryReader<TDbContext>(
     private async Task<IQueryable<WebhookDelivery>> DeliveriesAsync(Guid? subscriptionId, CancellationToken cancellationToken)
     {
         var dbContext = await dbContextProvider.GetDbContextAsync(cancellationToken);
-        var query = dbContext.Set<WebhookDelivery>().AsNoTracking();
+        var recipient = recipientScope.Recipient;
+        var events = dbContext.Set<WebhookEvent>().AsNoTracking().Where(x => x.Recipient == recipient);
+        var query = from delivery in dbContext.Set<WebhookDelivery>().AsNoTracking()
+                    join webhookEvent in events on delivery.EventId equals webhookEvent.Id
+                    select delivery;
         return subscriptionId is { } id ? query.Where(x => x.SubscriptionId == id) : query;
     }
 }

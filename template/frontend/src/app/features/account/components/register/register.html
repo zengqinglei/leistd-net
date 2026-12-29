@@ -91,7 +91,34 @@
           }
         </div>
 
-        <!-- 图形验证码紧挨提交；开启邮箱验证时获取邮件验证码前要先填它，所以邮件验证码排在它后面 -->
+        <!--#if (Email)-->
+        <!-- 图形验证码紧挨提交；开启邮箱验证时只属于发码一步（服务端只在发码时核对），已发码且未到重发时收起 -->
+        @if (showCaptcha()) {
+          <div hlmField>
+            <label hlmFieldLabel for="captchaCode">{{ t('account.captcha.label') }}</label>
+            <div class="flex items-center gap-3">
+              <input
+                inputmode="numeric"
+                autocapitalize="off"
+                spellcheck="false"
+                hlmInput
+                id="captchaCode"
+                autocomplete="off"
+                class="w-full flex-1"
+                [formField]="registerForm.captchaCode"
+                [placeholder]="t('account.captcha.placeholder')"
+              />
+              <app-captcha-image (changed)="registerForm.captchaCode().value.set('')" />
+            </div>
+            @for (error of registerForm.captchaCode().errors(); track error.kind) {
+              <hlm-field-error [validator]="error.kind">{{
+                error.message ?? t('validation.' + error.kind, error)
+              }}</hlm-field-error>
+            }
+          </div>
+        }
+        <!--#else-->
+        <!-- 图形验证码紧挨提交 -->
         <div hlmField>
           <label hlmFieldLabel for="captchaCode">{{ t('account.captcha.label') }}</label>
           <div class="flex items-center gap-3">
@@ -114,6 +141,7 @@
             }}</hlm-field-error>
           }
         </div>
+        <!--#endif-->
 
         <!--#if (Email)-->
         @if (securityConfig()?.enableEmailVerification) {

@@ -9,6 +9,7 @@ import { HlmSheetImports } from '@spartan-ng/helm/sheet';
 import { injectHlmA11yLabels } from '@spartan-ng/helm/utils';
 import { filter, map } from 'rxjs';
 
+import { PageHeader } from '../../../../core/components/page-header/page-header';
 import { InfoHint } from '../../../../shared/components/info-hint/info-hint';
 
 /** 设置页左侧的一个面板入口。 */
@@ -35,6 +36,7 @@ export interface SettingsPanelLink {
     HlmButton,
     HlmSeparator,
     ...HlmSheetImports,
+    PageHeader,
     InfoHint,
   ],
   providers: [provideIcons({ lucideChevronDown })],
@@ -45,7 +47,9 @@ export class SettingsShell {
   protected readonly a11y = injectHlmA11yLabels();
   private readonly router = inject(Router);
 
+  readonly icon = input.required<string>();
   readonly heading = input.required<string>();
+  /** 面板抽屉给读屏的说明。 */
   readonly description = input('');
   readonly panels = input.required<readonly SettingsPanelLink[]>();
   /** 面板导航的可访问名。 */

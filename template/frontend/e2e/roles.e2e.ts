@@ -11,6 +11,11 @@ test(
     const name = `e2e_${Date.now()}`;
     const displayName = `Role ${name}`;
     const renamed = `${displayName} renamed`;
+    // 外壳带内容安全策略，单测与 ng serve 都没有这个响应头：在部署形态的主流程里确认没有拦到自己的资源
+    const blocked: string[] = [];
+    page.on('console', (message) => {
+      if (message.text().includes('Content Security Policy')) blocked.push(message.text());
+    });
     await page.goto('/platform/roles');
 
     await page.getByRole('button', { name: 'New role' }).click();
@@ -29,5 +34,6 @@ test(
     await page.getByRole('button', { name: `Delete - ${renamed}` }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
     await expect(page.getByRole('row').filter({ hasText: renamed })).toHaveCount(0);
+    expect(blocked).toEqual([]);
   },
 );

@@ -23,7 +23,7 @@ dotnet add package Leistd.ServiceClient.OAuth
 dotnet add package Leistd.ServiceClient.AspNetCore
 ```
 
-声明 Refit 接口的项目直接引用 `Refit` 17，以激活源生成器；接口为 public。`Leistd.ServiceClient.Refit` 提供 `AddRefitServiceClient`，并携带反射构建器 `Refit.Reflection` 和用于注册的 `Refit.HttpClientFactory.Reflection`。
+声明 Refit 接口的项目直接引用 `Refit` 18.2.1 或 18.x 的更高版本，以激活源生成器；接口为 public。`Leistd.ServiceClient.Refit` 提供 `AddRefitServiceClient`，并携带反射构建器 `Refit.Reflection` 和用于注册的 `Refit.HttpClientFactory.Reflection`。
 
 ## 注册
 
@@ -39,11 +39,12 @@ builder.Services.AddRefitServiceClient<IBillingApi, BillingOptions>("Billing")
 builder.Services.AddUserAccessTokenAccessor("OpenIddict.Validation.AspNetCore");
 ```
 
-客户端与认证入口统一先绑定配置，再应用可选委托 `configure`，并可用 `configSectionPath` 指定其他路径：`AddServiceClient` / `AddRefitServiceClient` 默认绑定 Leistd:ServiceClients:{serviceName}；`AddServiceAuthentication` 默认绑定 Leistd:ServiceAuth；`AddClientCredentials` 的默认路径由 builder.Name 派生为 Leistd:ServiceClients:{Name}；`AddTokenExchange` 派生为 Leistd:ServiceClients:{Name}:TokenExchange。认证选项在启动时验证，消息按实际路径报键。
+客户端与认证入口统一先绑定配置，再应用可选委托 `configure`，并可用 `configSectionPath` 指定其他路径：`AddServiceClient` / `AddRefitServiceClient` 默认绑定 Leistd:ServiceClients:{serviceName}；`AddServiceAuthentication` 默认绑定 Leistd:ServiceAuth；`AddClientCredentials` 的默认路径由 builder.Name 派生为 Leistd:ServiceClients:{Name}；`AddTokenExchange` 派生为 Leistd:ServiceClients:{Name}:TokenExchange。认证选项的签发者在启动时验证；客户端凭据在取令牌时验证，可由启动后才推进的配置源（如宿主级设置）提供。两处消息都按实际路径报键。
 
 重复调用的契约：
 
 - 客户端按服务名区分，不同服务名可多次登记；同一服务名的相同登记（客户端接口、实现、选项类型与配置节都相同）重复调用不重复登记客户端与处理器，只追加 `configure`，返回同一命名客户端的构建器。同一服务名换用其他登记、或一个选项类型用于两个服务名时抛 `InvalidOperationException`——每个客户端一个具体选项类型。
+- 服务名标识「下游服务的某个客户端」，按「服务+用途」命名（如 Identity 的系统目录客户端叫 IdentitySystems）；同一下游的多个客户端用 `configSectionPath` 共用 `Leistd:ServiceClients:<服务>`，裸服务名（如 Identity）留给该服务自己发布的客户端包，避免与它的默认服务名冲突。
 - `AddServiceAuthentication` 只有一个工作负载身份：相同配置节重复调用幂等，换用另一配置节时抛出。
 - 每个命名客户端只能安装一个认证处理器：同一方式、同一配置节重复调用幂等；换用另一方式或配置节时抛出。
 
@@ -81,7 +82,22 @@ var order = await response.ReadContentAsync<OrderDto>();
 
 `ReadResultAsync<T>()` 仅用于被调方产出 `{code, message, data}` 信封的互操作路径；Refit 接口对应写成 `Task<Result<T>>`。两条路径的错误处理相同。
 
-返回 `HttpResponseMessage` 的 Refit 方法不经错误工厂；读取流前必须调用 `EnsureRemoteSuccessAsync()`。
+Refit 默认最多读取 16 MiB 的字符串或反序列化响应，流式 JSON 数组的单个元素、JSON Lines 的单行和 SSE 的单帧上限为 1 MiB。下载大文件时返回 `HttpResponseMessage` 或 `Stream`，由调用方控制读取时限和大小。返回 `HttpResponseMessage` 的方法不经错误工厂，读取流前必须调用 `EnsureRemoteSuccessAsync()`。
+
+响应头到达后，Refit 自行缓冲和反序列化响应体的默认时限为 100 秒（`RefitSettings.ResponseBodyTimeout`）。到期抛出内含 `TimeoutException` 的 `TaskCanceledException`。调用方令牌未取消时，`ServiceClientFailureClassifier.Classify` 将它归为 `Timeout`。
+
+`Task<ApiResponse<T>>` 与 `Task<IApiResponse<T>>` 遇到非成功响应不抛异常，用 `GetRemoteError()`（命名空间 `Leistd.ServiceClient.Refit.Responses`）取得与 `Task<T>` 抛出的相同的 `RemoteServiceException`：
+
+<!-- no-compile: api 为返回 ApiResponse<T> 的 Refit 客户端 -->
+```csharp
+using var response = await api.CreateAsync(input, ct);
+if (response.GetRemoteError() is { ErrorCode: "Order:Duplicated" } error)
+{
+    return Existing(error);
+}
+```
+
+`response.Error` 同时保有 Refit 的 `ApiException`，`Content` 默认只保留响应原文的前 65,536 个字符（`RefitSettings.MaxExceptionContentLength`）。完整的远端错误在截断前解析，保存在 `InnerException` 中，通过 `GetRemoteError()` 读取。同名重载混用 `Task<T>` 与 `Task<ApiResponse<T>>` 时无法区分：前者照常抛出，后者的 `Error` 为空、只剩状态码，请改用不同的方法名。测试里手写的主处理器要给响应设置 `RequestMessage`，否则同样读不到。
 
 默认 Refit 配置通过 `TransportExceptionFactory` 原样传递发送阶段的异常，保留标准管道的故障分类与 .NET 原生取消语义。全局异常处理中，远端故障映射为 502、不可达映射为 503、弹性管道超时映射为 504。`Task<ApiResponse<T>>` 的发送阶段遇到组件异常时也会直接抛出，不写入 Refit 的 `Error`；自定义配置请从 `ServiceClientRefitSettings.Create()` 开始，以保留此契约。
 
@@ -102,12 +118,14 @@ var order = await response.ReadContentAsync<OrderDto>();
 要把上游的业务拒绝原样交还本服务调用方（如代表用户转交写入）时，调用 `ToBusinessException(fallbackMessage)`：
 只有带业务码的 4xx 才返回 `RemoteBusinessException`，它沿用上游的错误码、状态与公开说明 `Detail`（ProblemDetails 的 `detail`，只在带业务码时还原）；
 其余情况返回 `null`，按依赖故障处理。
-异常 `Message` 只含 HTTP 方法、不含查询串的请求地址、远端状态码、错误码与远端 traceId，只用于诊断，不作为公开文案；
-它不含响应原文与远端说明，原文只留在 `ResponseBody` 属性（默认日志提供程序不输出异常属性）；读取或反序列化失败时不复制内层异常的消息，内层异常照常作为 `InnerException` 保留。
+异常 `Message` 中的请求信息包括 HTTP 方法和去除查询串的请求地址。有路由模板时，显示服务地址和带占位符的模板，例如 `GET https://identity.example (route: /api/users/{id})`。
+`AddRefitServiceClient` 自动提供模板。手写 `HttpClient` 可用 `request.Options.Set(ServiceClientRequestOptions.RouteTemplate, "/api/users/{id}")` 设置（键位于 `Leistd.ServiceClient.Http` 命名空间）。
+传输失败且有模板时，外层消息只记录请求信息和失败提示，原始异常通过 `InnerException` 访问。
+远端响应的异常消息还包含状态码、错误码与远端 traceId，用于诊断。响应原文通过 `ResponseBody` 访问，远端公开说明通过 `Detail` 访问，读取或反序列化失败的原因通过 `InnerException` 访问。
 API 边界的默认响应：未处理的远端拒绝及无效或提前中断的响应返回 502（不透传上游状态或消息），本地配置及未分类故障返回 500，连接不可达返回 503，等待超时返回 504。
 宿主知道某个上游的稳定契约时，可用 `MapException<RemoteServiceException>` 显式分类。
 
-超时由宿主在返回的 `IHttpClientBuilder` 上叠加的弹性管道负责（如 `AddStandardResilienceHandler()`，只加一个）；其超时被包装为 `FailureKind = Timeout` 的 `ServiceClientException`，API 边界返回 504。
+发送阶段的超时由宿主在返回的 `IHttpClientBuilder` 上叠加的弹性管道负责（如 `AddStandardResilienceHandler()`，只加一个）；其超时被包装为 `FailureKind = Timeout` 的 `ServiceClientException`，API 边界返回 504。
 组件不设置 `HttpClient.Timeout`（.NET 默认 100 秒作外层兜底），它到期时抛出的 `TaskCanceledException` 不被包装。调整兜底时长用 `ConfigureHttpClient`，并保持它大于弹性管道的总超时。
 
 ### 身份与调用管道
@@ -131,10 +149,12 @@ ASP.NET Core 宿主按上面的注册契约选择证明来源；仅有 Cookie �
 组件默认关闭官方客户端令牌存储。令牌使用 `IMemoryCache` 按官方客户端返回的到期时间缓存在本进程。机器令牌在过半寿命后的首次调用续取，不可达时回落至到期前 60 秒，按键每 30 秒重试、记 Warning；用户交换令牌提前 10 秒失效，不提前续取或回落。
 同一实例内同键的并发抓取合并为一次。缓存键含签发方、工作负载、命名客户端、目标范围及完整 subject 令牌的 SHA-256 摘要。
 
-机器令牌过半续取时，有未到可用截止的旧令牌则单次最多等待 1 秒；超时先返回旧令牌并设 30 秒节流，原回源继续。续取成功替换令牌，明确拒绝或 401 清除旧令牌；等待期间已清除或到达可用截止的令牌不能回填。每个调用方可单独取消等待，共享回源继续受 OpenIddict 客户端时限约束。无旧令牌及 Token Exchange 沿用正常等待，该预算不是整条 HTTP 调用链的上限。
+机器令牌过半续取时，有未到可用截止的旧令牌则单次最多等待 1 秒；超时先返回旧令牌并设 30 秒节流，原回源继续。续取成功替换令牌，明确拒绝或 401 清除旧令牌；等待期间已清除或到达可用截止的令牌不能回填。每个调用方可单独取消等待，共享回源不随调用方取消（结果写入缓存供并发与后续调用复用），继续受 OpenIddict 客户端时限约束。无旧令牌及 Token Exchange 沿用正常等待，该预算不是整条 HTTP 调用链的上限。
+
+发现文档、JWKS 与令牌请求按 Microsoft.Extensions.Http.Resilience 的 `HttpRetryStrategyOptions` 默认值重试：响应状态为 408、429 或 ≥500 时重试，传输异常按该默认判据处理（最多 3 次，指数退避加抖动，遵守 `Retry-After`）；404 等其余 4xx 只发一次。
 
 401 清除对应的进程内令牌，下次调用重新获取。组件不自动重放业务请求，调用方按幂等性决定重试。
-令牌端点的真实失败响应使用 `RemoteServiceException`（`RemoteFailure`，默认 502），保留真实状态、OAuth 错误码及 `IsOAuthError` 来源。Token Exchange 被以 `invalid_grant` 拒绝时改抛 `AuthenticationRequiredException`（默认 401），原 `RemoteServiceException` 作为内层异常，OAuth 诊断从中读取。这是组件对 `invalid_grant` 的约定：按 RFC 6749 与 OpenIddict 的用法，它表示签发方不再接受该用户凭据（会话结束、令牌过期或撤销、用户停用），重试和换上游都无效，只能重新认证。签发方若把调用方配置问题（如授权方不匹配）也答成 `invalid_grant`，同样会被当作需要重新认证，应在签发方把这类拒绝改用 `invalid_target`、`unauthorized_client` 等代码。令牌响应守卫对该错误只记 Information，其余 OAuth 错误仍记 Error；业务请求转成 401 后由全局异常处理按 4xx 另记一条。传输失败归 `Unavailable` / `Timeout`（503 / 504），无效响应归 `InvalidResponse`（502）。
+令牌端点的真实失败响应使用 `RemoteServiceException`（`RemoteFailure`，默认 502），保留真实状态、OAuth 错误码及 `IsOAuthError` 来源。Token Exchange 被以 `invalid_grant` 拒绝时改抛 `AuthenticationRequiredException`（默认 401），原 `RemoteServiceException` 作为内层异常，OAuth 诊断从中读取。这是组件对 `invalid_grant` 的约定：按 RFC 6749 与 OpenIddict 的用法，它表示签发方不再接受该用户凭据（会话结束、令牌过期或撤销、用户停用），重试和换上游都无效，只能重新认证。签发方若把调用方配置问题（如授权方不匹配）也答成 `invalid_grant`，同样会被当作需要重新认证，应在签发方把这类拒绝改用 `invalid_target`、`unauthorized_client` 等代码。令牌响应守卫对该错误只记 Information；其余失败按最终结果分级，`IsUnavailable` 判为暂时故障的（含传输不可达、超时）记 Warning，`invalid_client`、`invalid_scope`、404 等记 Error。守卫事件随宿主日志作用域带出外层的 ActionId、HttpMethod、Uri 等字段，它们描述触发取令牌的业务请求，不是令牌端点；业务请求转成 401 后由全局异常处理按 4xx 另记一条。传输失败归 `Unavailable` / `Timeout`（503 / 504），无效响应归 `InvalidResponse`（502）。
 `ServiceClientFailureClassifier.IsUnavailable` 统一判断依赖暂不可达：传输不可达或超时、HTTP 408/429/5xx；真实 OAuth 错误优先，只有 `server_error` / `temporarily_unavailable` 属暂时故障。业务接口错误码不按 OAuth 解释。明确拒绝立即丢弃旧令牌；主动取消照常传播。
 
 官方客户端在响应解析失败、非成功状态码且没有 OAuth error、成功状态码却取不出响应时一律拒绝为 `server_error`，7.x 还会把调用方取消当成 JSON 不合法；7.8 起官方默认也不再记录响应原文。
@@ -186,8 +206,8 @@ builder.Services.AddTransient<IdentityCheckAuthHandler>();
 
 | 配置节 | 属性 | 说明 |
 | --- | --- | --- |
-| Leistd:ServiceAuth | Authority、ClientId、ClientSecret | 绝对签发者 URI、工作负载 ID、密钥，启动必填 |
-| Leistd:ServiceClients:{Name} | BaseAddress | 可由宿主通过 HttpClient 构建器设置；没有地址时调用失败 |
+| Leistd:ServiceAuth | Authority、ClientId、ClientSecret | 绝对签发者 URI（启动必填）、工作负载 ID、密钥（取令牌时必填）；按 `IOptionsMonitor` 读取，配置变化后下一次取令牌即用新值 |
+| Leistd:ServiceClients:{Name} | BaseAddress | 可由宿主通过 HttpClient 构建器设置；每次新建客户端读当前值，配置变化后新建的客户端即用新地址；没有地址时调用失败 |
 | Leistd:ServiceClients:{Name} | ForwardCorrelationId | 是否向该服务转发关联标识，默认 `true`；首次读取后固定（`IOptions`），配置重载不生效 |
 | Leistd:ServiceClients:{Name} | Scope | 机器范围（空格分隔） |
 | Leistd:ServiceClients:{Name}:TokenExchange | Audience、Scope | 用户委托目标，两者必填 |
@@ -206,7 +226,9 @@ builder.Services.AddTransient<IdentityCheckAuthHandler>();
 
 ## 注意事项
 
-- ClientSecret 由密钥管理或环境变量注入，不进入源码或已提交配置。
+- ClientSecret 由密钥管理、环境变量或机密设置提供，不进入源码或已提交配置；放在哪个配置源由宿主决定。
+- 运行期换凭据：缓存键含签发者与 ClientId，换 ClientId 后立即取新令牌；只换密钥时已缓存的令牌用到过期为止。
+  被类型化客户端以外的单例长期持有的 `HttpClient` 不会跟上新的基址。
 - 用户委托必须提供已验证的用户访问令牌，仅有会话身份不足以构成证明。
 - 机器范围按命名客户端配置，令牌端点由签发者发现文档提供。
 - 机器认证不自动传递环境租户；租户业务端点以路由或请求参数显式接收租户，并自行校验调用权限与租户有效性。

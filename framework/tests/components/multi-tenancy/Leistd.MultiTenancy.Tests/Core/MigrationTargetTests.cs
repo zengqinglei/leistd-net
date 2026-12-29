@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Leistd.MultiTenancy.ConnectionStrings;
 using Xunit;
 using Leistd.MultiTenancy.Tests.TestDoubles;
@@ -22,7 +23,8 @@ public class MigrationTargetTests
         var store = new ScriptedRemoteSource();
         store.Migration.AddRange(connections);
         store.MigrationFailures.AddRange(failures);
-        return new TenantMigrationTargetProvider(store);
+        return new TenantMigrationTargetProvider(
+            new ServiceCollection().AddSingleton<ITenantConnectionConfigurationStore>(store).BuildServiceProvider());
     }
 
     [Fact]

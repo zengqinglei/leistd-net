@@ -5,7 +5,9 @@ using Leistd.EventBus.Distributed.Stores;
 
 namespace Leistd.EventBus.Distributed.Dtos;
 
-/// <summary>按 Id 倒序的偏移分页查询；Sorting 不生效。</summary>
+/// <summary>偏移分页查询，默认按 Id 倒序。</summary>
+/// <remarks><see cref="PageRequest.Sorting"/> 只接受 <c>lastModificationTime asc</c> 或 <c>lastModificationTime desc</c>（不区分大小写，省略方向为升序），
+/// 同一时刻按 Id 同向排序；其他表达式产生验证错误。</remarks>
 public record GetDistributedEventOutboxInputDto : PageRequest
 {
     /// <summary>事件名精确匹配。</summary>
@@ -22,7 +24,7 @@ public record GetDistributedEventOutboxInputDto : PageRequest
     /// <summary>创建时间下限（UTC），含等于该时刻的记录。</summary>
     public DateTime? StartTime { get; init; }
 
-    /// <summary>创建时间上限（UTC），含等于该时刻的记录；与 <see cref="Before"/> 同时生效。</summary>
+    /// <summary>创建时间上限（UTC，不含），与 <see cref="Before"/> 同时生效。</summary>
     public DateTime? EndTime { get; init; }
 
     /// <summary>状态精确匹配；查询串只接受 camelCase 名称。</summary>
@@ -107,7 +109,7 @@ public sealed record DistributedEventOutboxFilterDto
     /// <summary>创建时间下限（UTC），含等于该时刻的记录。</summary>
     public DateTime? StartTime { get; init; }
 
-    /// <summary>创建时间上限（UTC），含等于该时刻的记录；与 <see cref="Before"/> 同时生效。</summary>
+    /// <summary>创建时间上限（UTC，不含），与 <see cref="Before"/> 同时生效。</summary>
     public DateTime? EndTime { get; init; }
 
     /// <summary>事件名精确匹配。</summary>

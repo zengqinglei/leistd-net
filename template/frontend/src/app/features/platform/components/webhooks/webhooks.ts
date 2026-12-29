@@ -17,7 +17,13 @@ import { ActivatedRoute, ParamMap, Params, Router } from '@angular/router';
 import { TranslocoDirective, TranslocoService, translateSignal } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideListFilter, lucidePlus, lucideRefreshCw, lucideSearch } from '@ng-icons/lucide';
+import {
+  lucideListFilter,
+  lucidePlus,
+  lucideRefreshCw,
+  lucideSearch,
+  lucideWebhook,
+} from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
@@ -30,8 +36,6 @@ import {
 } from '@spartan-ng/helm/input-group';
 import { HlmSeparator } from '@spartan-ng/helm/separator';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { HlmTabsImports } from '@spartan-ng/helm/tabs';
-import { HlmToggleGroupImports } from '@spartan-ng/helm/toggle-group';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { PaginationState } from '@tanstack/angular-table';
 import {
@@ -41,6 +45,7 @@ import {
   firstValueFrom,
   interval,
   merge,
+  Observable,
   of,
   Subject,
   tap,
@@ -56,13 +61,18 @@ import {
   switchMap,
 } from 'rxjs/operators';
 
+import { PageHeader } from '../../../../core/components/page-header/page-header';
+import { PageTabs } from '../../../../core/components/page-tabs/page-tabs';
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
 import { AccountPreferencesService } from '../../../../core/services/account-preferences-service';
 import { AuthorizationService } from '../../../../core/services/authorization-service';
 import { LayoutService } from '../../../../core/services/layout-service';
 import { FacetedFilter } from '../../../../shared/components/faceted-filter/faceted-filter';
+import { ListFilterReset } from '../../../../shared/components/list-filter-reset/list-filter-reset';
+import { StatusSegmentFilter } from '../../../../shared/components/status-segment-filter/status-segment-filter';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
+import { ToolbarFit } from '../../../../shared/directives/toolbar-fit';
 import {
   dateRangeFormatter,
   dateRangeFromQuery,
@@ -75,6 +85,7 @@ import { englishText } from '../../../../shared/utils/english-text';
 //#endif
 import {
   keywordMatchesQuery,
+  lastPageWhenEmptied,
   paginationFromQuery,
 } from '../../../../shared/utils/table-query-state';
 import { resolveDisplayTimeZone, zonedCalendarDate } from '../../../../shared/utils/zoned-time';
@@ -137,6 +148,10 @@ const LIST_PARAMS = [
   imports: [
     NgIcon,
     HlmButton,
+    PageHeader,
+    PageTabs,
+    ToolbarFit,
+    ListFilterReset,
     HlmBadge,
     HlmSeparator,
     ...HlmComboboxImports,
@@ -144,8 +159,7 @@ const LIST_PARAMS = [
     HlmInputGroup,
     HlmInputGroupInput,
     HlmInputGroupAddon,
-    ...HlmTabsImports,
-    ...HlmToggleGroupImports,
+    StatusSegmentFilter,
     ...HlmTooltipImports,
     HlmDateRangePicker,
     HlmDateRangeInput,
@@ -161,7 +175,9 @@ const LIST_PARAMS = [
     WebhookSecretDialog,
     WebhookEnableDialog,
   ],
-  providers: [provideIcons({ lucideListFilter, lucidePlus, lucideRefreshCw, lucideSearch })],
+  providers: [
+    provideIcons({ lucideListFilter, lucidePlus, lucideRefreshCw, lucideSearch, lucideWebhook }),
+  ],
   templateUrl: './webhooks.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -267,7 +283,7 @@ export class Webhooks {
   readonly parseRangeInput = computed(() => dateRangeParser(this.displayLocale()));
   private readonly today = computed(() => zonedCalendarDate(this.now(), this.timeZone()));
   /**
-   * 当前显示的统计与它请求时的订阅：重新加载期间（含失败后）卡片仍是旧数据，失败卡跳转与摘要里的订阅名
+   * 当前显示的统计与它请求时的订阅：重新加载期间卡片仍是旧数据（失败即清空），失败卡跳转与摘要里的订阅名
    * 都跟这一组走，不读当前 URL，否则会拼出"旧订阅的数字 + 新订阅的列表"。
    */
   private readonly shownStatistics = signal<{
@@ -376,9 +392,16 @@ export class Webhooks {
   constructor() {
     //#if (IncludeLocalization)
     const title = translateSignal('webhooks.page.title', {}, { scope: 'webhooks' });
-    effect(() => this.layoutService.title.set(title()));
+    const hostTitle = translateSignal('layout.sidebar.platformWebhooks');
+    effect(() =>
+      this.layoutService.title.set(this.layoutService.isHostScope() ? hostTitle() : title()),
+    );
     //#else
-    this.layoutService.title.set('Webhooks');
+    effect(() =>
+      this.layoutService.title.set(
+        this.layoutService.isHostScope() ? 'Platform webhooks' : 'Webhooks',
+      ),
+    );
     //#endif
 
     interval(60_000)
@@ -404,39 +427,31 @@ export class Webhooks {
           params,
         })),
         distinctUntilChanged((a, b) => a.key === b.key),
-        map(({ params }) => params),
       ),
       this.listRefresh.pipe(startWith(undefined)),
     ])
       .pipe(
-        switchMap(([params]) =>
+        switchMap(([{ params }]) =>
           defer(() => {
             this.loading.set(true);
             const deliveriesView = params.get('view') === 'deliveries';
-            // 各视图把结果写进自己的行；返回总数
-            const request = deliveriesView
-              ? this.service.getDeliveries(this.deliveriesQuery(params)).pipe(
-                  map((page) => () => {
-                    this.deliveries.set(page.items);
-                    return page.totalCount;
-                  }),
-                )
-              : this.service.getSubscriptions(this.subscriptionsQuery(params)).pipe(
-                  map((page) => () => {
-                    this.subscriptions.set(page.items);
-                    return page.totalCount;
-                  }),
-                );
+            // 各视图把结果写进自己的行
+            const request: Observable<{
+              page: { items: readonly unknown[]; totalCount: number };
+              show: () => void;
+            }> = deliveriesView
+              ? this.service
+                  .getDeliveries(this.deliveriesQuery(params))
+                  .pipe(map((page) => ({ page, show: () => this.deliveries.set(page.items) })))
+              : this.service
+                  .getSubscriptions(this.subscriptionsQuery(params))
+                  .pipe(map((page) => ({ page, show: () => this.subscriptions.set(page.items) })));
             return request.pipe(
               catchError((error: unknown) => {
-                const hasRows = deliveriesView
-                  ? this.deliveries().length > 0
-                  : this.subscriptions().length > 0;
-                if (hasRows) {
-                  this.showRequestError(error);
-                } else {
-                  this.loadError.set(applicationErrorMessage(error));
-                }
+                this.deliveries.set([]);
+                this.subscriptions.set([]);
+                this.totalRecords.set(0);
+                this.loadError.set(applicationErrorMessage(error));
                 return EMPTY;
               }),
               finalize(() => this.loading.set(false)),
@@ -445,9 +460,15 @@ export class Webhooks {
         ),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe((apply) => {
+      .subscribe(({ page, show }) => {
         this.loadError.set(null);
-        this.totalRecords.set(apply());
+        const lastPage = lastPageWhenEmptied(page, this.pagination());
+        if (lastPage) {
+          this.updateQuery({ page: lastPage }, true);
+          return;
+        }
+        show();
+        this.totalRecords.set(page.totalCount);
       });
 
     this.subscriptionSearchRequests
@@ -499,7 +520,7 @@ export class Webhooks {
       }
     });
 
-    // 统计：区间、时区或订阅筛选变化时取；只保留最后一次请求，失败时保留已有数据
+    // 统计：区间、时区或订阅筛选变化时取；只保留最后一次请求，失败时清空并原位重试
     this.statisticsRequests
       .pipe(
         switchMap((query) =>
@@ -513,11 +534,8 @@ export class Webhooks {
       )
       .subscribe((shown) => {
         this.statisticsLoading.set(false);
-        if (shown) {
-          this.shownStatistics.set(shown);
-        } else {
-          this.statisticsFailed.set(true);
-        }
+        this.shownStatistics.set(shown);
+        this.statisticsFailed.set(!shown);
       });
     effect(() => {
       const query = this.statisticsQuery();
@@ -541,6 +559,7 @@ export class Webhooks {
             this.deliveryError.set(null);
             return this.service.getDelivery(id).pipe(
               catchError((error: unknown) => {
+                this.delivery.set(null);
                 this.deliveryError.set(applicationErrorMessage(error));
                 return EMPTY;
               }),
@@ -597,6 +616,24 @@ export class Webhooks {
     this.updateQuery({ range: preset === '7d' ? null : preset });
   }
 
+  /**
+   * 空态「清除筛选」：一次导航清空当前视图的筛选与搜索并回到第一页，保留视图与每页条数；
+   * 统计区间不属于列表筛选，保留。待写回的搜索一并作废。
+   */
+  clearFilters(): void {
+    this.searchQuery.set('');
+    this.searchSubject.next('');
+    this.updateQuery({
+      keyword: null,
+      status: null,
+      eventType: null,
+      subscriptionId: null,
+      startTime: null,
+      endTime: null,
+      page: 1,
+    });
+  }
+
   onSearchQueryChange(value: string): void {
     this.searchQuery.set(value);
     this.searchSubject.next(value);
@@ -606,7 +643,7 @@ export class Webhooks {
     this.updateQuery({ [name]: typeof value === 'string' && value ? value : null, page: 1 });
   }
 
-  /** 时间范围按展示时区取整天再换算成 UTC 写回 URL（后端闭区间），页码回到第一页。 */
+  /** 时间范围按展示时区取整天再换算成 UTC 写回 URL，页码回到第一页。 */
   onRangeChange(range: [Date, Date] | null): void {
     this.updateQuery({ ...dateRangeToQuery(range, this.timeZone()), page: 1 });
   }
@@ -986,8 +1023,10 @@ export class Webhooks {
 
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
+  'common.all': 'All',
   'common.cancel': 'Cancel',
   'common.clearFilter': 'Clear filter',
+  'common.dateRangePlaceholder': 'Start date ~ End date',
   'common.delete': 'Delete',
   'common.noResults': 'No results',
   'common.refresh': 'Refresh',

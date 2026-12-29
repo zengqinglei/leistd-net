@@ -27,7 +27,7 @@ public sealed class InternalAdministratorTests(ProjectWebApplicationFactory fact
         using var admin = await Factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
         using var anonymous = CreateHttpsClient(Factory);
         var resourceScope = new OAuthResourceOptions().Resource;
-        using var wrongScope = await CreateMachineClientAsync(Factory, admin.Client, "profile");
+        using var wrongScope = await CreateMachineClientAsync(Factory, admin.Client, OtherApiScope);
         using var machine = await CreateMachineClientAsync(Factory, admin.Client, resourceScope);
         var (clientId, secret) = await CreateClientAsync(admin.Client, resourceScope);
         var token = await AuthorizeAndExchangeAsync(Factory, admin, clientId, secret, resourceScope);
@@ -129,7 +129,7 @@ public sealed class InternalAdministratorTests(ProjectWebApplicationFactory fact
         return user.Id;
     }
 
-    private static string Path(string tenant, Guid user) => $"/api/v1/internal/administrators/{tenant}/{user}";
+    private static string Path(string tenant, Guid user) => $"/internal/v1/administrators/{tenant}/{user}";
 
     private static async Task<bool> IsAdministratorAsync(HttpClient machine, string tenant, Guid user)
         => (await machine.GetFromJsonAsync<AdministratorStatusOutputDto>(Path(tenant, user)))!.IsAdministrator;

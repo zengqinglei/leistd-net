@@ -7,6 +7,7 @@ import { permissionGuard } from '../../core/guards/permission-guard';
 //#if (IncludeLocalization)
 import { resolveTranslationScopes } from '../../core/i18n/translation-scopes';
 //#endif
+import { guardUnsavedDialogs } from '../../core/routing/unsaved-changes-service';
 import { PERMISSIONS } from '../../shared/constants/permission.constants';
 
 /** 平台管理模块路由，作为 Default Layout 的子路由。 */
@@ -37,6 +38,7 @@ export const PLATFORM_ROUTES: Routes = [
     loadComponent: () => import('./components/users/users').then((m) => m.Users),
     canActivate: [permissionGuard],
     data: { permission: PERMISSIONS.users.default },
+    ...guardUnsavedDialogs,
   },
   {
     path: 'roles',
@@ -47,6 +49,7 @@ export const PLATFORM_ROUTES: Routes = [
     loadComponent: () => import('./components/roles/roles').then((m) => m.Roles),
     canActivate: [permissionGuard],
     data: { permission: PERMISSIONS.roles.default },
+    ...guardUnsavedDialogs,
   },
   {
     // 系统设置：一个后端设置分组就是一个面板（:group 是分组标识的短横线写法），空路径由外壳导向第一个面板。
@@ -97,6 +100,7 @@ export const PLATFORM_ROUTES: Routes = [
     loadComponent: () => import('./components/tenants/tenants').then((m) => m.Tenants),
     canActivate: [permissionGuard],
     data: { permission: PERMISSIONS.tenants.default },
+    ...guardUnsavedDialogs,
   },
   //#endif
   //#if (OpenIddictServer)
@@ -110,6 +114,7 @@ export const PLATFORM_ROUTES: Routes = [
       import('./components/open-applications/open-applications').then((m) => m.OpenApplications),
     canActivate: [permissionGuard],
     data: { permission: PERMISSIONS.openApplications.default },
+    ...guardUnsavedDialogs,
   },
   //#endif
   //#if (IncludeWebhooks)
@@ -123,6 +128,7 @@ export const PLATFORM_ROUTES: Routes = [
     loadComponent: () => import('./components/webhooks/webhooks').then((m) => m.Webhooks),
     canActivate: [permissionGuard],
     data: { permission: PERMISSIONS.webhooks.default },
+    ...guardUnsavedDialogs,
   },
   //#endif
   //#if (IncludeDistributedEvents)

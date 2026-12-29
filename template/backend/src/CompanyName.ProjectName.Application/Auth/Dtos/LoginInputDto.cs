@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using CompanyName.ProjectName.Domain.Users.Policies;
 
 namespace CompanyName.ProjectName.Application.Auth.Dtos;
 
@@ -14,7 +15,8 @@ public record LoginInputDto
     /// <summary>密码。</summary>
     [Display(Name = "Password")]
     [Required(ErrorMessage = "{0} is required.")]
-    [StringLength(100, MinimumLength = 6, ErrorMessage = "{0} must be between {2} and {1} characters.")]
+    // 只设与新建口令相同的上限，不校验口令策略：策略生效前设置的较短旧口令也必须能登录。
+    [StringLength(PasswordPolicy.MaximumLength, ErrorMessage = "{0} cannot exceed {1} characters.")]
     public string Password { get; init; } = null!;
 
     /// <summary>请求使用可随活动续期的较长会话。</summary>

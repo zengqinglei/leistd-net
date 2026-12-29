@@ -4,18 +4,13 @@
 <ng-container>
 <!--#endif-->
   <hlm-dialog
+    appKeepOpenOnHistory
     disableClose
     [closeOnOutsidePointerEvents]="false"
     [state]="open() ? 'open' : 'closed'"
     (stateChanged)="open.set($event === 'open')"
   >
-    <hlm-dialog-content
-      appImeGuard
-      *hlmDialogPortal
-      [showCloseButton]="false"
-      (keydown.escape)="closeGuard.requestClose($event)"
-      class="sm:max-w-lg"
-    >
+    <hlm-dialog-content appImeGuard *hlmDialogPortal [showCloseButton]="false" class="sm:max-w-lg">
       <hlm-dialog-header>
         <h2 hlmDialogTitle>{{ isEdit() ? t('roles.editTitle') : t('roles.createTitle') }}</h2>
         <p hlmDialogDescription>{{ t('roles.editDescription') }}</p>

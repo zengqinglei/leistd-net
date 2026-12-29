@@ -1,5 +1,7 @@
 #if (TenantWorkspace && ResourceBrowserSession)
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using CompanyName.ProjectName.Api.Options;
 using CompanyName.ProjectName.Application.Shared;
 using Leistd.ExceptionHandling;
@@ -15,7 +17,7 @@ using static OpenIddict.Client.OpenIddictClientModels;
 
 namespace CompanyName.ProjectName.Api.Auth.Sessions;
 
-/// <summary>工作区令牌按本人的服务端票据、主体与租户缓存，不更换 Cookie。</summary>
+/// <summary>工作区令牌按本人的服务端票据、主体、租户与源访问令牌缓存，不更换 Cookie。</summary>
 internal sealed class ResourceWorkspaceTicketProvider(IMemoryCache cache, IServiceProvider services,
     IOptions<RemoteIdentityOptions> remoteIdentity, TimeProvider clock)
 {
@@ -28,7 +30,9 @@ internal sealed class ResourceWorkspaceTicketProvider(IMemoryCache cache, IServi
         if (string.IsNullOrEmpty(subjectToken)) return null;
         var subject = home.Principal?.FindFirst("sub")?.Value;
         home.Properties!.Items.TryGetValue(DistributedTicketStore.TicketKeyProperty, out var ticketKey);
-        var key = (AuthenticationSchemeNames.Workspace, ticketKey, subject, tenant.Id);
+        // 键含本人访问令牌的摘要：二次验证换发会话时票据键可能不变，换了源令牌就要重新交换，新令牌才带上新的 acr 与 auth_time
+        var key = (AuthenticationSchemeNames.Workspace, ticketKey, subject, tenant.Id,
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(subjectToken))));
         var canCache = !string.IsNullOrEmpty(ticketKey) && !string.IsNullOrEmpty(subject);
         if (!canCache || !cache.TryGetValue(key, out CachedToken? token) || token!.ExpiresAt <= clock.GetUtcNow())
         {

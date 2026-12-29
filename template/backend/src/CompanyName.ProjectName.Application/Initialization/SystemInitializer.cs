@@ -12,7 +12,6 @@ using Leistd.UnitOfWork;
 #if (LocalIdentity)
 #if (OpenIddictServer)
 using CompanyName.ProjectName.Application.Auth.OAuth;
-using CompanyName.ProjectName.Application.Auth.Options;
 #endif
 #endif
 using CompanyName.ProjectName.Domain.Users.Entities;
@@ -30,9 +29,6 @@ using Leistd.Authorization.Grants;
 using Leistd.Lock.Abstractions;
 using Leistd.MultiTenancy.Context;
 using Leistd.MultiTenancy.Tenancy;
-#if (OpenIddictServer)
-using OpenIddict.Abstractions;
-#endif
 
 namespace CompanyName.ProjectName.Application.Initialization;
 
@@ -48,8 +44,7 @@ public class SystemInitializer(
     IPermissionGrantSeeder permissionGrantSeeder,
     ICurrentTenant currentTenant,
 #if (OpenIddictServer)
-    IOpenIddictScopeManager scopeManager,
-    IOptions<OAuthResourceOptions> oauthOptions,
+    BuiltInScopeAligner scopeAligner,
 #endif
 #if (LocalIdentity)
     IOptions<DefaultAdminOptions> adminOptions,
@@ -73,7 +68,7 @@ public class SystemInitializer(
     /// 启动初始化与 DbMigrator 的管理员引导共用这把锁：两个入口都会首次创建角色，必须互斥。
 #endif
     /// </remarks>
-    public const string InitializationLockKey = "MyProject:system-initialization";
+    public const string InitializationLockKey = "system-initialization";
 
     /// <remarks>
     /// 初始化在 <see cref="IDistributedLock"/> 内串行执行，避免多实例并发创建角色、用户、
@@ -115,7 +110,8 @@ public class SystemInitializer(
 #endif
 
 #if (OpenIddictServer)
-        await InitializeOpenIddictAsync(cancellationToken);
+        // 服务 API 以库为准（开放应用页或服务访问清单维护）：启动时只对齐固定定义、补齐旧版本镜像出的行
+        await scopeAligner.AlignAsync(cancellationToken);
 #endif
 
 #else
@@ -240,52 +236,4 @@ public class SystemInitializer(
                 count);
         }
     }
-
-#if (OpenIddictServer)
-    // scope 表按目录对齐：目录是唯一来源（见 OAuthScopes），配置里增删下游 API 或改了资源标识，重启后即生效。
-    // 不在目录里的 scope 一并删除：留着的话，曾被授予它的客户端仍能申请到一个没有对应受众的 scope
-    private async Task InitializeOpenIddictAsync(CancellationToken cancellationToken)
-    {
-        var catalog = OAuthScopes.All(oauthOptions.Value);
-        foreach (var scope in catalog)
-        {
-            await EnsureScopeAsync(scope, cancellationToken);
-        }
-
-        var names = catalog.Select(scope => scope.Name).ToHashSet(StringComparer.Ordinal);
-        var stale = new List<object>();
-        await foreach (var scope in scopeManager.ListAsync(count: null, offset: null, cancellationToken))
-        {
-            if (!names.Contains(await scopeManager.GetNameAsync(scope, cancellationToken) ?? string.Empty))
-            {
-                stale.Add(scope);
-            }
-        }
-
-        foreach (var scope in stale)
-        {
-            await scopeManager.DeleteAsync(scope, cancellationToken);
-        }
-    }
-
-    private async Task EnsureScopeAsync(OAuthScope scope, CancellationToken cancellationToken)
-    {
-        var descriptor = new OpenIddictScopeDescriptor { Name = scope.Name, DisplayName = scope.DisplayName };
-        descriptor.Resources.UnionWith(scope.Resources);
-
-        var existing = await scopeManager.FindByNameAsync(scope.Name, cancellationToken);
-        if (existing == null)
-        {
-            await scopeManager.CreateAsync(descriptor, cancellationToken);
-            return;
-        }
-
-        var current = new OpenIddictScopeDescriptor();
-        await scopeManager.PopulateAsync(current, existing, cancellationToken);
-        if (current.DisplayName != descriptor.DisplayName || !current.Resources.SetEquals(descriptor.Resources))
-        {
-            await scopeManager.UpdateAsync(existing, descriptor, cancellationToken);
-        }
-    }
-#endif
 }

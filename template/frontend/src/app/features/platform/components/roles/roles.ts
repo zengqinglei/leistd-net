@@ -13,7 +13,7 @@ import { ActivatedRoute, ParamMap, Params, Router } from '@angular/router';
 import { TranslocoDirective, TranslocoService, translateSignal } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucidePlus, lucideRefreshCw, lucideSearch } from '@ng-icons/lucide';
+import { lucidePlus, lucideRefreshCw, lucideSearch, lucideShieldCheck } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
 import { HlmButton } from '@spartan-ng/helm/button';
 import {
@@ -59,6 +59,11 @@ import {
   //#endif
 } from 'rxjs/operators';
 
+import { PageHeader } from '../../../../core/components/page-header/page-header';
+//#if (LocalIdentity)
+import { ReauthenticateDialog } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
+import { injectReauthentication } from '../../../../core/components/reauthenticate-dialog/reauthentication';
+//#endif
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
 //#if (IncludeRealTime)
@@ -74,12 +79,16 @@ import { realtimeResourceKey, SignalRService } from '../../../../core/services/s
 //#if (TenantWorkspace && IncludeRealTime)
 import { WorkspaceContextService } from '../../../../core/services/workspace-context-service';
 //#endif
+import { ListFilterReset } from '../../../../shared/components/list-filter-reset/list-filter-reset';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
+import { ToolbarFit } from '../../../../shared/directives/toolbar-fit';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
 import {
   keywordMatchesQuery,
+  lastPageWhenEmptied,
+  listRequests,
   paginationFromQuery,
   sortingFromQuery,
   tableStateToQuery,
@@ -109,12 +118,15 @@ const ROLES_CHANGED_EVENT = 'Roles.Changed';
 const SUBSCRIPTION_WAIT_MS = 2000;
 //#endif
 
-/** 角色管理页。列表状态（分页、排序、关键字）落在 URL 查询参数上。 */
+/** 角色页。列表状态（分页、排序、关键字）落在 URL 查询参数上。 */
 @Component({
   selector: 'app-roles',
   imports: [
     NgIcon,
     HlmButton,
+    PageHeader,
+    ToolbarFit,
+    ListFilterReset,
     HlmSpinner,
     HlmInputGroup,
     HlmInputGroupAddon,
@@ -123,11 +135,14 @@ const SUBSCRIPTION_WAIT_MS = 2000;
     RoleTable,
     RoleEditDialog,
     PermissionGrantDialog,
+    //#if (LocalIdentity)
+    ReauthenticateDialog,
+    //#endif
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif
   ],
-  providers: [provideIcons({ lucidePlus, lucideRefreshCw, lucideSearch })],
+  providers: [provideIcons({ lucidePlus, lucideRefreshCw, lucideSearch, lucideShieldCheck })],
   templateUrl: './roles.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -142,6 +157,10 @@ export class Roles {
   private readonly layoutService = inject(LayoutService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  //#if (LocalIdentity)
+  /** 角色的新建、修改、删除与授权替换要求管理员近期验证过：服务端要求时确认身份后重发。 */
+  protected readonly reauth = injectReauthentication();
+  //#endif
   //#if (IncludeRealTime)
   //#if (TenantWorkspace)
   private readonly workspaceContext = inject(WorkspaceContextService);
@@ -212,28 +231,25 @@ export class Roles {
     const firstLoad = of(undefined);
     //#endif
 
-    // URL 变化或显式刷新时重新拉取列表。
+    // URL 变化或显式刷新时重新拉取列表；失败一律清空行与总数，显示失败与重试。
     firstLoad
       .pipe(
         switchMap(() =>
           combineLatest([
-            this.route.queryParamMap,
+            listRequests(this.route.queryParamMap, (params) => this.queryFromParams(params)),
             this.refreshRequests.pipe(startWith(undefined)),
           ]),
         ),
         // 开始状态放进当前请求的订阅里：switchMap 先取消旧请求（其 finalize 置 false）再订阅新请求，
         // 写在 switchMap 外的话，旧请求的 finalize 会在新请求还没返回时把 loading 关掉。
-        switchMap(([params]) =>
+        switchMap(([input]) =>
           defer(() => {
             this.loading.set(true);
-            return this.roleService.getRoles(this.queryFromParams(params)).pipe(
+            return this.roleService.getRoles(input).pipe(
               catchError((error: unknown) => {
-                // 已有行时刷新失败：保留旧行，只做提示
-                if (this.roles().length > 0) {
-                  toast.error(applicationErrorMessage(error));
-                } else {
-                  this.loadError.set(applicationErrorMessage(error));
-                }
+                this.roles.set([]);
+                this.totalCount.set(0);
+                this.loadError.set(applicationErrorMessage(error));
                 return EMPTY;
               }),
               finalize(() => this.loading.set(false)),
@@ -244,6 +260,11 @@ export class Roles {
       )
       .subscribe((result) => {
         this.loadError.set(null);
+        const lastPage = lastPageWhenEmptied(result, this.pagination());
+        if (lastPage) {
+          this.updateQuery({ page: lastPage }, true);
+          return;
+        }
         this.roles.set([...result.items]);
         this.totalCount.set(result.totalCount);
       });
@@ -251,9 +272,14 @@ export class Roles {
     // 面包屑末级文案由页面自行设置，与其他平台页保持同一约定。
     //#if (IncludeLocalization)
     const title = translateSignal('roles.title', {}, { scope: 'roles' });
-    effect(() => this.layoutService.title.set(title()));
+    const hostTitle = translateSignal('layout.sidebar.platformRoles');
+    effect(() =>
+      this.layoutService.title.set(this.layoutService.isHostScope() ? hostTitle() : title()),
+    );
     //#else
-    this.layoutService.title.set('Role management');
+    effect(() =>
+      this.layoutService.title.set(this.layoutService.isHostScope() ? 'Platform roles' : 'Roles'),
+    );
     //#endif
   }
 
@@ -322,6 +348,13 @@ export class Roles {
   }
   //#endif
 
+  /** 空态「清除筛选」：一次导航清空筛选与搜索并回到第一页，保留排序与每页条数；待写回的搜索一并作废。 */
+  clearFilters(): void {
+    this.searchQuery.set('');
+    this.searchSubject.next('');
+    this.updateQuery({ keyword: null, page: 1 });
+  }
+
   onSearchQueryChange(value: string): void {
     this.searchQuery.set(value);
     this.searchSubject.next(value);
@@ -355,11 +388,11 @@ export class Roles {
 
   readonly onSave = (payload: CreateRoleInputDto | UpdateRoleInputDto): Observable<unknown> => {
     const editing = this.editingRole();
-    const request$ = editing
-      ? this.roleService.updateRole(editing.id, payload as UpdateRoleInputDto)
-      : this.roleService.createRole(payload as CreateRoleInputDto);
-
-    return request$.pipe(
+    return this.guarded(() =>
+      editing
+        ? this.roleService.updateRole(editing.id, payload as UpdateRoleInputDto)
+        : this.roleService.createRole(payload as CreateRoleInputDto),
+    ).pipe(
       tap(() => {
         this.editDialogOpen.set(false);
         this.reload();
@@ -379,7 +412,7 @@ export class Roles {
     try {
       const confirmed = await this.confirmService.open({
         owner: this.destroyRef,
-        action: () => this.roleService.deleteRole(role.id),
+        action: () => this.guarded(() => this.roleService.deleteRole(role.id)),
         //#if (IncludeLocalization)
         header: this.transloco.translate('roles.deleteTitle'),
         message: this.transloco.translate('roles.deleteDescription', { name: role.displayName }),
@@ -406,6 +439,18 @@ export class Roles {
       this.deletingId.set(null);
     }
   }
+
+  /**
+   * 写操作：本地身份形态经确认身份（服务端要求时验证后重发，取消时完成而不发值）；
+   * 资源服务的二次验证由全局拦截器完成，这里原样发出。
+   */
+  readonly guarded = <T>(request: () => Observable<T>): Observable<T> => {
+    //#if (LocalIdentity)
+    return this.reauth.execute(request);
+    //#else
+    return request();
+    //#endif
+  };
 
   /** 权限保存后刷新列表与当前用户权限：撤销自己的权限应当立即反映到菜单上。 */
   onPermissionsSaved(): void {
@@ -440,5 +485,8 @@ const ENGLISH: Record<string, string> = {
   'roles.searchPlaceholder': 'Search roles',
   'common.refresh': 'Refresh',
   'roles.create': 'New role',
+  //#if (LocalIdentity)
+  'roles.reauth': 'Changing roles and their permissions changes what members can do.',
+  //#endif
 };
 //#endif

@@ -16,17 +16,18 @@
   "fieldIsDefault": "Assign to new users by default",
   "saved": "Role saved",
   "deleted": "Role deleted",
+  //#if (LocalIdentity)
+  "reauth": "Changing roles and their permissions changes what members can do.",
+  //#endif
   "deleteTitle": "Delete role",
   "deleteDescription": "Delete \"{{name}}\"? Its permission grants will be removed as well.",
   "configurePermissions": "Configure permissions",
-  "title": "Role management",
+  "title": "Roles",
   "colSort": "Sort",
   "colCreatedAt": "Created at",
   "table": {
     "currentPageReport": "{{total}} in total",
     "emptyTitle": "No roles yet",
-    "emptyHint": "Create a new role",
-    "emptyFilteredTitle": "No matching roles",
-    "emptyFilteredHint": "Adjust the search keyword"
+    "emptyHint": "Create a new role"
   }
 }

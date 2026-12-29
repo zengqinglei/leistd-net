@@ -24,7 +24,7 @@ public sealed class BrowserOriginTests(BrowserOriginTests.OriginHost origin) : I
     public async Task Origin_checks_share_the_Cors_policy_and_explain_rejections(string origin, bool denied)
     {
         using var response = await SendWriteAsync(request => request.Headers.Add("Origin", origin));
-        Assert.Equal(denied ? HttpStatusCode.Forbidden : HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(denied ? HttpStatusCode.Forbidden : PassedOriginCheck, response.StatusCode);
         var warnings = Warnings();
         if (!denied) { Assert.Empty(warnings); return; }
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
@@ -45,7 +45,7 @@ public sealed class BrowserOriginTests(BrowserOriginTests.OriginHost origin) : I
         {
             if (site is not null) request.Headers.Add("Sec-Fetch-Site", site);
         });
-        Assert.Equal(denied ? HttpStatusCode.Forbidden : HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(denied ? HttpStatusCode.Forbidden : PassedOriginCheck, response.StatusCode);
         var warnings = Warnings();
         if (denied) Assert.Contains(warnings, message => message.Contains(site!, StringComparison.Ordinal));
         else Assert.Empty(warnings);
@@ -153,8 +153,11 @@ public sealed class BrowserOriginTests(BrowserOriginTests.OriginHost origin) : I
         request.Headers.Add("Origin", "https://localhost");
         request.Headers.Add("X-Forwarded-Proto", "https");
         using var response = await browser.SendAsync(request);
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(PassedOriginCheck, response.StatusCode);
     }
+
+    /// <summary>通过来源检查的匿名写请求落到未知路径，由兜底授权策略答 401；被拒绝的答 403。</summary>
+    private const HttpStatusCode PassedOriginCheck = HttpStatusCode.Unauthorized;
 
     private async Task<HttpResponseMessage> SendWriteAsync(Action<HttpRequestMessage> configure)
     {

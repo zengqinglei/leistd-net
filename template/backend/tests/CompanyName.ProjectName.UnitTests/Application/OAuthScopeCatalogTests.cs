@@ -7,7 +7,7 @@ namespace CompanyName.ProjectName.UnitTests.Application;
 public sealed class OAuthScopeCatalogTests
 {
     [Fact]
-    public void The_default_catalog_excludes_retired_machine_scopes()
+    public void The_fixed_definitions_exclude_retired_machine_scopes()
     {
         string[] retired =
         [
@@ -15,7 +15,7 @@ public sealed class OAuthScopeCatalogTests
             "system-directory.read", "administrators.read"
         ];
 
-        Assert.DoesNotContain(OAuthScopes.All(new OAuthResourceOptions()), scope => retired.Contains(scope.Name));
+        Assert.DoesNotContain(OAuthScopes.Fixed(new OAuthResourceOptions()), scope => retired.Contains(scope.Name));
     }
 }
 #endif

@@ -87,7 +87,11 @@
       <!--#endif-->
     </div>
 
-    <div hlmSidebarContent>
+    <!-- 折叠后菜单仍可能超过一屏，照样纵向滚动 -->
+    <div
+      hlmSidebarContent
+      class="group-data-[collapsible=icon]:overflow-x-hidden group-data-[collapsible=icon]:overflow-y-auto"
+    >
       @for (group of menuGroups(); track $index) {
         <div hlmSidebarGroup>
           <div hlmSidebarGroupLabel>{{ group.label }}</div>
@@ -100,9 +104,10 @@
                     [routerLink]="item.route"
                     [isActive]="isItemActive(item)"
                     [tooltip]="item.label"
+                    [appTruncatedTooltip]="label"
                   >
                     <ng-icon [name]="item.icon" />
-                    <span>{{ item.label }}</span>
+                    <span #label>{{ item.label }}</span>
                   </a>
                 </li>
               }

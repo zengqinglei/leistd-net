@@ -126,7 +126,7 @@ public sealed class AccountPreferencesTests(ProjectWebApplicationFactory factory
     {
         using var admin = await Factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
         var user = await CreateUserAsync(admin.Client);
-        var path = $"/api/v1/internal/account-preferences/host/{user.Id}";
+        var path = $"/internal/v1/account-preferences/host/{user.Id}";
         using var machine = await CreateMachineClientAsync(Factory, admin.Client, new OAuthResourceOptions().Resource);
 
         using var first = await machine.GetAsync(path);
@@ -160,7 +160,7 @@ public sealed class AccountPreferencesTests(ProjectWebApplicationFactory factory
     {
         using var admin = await Factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
         var user = await CreateUserAsync(admin.Client);
-        var path = $"/api/v1/internal/account-preferences/host/{user.Id}";
+        var path = $"/internal/v1/account-preferences/host/{user.Id}";
         using var machine = await CreateMachineClientAsync(Factory, admin.Client, new OAuthResourceOptions().Resource);
         using var first = await machine.GetAsync(path);
         var etag = first.Headers.ETag!.Tag;
@@ -184,9 +184,9 @@ public sealed class AccountPreferencesTests(ProjectWebApplicationFactory factory
         var user = await CreateUserAsync(admin.Client);
         using var machine = await CreateMachineClientAsync(Factory, admin.Client, new OAuthResourceOptions().Resource);
 
-        Assert.Equal(HttpStatusCode.NotFound, (await machine.GetAsync($"/api/v1/internal/account-preferences/not-a-tenant/{user.Id}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await machine.GetAsync($"/api/v1/internal/account-preferences/{Guid.CreateVersion7()}/{user.Id}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await machine.GetAsync($"/api/v1/internal/account-preferences/host/{Guid.CreateVersion7()}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await machine.GetAsync($"/internal/v1/account-preferences/not-a-tenant/{user.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await machine.GetAsync($"/internal/v1/account-preferences/{Guid.CreateVersion7()}/{user.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await machine.GetAsync($"/internal/v1/account-preferences/host/{Guid.CreateVersion7()}")).StatusCode);
     }
 
     [Fact]
@@ -194,9 +194,9 @@ public sealed class AccountPreferencesTests(ProjectWebApplicationFactory factory
     {
         using var admin = await Factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
         var user = await CreateUserAsync(admin.Client);
-        var path = $"/api/v1/internal/account-preferences/host/{user.Id}";
+        var path = $"/internal/v1/account-preferences/host/{user.Id}";
         using var anonymous = Factory.CreateProjectClient();
-        using var otherMachine = await CreateMachineClientAsync(Factory, admin.Client, "profile");
+        using var otherMachine = await CreateMachineClientAsync(Factory, admin.Client, OtherApiScope);
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(path)).StatusCode);
         // 管理员的浏览器会话不是机器主体

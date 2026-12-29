@@ -2,18 +2,13 @@ import { Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import {
-  ActivatedRouteSnapshot,
-  provideRouter,
-  Router,
-  RouterStateSnapshot,
-  UrlTree,
-} from '@angular/router';
+import { ActivatedRouteSnapshot, Router, RouterStateSnapshot, UrlTree } from '@angular/router';
 import { firstValueFrom, isObservable, of } from 'rxjs';
 
 import { User } from '../../shared/models/user.model';
 import { ApplicationHttpError } from '../errors/application-http-error';
 import { EntryRouteService } from '../routing/entry-route-service';
+import { provideAppRouter } from '../routing/router-config';
 import { AuthService } from '../services/auth-service';
 //#if (Impersonation)
 import { ImpersonationService } from '../services/impersonation-service';
@@ -35,7 +30,7 @@ describe('authGuard', () => {
     establish.mockResolvedValue();
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([]),
+        provideAppRouter([]),
         {
           provide: AuthService,
           useValue: {
@@ -108,11 +103,21 @@ describe('authGuard', () => {
   });
   //#else
 
-  it('starts the login flow for an anonymous visitor and blocks the navigation', async () => {
+  // 整页去签发方：导航保持未决，首次导航不结束，启动遮罩不会在跳走前先撤
+  it('starts the login flow for an anonymous visitor and leaves the navigation pending', async () => {
     await startUp(httpError(401));
 
-    await expect(activate('/platform/users')).resolves.toBe(false);
+    const emitted = vi.fn();
+    const result = TestBed.runInInjectionContext(() =>
+      authGuard({} as ActivatedRouteSnapshot, { url: '/platform/users' } as RouterStateSnapshot),
+    );
+    const subscription = (isObservable(result) ? result : of(result)).subscribe(emitted);
+    await new Promise((resolve) => setTimeout(resolve));
+
     expect(startLogin).toHaveBeenCalledWith('/platform/users');
+    expect(emitted).not.toHaveBeenCalled();
+    expect(subscription.closed).toBe(false);
+    subscription.unsubscribe();
   });
   //#endif
 

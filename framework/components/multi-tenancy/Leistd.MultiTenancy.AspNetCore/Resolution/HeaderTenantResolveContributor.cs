@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Http;
 using Leistd.MultiTenancy.Resolution;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using Leistd.MultiTenancy.AspNetCore.Options;
 
 namespace Leistd.MultiTenancy.AspNetCore.Resolution;
@@ -22,8 +21,7 @@ public class HeaderTenantResolveContributor : ITenantResolveContributor
             return Task.CompletedTask;
         }
 
-        var options = context.ServiceProvider.GetRequiredService<IOptions<MultiTenancyOptions>>().Value;
-        var value = httpContext.Request.Headers[options.HeaderName].FirstOrDefault();
+        var value = httpContext.Request.Headers[MultiTenancyOptions.TenantHeader].FirstOrDefault();
 
         if (!string.IsNullOrWhiteSpace(value))
         {

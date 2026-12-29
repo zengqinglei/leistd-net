@@ -7,8 +7,13 @@ public class UserRegistrationOptions
 {
     public const string SectionName = "UserRegistration";
 
-    /// <summary>是否开放自助注册；不影响管理员建号，也不影响外部登录首次登录自动建号。</summary>
+    /// <summary>是否开放自助注册；不影响管理员建号与外部登录建号。</summary>
     public bool Enabled { get; set; } = true;
+#if (ExternalLogin)
+
+    /// <summary>没有对应账号的人首次外部登录时是否自动创建账号；关闭后只有已有账号能用外部登录。</summary>
+    public bool ExternalEnabled { get; set; } = true;
+#endif
 #if (Email)
 
     /// <summary>是否开启邮箱验证（若不开启则只验证图形验证码）。</summary>

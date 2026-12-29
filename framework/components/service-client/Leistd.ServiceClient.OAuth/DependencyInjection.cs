@@ -3,6 +3,8 @@ using Leistd.ServiceClient.OAuth.Handlers;
 using Leistd.ServiceClient.OAuth.Options;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Http.Resilience;
+using Polly;
 using Microsoft.Extensions.Options;
 using OpenIddict.Client;
 
@@ -36,22 +38,30 @@ public static class DependencyInjection
 
         options.BindConfiguration(configSectionPath);
         if (configure is not null) options.Configure(configure);
-        services.AddSingleton<IValidateOptions<ServiceAuthenticationOptions>>(new ServiceAuthenticationOptionsValidator(configSectionPath));
+        var validator = new ServiceAuthenticationOptionsValidator(configSectionPath);
+        services.AddSingleton<IValidateOptions<ServiceAuthenticationOptions>>(validator);
+        services.AddSingleton(validator);
+        // 启动只校验签发者；凭据在取令牌时校验，可由启动后才推进的配置源（如宿主级设置）提供
         options.ValidateOnStart();
         services.AddMemoryCache();
         services.AddOpenIddict().AddClient(client =>
         {
             client.AllowClientCredentialsFlow().AllowTokenExchangeFlow().DisableTokenStorage();
-            client.UseSystemNetHttp();
+            // OpenIddict 默认管道在暂时故障之外还重试 404；改用官方 HTTP 重试默认值：响应只重试 408、429、5xx，传输异常按官方判据
+            client.UseSystemNetHttp().SetHttpResiliencePipeline(pipeline => pipeline.AddRetry(new HttpRetryStrategyOptions()));
             // 官方处理器把读取失败与非成功响应一律拒绝为 server_error、7.x 还把取消当成 JSON 不合法：前置接手解析与状态校验，保留真实状态与来源。
             foreach (var descriptor in ResponseFailureGuard.Descriptors) client.AddEventHandler(descriptor);
             // 官方发送处理器把调用方取消记成网络故障（6182 Error），换成取消照常抛出的同序处理器。
             foreach (var descriptor in SendCancellationGuard.Replaced) client.RemoveEventHandler(descriptor);
             foreach (var descriptor in SendCancellationGuard.Descriptors) client.AddEventHandler(descriptor);
         });
-        services.AddOptions<OpenIddictClientOptions>().Configure<IOptions<ServiceAuthenticationOptions>>((client, identity) =>
+        // 官方客户端服务经 IOptionsMonitor 读选项：工作负载身份变化时随之重算，注册取当前值，不必重启
+        services.AddSingleton<IOptionsChangeTokenSource<OpenIddictClientOptions>, ServiceAuthenticationChangeTokenSource>();
+        services.AddOptions<OpenIddictClientOptions>().Configure<IOptionsMonitor<ServiceAuthenticationOptions>>((client, identity) =>
         {
-            var value = identity.Value;
+            var value = identity.CurrentValue;
+            // 凭据未就绪时不登记：取令牌处已按键名报错，空凭据的登记会让官方选项校验连累同宿主的其他注册
+            if (string.IsNullOrWhiteSpace(value.ClientId) || string.IsNullOrWhiteSpace(value.ClientSecret)) return;
             if (client.Registrations.Any(registration => registration.RegistrationId == RegistrationId)) return;
             client.Registrations.Add(new OpenIddictClientRegistration
             {
@@ -84,7 +94,8 @@ public static class DependencyInjection
         options.ValidateOnStart();
         return builder.AddHttpMessageHandler(provider => new ClientCredentialsDelegatingHandler(builder.Name,
             provider.GetRequiredService<OpenIddictClientService>(), provider.GetRequiredService<TokenCache>(),
-            provider.GetRequiredService<IOptions<ServiceAuthenticationOptions>>(),
+            provider.GetRequiredService<IOptionsMonitor<ServiceAuthenticationOptions>>(),
+            provider.GetRequiredService<ServiceAuthenticationOptionsValidator>(),
             provider.GetRequiredService<IOptionsMonitor<ClientCredentialsOptions>>()));
     }
 
@@ -110,7 +121,8 @@ public static class DependencyInjection
         options.ValidateOnStart();
         return builder.AddHttpMessageHandler(provider => new TokenExchangeDelegatingHandler(builder.Name,
             provider.GetRequiredService<OpenIddictClientService>(), provider.GetRequiredService<TokenCache>(),
-            provider.GetRequiredService<IOptions<ServiceAuthenticationOptions>>(),
+            provider.GetRequiredService<IOptionsMonitor<ServiceAuthenticationOptions>>(),
+            provider.GetRequiredService<ServiceAuthenticationOptionsValidator>(),
             provider.GetRequiredService<IOptionsMonitor<TokenExchangeOptions>>(),
             provider.GetRequiredService<IUserAccessTokenAccessor>()));
     }

@@ -733,6 +733,9 @@ public sealed partial class EmailChallengeStoreTests
         public static readonly UserRegistrationPolicy Policy = new()
         {
             Enabled = true,
+#if (ExternalLogin)
+            ExternalEnabled = true,
+#endif
             CaptchaExpiryMinutes = 5,
             EnableEmailVerification = true,
             EmailCodeExpiryMinutes = 5,

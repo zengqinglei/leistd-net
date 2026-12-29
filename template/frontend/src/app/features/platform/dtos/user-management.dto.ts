@@ -1,6 +1,3 @@
-//#if (LocalIdentity)
-import { WebAuthnJson } from '../../../shared/dtos/account-security.dto';
-//#endif
 import { PagedRequestDto } from '../../../shared/dtos/paged-request.dto';
 import { RoleBriefDto } from './role.dto';
 
@@ -65,35 +62,17 @@ export interface UpdateUserRolesInputDto {
 }
 
 /** 不含角色字段：角色分配走 PUT /api/v1/users/{id}/roles 并要求 App.Users.ManageRoles。 */
-/** 不含启用状态：改变账号可用性只有启用/禁用两个命令一个入口，保护规则也只写在那里。 */
+/** 不含启用状态：改变账号可用性只有启用/停用两个命令一个入口，保护规则也只写在那里。 */
 //#if (LocalIdentity)
 export interface UpdateUserInputDto {
   email: string;
   displayName?: string;
   avatar?: string;
   isEmailVerified: boolean;
-  /** 管理员本人的当前口令：改邮箱或标为已验证而会话不够新时带上，与其余两种凭证三选一。 */
-  password?: string;
-  /** 管理员本人身份验证器上的 6 位验证码，与其余两种凭证三选一。 */
-  twoFactorCode?: string;
-  /** 管理员本人的通行密钥断言，与其余两种凭证三选一。 */
-  passkey?: WebAuthnJson;
 }
 export interface ResetUserPasswordInputDto {
   /** 给对方设的新口令。 */
   password: string;
-  /** 管理员本人的当前口令：会话不够新时带上，不是对方的口令；与其余两种凭证三选一。 */
-  currentPassword?: string;
-  /** 管理员本人身份验证器上的 6 位验证码，与其余两种凭证三选一。 */
-  twoFactorCode?: string;
-  /** 管理员本人的通行密钥断言，与其余两种凭证三选一。 */
-  passkey?: WebAuthnJson;
-}
-/** 重置他人的两步验证：会话不够新时带上管理员本人的当前口令、验证码或通行密钥断言（三选一）。 */
-export interface ResetUserTwoFactorInputDto {
-  password?: string;
-  twoFactorCode?: string;
-  passkey?: WebAuthnJson;
 }
 //#endif
 

@@ -17,7 +17,6 @@ import {
   lucideArrowUpDown,
   lucideBan,
   lucideChevronRight,
-  lucideCircleAlert,
   lucideCircleCheck,
   lucideEllipsis,
   lucideKey,
@@ -27,7 +26,6 @@ import {
   //#if (LocalIdentity)
   lucidePencil,
   //#endif
-  lucideSearchX,
   lucideSortAsc,
   lucideSortDesc,
   lucideTrash2,
@@ -38,7 +36,6 @@ import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
@@ -49,6 +46,7 @@ import {
   SortingState,
 } from '@tanstack/angular-table';
 
+import { TableLoadError } from '../../../../../../core/components/table-load-error/table-load-error';
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
 //#if (!TenantWorkspace)
 import { AuthService } from '../../../../../../core/services/auth-service';
@@ -56,32 +54,30 @@ import { AuthService } from '../../../../../../core/services/auth-service';
 //#if (TenantWorkspace)
 import { WorkspaceContextService } from '../../../../../../core/services/workspace-context-service';
 //#endif
+import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import {
   type ReadonlyListItem,
   ReadonlyListPopover,
 } from '../../../../../../shared/components/readonly-list-popover/readonly-list-popover';
-//#if (LocalIdentity)
 import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
-//#endif
 import {
   TableLoading,
   TableLoadingBody,
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
-import { StatusDot } from '../../../../../../shared/directives/status-dot';
+import { TableColumnImports } from '../../../../../../shared/directives/table-column';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
+import { TruncatedTooltip } from '../../../../../../shared/directives/truncated-tooltip';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
 import {
-  ACTIONS_COLUMN_META,
+  columnType,
   hiddenDetailColumns,
   tableColumnVisibility,
-  TITLE_COLUMN_META,
-  TITLE_CONTENT_CLASS,
 } from '../../../../../../shared/utils/table-column-meta';
 import {
   injectAppTable,
@@ -94,7 +90,10 @@ import {
   tableSortIcon,
   toggleTableSort,
 } from '../../../../../../shared/utils/table-sorting';
-import { tableViewportSignal } from '../../../../../../shared/utils/table-viewport';
+import {
+  smViewportSignal,
+  tableViewportSignal,
+} from '../../../../../../shared/utils/table-viewport';
 import { RoleBriefDto } from '../../../../dtos/role.dto';
 import { UserManagementOutputDto } from '../../../../dtos/user-management.dto';
 
@@ -103,15 +102,15 @@ type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
 @Component({
   selector: 'app-user-table',
   imports: [
-    ...HlmEmptyImports,
+    ListEmpty,
     NgTemplateOutlet,
     ColumnValue,
     ReadonlyListPopover,
-    StatusDot,
-    //#if (LocalIdentity)
     StatusBadge,
-    //#endif
     TableFit,
+    ...TableColumnImports,
+    TruncatedTooltip,
+    TableLoadError,
     TableLoading,
     TableLoadingBody,
     AppDate,
@@ -135,7 +134,6 @@ type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
       lucideArrowUpDown,
       lucideBan,
       lucideChevronRight,
-      lucideCircleAlert,
       lucideCircleCheck,
       lucideEllipsis,
       lucideKey,
@@ -145,7 +143,6 @@ type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
       //#if (LocalIdentity)
       lucidePencil,
       //#endif
-      lucideSearchX,
       lucideSortAsc,
       lucideSortDesc,
       lucideTrash2,
@@ -184,6 +181,11 @@ export class UserTable {
   readonly sorting = input<SortingState>([]);
   readonly loading = input(false);
   readonly filtered = input(false);
+  /** 筛选无匹配时的「清除筛选」：由所属页面或面板清空本列表的全部筛选与搜索。 */
+  readonly clearFilters = output<void>();
+  /** 当前只看部分状态、又带着其他条件：无匹配时可以改在全部用户里找。 */
+  readonly canSearchAll = input(false);
+  readonly searchAll = output<void>();
   /** 加载失败的原因：有值且没有行时显示错误态与重试，与"暂无数据"区分。 */
   readonly loadError = input<string | null>(null);
   readonly retry = output<void>();
@@ -225,8 +227,8 @@ export class UserTable {
   readonly manageRoles = output<UserManagementOutputDto>();
 
   protected readonly tableViewport = tableViewportSignal();
-  /** 主列内容外层：最窄一档下长名称截断，不撑宽表格（见 TITLE_COLUMN_META）。 */
-  protected readonly titleContentClass = TITLE_CONTENT_CLASS;
+  /** 达到 `sm` 时操作列平铺；菜单里的窄屏副本按它渲染，键盘焦点不会落到隐藏项。 */
+  protected readonly smViewport = smViewportSignal();
   private readonly tableFit = viewChild(TableFit);
   /** 实际折叠档位：视口给上限，容器放不下再降一档（见 TableFit，与容器上的 data-table-fit 同值）。 */
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
@@ -236,46 +238,55 @@ export class UserTable {
       id: 'select',
       enableSorting: false,
       enableHiding: false,
-      meta: { priority: 'primary', locked: true, headClass: 'w-10 ps-4', cellClass: 'w-10 ps-4' },
+      ...columnType('control', { headClass: 'ps-4', cellClass: 'ps-4' }),
     },
     {
       accessorKey: 'username',
       id: 'username',
       enableHiding: false,
-      meta: TITLE_COLUMN_META,
+      ...columnType('title'),
     },
     // 用户列已有显示名与用户名可供识别，邮箱先让位；平板宽度留着"最近登录"，便于发现长期不用的账号
-    { accessorKey: 'email', id: 'email', meta: { priority: 'tertiary', detail: true } },
+    {
+      accessorKey: 'email',
+      id: 'email',
+      ...columnType('text', { priority: 'tertiary', detail: true }),
+    },
     {
       accessorKey: 'roles',
       id: 'roles',
       enableSorting: false,
-      meta: { priority: 'secondary', detail: true },
+      ...columnType('text', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'isActive',
       id: 'status',
       enableSorting: false,
       enableHiding: false,
-      meta: { priority: 'primary', locked: true },
+      ...columnType('status', { priority: 'primary', locked: true }),
     },
     //#if (LocalIdentity)
     {
       accessorKey: 'lastLoginTime',
       id: 'lastLoginTime',
-      meta: { priority: 'secondary', detail: true },
+      ...columnType('datetime', { priority: 'secondary', detail: true }),
     },
     //#endif
     {
       accessorKey: 'creationTime',
       id: 'creationTime',
-      meta: { priority: 'tertiary', detail: true },
+      ...columnType('datetime', { priority: 'tertiary', detail: true }),
     },
     {
       id: 'actions',
       enableSorting: false,
       enableHiding: false,
-      meta: ACTIONS_COLUMN_META,
+      // 平铺的行内按钮加「…」
+      //#if (LocalIdentity)
+      ...columnType('actions', { slots: 3 }),
+      //#else
+      ...columnType('actions', { slots: 2 }),
+      //#endif
     },
   ];
 
@@ -389,6 +400,39 @@ export class UserTable {
     return this.isOtherSuperAdmin(user) ? `user-super-admin-${user.id}` : null;
   }
 
+  /** 该行菜单分隔线之后是否有破坏性项（重置凭据、停用、删除）。 */
+  hasDestructiveActions(user: UserManagementOutputDto): boolean {
+    //#if (LocalIdentity)
+    if (this.canUpdate() && !this.isPlatformAccount(user)) {
+      return true;
+    }
+    //#endif
+    return (
+      (this.canUpdate() && user.isActive) || (this.canDelete() && !this.isPlatformAccount(user))
+    );
+  }
+
+  /** 当前视口下菜单分隔线之前是否有项（`sm` 起不渲染行内按钮的窄屏副本）；没有时不渲染分隔线。 */
+  hasMenuLead(user: UserManagementOutputDto): boolean {
+    //#if (LocalIdentity)
+    if (this.canUpdate() && !this.isPlatformAccount(user) && user.isLockedOut) {
+      return true;
+    }
+    //#endif
+    if (this.canUpdate() && !user.isActive) {
+      return true;
+    }
+    if (this.smViewport()) {
+      return false;
+    }
+    //#if (LocalIdentity)
+    if (this.canUpdate() && !this.isPlatformAccount(user)) {
+      return true;
+    }
+    //#endif
+    return this.canManageRoles();
+  }
+
   /** 角色徽章样式：角色由管理员自由创建，统一用中性样式，只按是否默认角色弱区分。 */
   getRoleVariant(): BadgeVariant {
     return 'outline';
@@ -398,8 +442,6 @@ export class UserTable {
 
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
-  'common.loadFailed': "Couldn't load the list",
-  'common.retry': 'Retry',
   'users.table.colUser': 'User',
   'users.table.colEmail': 'Email',
   'users.table.colRole': 'Role',
@@ -420,7 +462,6 @@ const ENGLISH: Record<string, string> = {
   'users.status.lockedIndefinitely': 'Locked until an administrator unlocks it',
   'users.status.locked': 'Locked',
   'users.status.emailUnverified': 'Email not verified',
-  'users.filter.emailLabel': 'Email status',
   'common.edit': 'Edit',
   'users.actions.manageRoles': 'Assign roles',
   'users.tooltip.resetPassword': 'Reset password',
@@ -432,17 +473,16 @@ const ENGLISH: Record<string, string> = {
   'users.tooltip.selfNoResetTwoFactor': 'Manage your own in Personal settings',
   'users.tooltip.selfNoDelete': "You can't delete your own account",
   //#if (TenantWorkspace)
-  'users.platformBadge': 'Platform',
+  'users.platformStaff': 'Platform staff',
   'users.platformReason':
-    'Credentials are managed by the home account. Remove access from tenant management in the platform console.',
+    'Credentials are managed by the home account. Remove access on the Tenants page in the platform console.',
   //#endif
   'users.tooltip.superAdminNoManage':
     'Only the built-in super administrator can do this to their own account',
   'common.delete': 'Delete',
-  'users.table.emptyFilteredTitle': 'No matching users',
-  'users.table.emptyFilteredHint': 'Adjust the search or filters',
   'users.table.emptyTitle': 'No users yet',
   'users.table.emptyHint': 'Create a new user',
+  'users.table.searchAll': 'Search all users',
   'users.table.currentPageReport': '{{total}} in total',
   'common.rowsPerPage': 'Items per page',
   'common.pageOf': 'Page {{page}} of {{total}}',

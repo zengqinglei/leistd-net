@@ -10,9 +10,8 @@
       [loading]="loading()"
       [hasRows]="applications().length > 0"
       [columns]="table.getVisibleLeafColumns().length"
-      [rowHeight]="foldLevel() === 'mobile' ? 53 : 49"
+      [rowHeight]="53"
       [appTableFit]="tableViewport()"
-      [appTableFitContent]="applications()"
     >
       @defer {
         <div hlmTableContainer class="w-full overflow-x-auto" [attr.aria-busy]="loading()">
@@ -23,6 +22,7 @@
                   @for (header of headerGroup.headers; track header.id) {
                     <th
                       hlmTh
+                      [appColumn]="header.column"
                       [class]="header.column.columnDef.meta?.headClass ?? 'first:ps-4'"
                       [attr.aria-sort]="sortAria(header.column.id)"
                     >
@@ -65,19 +65,20 @@
                 @for (row of table.getRowModel().rows; track row.original.id) {
                   <tr hlmTr class="group text-sm hover:bg-muted/50 transition-colors">
                     @for (cell of row.getVisibleCells(); track cell.id) {
-                      <td hlmTd [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'">
+                      <td
+                        hlmTd
+                        [appColumn]="cell.column"
+                        [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'"
+                      >
                         @switch (cell.column.id) {
                           @case ('clientId') {
-                            <div
-                              class="flex min-w-0 items-center gap-2 whitespace-nowrap"
-                              [class]="titleContentClass"
-                            >
+                            <div class="flex min-w-0 items-center gap-2 whitespace-nowrap">
                               @if (hasCollapsedColumns()) {
                                 <button
                                   hlmBtn
                                   variant="ghost"
                                   size="icon-sm"
-                                  class="-ml-2 shrink-0"
+                                  class="-ms-2 shrink-0"
                                   [attr.aria-label]="t('common.details')"
                                   [attr.aria-expanded]="row.getIsExpanded()"
                                   (click)="row.toggleExpanded()"
@@ -89,10 +90,7 @@
                                   />
                                 </button>
                               }
-                              <!-- 最窄一档名称与 Client ID 上下两行，各自多留一些宽度；竖排时不拉伸，要限宽才会截断 -->
-                              <div
-                                class="flex min-w-0 items-center gap-2 in-data-[table-fit=mobile]:flex-col in-data-[table-fit=mobile]:items-start in-data-[table-fit=mobile]:gap-0"
-                              >
+                              <div class="flex min-w-0 flex-col">
                                 <span
                                   class="text-foreground max-w-full text-sm font-medium truncate"
                                 >
@@ -115,7 +113,7 @@
                             </div>
                           }
                           @case ('actions') {
-                            <!-- 操作列（3 项 ≤ 3）：桌面端全部平铺；<sm 收进 … 菜单省列宽。
+                            <!-- 操作列（3 项 ≤ 3）：桌面端全部平铺；<sm 收进 … 菜单，重置密钥与删除在分隔线之后。
                                规则见 docs/standards/frontend-lists.md §2。 -->
                             <div class="flex items-center justify-end gap-0.5">
                               @if (canUpdate()) {
@@ -131,12 +129,13 @@
                                   <ng-icon name="lucidePencil" />
                                 </button>
                               }
+                              <!-- 破坏性项按后果认定：重置密钥使旧密钥立即失效，删除不可恢复 -->
                               @if (canResetSecret()) {
                                 <button
                                   hlmBtn
                                   variant="ghost"
                                   size="icon-sm"
-                                  class="hidden sm:inline-flex"
+                                  class="hidden text-destructive hover:text-destructive sm:inline-flex"
                                   [disabled]="
                                     resettingSecretId() !== null ||
                                     row.original.clientType !== 'confidential'
@@ -174,6 +173,7 @@
                                   align="end"
                                   class="sm:hidden"
                                   [attr.aria-label]="t('common.actions')"
+                                  [hlmTooltip]="t('common.actions')"
                                   [hlmDropdownMenuTrigger]="rowMenu"
                                 >
                                   @if (resettingSecretId() === row.original.id) {
@@ -195,26 +195,29 @@
                                         {{ t('common.edit') }}
                                       </button>
                                     }
-                                    @if (canResetSecret()) {
-                                      <button
-                                        hlmDropdownMenuItem
-                                        [disabled]="
-                                          resettingSecretId() !== null ||
-                                          row.original.clientType !== 'confidential'
-                                        "
-                                        (click)="resetSecret.emit(row.original.id)"
-                                      >
-                                        @if (resettingSecretId() === row.original.id) {
-                                          <hlm-spinner class="text-base" data-icon="inline-start" />
-                                        } @else {
-                                          <ng-icon name="lucideRefreshCw" />
-                                        }
-                                        {{ t('openApp.action.resetSecret') }}
-                                      </button>
-                                    }
                                   </hlm-dropdown-menu-group>
-                                  @if (canDelete()) {
+                                  @if (canUpdate() && (canResetSecret() || canDelete())) {
                                     <hlm-dropdown-menu-separator />
+                                  }
+                                  @if (canResetSecret()) {
+                                    <button
+                                      hlmDropdownMenuItem
+                                      variant="destructive"
+                                      [disabled]="
+                                        resettingSecretId() !== null ||
+                                        row.original.clientType !== 'confidential'
+                                      "
+                                      (click)="resetSecret.emit(row.original.id)"
+                                    >
+                                      @if (resettingSecretId() === row.original.id) {
+                                        <hlm-spinner class="text-base" data-icon="inline-start" />
+                                      } @else {
+                                        <ng-icon name="lucideRefreshCw" />
+                                      }
+                                      {{ t('openApp.action.resetSecret') }}
+                                    </button>
+                                  }
+                                  @if (canDelete()) {
                                     <button
                                       hlmDropdownMenuItem
                                       variant="destructive"
@@ -271,21 +274,19 @@
                               />
                             </dd>
                           }
-                          <!-- 附加项：最窄一档（data-table-fit=mobile）主列截断名称与 Client ID，这里给出全文；更宽时主列完整，不重复 -->
-                          @if (foldLevel() === 'mobile') {
-                            <dt class="text-muted-foreground">{{ t('openApp.table.colApp') }}</dt>
-                            <dd class="min-w-0" data-testid="open-app-detail-identity">
-                              <span class="block font-medium wrap-anywhere">{{
-                                row.original.displayName || row.original.clientId
-                              }}</span>
-                              @if (row.original.displayName) {
-                                <span
-                                  class="text-muted-foreground block font-mono text-xs break-all"
-                                  >{{ row.original.clientId }}</span
-                                >
-                              }
-                            </dd>
-                          }
+                          <!-- 附加项：收列时主列可能截断名称与 Client ID，触屏又没有悬停提示，这里给出全文 -->
+                          <dt class="text-muted-foreground">{{ t('openApp.table.colApp') }}</dt>
+                          <dd class="min-w-0" data-testid="open-app-detail-identity">
+                            <span class="block font-medium wrap-anywhere">{{
+                              row.original.displayName || row.original.clientId
+                            }}</span>
+                            @if (row.original.displayName) {
+                              <span
+                                class="text-muted-foreground block font-mono text-xs break-all"
+                                >{{ row.original.clientId }}</span
+                              >
+                            }
+                          </dd>
                         </dl>
                       </td>
                     </tr>
@@ -295,53 +296,17 @@
                     <td
                       hlmTd
                       [attr.colspan]="table.getVisibleLeafColumns().length"
-                      class="!p-0 !border-0"
+                      class="h-(--table-placeholder-height) !p-0 !border-0"
                     >
-                      <div hlmEmpty class="min-h-64">
-                        <div hlmEmptyHeader>
-                          <!-- 加载失败与"暂无数据"分开表达：说出原因并给重试，不让人误以为确实没有数据。 -->
-                          @if (loadError(); as error) {
-                            <div hlmEmptyMedia variant="icon">
-                              <ng-icon name="lucideCircleAlert" />
-                            </div>
-                            <p hlmEmptyTitle role="alert">
-                              {{ t('common.loadFailed') }}
-                            </p>
-                            <p hlmEmptyDescription>{{ error }}</p>
-                          } @else {
-                            <div hlmEmptyMedia variant="icon">
-                              <ng-icon [name]="filtered() ? 'lucideSearchX' : 'lucideInbox'" />
-                            </div>
-                            @if (filtered()) {
-                              <p hlmEmptyTitle>
-                                {{ t('openApp.table.emptyFilteredTitle') }}
-                              </p>
-                              <p hlmEmptyDescription>
-                                {{ t('openApp.table.emptyFilteredHint') }}
-                              </p>
-                            } @else {
-                              <p hlmEmptyTitle>
-                                {{ t('openApp.table.emptyTitle') }}
-                              </p>
-                              <p hlmEmptyDescription>
-                                {{ t('openApp.table.emptyHint') }}
-                              </p>
-                            }
-                          }
-                        </div>
-                        @if (loadError()) {
-                          <div hlmEmptyContent>
-                            <button
-                              hlmBtn
-                              variant="outline"
-                              data-testid="table-retry"
-                              (click)="retry.emit()"
-                            >
-                              {{ t('common.retry') }}
-                            </button>
-                          </div>
-                        }
-                      </div>
+                      <app-list-empty
+                        icon="lucideInbox"
+                        [title]="t('openApp.table.emptyTitle')"
+                        [description]="t('openApp.table.emptyHint')"
+                        [filtered]="filtered()"
+                        [error]="loadError()"
+                        (retry)="retry.emit()"
+                        (clearFilters)="clearFilters.emit()"
+                      />
                     </td>
                   </tr>
                 }
@@ -505,6 +470,8 @@
             }
           }
         </ng-template>
+      } @error {
+        <app-table-load-error />
       }
     </app-table-loading>
 

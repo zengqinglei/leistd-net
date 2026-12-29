@@ -1,10 +1,10 @@
 {
   //#if (TenantWorkspace)
-  "platformBadge": "Platform",
-  "platformReason": "Credentials are managed by the home account. Remove access from tenant management in the platform console.",
+  "platformStaff": "Platform staff",
+  "platformReason": "Credentials are managed by the home account. Remove access on the Tenants page in the platform console.",
   //#endif
   "page": {
-    "title": "User management"
+    "title": "Users"
   },
   "filter": {
     "allStatus": "All statuses",
@@ -61,8 +61,7 @@
     "colActions": "Actions",
     "emptyTitle": "No users yet",
     "emptyHint": "Create a new user",
-    "emptyFilteredTitle": "No matching users",
-    "emptyFilteredHint": "Adjust the search or filters"
+    "searchAll": "Search all users"
   },
   "popover": {
     "noRoles": "No roles",
@@ -122,10 +121,12 @@
   "rolesDialog": {
     "title": "Roles · {{name}}",
     "description": "The user inherits every permission granted to the selected roles.",
-    "saved": "Roles updated"
+    "saved": "Roles updated",
+    "emptyTitle": "No roles yet"
   },
   "batch": {
     "selectRolesHint": "Select at least one role to add.",
+    "tooManyRoles": "Select at most {{max}} roles.",
     "toolbar": "Bulk actions",
     "selected": "{{count}} selected",
     "enable": "Enable",
@@ -148,8 +149,8 @@
     "assign": "Add roles"
   },
   "reauth": {
-    "update": "Changing someone's sign-in email or its verified status needs you to confirm it is you.",
-    "resetPassword": "Resetting someone's password needs you to confirm it is you.",
-    "resetTwoFactor": "Resetting someone's two-factor authentication needs you to confirm it is you."
+    "manage": "This changes someone else's account status or permissions.",
+    "resetPassword": "After the reset they must sign in with the new password.",
+    "resetTwoFactor": "The reset removes their current two-factor methods."
   }
 }

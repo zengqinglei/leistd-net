@@ -4,24 +4,19 @@ import { Router } from '@angular/router';
 import { translateSignal } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideChevronsUpDown,
-  lucideCog,
-  lucideHouse,
-  lucideLogOut,
-  lucideUserCog,
-} from '@ng-icons/lucide';
+import { lucideChevronsUpDown, lucideLogOut, lucideUserCog } from '@ng-icons/lucide';
 import { HlmAvatarImports } from '@spartan-ng/helm/avatar';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmSidebarImports, HlmSidebarService } from '@spartan-ng/helm/sidebar';
+import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 
 import { AuthService } from '../../../core/services/auth-service';
 import { LayoutService } from '../../../core/services/layout-service';
 //#if (TenantWorkspace)
 import { WorkspaceContextService } from '../../../core/services/workspace-context-service';
 //#endif
-import { NavigationService } from '../../services/navigation-service';
+import { NAVIGATION_ICONS, NavigationService } from '../../services/navigation-service';
 
 /** 用户菜单项：普通项（label + lucide 图标 + 动作）或分隔线。 */
 interface UserMenuItem {
@@ -51,13 +46,13 @@ interface UserMenuItem {
     HlmButton,
     ...HlmDropdownMenuImports,
     ...HlmSidebarImports,
+    ...HlmTooltipImports,
   ],
   // prettier-ignore
   providers: [
     provideIcons({
+      ...NAVIGATION_ICONS,
       lucideChevronsUpDown,
-      lucideHouse,
-      lucideCog,
       lucideUserCog,
       lucideLogOut,
     }),
@@ -75,15 +70,12 @@ interface UserMenuItem {
           [hlmDropdownMenuTrigger]="userMenu"
           align="end"
           [attr.aria-label]="user.displayName || user.username"
+          [hlmTooltip]="user.displayName || user.username"
         >
           <hlm-avatar>
-            <img
-              [src]="
-                user.avatar || 'https://api.dicebear.com/7.x/avataaars/svg?seed=' + user.username
-              "
-              hlmAvatarImage
-              [alt]="user.username"
-            />
+            @if (user.avatar) {
+              <img [src]="user.avatar" hlmAvatarImage [alt]="user.username" />
+            }
             <span hlmAvatarFallback>{{ (user.displayName || user.username)[0] }}</span>
           </hlm-avatar>
         </button>
@@ -100,23 +92,18 @@ interface UserMenuItem {
               class="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
             >
               <hlm-avatar class="rounded-md">
-                <img
-                  [src]="
-                    user.avatar ||
-                    'https://api.dicebear.com/7.x/avataaars/svg?seed=' + user.username
-                  "
-                  hlmAvatarImage
-                  [alt]="user.username"
-                />
+                @if (user.avatar) {
+                  <img [src]="user.avatar" hlmAvatarImage [alt]="user.username" />
+                }
                 <span hlmAvatarFallback class="rounded-md">{{
                   (user.displayName || user.username)[0]
                 }}</span>
               </hlm-avatar>
-              <div class="grid flex-1 text-left text-sm leading-tight">
+              <div class="grid flex-1 text-start text-sm leading-tight">
                 <span class="truncate font-medium">{{ userLabel() }}</span>
                 <span class="truncate text-xs text-muted-foreground">{{ user.email }}</span>
               </div>
-              <ng-icon name="lucideChevronsUpDown" class="ml-auto text-base" />
+              <ng-icon name="lucideChevronsUpDown" class="ms-auto text-base" />
             </button>
           </li>
         </ul>
@@ -125,21 +112,16 @@ interface UserMenuItem {
       <ng-template #userMenu>
         <hlm-dropdown-menu class="min-w-56">
           <hlm-dropdown-menu-label>
-            <div class="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
+            <div class="flex items-center gap-2 px-1 py-1.5 text-start text-sm">
               <hlm-avatar [class.rounded-md]="variant() === 'sidebar'">
-                <img
-                  [src]="
-                    user.avatar ||
-                    'https://api.dicebear.com/7.x/avataaars/svg?seed=' + user.username
-                  "
-                  hlmAvatarImage
-                  [alt]="user.username"
-                />
+                @if (user.avatar) {
+                  <img [src]="user.avatar" hlmAvatarImage [alt]="user.username" />
+                }
                 <span hlmAvatarFallback [class.rounded-md]="variant() === 'sidebar'">{{
                   (user.displayName || user.username)[0]
                 }}</span>
               </hlm-avatar>
-              <div class="grid flex-1 text-left text-sm leading-tight">
+              <div class="grid flex-1 text-start text-sm leading-tight">
                 <span class="truncate font-medium">{{ userLabel() }}</span>
                 <span class="truncate text-xs text-muted-foreground">{{ user.email }}</span>
               </div>

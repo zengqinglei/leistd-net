@@ -17,7 +17,6 @@ import {
   lucideBan,
   lucideBuilding2,
   lucideChevronRight,
-  lucideCircleAlert,
   lucideCircleCheck,
   lucideEllipsis,
   lucideInfo,
@@ -25,29 +24,29 @@ import {
   lucideLogIn,
   //#endif
   lucidePencil,
-  lucideSearchX,
   lucideTrash2,
   //#if (TenantWorkspace)
   lucideUsers,
   //#endif
 } from '@ng-icons/lucide';
-import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef, PaginationState } from '@tanstack/angular-table';
 
+import { TableLoadError } from '../../../../../../core/components/table-load-error/table-load-error';
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
+import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
   TableLoadingBody,
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
-import { StatusDot } from '../../../../../../shared/directives/status-dot';
+import { TableColumnImports } from '../../../../../../shared/directives/table-column';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
@@ -55,35 +54,37 @@ import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
 import {
-  ACTIONS_COLUMN_META,
+  columnType,
   hiddenDetailColumns,
   tableColumnVisibility,
-  TITLE_COLUMN_META,
-  TITLE_CONTENT_CLASS,
 } from '../../../../../../shared/utils/table-column-meta';
 import {
   injectAppTable,
   type AppTableFeatures,
 } from '../../../../../../shared/utils/table-features';
 import { resolveTableUpdater } from '../../../../../../shared/utils/table-query-state';
-import { tableViewportSignal } from '../../../../../../shared/utils/table-viewport';
+import {
+  smViewportSignal,
+  tableViewportSignal,
+} from '../../../../../../shared/utils/table-viewport';
 import { TenantOutputDto } from '../../../../dtos/tenant.dto';
 
 /** 租户列表表格：列优先级驱动响应式收纳，隐藏列由行展开补偿，分页状态由父组件单向下发。 */
 @Component({
   selector: 'app-tenant-table',
   imports: [
-    ...HlmEmptyImports,
+    ListEmpty,
     NgTemplateOutlet,
     ColumnValue,
-    StatusDot,
+    StatusBadge,
     TableFit,
+    ...TableColumnImports,
+    TableLoadError,
     TableLoading,
     TableLoadingBody,
     AppDate,
     AppNumber,
     NgIcon,
-    HlmBadge,
     HlmButton,
     HlmSpinner,
     TablePaginator,
@@ -99,7 +100,6 @@ import { TenantOutputDto } from '../../../../dtos/tenant.dto';
       lucideBan,
       lucideBuilding2,
       lucideChevronRight,
-      lucideCircleAlert,
       lucideCircleCheck,
       lucideEllipsis,
       lucideInfo,
@@ -107,7 +107,6 @@ import { TenantOutputDto } from '../../../../dtos/tenant.dto';
       lucideLogIn,
       //#endif
       lucidePencil,
-      lucideSearchX,
       lucideTrash2,
       //#if (TenantWorkspace)
       lucideUsers,
@@ -130,6 +129,8 @@ export class TenantTable {
   readonly pagination = input<PaginationState>({ pageIndex: 0, pageSize: 20 });
   readonly loading = input(false);
   readonly filtered = input(false);
+  /** 筛选无匹配时的「清除筛选」：由所属页面或面板清空本列表的全部筛选与搜索。 */
+  readonly clearFilters = output<void>();
   /** 加载失败的原因：有值且没有行时显示错误态与重试，与"暂无数据"区分。 */
   readonly loadError = input<string | null>(null);
   readonly retry = output<void>();
@@ -157,8 +158,8 @@ export class TenantTable {
   readonly delete = output<TenantOutputDto>();
 
   protected readonly tableViewport = tableViewportSignal();
-  /** 主列内容外层：最窄一档下长名称截断，不撑宽表格（见 TITLE_COLUMN_META）。 */
-  protected readonly titleContentClass = TITLE_CONTENT_CLASS;
+  /** 达到 `sm` 时操作列平铺；菜单里的窄屏副本按它渲染，键盘焦点不会落到隐藏项。 */
+  protected readonly smViewport = smViewportSignal();
   private readonly tableFit = viewChild(TableFit);
   /** 实际折叠档位：视口给上限，容器放不下再降一档（见 TableFit）。 */
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
@@ -170,37 +171,37 @@ export class TenantTable {
       id: 'name',
       enableSorting: false,
       enableHiding: false,
-      meta: TITLE_COLUMN_META,
+      ...columnType('title'),
     },
     {
       accessorKey: 'displayName',
       id: 'displayName',
       enableSorting: false,
-      meta: { priority: 'secondary', detail: true },
+      ...columnType('text', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'description',
       id: 'description',
       enableSorting: false,
-      meta: { priority: 'tertiary', detail: true },
+      ...columnType('summary', { priority: 'tertiary', detail: true }),
     },
     {
       accessorKey: 'isActive',
       id: 'status',
       enableSorting: false,
-      meta: { priority: 'secondary', detail: true },
+      ...columnType('status', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'creationTime',
       id: 'creationTime',
       enableSorting: false,
-      meta: { priority: 'tertiary', detail: true },
+      ...columnType('datetime', { priority: 'tertiary', detail: true }),
     },
     {
       id: 'actions',
       enableSorting: false,
       enableHiding: false,
-      meta: ACTIONS_COLUMN_META,
+      ...columnType('actions', { slots: 3 }),
     },
   ];
 
@@ -241,6 +242,21 @@ export class TenantTable {
     return hiddenDetailColumns(this.table);
   }
 
+  /** `sm` 起菜单分隔线之前是否有项：详情与编辑的窄屏副本不渲染，没有其他项时不渲染分隔线。 */
+  hasDesktopMenuLead(tenant: TenantOutputDto): boolean {
+    //#if (TenantWorkspace)
+    if (this.canStaffAccess()) {
+      return true;
+    }
+    //#endif
+    //#if (Impersonation)
+    if (this.canImpersonate()) {
+      return true;
+    }
+    //#endif
+    return this.canUpdate() && !tenant.isActive;
+  }
+
   /** 每页条数变化：回到第一页并广播新的分页状态。 */
   changePageSize(pageSize: number): void {
     this.paginationChange.emit({ pageIndex: 0, pageSize });
@@ -253,8 +269,6 @@ const ENGLISH: Record<string, string> = {
   //#if (TenantWorkspace)
   'tenants.staff.manage': 'Platform staff',
   //#endif
-  'common.loadFailed': "Couldn't load the list",
-  'common.retry': 'Retry',
   'tenants.colName': 'Name',
   'tenants.colDisplayName': 'Display name',
   'tenants.colDescription': 'Description',
@@ -272,8 +286,6 @@ const ENGLISH: Record<string, string> = {
   'tenants.impersonateInactiveHint': 'Deactivated tenants cannot be signed in to',
   //#endif
   'common.delete': 'Delete',
-  'tenants.table.emptyFilteredTitle': 'No matching tenants',
-  'tenants.table.emptyFilteredHint': 'Adjust the search keyword',
   'tenants.table.emptyTitle': 'No tenants yet',
   'tenants.table.emptyHint': 'Create a new tenant',
   'tenants.table.currentPageReport': '{{total}} in total',

@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.StackExchangeRedis;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -39,9 +41,12 @@ public static class DataProtectionExtensions
         var redisConnStr = configuration.GetConnectionString("Redis");
         if (!string.IsNullOrEmpty(redisConnStr))
         {
-            dataProtection.PersistKeysToStackExchangeRedis(
-                ConnectionMultiplexer.Connect(redisConnStr),
-                "DataProtection-Keys");
+            // 与缓存、锁共用一个连接；键随应用前缀，多个应用共用一个 Redis 时各有各的密钥环
+            var key = RedisKeyspaceOptions.Resolve(configuration) + "data-protection-keys";
+            services.AddMyProjectRedisConnection(redisConnStr);
+            services.AddOptions<KeyManagementOptions>().Configure<IServiceProvider>((options, provider) =>
+                options.XmlRepository = new RedisXmlRepository(
+                    () => provider.GetRequiredService<IConnectionMultiplexer>().GetDatabase(), key));
         }
         else
         {

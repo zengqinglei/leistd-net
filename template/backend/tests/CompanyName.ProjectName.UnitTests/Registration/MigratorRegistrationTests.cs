@@ -90,15 +90,15 @@ public class MigratorRegistrationTests
         Assert.Equal(api, commandPrefix);
     }
 
-    // 部署侧覆盖前缀（例如追加环境）时，两边都取配置值，默认值不会盖过它
+    // 部署侧覆盖应用前缀时，两边都取配置值，默认值不会盖过它
     [Theory]
     [MemberData(nameof(AdminCommands))]
     public void A_configured_redis_key_prefix_overrides_the_default_in_the_api_and_the_admin_command(string command)
     {
-        var overrides = new Dictionary<string, string?> { [$"{RedisLockOptions.SectionName}:KeyPrefix"] = "companyname-projectname:staging:" };
+        var overrides = new Dictionary<string, string?> { [$"{RedisKeyspaceOptions.SectionName}:KeyPrefix"] = "companyname-projectname-customer:" };
 
-        Assert.Equal("companyname-projectname:staging:", ApiLockPrefix(overrides));
-        Assert.Equal("companyname-projectname:staging:", CommandLockPrefix(overrides, command));
+        Assert.Equal("companyname-projectname-customer:lock:", ApiLockPrefix(overrides));
+        Assert.Equal("companyname-projectname-customer:lock:", CommandLockPrefix(overrides, command));
     }
 
     /// <summary>DbMigrator 的管理员命令：每一个都与 API 抢同一类锁。</summary>

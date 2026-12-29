@@ -14,7 +14,6 @@ import { TranslocoDirective } from '@jsverse/transloco';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideChevronRight,
-  lucideCircleAlert,
   lucideEllipsis,
   lucideInbox,
   lucideKeyRound,
@@ -22,20 +21,20 @@ import {
   lucidePencil,
   lucidePower,
   lucidePowerOff,
-  lucideSearchX,
   lucideSend,
   lucideTrash2,
 } from '@ng-icons/lucide';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef, PaginationState } from '@tanstack/angular-table';
 
+import { TableLoadError } from '../../../../../../core/components/table-load-error/table-load-error';
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import { RelativeTimeLabel } from '../../../../../../shared/components/relative-time-label/relative-time-label';
 import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
@@ -44,7 +43,7 @@ import {
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
-import { StatusDot } from '../../../../../../shared/directives/status-dot';
+import { TableColumnImports } from '../../../../../../shared/directives/table-column';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { TruncatedTooltip } from '../../../../../../shared/directives/truncated-tooltip';
 import { AppDate, formatAppDate } from '../../../../../../shared/pipes/app-date-pipe';
@@ -53,26 +52,27 @@ import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
 import {
-  ACTIONS_COLUMN_META,
+  columnType,
   hiddenDetailColumns,
   tableColumnVisibility,
-  TITLE_COLUMN_META,
-  TITLE_CONTENT_CLASS,
 } from '../../../../../../shared/utils/table-column-meta';
 import {
   injectAppTable,
   type AppTableFeatures,
 } from '../../../../../../shared/utils/table-features';
 import { resolveTableUpdater } from '../../../../../../shared/utils/table-query-state';
-import { tableViewportSignal } from '../../../../../../shared/utils/table-viewport';
+import {
+  smViewportSignal,
+  tableViewportSignal,
+} from '../../../../../../shared/utils/table-viewport';
 import { resolveDisplayTimeZone } from '../../../../../../shared/utils/zoned-time';
 import { WebhookSubscriptionOutputDto } from '../../../../dtos/webhook.dto';
 import {
   DELIVERY_STATUS_KEYS,
-  DELIVERY_STATUS_VARIANTS,
+  DELIVERY_STATUS_TONES,
   DISABLED_REASON_KEYS,
   SUBSCRIPTION_STATE_KEYS,
-  SUBSCRIPTION_STATE_VARIANTS,
+  SUBSCRIPTION_STATE_TONES,
   subscribesAllEvents,
   subscriptionState,
 } from '../../webhook-display';
@@ -84,10 +84,12 @@ import {
 @Component({
   selector: 'app-webhook-subscription-table',
   imports: [
-    ...HlmEmptyImports,
+    ListEmpty,
     NgTemplateOutlet,
     ColumnValue,
     TableFit,
+    ...TableColumnImports,
+    TableLoadError,
     TableLoading,
     TableLoadingBody,
     AppDate,
@@ -96,7 +98,6 @@ import {
     HlmBadge,
     HlmButton,
     HlmSpinner,
-    StatusDot,
     StatusBadge,
     RelativeTimeLabel,
     TablePaginator,
@@ -111,7 +112,6 @@ import {
   providers: [
     provideIcons({
       lucideChevronRight,
-      lucideCircleAlert,
       lucideEllipsis,
       lucideInbox,
       lucideKeyRound,
@@ -119,7 +119,6 @@ import {
       lucidePencil,
       lucidePower,
       lucidePowerOff,
-      lucideSearchX,
       lucideSend,
       lucideTrash2,
     }),
@@ -144,6 +143,8 @@ export class WebhookSubscriptionTable {
   readonly pagination = input<PaginationState>({ pageIndex: 0, pageSize: 20 });
   readonly loading = input(false);
   readonly filtered = input(false);
+  /** 筛选无匹配时的「清除筛选」：由所属页面或面板清空本列表的全部筛选与搜索。 */
+  readonly clearFilters = output<void>();
   readonly loadError = input<string | null>(null);
   /** 写入口（编辑、测试、轮换、启停、删除）只在有 `App.Webhooks.Manage` 时渲染。 */
   readonly canManage = input(false);
@@ -163,44 +164,55 @@ export class WebhookSubscriptionTable {
   readonly delete = output<WebhookSubscriptionOutputDto>();
 
   protected readonly tableViewport = tableViewportSignal();
-  protected readonly titleContentClass = TITLE_CONTENT_CLASS;
+  /** 达到 `sm` 时操作列平铺；菜单里的窄屏副本按它渲染，键盘焦点不会落到隐藏项。 */
+  protected readonly smViewport = smViewportSignal();
   private readonly tableFit = viewChild(TableFit);
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
 
   protected readonly columns: ColumnDef<AppTableFeatures, WebhookSubscriptionOutputDto>[] = [
-    { accessorKey: 'name', id: 'name', enableSorting: false, meta: TITLE_COLUMN_META },
+    {
+      accessorKey: 'name',
+      id: 'name',
+      enableSorting: false,
+      ...columnType('title'),
+    },
     {
       accessorKey: 'eventTypes',
       id: 'eventTypes',
       enableSorting: false,
-      meta: { priority: 'secondary', detail: true },
+      ...columnType('summary', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'isEnabled',
       id: 'status',
       enableSorting: false,
       enableHiding: false,
-      meta: { priority: 'primary', locked: true },
+      ...columnType('status', { priority: 'primary', locked: true }),
     },
     {
       accessorKey: 'successRateLast7Days',
       id: 'successRate',
       enableSorting: false,
-      meta: { priority: 'tertiary', detail: true },
+      ...columnType('percent', { priority: 'tertiary', detail: true }),
     },
     {
       accessorKey: 'lastDelivery',
       id: 'lastDelivery',
       enableSorting: false,
-      meta: { priority: 'secondary', detail: true },
+      ...columnType('datetime', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'creationTime',
       id: 'creationTime',
       enableSorting: false,
-      meta: { priority: 'tertiary', detail: true },
+      ...columnType('datetime', { priority: 'tertiary', detail: true }),
     },
-    { id: 'actions', enableSorting: false, enableHiding: false, meta: ACTIONS_COLUMN_META },
+    {
+      id: 'actions',
+      enableSorting: false,
+      enableHiding: false,
+      ...columnType('actions', { slots: 3 }),
+    },
   ];
 
   private readonly columnVisibility = computed(() =>
@@ -218,9 +230,9 @@ export class WebhookSubscriptionTable {
   };
 
   protected readonly stateKeys = SUBSCRIPTION_STATE_KEYS;
-  protected readonly stateVariants = SUBSCRIPTION_STATE_VARIANTS;
+  protected readonly stateTones = SUBSCRIPTION_STATE_TONES;
   protected readonly deliveryStatusKeys = DELIVERY_STATUS_KEYS;
-  protected readonly deliveryStatusVariants = DELIVERY_STATUS_VARIANTS;
+  protected readonly deliveryStatusTones = DELIVERY_STATUS_TONES;
   protected readonly state = subscriptionState;
   protected readonly allEvents = subscribesAllEvents;
 
@@ -274,13 +286,11 @@ const ENGLISH: Record<string, string> = {
   'common.delete': 'Delete',
   'common.details': 'View details',
   'common.edit': 'Edit',
-  'common.loadFailed': "Couldn't load the list",
   'common.pageOf': 'Page {{page}} of {{total}}',
   'common.pagination.first': 'First page',
   'common.pagination.last': 'Last page',
   'common.pagination.next': 'Next page',
   'common.pagination.previous': 'Previous page',
-  'common.retry': 'Retry',
   'common.rowsPerPage': 'Items per page',
   'webhooks.action.disable': 'Disable',
   'webhooks.action.enable': 'Enable',
@@ -308,8 +318,6 @@ const ENGLISH: Record<string, string> = {
   'webhooks.subscriptions.colSuccessRate': 'Success (7 days)',
   'webhooks.subscriptions.description': 'Description',
   'webhooks.subscriptions.disabledReason': 'Disabled reason',
-  'webhooks.subscriptions.emptyFilteredHint': 'Adjust the search or filters',
-  'webhooks.subscriptions.emptyFilteredTitle': 'No matching subscriptions',
   'webhooks.subscriptions.emptyHint': 'Create a subscription to push events to another system',
   'webhooks.subscriptions.emptyTitle': 'No subscriptions yet',
   'webhooks.subscriptions.headers': 'Headers',

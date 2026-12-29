@@ -38,6 +38,13 @@ public sealed record TenantConnectionDetailOutputDto
         $"{nameof(TenantConnectionDetailOutputDto)} {{ Name = {Name}, Version = {Version} }}";
 }
 
+/// <summary>某个租户以指定前缀登记的连接名；不含连接串。</summary>
+public sealed record TenantConnectionNameListOutputDto
+{
+    /// <summary>连接名，升序；空表示没有登记这一类连接。</summary>
+    public required IReadOnlyList<string> Names { get; init; }
+}
+
 /// <summary>下发给迁移作业的一条连接，<see cref="ConnectionString"/> 为解密后的明文。</summary>
 public sealed record TenantMigrationConnectionOutputDto
 {

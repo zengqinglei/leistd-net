@@ -17,14 +17,13 @@ public record UserOutputDto
     /// <summary>当前邮箱是否已验证；改过邮箱后回到未验证。</summary>
     public bool IsEmailVerified { get; init; }
 
-    /// <summary>是否已启用身份验证器（确认身份时能出示验证码）；邮箱验证码不算。</summary>
+    /// <summary>是否已启用身份验证器；邮箱验证码不算。</summary>
     public bool IsTwoFactorEnabled { get; init; }
 
-    /// <summary>是否登记了通行密钥（确认身份时能用它）。</summary>
+    /// <summary>是否登记了通行密钥。</summary>
     public bool HasPasskeys { get; init; }
 
     /// <summary>是否设有本地口令；只经外部登录建立的账号没有。</summary>
-    /// <remarks>与 <see cref="IsTwoFactorEnabled"/>、<see cref="HasPasskeys"/> 一起决定确认身份时能出示哪种凭证，是否需要确认仍由服务端判定。</remarks>
     public bool HasPassword { get; init; }
 
     /// <summary>当前是受限会话：所在租户要求两步验证而本人尚未启用，必须先完成设置。</summary>
@@ -35,7 +34,7 @@ public record UserOutputDto
     public bool TwoFactorSetupRequired { get; init; }
     public bool IsSuperAdmin { get; init; }
     public DateTime CreationTime { get; init; }
-    /// <summary>已分配角色名，仅用于展示；权限判断一律走 /api/v1/permissions/current。</summary>
+    /// <summary>已分配角色的显示名称，仅用于展示；权限判断一律走 /api/v1/permissions/current。</summary>
     public required string[] Roles { get; init; }
 
     /// <summary>账户偏好的生效值；只在获取当前用户（<c>GET /me</c>）时下发，与 <see cref="PreferenceOverrides"/> 同时为 <see langword="null"/> 表示暂时读不到。</summary>

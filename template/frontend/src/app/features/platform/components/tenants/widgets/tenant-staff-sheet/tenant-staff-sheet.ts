@@ -20,7 +20,6 @@ import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideChevronRight,
-  lucideCircleAlert,
   lucideEllipsis,
   lucidePencil,
   lucidePlus,
@@ -32,35 +31,37 @@ import { toast } from '@spartan-ng/brain/sonner';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { HlmSheetImports } from '@spartan-ng/helm/sheet';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef } from '@tanstack/angular-table';
-import { firstValueFrom, tap } from 'rxjs';
+import { firstValueFrom, Observable, tap } from 'rxjs';
 
+import { ReauthenticateDialog } from '../../../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
+import { injectReauthentication } from '../../../../../../core/components/reauthenticate-dialog/reauthentication';
 import { applicationErrorMessage } from '../../../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../../../core/feedback/confirm-service';
 import { WorkspaceContextService } from '../../../../../../core/services/workspace-context-service';
+import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import { ReadonlyListPopover } from '../../../../../../shared/components/readonly-list-popover/readonly-list-popover';
+import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
   TableLoadingBody,
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
-import { StatusDot } from '../../../../../../shared/directives/status-dot';
+import { KeepOpenOnHistory } from '../../../../../../shared/directives/keep-open-on-history';
+import { TableColumnImports } from '../../../../../../shared/directives/table-column';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
 import {
-  ACTIONS_COLUMN_META,
-  TITLE_COLUMN_META,
-  TITLE_CONTENT_CLASS,
-  tableColumnVisibility,
+  columnType,
   hiddenDetailColumns,
+  tableColumnVisibility,
 } from '../../../../../../shared/utils/table-column-meta';
 import {
   injectAppTable,
@@ -88,15 +89,18 @@ import { TenantStaffEditDialog } from './widgets/tenant-staff-edit-dialog/tenant
     TableLoading,
     TableLoadingBody,
     ColumnValue,
-    StatusDot,
+    StatusBadge,
     TableFit,
+    KeepOpenOnHistory,
+    ...TableColumnImports,
     AppDate,
     TenantStaffEditDialog,
+    ReauthenticateDialog,
     ...HlmSheetImports,
     ...HlmTableImports,
     ...HlmDropdownMenuImports,
     ...HlmTooltipImports,
-    ...HlmEmptyImports,
+    ListEmpty,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif
@@ -104,7 +108,6 @@ import { TenantStaffEditDialog } from './widgets/tenant-staff-edit-dialog/tenant
   providers: [
     provideIcons({
       lucideChevronRight,
-      lucideCircleAlert,
       lucideEllipsis,
       lucidePencil,
       lucidePlus,
@@ -123,6 +126,10 @@ export class TenantStaffSheet {
   private readonly confirm = inject(ConfirmService);
   private readonly workspace = inject(WorkspaceContextService);
   private readonly owner = inject(DestroyRef);
+  /** 授予、修改与移除平台人员的访问要求管理员近期验证过：服务端要求时确认身份后重发。 */
+  protected readonly reauth = injectReauthentication();
+  readonly guarded = <T>(request: () => Observable<T>): Observable<T> =>
+    this.reauth.execute(request);
   private readonly query = toSignal(this.route.queryParamMap, {
     initialValue: this.route.snapshot.queryParamMap,
   });
@@ -168,33 +175,38 @@ export class TenantStaffSheet {
       accessorKey: 'username',
       enableSorting: false,
       enableHiding: false,
-      meta: TITLE_COLUMN_META,
+      ...columnType('title'),
     },
     {
       id: 'linkedUsername',
       accessorKey: 'linkedUsername',
       enableSorting: false,
-      meta: { priority: 'secondary', detail: true },
+      ...columnType('text', { priority: 'tertiary', detail: true }),
     },
     {
       id: 'roles',
       accessorKey: 'roles',
       enableSorting: false,
-      meta: { priority: 'secondary', detail: true },
+      ...columnType('text', { priority: 'secondary', detail: true }),
     },
     {
       id: 'status',
       accessorKey: 'isActive',
       enableSorting: false,
-      meta: { priority: 'secondary', detail: true },
+      ...columnType('status', { priority: 'secondary', detail: true }),
     },
     {
       id: 'creationTime',
       accessorKey: 'creationTime',
       enableSorting: false,
-      meta: { priority: 'tertiary', detail: true },
+      ...columnType('datetime', { priority: 'tertiary', detail: true }),
     },
-    { id: 'actions', enableSorting: false, enableHiding: false, meta: ACTIONS_COLUMN_META },
+    {
+      id: 'actions',
+      enableSorting: false,
+      enableHiding: false,
+      ...columnType('actions', { slots: 2 }),
+    },
   ];
   /** 列标签的词条键：表头与展开详情共用。 */
   protected readonly columnLabelKeys: Readonly<Record<string, string>> = {
@@ -204,7 +216,6 @@ export class TenantStaffSheet {
     status: 'tenants.staff.status',
     creationTime: 'tenants.staff.creationTime',
   };
-  protected readonly titleContentClass = TITLE_CONTENT_CLASS;
   readonly hasCollapsedColumns = computed(() => this.detailColumns().length > 0);
   readonly table = injectAppTable(() => ({
     data: this.filtered(),
@@ -222,8 +233,10 @@ export class TenantStaffSheet {
     effect(() => {
       const id = this.tenantId();
       untracked(() => {
-        if (id) void this.load(id);
-        else this.revision++;
+        if (id) {
+          this.search.set('');
+          void this.load(id);
+        } else this.revision++;
       });
     });
   }
@@ -238,6 +251,8 @@ export class TenantStaffSheet {
   }
 
   close(): void {
+    // 随后退关闭时参数已经不在，再导航一次会多出一条历史
+    if (!this.tenantId()) return;
     void this.router.navigate([], {
       relativeTo: this.route,
       queryParams: { staff: null },
@@ -253,7 +268,6 @@ export class TenantStaffSheet {
       this.tenant.set(null);
       this.rows.set([]);
       this.roles.set([]);
-      this.search.set('');
     }
     this.loading.set(true);
     this.error.set(null);
@@ -269,9 +283,11 @@ export class TenantStaffSheet {
       this.roles.set(roles);
     } catch (error) {
       if (revision !== this.revision) return;
-      // 重新加载失败保留已有内容并提示；首次加载失败才换成可重试的空态。
-      if (this.tenant()) toast.error(applicationErrorMessage(error));
-      else this.error.set(applicationErrorMessage(error));
+      // 失败一律清空，换成可重试的失败态（与列表一致）。
+      this.tenant.set(null);
+      this.rows.set([]);
+      this.roles.set([]);
+      this.error.set(applicationErrorMessage(error));
     } finally {
       if (revision === this.revision) this.loading.set(false);
     }
@@ -298,9 +314,9 @@ export class TenantStaffSheet {
       }),
       confirmText: this.text('tenants.staff.remove'),
       action: () =>
-        this.http
-          .delete(`/api/v1/tenants/${this.tenantId()}/staff/${row.homeUserId}`)
-          .pipe(tap(() => void this.load())),
+        this.guarded(() =>
+          this.http.delete(`/api/v1/tenants/${this.tenantId()}/staff/${row.homeUserId}`),
+        ).pipe(tap(() => void this.load())),
     });
     if (removed) {
       this.workspace.refreshAfterAccessChange(row.homeUserId);
@@ -312,6 +328,7 @@ export class TenantStaffSheet {
 
 const ENGLISH: Record<string, string> = {
   'tenants.staff.title': 'Platform staff for {{name}}',
+  'tenants.staff.reauth': 'Changing platform staff access changes which tenants they can enter.',
   'tenants.staff.summary': '{{name}} · {{count}} granted',
   'tenants.staff.grant': 'Grant access',
   'tenants.staff.search': 'Search staff',
@@ -326,7 +343,6 @@ const ENGLISH: Record<string, string> = {
   'tenants.staff.removed': 'Access removed',
   'tenants.staff.removeDescription':
     '{{person}} will no longer be able to enter {{name}}. Their operation records in {{name}} are kept.',
-  'tenants.staff.noMatch': 'No matching staff',
   'tenants.staff.emptyTitle': 'No platform staff yet',
   'tenants.staff.emptyDescription':
     'Grant access so home accounts can enter {{name}} with a linked account and the roles you choose.',
@@ -336,8 +352,6 @@ const ENGLISH: Record<string, string> = {
   'tenants.staff.inactive': 'Disabled',
   'common.close': 'Close',
   'common.details': 'View details',
-  'common.loadFailed': "Couldn't load the list",
-  'common.retry': 'Retry',
 };
 //#endif
 //#endif

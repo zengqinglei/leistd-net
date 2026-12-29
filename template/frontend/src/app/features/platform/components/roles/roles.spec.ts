@@ -10,16 +10,32 @@ import {
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
+//#if (IncludeLocalization)
+import { TranslocoService } from '@jsverse/transloco';
+//#endif
 import { toast } from '@spartan-ng/brain/sonner';
 import { PaginationState, SortingState } from '@tanstack/angular-table';
 import { of, Subject, throwError } from 'rxjs';
 
+//#if (LocalIdentity)
+import {
+  confirmWithCode,
+  reauthenticateClosed,
+  reauthenticateForm,
+  reauthenticationAuthStub,
+  reauthenticationRequired,
+} from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog.testing';
+//#endif
 import { acceptConfirmAction } from '../../../../core/feedback/confirm-action.testing';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
 //#if (IncludeLocalization)
+import { pseudoLocalize } from '../../../../core/i18n/pseudo-locale.testing';
 import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing';
 //#endif
 import { AccountPreferencesService } from '../../../../core/services/account-preferences-service';
+//#if (LocalIdentity)
+import { AuthService } from '../../../../core/services/auth-service';
+//#endif
 import { AuthorizationService } from '../../../../core/services/authorization-service';
 //#if (IncludeRealTime)
 import { SignalRService } from '../../../../core/services/signalr-service';
@@ -108,6 +124,46 @@ describe('Roles page query round trip', () => {
     component = fixture.componentInstance;
     fixture.detectChanges();
   });
+  //#if (IncludeLocalization)
+
+  it('fits pseudo-localized actions to the container as labels change and keeps refresh focused', async () => {
+    const host = fixture.nativeElement as HTMLElement;
+    const toolbar = host.querySelector<HTMLElement>('[appToolbarFit]')!;
+    const refresh = toolbar.querySelector<HTMLButtonElement>('button[data-toolbar-action]')!;
+    const fit = () => toolbar.dataset['toolbarFit'];
+    const translated = pseudoLocalize('Refresh');
+    TestBed.inject(TranslocoService).setTranslation(
+      {
+        common: { refresh: translated, resetFilters: pseudoLocalize('Reset') },
+      },
+      'en',
+    );
+    toolbar.style.width = '720px';
+    await expect.poll(() => refresh.ariaLabel).toBe(translated);
+    await expect.poll(fit).toBe('expanded');
+    TestBed.inject(TranslocoService).setTranslation(
+      { common: { refresh: pseudoLocalize('Refresh the list of administrator roles') } },
+      'en',
+    );
+    await expect.poll(fit).toBe('collapsed');
+    const centered = (selector: string) => {
+      const inner = refresh.querySelector(selector)!.getBoundingClientRect();
+      const outer = refresh.getBoundingClientRect();
+      expect(Math.abs(inner.left + inner.width / 2 - outer.left - outer.width / 2)).toBeLessThan(1);
+    };
+    centered('ng-icon');
+    service.getRoles.mockReturnValueOnce(new Subject() as never);
+    refresh.focus();
+    refresh.click();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(refresh);
+    centered('hlm-spinner');
+    toolbar.style.width = '1400px';
+    await expect.poll(fit).toBe('expanded');
+    expect(toolbar.querySelector('button[data-toolbar-action]')).toBe(refresh);
+    expect(refresh.offsetWidth).toBeGreaterThan(refresh.offsetHeight);
+  });
+  //#endif
 
   it('offers role creation only to a user with the create permission', async () => {
     await fixture.whenStable();
@@ -157,6 +213,16 @@ describe('Roles page query round trip', () => {
     expect(router.url).toContain('page=1');
     expect(lastQuery().offset).toBe(0);
     expect(lastQuery().sorting).toBeTruthy();
+  });
+
+  it('goes back to the last page when the current one runs out of rows', async () => {
+    vi.mocked(service.getRoles).mockImplementation(((query: { offset?: number }) =>
+      of({ items: [], totalCount: query.offset ? 20 : 0 })) as never);
+    await router.navigate(['/platform/roles'], { queryParams: { page: 2, pageSize: 20 } });
+    await fixture.whenStable();
+
+    expect(router.parseUrl(router.url).queryParams['page']).toBe('1');
+    expect(lastQuery().offset).toBe(0);
   });
 
   it('restores component state from the URL on reload and back/forward navigation', async () => {
@@ -350,7 +416,7 @@ describe('Roles page query round trip', () => {
     expect(component.roles()).toHaveLength(1);
   });
 
-  it('keeps the loaded rows and only notifies when a refresh fails', async () => {
+  it('clears the rows and offers a retry when a refresh fails', async () => {
     const notify = vi.spyOn(toast, 'error').mockImplementation(() => '');
     service.getRoles.mockReturnValue(of({ items: [loadedRow], totalCount: 1 }) as never);
     component.reload();
@@ -360,9 +426,9 @@ describe('Roles page query round trip', () => {
     component.reload();
     await fixture.whenStable();
 
-    expect(component.roles()).toHaveLength(1);
-    expect(component.loadError()).toBeNull();
-    expect(notify).toHaveBeenCalledOnce();
+    expect(component.roles()).toEqual([]);
+    expect(component.loadError()).not.toBeNull();
+    expect(notify).not.toHaveBeenCalled();
   });
   it('locks delete before confirmation and unlocks after cancellation', async () => {
     let answer!: (value: boolean) => void;
@@ -396,6 +462,28 @@ describe('Roles page query round trip', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
+  //#if (LocalIdentity)
+  // 删除角色属于管理他人：会话不满足时确认身份，验证后原样重发同一个删除
+  it('verifies the administrator and replays the role deletion', async () => {
+    const auth = TestBed.inject(AuthService);
+    Object.assign(auth, reauthenticationAuthStub());
+    service.deleteRole
+      .mockReturnValueOnce(throwError(() => reauthenticationRequired()))
+      .mockReturnValueOnce(of(undefined));
+    vi.spyOn(TestBed.inject(ConfirmService), 'open').mockImplementation(acceptConfirmAction);
+
+    const pending = component.onDelete(loadedRow);
+    await expect.poll(() => reauthenticateForm()).not.toBeNull();
+    await confirmWithCode(fixture, '123456');
+    await pending;
+
+    expect(auth.completeStepUp).toHaveBeenCalledExactlyOnceWith({ code: '123456' });
+    expect(service.deleteRole).toHaveBeenCalledTimes(2);
+    expect(service.deleteRole).toHaveBeenLastCalledWith(loadedRow.id);
+    expect(await reauthenticateClosed(fixture)).toBe(true);
+  });
+
+  //#endif
   it('closes the confirmation on component destruction without a success toast', async () => {
     const response = new Subject<void>();
     service.deleteRole.mockReturnValue(response);

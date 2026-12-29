@@ -5,6 +5,7 @@ import { TranslocoDirective } from '@jsverse/transloco';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideInfo } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
+import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
@@ -30,6 +31,7 @@ import {
   imports: [
     NgIcon,
     HlmButton,
+    HlmSkeleton,
     ...HlmTooltipImports,
     StatPanel,
     AppNumber,
@@ -45,6 +47,8 @@ import {
 export class DistributedEventStatistics {
   readonly status = input<DistributedEventStatusOutputDto | null>(null);
   readonly isHost = input(true);
+  /** 状态快照在途：有数据时淡化，无数据时显示骨架。 */
+  readonly loading = input(false);
   readonly navigate = output<{ view: EventView; status: string }>();
   private readonly preferences = inject(AccountPreferencesService);
   protected readonly displayLocale = this.preferences.displayLocale;

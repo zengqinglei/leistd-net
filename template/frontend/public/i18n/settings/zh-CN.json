@@ -1,5 +1,99 @@
 {
-  "reset": "恢复默认",
+  "hintLabel": "说明：{{name}}",
+  "restore": "恢复默认",
+  "restoreTo": "恢复默认：{{value}}",
+  "defaultValue": "默认：{{value}}",
+  "readOnly": "此设置无法修改",
+  "booleanValue": {
+    "on": "开启",
+    "off": "关闭"
+  },
+  "units": {
+    "minutes": "分钟",
+    "seconds": "秒",
+    "days": "天",
+    "attempts": "次"
+  },
+  "sections": {
+    //#if (LocalIdentity)
+    "selfSignUp": {
+      "title": "自助注册"
+    },
+    //#if (ExternalLogin)
+    "externalSignUp": {
+      "title": "外部登录"
+    },
+    //#endif
+    "lockout": {
+      "title": "登录锁定"
+    },
+    "twoFactor": {
+      "title": "两步验证"
+    },
+    "sessions": {
+      "title": "会话"
+    },
+    "recentVerification": {
+      "title": "敏感操作二次验证"
+    },
+    //#endif
+    //#if (Email)
+    "smtp": {
+      "title": "SMTP 发信"
+    },
+    "sender": {
+      "title": "发件人"
+    },
+    //#endif
+    "logging": {
+      "title": "日志"
+    },
+    "telemetryExport": {
+      "title": "遥测导出",
+      "category": "OTLP"
+    },
+    //#if (IncludeOperationRecords)
+    "auditRetention": {
+      "title": "操作记录"
+    },
+    //#endif
+    //#if (IncludeNotifications)
+    "notificationRetention": {
+      "title": "通知"
+    },
+    //#endif
+    "other": {
+      "title": "其他"
+    }
+  },
+  "confirm": {
+    "offTitle": "关闭「{{name}}」？",
+    "changeTitle": "修改「{{name}}」？",
+    "off": "确认关闭",
+    "offMessage": "关闭后对应能力立即停用；已保存的下级设置保留，重新开启即可恢复。",
+    "changeMessage": "切换后下级设置按新的取值显示；已保存的值保留。"
+  },
+  "confirmations": {
+    //#if (ExternalLogin)
+    "externalLoginOff": "关闭后登录页不再显示这个渠道的按钮，只用它登录的人将无法登录，直到重新开启；已保存的凭据保留。",
+    //#endif
+    "recentVerificationOff": "关闭后，管理角色、权限和他人账号时不再要求二次验证；修改自己的登录方式和这组设置时仍需验证。",
+    "requireTwoFactor": "这会改变所有人的登录要求：开启后，还没设置两步验证的人下次登录时必须先设置；关闭后不再强制。"
+  },
+  "secret": {
+    "set": "已设置",
+    "unset": "未设置",
+    "setAction": "设置 {{name}}",
+    "replace": "替换 {{name}}",
+    "clearAction": "清除 {{name}}",
+    "setTitle": "设置 {{name}}",
+    "replaceTitle": "替换 {{name}}",
+    "dialogDescription": "新值保存后立即生效，原值不可找回。",
+    "newValue": "新值",
+    "clearTitle": "清除 {{name}}？",
+    "clearMessage": "清除后这一层不再保存值，读取回落到部署配置；依赖它的功能可能停用，直到重新设置。",
+    "clear": "清除"
+  },
   "empty": "此分组下没有可配置项",
   "loadFailed": "设置加载失败",
   "timeZoneSearch": "搜索城市或 UTC 偏移",
@@ -35,6 +129,20 @@
     "Critical": "只记录导致服务无法继续工作的故障。几乎等于关掉日志。"
   },
   "settingHints": {
+    //#if (LocalIdentity)
+    "lockoutMaxFailedAttempts": "填 0 不锁定。",
+    "rememberDeviceDays": "填 0 不记住，每次登录都要两步验证。",
+    //#endif
+    //#if (ExternalLogin)
+    "externalRegistration": "关闭后，只有已有账号的人能用外部登录；其他人会被拒绝，并提示联系管理员。",
+    //#endif
+    //#if (IncludeNotifications && LocalIdentity)
+    "mandatoryDelivery": "系统必达，不能关闭",
+    //#endif
+    //#if (RemoteTokenAuth)
+    "serviceClientSecret": "只写，只显示尾 4 位；未设置时使用部署配置里的密钥。",
+    "identityBaseAddress": "本服务以机器身份调用 Identity 的基地址，如 https://identity.example.com/；保存后新建的客户端即用新地址。",
+    //#endif
     "telemetryExportEnabled": "经 OTLP 把日志、指标与追踪发送到 Collector 或观测平台。",
     "telemetryExportEndpoint": "OTLP 基地址，如 https://otel.example.com:4318；日志、指标、追踪分别发到其下的 /v1/logs、/v1/metrics、/v1/traces，只支持 http/protobuf。",
     "telemetryExportHeaders": "Collector 或观测平台的认证头，写法 key1=value1,key2=value2。只写不回显。"
@@ -73,11 +181,11 @@
     "Display": "这里所有人默认使用的界面语言与时区；个人可在偏好中覆盖。留空使用部署默认；部署也未设置时跟随各自设备",
     //#if (LocalIdentity)
     //#if (ExternalLogin)
-    "Registration": "是否开放自助注册（不影响外部登录首次登录建号）、新用户的验证要求与验证码时效",
+    "Registration": "是否开放自助注册、外部登录是否自动创建账号、新用户的验证要求与验证码时效",
     //#else
     "Registration": "是否开放自助注册、新用户的验证要求与验证码时效",
     //#endif
-    "Security": "登录失败锁定、两步验证要求与会话空闲时限",
+    "Security": "登录失败锁定、两步验证要求、会话空闲时限与敏感操作二次验证",
     //#if (ExternalLogin)
     "ExternalLogin": "用 GitHub、Google 等第三方账号登录：各渠道的开关与客户端凭据",
     //#endif
@@ -88,16 +196,14 @@
     //#if (IncludeOperationRecords || IncludeNotifications)
     "Retention": "过期数据保留多久、何时清理",
     //#endif
+    //#if (RemoteTokenAuth)
+    "ServiceConnections": "本服务调用 Identity 的机器凭据与地址；留空沿用部署配置",
+    //#endif
     "Operations": "日志详细程度、请求日志与遥测导出"
   },
-  "secretSet": "已设置（输入新值即替换）",
-  "secretUnset": "未设置",
   "testSaveFirst": "本组有设置没有保存成功，请先修正再测试",
   "telemetryTest": {
-    "title": "测试遥测导出",
-    "description": "用已保存的导出地址与认证头发一次空的追踪导出",
-    "run": "测试",
-    "running": "测试中…",
+    "action": "测试遥测导出连接",
     "passed": "遥测导出可用",
     "passedDescription": "导出地址接受了这次导出",
     "failed": "遥测导出测试未通过",
@@ -112,31 +218,27 @@
   //#if (ExternalLogin)
   "externalLoginProviders": {
     "description": "生效状态以响应本次请求的实例为准。",
-    "active": "已生效",
     "inactive": "未生效",
-    "off": "未启用",
-    "clientId": "Client ID",
-    "clientSecret": "Client Secret",
-    "configured": "已配置",
+    "stillActive": "仍在生效",
     "notConfigured": "未配置",
-    "missingClientId": "已启用但未生效：缺少 Client ID。",
-    "missingClientSecret": "已启用但未生效：缺少 Client Secret。",
-    "missingBoth": "已启用但未生效：缺少 Client ID 和 Client Secret。",
+    "fromDeployment": "部署配置已提供",
     "pending": "已启用且凭据齐全，本实例还没跟上，约 30 秒后刷新再看。",
     "stopping": "已关闭，本实例仍在提供，约 30 秒后刷新再看。",
     "callbackUrl": "回调地址",
+    "callbackUrlHint": "在 {{provider}} 的 OAuth 应用里把这个地址登记为回调地址。",
     "copyCallbackUrl": "复制回调地址",
     "copied": "已复制",
     "loadFailed": "外部登录状态加载失败"
   },
   //#endif
   "emailTest": {
+    "action": "发送测试邮件",
     "title": "发送测试邮件",
     "description": "用已保存的设置发一封邮件，确认连得上服务器并能送达",
     "recipient": "收件人",
     "send": "发送",
-    "sent": "测试邮件已发出",
-    "sentDescription": "已投递到 {{to}}，请到收件箱查看",
+    "passed": "测试邮件已发出",
+    "passedDescription": "已投递到 {{to}}，请到收件箱查看",
     "failed": "测试邮件没有发出",
     "failure": {
       "unreachable": "连不上 SMTP 服务器，或它暂时不可用。请检查主机、端口与 TLS 设置，或稍后重试",

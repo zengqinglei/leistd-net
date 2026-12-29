@@ -12,6 +12,7 @@
 | 授权通过后，控制器或组件端点被业务规则拒绝 | 同一个注解，紧接授权启用 `UseOperationFailureRecording()` |
 | 管理界面要列表、筛选、导出操作记录 | 路由组上调 `MapOperationRecords(...)`；自定义路由或 DTO 时直接用 `IOperationRecordQueryService` |
 | 仪表盘要按区间或按日/按小时统计记录数、涉及的人数（含已归档的记录） | `IOperationRecordReader.CountByBucketsAsync`，桶边界按业务时区由调用方算好 |
+| 工作台要列出本人最近处理过的对象 | 动作定义声明 `targetType`，调 `IOperationRecordQueryService.GetRecentTargetsAsync` |
 | 记录要有保留期（到期搬入归档表） | `AddOperationRecordRetention<TDbContext>()`，默认关闭 |
 | 不要产品内的历史查询，记录交给日志采集链路（SIEM 等） | `AddOperationRecordsLogging()` 代替数据库存储；记录器与调用点完全不变 |
 | 想知道某次请求的完整细节（入参、堆栈、耗时） | **不要往这里加字段**，按 `CorrelationId` 去请求日志里查 |
@@ -355,11 +356,13 @@ app.UseOperationFailureRecording();
 | 成员 | 说明 |
 | --- | --- |
 | `IOperationRecorder.RecordSucceededAsync(action, target, authorizationBasis, ct)` | 记录一次成功；数据库适配在有环境事务时随事务提交，日志适配在提交后输出。调用阶段异常照常上抛，日志提交后投递故障只报告。`Host` 可见的动作在租户上下文里调用即抛 `InvalidOperationException` |
+| `IOperationRecorder.RecordSucceededAsync(action, target, actor, authorizationBasis, ct)` | 同上，并显式指定操作人：标识、名字与所属租户取自 `actor`，优先于自证类推断；`default` 或空白标识抛 `ArgumentException`。失败记录不提供这一参数 |
 | `IOperationRecorder.RecordFailedAsync(action, target, authorizationBasis, failure)` | 记录一次被拒或失败；独立提交、不接收取消令牌，写失败只记日志不抛 |
 | `OperationTarget` | 目标的标识与名字快照捆绑传递；`For(id, name)` / `None` |
+| `OperationActor` | 显式操作人：`new OperationActor(id, name, tenantId)`，名字是快照，空白名字视为没有；`tenantId` 为 `null` 表示宿主操作人 |
 | `OperationFailure` | 失败原因；`FromCode(code, data)` 走本地化码（`data` 是标量字典），`FromDetail(detail)` 走技术说明。不提供接受 `Exception` 的工厂 |
 | `OperationFailureCodes` | 本组件自己会写进记录的失败原因码，目前只有 `Error:Forbidden`（授权被拒的默认原因），不出现在错误响应里。中英默认译文随包分发，宿主资源的同名键覆盖它 |
-| `OperationRecordInfo` | 一条记录的传输形态；各列长度上限以 `Max*Length` 常量给出。另带 `TargetName`（目标名快照）、`Visibility`（必填）、`ActorTenantId`（操作人自己所属的租户；匿名请求取请求所在的租户上下文），以及 `FailureCode`（本地化码）、`FailureData`（占位参数 JSON，不设长度上限）、`FailureDetail`（技术说明，仅宿主可见） |
+| `OperationRecordInfo` | 一条记录的传输形态；各列长度上限以 `Max*Length` 常量给出。另带 `TargetName`（目标名快照）、`Visibility`（必填）、`ActorTenantId`（操作人自己所属的租户，取值见「实现行为」），以及 `FailureCode`（本地化码）、`FailureData`（占位参数 JSON，不设长度上限）、`FailureDetail`（技术说明，仅宿主可见） |
 | `OperationRecordOutcome` | `Succeeded`、`Failed`；只有两档。查询输出直接带枚举，JSON 写法交给宿主的枚举转换器（模板为 camelCase：`succeeded`、`failed`） |
 | `OperationVisibility` | `Tenant` / `Host` / `Actor`；写入时取自动作定义。`Host` 表示记录属于宿主层，见「实现行为」 |
 | `OperationSeverity` | `Info` / `Notice` / `Critical`；描述动作本身有多要紧，与结果好坏无关。筛选项里的 `Severity` 直接带枚举，JSON 写法同上 |
@@ -367,9 +370,9 @@ app.UseOperationFailureRecording();
 | `IOperationActionDefinitionManager` | 动作定义的只读索引；`GetOrNull` 返回 `null` 即未登记。写入时记录器据此抛错；读取历史记录时调用方据此降级（原样显示裸码） |
 | `OperationRecordOptions` | `ImpersonatorIdClaimType` / `ImpersonatorNameClaimType` 默认值取自 `CustomClaimTypes`；操作人标识按 `ClaimTypeOptions.UserIds` 读取（`ICurrentUser.SubjectId`），不在这里另配 |
 | `IOperationRecordWriter.InsertAsync(record, ct)` | 写入；成功记录只在它描述的变更生效之后可见（有环境工作单元时跟随它），失败记录立即、独立于调用方事务写出。一个宿主只有一个写入方 |
-| `IOperationRecordReader.GetPagedListAsync(criteria, page, ct)` | 只由可回读的存储实现；按创建时间倒序分页，只读未归档的记录，返回 `PagedResult<OperationRecordInfo>`；`OperationRecordCriteria` 的 `Scope` 必填，关键字对动作码、目标标识、目标名与操作人名做不区分大小写的包含匹配，时间两端都是**闭区间**且按 UTC 比较；`PageRequest.Sorting` 不生效 |
+| `IOperationRecordReader.GetPagedListAsync(criteria, page, ct)` | 只由可回读的存储实现；按创建时间倒序分页，只读未归档的记录，返回 `PagedResult<OperationRecordInfo>`；`OperationRecordCriteria` 的 `Scope` 必填，关键字对动作码、目标标识、目标名与操作人名做不区分大小写的包含匹配，时间按 UTC 比较；`PageRequest.Sorting` 不生效 |
 | `IOperationRecordReader.CountByBucketsAsync(scope, edges, actions?, distinctTargets?, ct)` | 按调用方给定的 UTC 桶边界计数，**覆盖已归档的记录**：第 i 项是 [`edges[i]`, `edges[i+1]`) 内的记录数，结果长度为边界数减一，没有记录的桶为 0；边界上的记录只归后一个桶。边界至少两个且严格递增，否则抛 `ArgumentException`；桶可不等长（夏令时当天的日桶为 23 或 25 小时），组件不接收时区、不生成日历。`distinctTargets` 为 `true` 时每桶数不同目标标识（如登录成功的不同用户数），没有目标（`-`）的记录不计入，各桶分别去重；只传首尾两个边界即整段区间的总数。主表与归档表在一条语句里合并后按 `Leistd.Data` 的 `GroupByTimeBucket` 分组 |
-| `OperationRecordCriteria` | 分页查询条件：`Scope` 必填；`Keyword`、`StartTime`、`EndTime`、`Actions`、`Outcome` 可选，时间两端为闭区间、按 UTC 比较 |
+| `OperationRecordCriteria` | 分页查询条件：`Scope` 必填；`Keyword`、`StartTime`、`EndTime`、`Actions`、`Outcome` 可选，列表和导出均按 UTC 筛选，含 `StartTime`、不含 `EndTime`（右开）。按日筛选时，取展示时区结束日的次日零点换算为 UTC 作为上界 |
 | `IOperationRecordQueryService` | 查询、筛选项与导出用例：无租户上下文即宿主读者；租户读者看不到 `Host` 层、`Actor` 层只看本人（`ActorId` 与 `ActorTenantId` 都与读者相同）；仅宿主字段（`FailureDetail`、`CorrelationId`、`ActorTenantId`）只下发给宿主读者；类别与动作维度间取交集，展开为空返回空页；`FailureMessage` 为按请求语言渲染的失败原因（导出另成 `FailureMessage` 列）。**不做权限判定**，由端点策略把守 |
 | `MapOperationRecords(configure)` | AspNetCore 包：`GET /`、`GET /filter-options`、`GET /export`；`ReadPolicy`、`ExportPolicy`、`ExportAction` 必填；未注册查询用例（日志输出模式）时映射即抛错；返回路由组，端点名前缀见 `OperationRecordEndpoints.NamePrefix`。查询串 `outcome` 只收 camelCase 名称 `succeeded`、`failed`，其他大小写、数字与未定义值是字段 `outcome` 的 400 |
 | `AddOperationRecordRetention<TDbContext>(configure?, configSectionPath?)` | EF 包：绑定 `configSectionPath`（默认 `Leistd:OperationRecords:Retention`）并启动期校验，校验消息按实际路径报键，重复调用换用另一配置节时抛出；登记集群周期任务 `operation-records.archive`（每日 `DailyRunHourUtc` 执行） |
@@ -381,7 +384,9 @@ app.UseOperationFailureRecording();
 | `AddOperationRecordsLogging(services)` | Logging 包：注册结构化日志写入方，不注册读取与查询；启动期校验日志类别与工作单元前置 |
 | `OperationRecordLogging` | Logging 包：日志类别 `CategoryName`、`DeliveryCategoryName` 与事件标识常量 |
 | `ConfigureOperationRecords(modelBuilder)` | 映射 `OperationRecord` 与归档表 `OperationRecordArchive` |
-| `IOperationActionDefinitionContext.Add(..., targetIsActor)` | 标记自证类动作：成功且没有操作人时，查询输出的 `ActorIsTarget` 为真，界面把目标显示在操作人列 |
+| `IOperationRecordQueryService.GetRecentTargetsAsync(input, ct)` | 本人在当前租户层最近成功处理过的对象（`RecentOperationTarget`：类型、标识、名字快照、最后一次的动作与时间），倒序，按类型与标识去重，含已归档的记录。只计入声明了 `targetType` 的动作。`Limit` 1–50，默认 10；记录很多时用 `StartTime` 限定回看范围。只含本人的记录，入口要求已登录即可；组件不映射端点，由宿主放进自己的接口 |
+| `IOperationActionDefinitionContext.Add(..., targetType)` | 目标的对象类型（如 `order`），同一类对象的各个动作写同一个值；登录退出、改自己的偏好这类动作不声明 |
+| `IOperationActionDefinitionContext.Add(..., targetIsActor)` | 标记自证类动作：有目标且成功、且未显式指定操作人时操作人是目标，查询输出的 `ActorIsTarget` 为真；没有目标（`OperationTarget.None`）时沿用请求主体 |
 | `[OperationRecordAction(action, params targetRouteKeys)]` | 声明写端点的动作码；`TargetIdPrefix` 可对齐成功路径的目标标识写法 |
 | `HttpContext.RecordDeniedOperationAsync()` | 在授权结果处理器里补记一条失败；端点有注解才记，匿名请求（没有任何已认证身份）一律不记；授权依据取实际未通过的具名策略 |
 | `UseOperationFailureRecording()` | 紧接授权、位于租户作用域内，补记带操作注解的端点业务失败并原样重抛 |
@@ -392,7 +397,11 @@ app.UseOperationFailureRecording();
 - 时间与 `TenantId` 由记录器填充，不依赖审计拦截器或 `BaseDbContext`；实体不实现 `ICreationAuditedObject`。
 - 操作人名与目标名存快照，改名或销号后仍保留当时的名字。
 - 操作人标识读 `ICurrentUser.SubjectId`（按 `ClaimTypeOptions.UserIds` 取 claim 原始值），机器主体（`client:<client_id>`）与后台作业主体也有标识。
-  自证类动作（`targetIsActor`，如登录、注册）在匿名请求里完成，操作人取目标。
+  取值优先级：显式传入（`RecordSucceededAsync` 的 `actor` 重载）> 自证类推断 > 请求主体。
+  显式传入时操作人的标识、名字与所属租户全部取自传入值；模拟信息只在请求已认证、且主体的标识与所属租户都等于传入值时记录。
+  只为署名（如匿名链路里已被业务凭据证实的人、代用户执行的一步）时用显式操作人，不必切换主体；需要租户上下文与链路时仍用下文的 `IAmbientContext.Begin(principal)`。
+  自证类动作（`targetIsActor`，如登录、注册）有目标且成功、且未显式指定操作人时取目标，不取请求主体：同一浏览器换人登录时残留的另一人会话、两步登录只带标识的待完成主体都不是操作人。
+  请求主体就是目标本人时，所属租户与模拟信息仍取自主体，否则所属租户取请求的租户上下文、不记模拟信息。自证类动作失败或没有目标（`OperationTarget.None`）时，已认证请求的操作人仍是请求主体，有目标的匿名请求在失败时仍取目标，没有目标时操作人为空。
 - 后台作业、消息消费者、Hub 调用不经 ASP.NET Core 中间件，须先用 `IAmbientContext.Begin(principal)` 建立环境上下文
   （只切主体的 `ICurrentPrincipalAccessor.Change` 不带租户与链路）。主体的 `sub` 由宿主自定前缀（如 `job:nightly-cleanup`），`name` claim 决定操作人名。
 - 模拟登录时主体上的用户是被模拟者，真实操作人按 `OperationRecordOptions` 指定的 claim 读出，另存 `ImpersonatorId` / `ImpersonatorName`。

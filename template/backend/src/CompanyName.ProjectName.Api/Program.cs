@@ -23,6 +23,7 @@ using CompanyName.ProjectName.Application.Settings.Provider;
 #endif
 using CompanyName.ProjectName.Domain;
 using CompanyName.ProjectName.Infrastructure;
+using CompanyName.ProjectName.Infrastructure.Persistence;
 #if (!SpaFrontend && (IncludeNotifications || IncludeRealTime))
 using Leistd.AspNetCore.SignalR;
 #endif
@@ -66,6 +67,7 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 // 启动失败照常非零退出：宿主构建前的异常由运行时输出到标准错误，构建后由宿主日志记录
 var builder = WebApplication.CreateBuilder(args);
+builder.SetDefaultPostgresApplicationName();
 
 // 生产以外都校验作用域与构建期依赖：开发、集成测试宿主（Testing）、预发在启动时就暴露注册错误，
 // 只有生产为启动耗时省掉这一步
@@ -79,8 +81,10 @@ builder.Host.UseServiceProviderFactory(new DynamicProxyServiceRegistrationCallba
 
 // 宿主级设置作为优先级最高的配置源（日志级别、发信参数、操作记录保留期，见 HostSettingBindings）：
 // 设置里有值的项覆盖部署配置，消费方照常注入 IOptionsMonitor<T>。写入后本进程立即应用，
-// 其它实例由周期任务跟上（Leistd:Settings:Hosting:RefreshInterval）。配置源在 Build 之后挂上（UseHostSettings）
+// 其它实例由周期任务跟上（Leistd:Settings:Hosting:RefreshInterval）。配置源在 Build 之后挂上（UseHostSettings）。
+// 启动时读不到设置不阻断启动，就绪检查在首次成功应用前挡住流量
 builder.Services.AddMyProjectHostSettings(builder.Configuration);
+builder.Services.AddHealthChecks().AddHostSettings(tags: ["ready"]);
 
 // 请求体沿用 Kestrel 默认上限（约 30 MB）：需要更大上传的端点用 [RequestSizeLimit] / [RequestFormLimits] 单独放宽
 builder.AddMyProjectLogging();
@@ -201,6 +205,7 @@ app.UseJsonRequestLocalization();
 app.UseMyProjectSpaCompression();
 app.UseDefaultFiles();
 app.UseStaticFiles(SpaExtensions.CreateSpaStaticFileOptions());
+app.UseMyProjectMissingBundleResponse();
 #endif
 
 app.UseCorrelationId();
@@ -208,15 +213,17 @@ app.UseCorrelationId();
 app.UseHttpLogging();
 app.UseGlobalExceptionHandler();
 // 框架只写状态码、不写响应体的失败（生产环境的请求体解析失败、415、未匹配路由、认证质询、限流）
-// 经问题详情管道补上标准响应体与 traceId。只作用于 API：SPA 页面与静态资源的 404 不改写成 JSON。
+// 经问题详情管道补上标准响应体与 traceId。只作用于 API、内部接口与探针前缀：SPA 页面与静态资源的 404 不改写成 JSON。
 app.UseWhen(
-    context => context.Request.Path.StartsWithSegments("/api"),
+    context => context.Request.Path.StartsWithSegments(ServerPaths.Api) ||
+               context.Request.Path.StartsWithSegments(ServerPaths.Internal) ||
+               context.Request.Path.StartsWithSegments(ServerPaths.Health),
     api => api.UseStatusCodePages());
-app.MapHealthChecks("/api/health/live", new HealthCheckOptions
+app.MapHealthChecks("/healthz/live", new HealthCheckOptions
 {
     Predicate = registration => registration.Tags.Contains("live")
 }).AllowAnonymous().DisableHttpMetrics();
-app.MapHealthChecks("/api/health/ready", new HealthCheckOptions
+app.MapHealthChecks("/healthz/ready", new HealthCheckOptions
 {
     Predicate = registration => registration.Tags.Contains("ready")
 }).AllowAnonymous().DisableHttpMetrics();

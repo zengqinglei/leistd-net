@@ -20,25 +20,62 @@ public sealed class SettingDefinitionManager(IEnumerable<ISettingDefinitionProvi
         }
 
         ValidateShared(context.GetAll());
+        ValidateSecretSuffix(context.GetAll());
+        ValidateReadOnly(context.GetAll());
         return context;
     }, LazyThreadSafetyMode.ExecutionAndPublication);
 
-    // 共享端点按租户下发明文生效值：机密值不能离开本服务，进程级设置没有租户维度，只有用户层的设置没有租户值
+    // 共享端点下发明文的租户层或进程级生效值：机密值不能离开本服务，只有用户层的设置两种值都没有
     private static void ValidateShared(IReadOnlyList<ISettingDefinition> definitions)
     {
         var invalid = definitions
             .Where(definition => definition.IsShared)
             .Select(definition => definition.IsEncrypted ? $"'{definition.Name}' is encrypted"
-                : definition.Scopes.HasFlag(SettingScopes.Host) ? $"'{definition.Name}' is a host-scope setting"
-                : !definition.Scopes.HasFlag(SettingScopes.Tenant) ? $"'{definition.Name}' does not allow the tenant scope"
+                : (definition.Scopes & (SettingScopes.Tenant | SettingScopes.Host)) == 0
+                    ? $"'{definition.Name}' allows neither the tenant nor the host scope"
                 : null)
             .OfType<string>()
             .ToList();
         if (invalid.Count > 0)
         {
             throw new InvalidOperationException(
-                "Only non-encrypted settings that allow the tenant scope can be shared with other services: "
+                "Only non-encrypted settings that allow the tenant or host scope can be shared with other services: "
                 + string.Join("; ", invalid) + ".");
+        }
+    }
+
+    // 尾号从解密后的明文截取，只对机密设置有意义（非机密设置的值本就整值下发）；
+    // 允许用户层的定义会让个人页与系统页各有一层，尾号取不准是哪一层，也会把组织层的尾号发给只能改个人值的人
+    private static void ValidateSecretSuffix(IReadOnlyList<ISettingDefinition> definitions)
+    {
+        var invalid = definitions
+            .Where(definition => definition.IsSecretSuffixVisible)
+            .Select(definition => !definition.IsEncrypted ? $"'{definition.Name}' is not encrypted"
+                : definition.Scopes.HasFlag(SettingScopes.User) ? $"'{definition.Name}' allows the user scope"
+                : null)
+            .OfType<string>()
+            .ToList();
+        if (invalid.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "A secret suffix requires an encrypted setting without the user scope: " + string.Join(", ", invalid) + ".");
+        }
+    }
+
+    // 只读设置的生效值恒为代码默认值：默认值为空就没有可展示的值，机密默认值又不加密、也不下发
+    private static void ValidateReadOnly(IReadOnlyList<ISettingDefinition> definitions)
+    {
+        var invalid = definitions
+            .Where(definition => definition.IsReadOnly)
+            .Select(definition => definition.IsEncrypted ? $"'{definition.Name}' is encrypted"
+                : string.IsNullOrEmpty(definition.DefaultValue) ? $"'{definition.Name}' has no default value"
+                : null)
+            .OfType<string>()
+            .ToList();
+        if (invalid.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "A read-only setting requires a non-encrypted definition with a default value: " + string.Join(", ", invalid) + ".");
         }
     }
 

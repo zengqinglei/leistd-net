@@ -1,7 +1,7 @@
 import { Location } from '@angular/common';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Route, Router, Routes } from '@angular/router';
+import { Route, Router, Routes } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
 import { routes } from './app.routes';
@@ -10,6 +10,10 @@ import { forbiddenGuard } from './core/guards/permission-guard';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from './core/i18n/transloco.testing';
 //#endif
+//#if (RemoteTokenAuth)
+import { HomeRouteService } from './core/routing/home-route-service';
+//#endif
+import { provideAppRouter } from './core/routing/router-config';
 import { PROTECTED_ROUTE_PREFIXES } from './core/services/startup-service';
 import { NotFound } from './features/public/components/not-found/not-found';
 import { PLATFORM_ENTRY_PERMISSIONS } from './shared/constants/permission.constants';
@@ -34,7 +38,7 @@ describe('top-level routes', () => {
     const protectedGuard = vi.fn(() => false);
     TestBed.configureTestingModule({
       providers: [
-        provideRouter(
+        provideAppRouter(
           routes.map((route) =>
             isCatchAllPrefix(route)
               ? { ...route, loadChildren: () => [{ path: '', component: PublicRoot }] }
@@ -53,6 +57,34 @@ describe('top-level routes', () => {
     expect(harness.routeNativeElement?.textContent).toBe('Public home');
     expect(TestBed.inject(Router).url).toBe('/');
   });
+  //#if (RemoteTokenAuth)
+
+  it.each([
+    { signedIn: true, chosen: 1, url: '/platform' },
+    { signedIn: false, chosen: 0, url: '/' },
+  ])(
+    'forwards /home to the default page only once signed in ($signedIn)',
+    async ({ signedIn, chosen, url }) => {
+      const home = routes.find((route) => route.path === 'home')!;
+      expect(home.canActivate).toEqual([authGuard]);
+      const defaultPage = vi.fn(async () => '/platform');
+      TestBed.configureTestingModule({
+        providers: [
+          provideAppRouter([
+            { ...home, canActivate: [() => signedIn] },
+            { path: 'platform', component: PublicRoot },
+          ]),
+          { provide: HomeRouteService, useValue: { url: defaultPage } },
+        ],
+      });
+
+      await TestBed.inject(Router).navigateByUrl('/home');
+
+      expect(defaultPage).toHaveBeenCalledTimes(chosen);
+      expect(TestBed.inject(Router).url).toBe(url);
+    },
+  );
+  //#endif
 
   // 扫到的路由数为零的话，下面两条都是空的。
   it('finds a non-zero number of routes', () => {
@@ -123,7 +155,7 @@ describe('top-level routes', () => {
     TestBed.configureTestingModule({
       // prettier-ignore
       providers: [
-        provideRouter(routes),
+        provideAppRouter(routes),
         //#if (IncludeLocalization)
         ...provideTranslocoTesting(['en']),
         //#endif

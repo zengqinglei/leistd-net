@@ -79,7 +79,7 @@ export const PERMISSION_DEFINITIONS = [
     permissions: [
       {
         name: PERMISSIONS.users.default,
-        displayName: 'User management',
+        displayName: 'Users',
         parentName: undefined,
         children: [
           leaf(PERMISSIONS.users.create, 'Create', PERMISSIONS.users.default),
@@ -90,7 +90,7 @@ export const PERMISSION_DEFINITIONS = [
       },
       {
         name: PERMISSIONS.roles.default,
-        displayName: 'Role management',
+        displayName: 'Roles',
         parentName: undefined,
         children: [
           leaf(PERMISSIONS.roles.create, 'Create', PERMISSIONS.roles.default),
@@ -106,7 +106,7 @@ export const PERMISSION_DEFINITIONS = [
       //#if (LocalIdentity && IncludeMultiTenancy)
       {
         name: PERMISSIONS.tenants.default,
-        displayName: 'Tenant management',
+        displayName: 'Tenants',
         parentName: undefined,
         children: [
           leaf(PERMISSIONS.tenants.create, 'Create', PERMISSIONS.tenants.default),
@@ -137,6 +137,11 @@ export const PERMISSION_DEFINITIONS = [
           leaf(
             PERMISSIONS.openApplications.resetSecret,
             'Reset client secret',
+            PERMISSIONS.openApplications.default,
+          ),
+          leaf(
+            PERMISSIONS.openApplications.serviceAccess,
+            'Machine clients and service APIs',
             PERMISSIONS.openApplications.default,
           ),
         ],
@@ -211,6 +216,13 @@ export const PERMISSION_DEFINITIONS = [
           leaf(PERMISSIONS.settings.operations, 'Operations', PERMISSIONS.settings.default),
           //#if (IncludeOperationRecords || IncludeNotifications)
           leaf(PERMISSIONS.settings.retention, 'Data retention', PERMISSIONS.settings.default),
+          //#endif
+          //#if (RemoteTokenAuth)
+          leaf(
+            PERMISSIONS.settings.serviceConnections,
+            'Service connections',
+            PERMISSIONS.settings.default,
+          ),
           //#endif
         ],
       },

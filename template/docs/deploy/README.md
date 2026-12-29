@@ -30,21 +30,84 @@
 - **容器用户**：API 与迁移镜像以镜像自带的非 root 用户（UID 1654）运行。挂进容器的文件要对它可读。
 <!--#if (SpaFrontend)-->
   Data Protection 密钥改用文件目录（`DataProtection:KeysPath`）而不是 Redis 时，挂载的目录要对它可写。
-- **前端静态资源**：API 托管的构建产物里，根目录的 `.js`、`.css` 按请求的 `Accept-Encoding` 返回 Brotli 或 Gzip（经 HTTPS 入口同样压缩），不论是否压缩都带 `Vary: Accept-Encoding`，缓存仍是一年不可变；`index.html`、`public/` 下的文件与 API 响应不压缩。
+- **前端静态资源**：API 托管的构建产物里，根目录的 `.js`、`.css` 按请求的 `Accept-Encoding` 返回 Brotli 或 Gzip（经 HTTPS 入口同样压缩），不论是否压缩都带 `Vary: Accept-Encoding`，缓存仍是一年不可变；这些文件与 `/media/` 下的文件找不到时答 404 且 `no-store`，滚动更新期间不会被 CDN 留住；`index.html`、`public/` 下的文件与 API 响应不压缩。
 <!--#endif-->
-- **Kubernetes**：非机密配置放 ConfigMap，机密放 Secret，以环境变量（`Section__Key`）注入，证书类文件以卷挂载。`DbMigrator` 作为发布前的一次性 Job（带 `--apply`），成功后再滚动发布 API；就绪与存活探针分别指向 `/api/health/ready` 与 `/api/health/live`。多副本必须配置 Redis：分布式缓存与分布式锁依赖它。
+<!--#if (SpaFrontend)-->
+- **内容安全策略**：`index.html` 的响应带 `Content-Security-Policy`，脚本只放行同源文件，其他站点不能用框架嵌入。页面不写内联脚本，首帧前要跑的放 `frontend/public/scripts/`；引用站外脚本、样式、字体或接口时，在 `backend/src/CompanyName.ProjectName.Api/Hosting/SpaExtensions.cs` 的对应指令加来源，写明用途。入口或 CDN 不要另发一份策略：浏览器会同时执行两份。`ng serve` 不带这个响应头，涉及外部资源的改动要用 API 托管的构建产物验证。
+<!--#endif-->
+- **Kubernetes**：非机密配置放 ConfigMap，机密放 Secret，以环境变量（`Section__Key`）注入，证书类文件以卷挂载。`DbMigrator` 作为发布前的一次性 Job（带 `--apply`），成功后再滚动发布 API；就绪与存活探针分别指向 `/healthz/ready` 与 `/healthz/live`。多副本必须配置 Redis：分布式缓存与分布式锁依赖它。
 <!--#if (SpaFrontend)-->
   Data Protection 密钥默认保存在 Redis 中；各副本还须使用一致的应用名。
 <!--#endif-->
 <!--#if (IncludeRealTime || IncludeNotifications)-->
   实时推送随 Redis 一起启用 SignalR 官方背板（`backend/src/CompanyName.ProjectName.Api/Hosting/SignalRBackplaneExtensions.cs`），不需要另配开关：
   - **会话粘滞**：协商与后续请求必须落在同一个 API 副本。亲和要配在实际选副本的那一层：自建 Nginx 在 upstream 配 `ip_hash` 或 cookie 亲和；经 Ingress 时按所用控制器配置 cookie 亲和并覆盖 Hub 路径。Service 的 `sessionAffinity: ClientIP` 只在流量确实经过该 Service 且源地址稳定时有效，不能代替 Ingress 上的亲和。
-  - **前缀**：背板通道前缀取锁前缀 `Leistd:Lock:Redis:KeyPrefix`（默认按项目名）。Redis 的发布订阅不按数据库编号隔离，共用一个 Redis 的不同环境要覆盖成不同的值，同一环境的所有副本与 Worker 用同一个值。
+  - **前缀**：背板通道为 `{Redis:KeyPrefix}signalr:`（前缀默认按项目名）。共用一个 Redis 的应用前缀各不相同，同一应用的所有副本与 Worker 用同一个值。
   - **Redis 不可用**：期间的推送丢失、不补发，恢复后自动重连；连接串保留 `abortConnect=false`。推送只用于提示刷新，客户端重连与下次请求会收敛到最新状态。
   - 另起的 Worker 进程要推送时，按框架实时通信与通知文档的“非 Hub 进程发布”接线：同一 Redis、同一前缀，不映射 Hub。
 <!--#endif-->
 - **云平台（容器服务、应用服务）**：配置写应用设置，机密放托管密钥库并以托管身份读取（如 Key Vault 引用）。这类接入与平台绑定，确定平台后再加，不预置在模板里。
 
+## 对外暴露
+
+公网入口按白名单只转发对外的路径：
+
+<!--#if (SpaFrontend)-->
+- 前端页面与静态资源；
+<!--#endif-->
+- `/api`：业务接口；未声明授权的端点默认要求登录，匿名端点逐个显式放行：认证前动作在 `/api/v1/auth/`，第三方回调在 `/api/v1/webhooks/{provider}/`（靠签名或路由键鉴权），入口可按这两个前缀单独设置来源与限流；其余匿名端点（服务信息、登录前租户发现）是普通资源路径；
+<!--#if (IncludeRealTime || IncludeNotifications)-->
+- `/hubs`：实时连接；
+<!--#endif-->
+<!--#if (OpenIddictServer)-->
+- `/connect`、`/.well-known`：OIDC 协议端点，客户端与资源服务按发现文档访问。
+<!--#endif-->
+
+不对外的两组路径不在 `/api` 下：
+
+- `/internal/v1/`：机器接口，只给持有机器令牌的服务使用。服务间调用用对方的集群服务名（`http://<服务名>/`，不带端口），不经公网入口回绕；集群外的调用方由运维另建只对私网开放的入口。
+- `/healthz/live`、`/healthz/ready`：只给编排平台的探针在集群内访问。
+
+指标不经 HTTP 暴露，遥测走 OTLP 推送（见[配置参考](configuration.md)）。新增机器接口放在 `/internal/v1/` 下，路由约定测试会检查。
+
+<!--#if (SpaFrontend)-->
+前端与 API 同进程托管，入口要转发 `/` 全路径，所以对 `/internal/`、`/healthz/` 加一条拒绝规则。边缘规则区分大小写，应用路由不区分，`/INTERNAL/v1/...` 能绕过拒绝规则；机器接口本身要求机器令牌，健康检查只返回状态，需要更严时由项目在边缘或应用里统一路径大小写。
+
+ALB（AWS Load Balancer Controller）：前缀路径按长度排序，拒绝规则先于 `/` 生效：
+
+```yaml
+metadata:
+  annotations:
+    alb.ingress.kubernetes.io/actions.deny: >
+      {"type":"fixed-response","fixedResponseConfig":{"contentType":"text/plain","statusCode":"404"}}
+spec:
+  ingressClassName: alb
+  rules:
+    - host: app.example.com
+      http:
+        paths:
+          - { path: /internal, pathType: Prefix, backend: { service: { name: deny, port: { name: use-annotation } } } }
+          - { path: /healthz, pathType: Prefix, backend: { service: { name: deny, port: { name: use-annotation } } } }
+          - { path: /, pathType: Prefix, backend: { service: { name: api, port: { number: 8080 } } } }
+```
+
+Gateway API：最长前缀优先；不带 `backendRefs` 的规则按规范返回 500 而不是 404，作用相同：
+
+```yaml
+kind: HTTPRoute
+spec:
+  parentRefs: [{ name: public-gateway }]
+  hostnames: [app.example.com]
+  rules:
+    - matches: [{ path: { type: PathPrefix, value: /internal } }, { path: { type: PathPrefix, value: /healthz } }]
+    - backendRefs: [{ name: api, port: 8080 }]
+```
+
+<!--#endif-->
+<!--#if (!SpaFrontend)-->
+入口只转发上面的前缀时，这两组路径天然到不了，不需要拒绝规则。
+
+<!--#endif-->
 <!--#if (IncludeMultiTenancy)-->
 ## 私有化与默认租户
 
@@ -54,7 +117,7 @@
 <!--#if (TenantWorkspace)-->
 默认宿主管理员取得默认租户的 Admin 关联账号，登录后进入该工作区，不另建带口令的租户 admin。登录页不预选默认租户：宿主本人在宿主登录，普通租户用户照常选租户或按域名登录。
 <!--#else-->
-默认租户使用租户开通的管理员播种规则；宿主可从租户管理进入模拟登录。
+默认租户使用租户开通的管理员播种规则；宿主可从「租户」页进入模拟登录。
 <!--#endif-->
 <!--#else-->
 默认租户在 Identity 配置与初始化，本服务照常回源，不重复创建。
@@ -116,9 +179,9 @@ OIDC 端点（授权码流程、令牌）在生产配置下拒绝 HTTP 请求，
 
 前提：作业用 `GITHUB_TOKEN` 登录 GHCR，工作流已为该作业声明 `packages: write`；同名包已由其他仓库创建时，要在包设置里给本仓库写权限。
 <!--#elseif (Ci == "gitlab")-->
-默认分支的 push 流水线在 `verify` 阶段的作业（含适用的依赖审计）全部成功后，由 `publish` 阶段的 `publish-images` 作业构建并推送 `$CI_REGISTRY_IMAGE/api` 与 `$CI_REGISTRY_IMAGE/migrator`，标签为提交 SHA；两个镜像的 digest 写在作业日志里，并作为 dotenv 报告（`API_IMAGE_DIGEST`、`MIGRATOR_IMAGE_DIGEST`）留给后续作业。合并请求、定时与手动运行不发布。
+镜像输入变化后，默认分支的 push 流水线通过适用的依赖审计，由 `publish-api` 与 `publish-migrator` 并行发布 `$CI_REGISTRY_IMAGE/api` 和 `$CI_REGISTRY_IMAGE/migrator`。标签为提交 SHA，两个作业分别在日志和 dotenv 报告中记录 `API_IMAGE_DIGEST`、`MIGRATOR_IMAGE_DIGEST`。需要两个 digest 的部署作业需获取两个发布作业的报告。
 
-前提：项目已启用 Container Registry，作业用内置的 `CI_REGISTRY_*` 变量登录；Runner 要求与 `verify` 相同（见 `.gitlab-ci.yml` 文件头）。
+项目须启用 Container Registry，提供支持特权 DinD 的 Runner。作业用内置的 `CI_REGISTRY_*` 变量登录，每个目标使用 `$CI_REGISTRY_IMAGE/cache:<target>` 作为 Buildx 层缓存。合并保护与全量验证开关见[测试规范 §1.1](../standards/testing.md#11-完整验证由谁承担)。
 <!--#endif-->
 <!--#if (Ci == "github" || Ci == "gitlab")-->
 流水线传入 `APP_REVISION`（提交 SHA）；项目根有 `VERSION` 文件时以其内容作 `APP_VERSION`，否则用 Dockerfile 的默认值。本地手工构建时自行传入：

@@ -24,9 +24,11 @@ using Leistd.EventBus.Distributed.Transport;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 #endif
 #if (!LocalIdentity)
+using System.Globalization;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using CompanyName.ProjectName.Api.Auth.Authorization;
+using CompanyName.ProjectName.Application.Shared;
 using Leistd.MultiTenancy.ConnectionStrings;
 using Leistd.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
@@ -176,6 +178,8 @@ public sealed class ProjectWebApplicationFactory : WebApplicationFactory<Program
                 // 通行密钥的依赖方：软件认证器按它造响应（SoftwareAuthenticator.Origin）
                 ["Passkeys:RelyingPartyId"] = "localhost",
                 ["Passkeys:Origins:0"] = "https://localhost",
+                // 测试客户端默认经 http://localhost 访问；可用性按当前请求来源判断，它也要在允许来源里
+                ["Passkeys:Origins:1"] = "http://localhost",
 #endif
 #if (Email)
                 // 固定值即可：测试要的是确定性，不是保密性
@@ -257,6 +261,8 @@ public sealed class ProjectWebApplicationFactory : WebApplicationFactory<Program
                         options.DefaultPolicy.Requirements,
                         [ResourceTestAuthenticationHandler.SchemeName]);
                     options.DefaultPolicy = testPolicy;
+                    // 兜底策略在生产里取的是默认策略对象本身，同样要换，否则未匹配路径与 405 / 415 登录后仍是 401
+                    options.FallbackPolicy = testPolicy;
                     // 组件端点按名字要这条策略（不套默认策略），替身方案必须把它一起换掉，
                     // 否则通知中心、读设置这些自用端点仍然要求生产 Bearer，测试里一律 401
                     options.AddPolicy(ApiPolicies.CurrentUser, testPolicy);
@@ -387,6 +393,14 @@ public sealed class ProjectWebApplicationFactory : WebApplicationFactory<Program
         return new AuthenticatedSession(client, string.Empty, headers);
     }
 #endif
+
+    /// <summary>任一已登录主体的会话：本地身份登录默认管理员，资源服务注入测试主体。</summary>
+    public static Task<AuthenticatedSession> SignInAsync(WebApplicationFactory<Program> host) =>
+#if (LocalIdentity)
+        LoginAsync(host, "admin", TestAdminPassword);
+#else
+        Task.FromResult(CreateResourceSession(host, Guid.CreateVersion7(), NewTenantId()));
+#endif
 }
 
 public sealed class AuthenticatedSession(
@@ -429,6 +443,14 @@ internal sealed class ResourceTestAuthenticationHandler(
     public const string EmailVerifiedHeader = "X-Project-Test-Email-Verified";
     public const string SubjectHeader = "X-Project-Test-Subject";
     public const string TenantHeader = "X-Project-Test-Tenant";
+    /// <summary>带上即视为刚完成多因素认证（<c>acr=mfa</c>、<c>auth_time</c> 取当前时刻），满足二次验证。</summary>
+    public const string MultiFactorHeader = "X-Project-Test-Multi-Factor";
+    /// <summary>令牌里的 <c>has_second_factor</c>：缺省为 false（无因子豁免），已有的业务用例不必先做多因素；取值 <c>omit</c> 时不带该声明。</summary>
+    public const string HasSecondFactorHeader = "X-Project-Test-Has-Second-Factor";
+    /// <summary>令牌里的 <c>step_up_enabled</c>；缺省不带（资源服务按开启判定）。</summary>
+    public const string StepUpEnabledHeader = "X-Project-Test-Step-Up-Enabled";
+    /// <summary>令牌里的 <c>step_up_max_age</c>（秒）；缺省不带（资源服务按 5 分钟判定）。</summary>
+    public const string StepUpMaxAgeHeader = "X-Project-Test-Step-Up-Max-Age";
 
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
@@ -443,6 +465,16 @@ internal sealed class ResourceTestAuthenticationHandler(
 
         if (Request.Headers[EmailVerifiedHeader].SingleOrDefault() is { } verified)
             claims.Add(new Claim("email_verified", verified));
+        if (Request.Headers.ContainsKey(MultiFactorHeader))
+        {
+            claims.Add(new Claim("acr", "mfa"));
+            claims.Add(new Claim("auth_time", DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)));
+        }
+        var hasSecondFactor = Request.Headers[HasSecondFactorHeader].SingleOrDefault() ?? "false";
+        if (hasSecondFactor != "omit")
+            claims.Add(new Claim(StepUpStateClaimTypes.HasSecondFactor, hasSecondFactor));
+        foreach (var (header, claim) in new[] { (StepUpEnabledHeader, StepUpStateClaimTypes.Enabled), (StepUpMaxAgeHeader, StepUpStateClaimTypes.MaxAge) })
+            if (Request.Headers[header].SingleOrDefault() is { } value) claims.Add(new Claim(claim, value));
 #if (TenantWorkspace)
         foreach (var (header, claim) in new[] { ("X-Project-Test-Home", "home_sub"), ("X-Project-Test-Username", "preferred_username"), ("X-Project-Test-DisplayName", "name") })
             if (Request.Headers[header].SingleOrDefault() is { } value) claims.Add(new Claim(claim, value));

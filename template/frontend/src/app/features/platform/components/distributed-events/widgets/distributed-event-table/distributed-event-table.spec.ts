@@ -105,6 +105,36 @@ describe.each(TABLES)('$name loading and active records', ({ component: table })
   });
 });
 
+describe('DistributedCatalogTable direction', () => {
+  it('keeps the outgoing and incoming badges apart on one line', async () => {
+    await TestBed.configureTestingModule({
+      imports: [DistributedCatalogTable],
+      providers: [
+        //#if (IncludeLocalization)
+        ...provideTranslocoTesting(),
+        //#endif
+        {
+          provide: AccountPreferencesService,
+          useValue: { timeZone: signal('UTC'), displayLocale: signal('en') },
+        },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(DistributedCatalogTable);
+    fixture.componentRef.setInput('rows', [ROW]);
+    await fixture.whenStable();
+
+    const badges = (fixture.nativeElement as HTMLElement).querySelectorAll(
+      '[data-testid="event-direction"] [data-slot="badge"]',
+    );
+    expect(badges).toHaveLength(2);
+    const [outgoing, incoming] = [...badges].map((badge) => badge.getBoundingClientRect());
+    expect(incoming.left - outgoing.right).toBeGreaterThanOrEqual(4);
+    expect(incoming.top).toBe(outgoing.top);
+    const cell = badges[1].closest('td')!.getBoundingClientRect();
+    expect(incoming.right).toBeLessThanOrEqual(cell.right);
+  });
+});
+
 const outbox = (
   id: string,
   status: Dto.DistributedEventOutboxStatus,
@@ -234,7 +264,7 @@ describe('distributed event selection and status badges', () => {
     const badge = (id: string) =>
       host.querySelector(`[data-record-id="${id}"] [hlmBadge]`) as HTMLElement;
     const variants = ['1', '2', '3', '4'].map((id) => badge(id).getAttribute('data-variant'));
-    expect(variants).toEqual(['secondary', 'warning', 'destructive', 'success']);
+    expect(variants).toEqual(['secondary', 'warning', 'warning', 'secondary']);
     expect(badge('1').className).toContain("before:content-['']");
     //#if (IncludeLocalization)
     expect(badge('1').textContent?.trim()).toBe('distributedEvents.state.pendingSend');
@@ -265,9 +295,7 @@ describe('distributed event selection and status badges', () => {
       expect(buttons).toHaveLength(1);
       const button = buttons[0];
       expect(button.closest('tr')?.getAttribute('data-record-id')).toBe('failed');
-      expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toBe(
-        'broker-unreachable',
-      );
+      expect(button.textContent).toContain('broker-unreachable');
       const badge = button.querySelector<HTMLElement>('[hlmBadge]')!;
       expect(getComputedStyle(badge).whiteSpace).toBe('nowrap');
       expect(badge.scrollWidth).toBeLessThanOrEqual(badge.clientWidth);
@@ -324,6 +352,6 @@ describe('distributed event selection and status badges', () => {
     const variants = ['1', '2', '3', '4'].map((id) =>
       host.querySelector(`[data-record-id="${id}"] [hlmBadge]`)?.getAttribute('data-variant'),
     );
-    expect(variants).toEqual(['warning', 'warning', 'secondary', 'success']);
+    expect(variants).toEqual(['warning', 'warning', 'outline', 'secondary']);
   });
 });

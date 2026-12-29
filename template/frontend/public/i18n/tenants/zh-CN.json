@@ -2,6 +2,9 @@
   //#if (TenantWorkspace)
   "staff": {
     "manage": "平台人员",
+    //#if (LocalIdentity)
+    "reauth": "修改平台人员的访问会改变他们能进入的租户。",
+    //#endif
     "title": "{{name}} 的平台人员",
     "summary": "{{name}} · 已授予 {{count}} 人",
     "grant": "授予访问",
@@ -18,7 +21,6 @@
     "remove": "移除访问",
     "removed": "已移除访问",
     "removeDescription": "{{person}} 将无法再进入 {{name}}；其在 {{name}} 的操作记录保留。",
-    "noMatch": "无匹配的平台人员",
     "emptyTitle": "暂无平台人员",
     "emptyDescription": "授予访问后，宿主用户可以用关联账号进入 {{name}}，按所选角色操作。",
     "filterRoles": "筛选角色",
@@ -43,7 +45,7 @@
     "rolesSaved": "已更新 {{person}} 的角色"
   },
   //#endif
-  "title": "租户管理",
+  "title": "租户",
   "searchPlaceholder": "搜索租户",
   "create": "新建租户",
   "colName": "名称",
@@ -85,14 +87,22 @@
   "table": {
     "currentPageReport": "共 {{total}} 条",
     "emptyTitle": "暂无租户",
-    "emptyHint": "新建一个租户",
-    "emptyFilteredTitle": "没有匹配的租户",
-    "emptyFilteredHint": "调整搜索关键字"
+    "emptyHint": "新建一个租户"
   },
   "detailTitle": "租户详情",
+  "copyId": "复制租户 ID",
   "detailSectionIdentity": "标识",
   "detailSectionConnections": "数据库连接",
   "detailSecretHint": "连接串加密存储、接口从不返回；保存即整串覆盖。",
+  "fieldLoginEmailDomains": "登录邮箱域名",
+  "loginEmailDomainsHint": "可多个租户共用，用于登录页推荐租户。",
+  "loginEmailDomainPlaceholder": "例如 example.com",
+  "fieldSiteHosts": "站点域名",
+  "siteHostsHint": "全平台唯一，按访问主机名确定租户；需运维配好入口与证书。",
+  "siteHostPlaceholder": "例如 portal.example.com",
+  "addDomain": "添加",
+  "removeDomain": "移除",
+  "domainsEmpty": "未设置",
   //#if (Impersonation)
   "impersonate": "以租户身份登录",
   "impersonateConfirm": "以「{{name}}」的管理员身份登录？退出前你将离开宿主上下文。",

@@ -31,7 +31,7 @@ export class ResourceLogin {
   //#endif
 
   signIn(): void {
-    this.auth.startLogin(this.route.snapshot.queryParamMap.get('returnUrl') ?? '/workspace');
+    this.auth.startLogin(this.route.snapshot.queryParamMap.get('returnUrl') ?? '/home');
   }
 }
 //#if (!IncludeLocalization)

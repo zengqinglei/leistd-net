@@ -12,6 +12,9 @@ import { BehaviorSubject } from 'rxjs';
 import { page, userEvent } from 'vitest/browser';
 
 //#if (IncludeLocalization)
+//#if (LocalIdentity)
+import { pseudoCatalog } from '../../../../../../core/i18n/pseudo-locale.testing';
+//#endif
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
 //#endif
 import { AuthService } from '../../../../../../core/services/auth-service';
@@ -22,6 +25,7 @@ import {
 } from '../../../../../../shared/utils/coarse-pointer.testing';
 import { focusWithKeyboard } from '../../../../../../shared/utils/keyboard-focus.testing';
 import { parkPointer } from '../../../../../../shared/utils/pointer.testing';
+import { readRowMenu } from '../../../../../../shared/utils/row-menu.testing';
 import { expectAriaSortOnSortedHeaderOnly } from '../../../../../../shared/utils/table-sorting.testing';
 import { UserManagementOutputDto } from '../../../../dtos/user-management.dto';
 import { UserTable } from './user-table';
@@ -52,7 +56,7 @@ describe('UserTable', () => {
       email: `${username}@example.test`,
       displayName: username,
       isActive: true,
-      emailConfirmed: true,
+      isEmailVerified: true,
       creationTime: '2026-01-01T00:00:00Z',
       roles: [],
     } as unknown as UserManagementOutputDto;
@@ -98,7 +102,10 @@ describe('UserTable', () => {
     await table.render(DeferBlockState.Complete);
     fixture.detectChanges();
     const host = fixture.nativeElement as HTMLElement;
-    expect(host.textContent).toMatch(/platformBadge|Platform/);
+    // 平台人员标记写在第二行：与姓名同排会占掉姓名的宽度
+    expect(host.querySelector('tbody td[data-column-type="title"] .text-xs')?.textContent).toMatch(
+      /(platformStaff|Platform staff) ·\s+platform\.alice/,
+    );
     expect(component.isPlatformAccount(component.users()[0])).toBe(true);
     expect(host.querySelector('tbody button[aria-label="Edit"]')).toBeNull();
     expectAriaSortOnSortedHeaderOnly(host, null);
@@ -108,11 +115,48 @@ describe('UserTable', () => {
     expandButtons()[0].click();
     await fixture.whenStable();
     expect(host.querySelector('[data-detail-column="email"]')?.textContent?.trim()).toBe('-');
-    expect(
-      host.querySelector('[data-testid="user-detail-identity"] [hlmBadge]')?.textContent,
-    ).toMatch(/platformBadge|Platform/);
+    expect(host.querySelector('[data-testid="user-detail-identity"]')?.textContent).toMatch(
+      /(platformStaff|Platform staff) ·\s+platform\.alice/,
+    );
   });
   //#endif
+
+  // 头像是装饰：主列放不下时先让位，姓名至少留 92px；宽度够时照常显示
+  it('hides the avatar before the name gets too narrow to read', async () => {
+    await page.viewport(1280, 800);
+    const host = fixture.nativeElement as HTMLElement;
+    onTestFinished(() => host.removeAttribute('style'));
+    fixture.componentRef.setInput('users', [
+      { ...user('1', 'administrator'), displayName: 'Administrator of everything' },
+    ]);
+    fixture.componentRef.setInput('selectable', true);
+    fixture.autoDetectChanges();
+    const [table] = await fixture.getDeferBlocks();
+    await table.render(DeferBlockState.Complete);
+
+    const identity = () => {
+      const cell = host.querySelector('tbody td[data-column-type="title"]')!;
+      return {
+        name: cell.querySelector('.truncate.font-medium')!.clientWidth,
+        avatar: cell.querySelector('hlm-avatar')!.checkVisibility(),
+      };
+    };
+    host.style.display = 'block';
+    const level = () => host.querySelector('[data-table-fit]')?.getAttribute('data-table-fit');
+    host.style.width = '356px';
+    await expect.poll(level).toBe('mobile');
+    await expect.poll(() => identity().avatar).toBe(false);
+    expect(identity().name).toBeGreaterThanOrEqual(92);
+
+    // 平板档头像是否隐藏取决于列数（没有本地账号时列更少、主列更宽），姓名都要够宽
+    host.style.width = '753px';
+    await expect.poll(level).toBe('tablet');
+    await expect.poll(() => identity().name).toBeGreaterThanOrEqual(92);
+
+    host.style.width = '1200px';
+    await expect.poll(() => identity().avatar).toBe(true);
+    await expect.poll(() => identity().name).toBeGreaterThanOrEqual(92);
+  });
 
   it('keeps the same data rows and interactive actions while reloading', async () => {
     const [table] = await fixture.getDeferBlocks();
@@ -146,10 +190,9 @@ describe('UserTable', () => {
     const badges = host.querySelectorAll('[data-testid="user-locked"]');
     expect(badges.length).toBe(1);
     expect(badges[0].closest('tr')?.textContent).toContain('alice');
-    // 锁定期限是原因：徽章是可聚焦按钮，经 aria-describedby 读到同一段文字
+    // 锁定期限是原因：徽章是可聚焦按钮，原因并进它的可访问名称
     const button = badges[0].querySelector('button')!;
-    const reason = host.querySelector(`#${button.getAttribute('aria-describedby')}`);
-    expect(reason?.textContent?.trim()).not.toBe('');
+    expect(button.querySelector('.sr-only')?.textContent?.trim()).not.toBe('');
   });
 
   //#endif
@@ -272,15 +315,17 @@ describe('UserTable', () => {
     fixture.detectChanges();
 
     onTestFinished(() => document.querySelector('.cdk-overlay-container')?.remove());
+    await page.viewport(1280, 800);
     const menu = await openRowMenu();
     // 图标名是属性绑定，不反射成 attribute，按文案（或未装词条时的键名）找
     expect(menu.textContent).toMatch(/Disable|users\.tooltip\.disable/);
+    // 桌面端编辑是行内按钮，菜单里不渲染它的窄屏副本
+    expect(menu.querySelector('ng-icon[name="lucidePencil"]')).toBeNull();
     //#if (!LocalIdentity)
     // 资料由签发方维护，本服务不提供编辑入口
-    expect(menu.querySelector('ng-icon[name="lucidePencil"]')).toBeNull();
     expect(host().querySelector('ng-icon[name="lucidePencil"]')).toBeNull();
     //#else
-    expect(menu.querySelector('ng-icon[name="lucidePencil"]')).not.toBeNull();
+    expect(host().querySelector('tbody ng-icon[name="lucidePencil"]')).not.toBeNull();
     //#endif
 
     fixture.componentRef.setInput('canUpdate', false);
@@ -347,20 +392,19 @@ describe('UserTable', () => {
     const reason = menu.querySelector('[data-testid="user-super-admin-reason"]')!;
     expect(reason.textContent).toMatch(SUPER_ADMIN_REASON);
     const disabled = Array.from(menu.querySelectorAll<HTMLButtonElement>('button:disabled'));
+    // 桌面端编辑与分配角色是行内按钮，菜单里不渲染它们的窄屏副本
     //#if (LocalIdentity)
-    // 编辑、分配角色、重置密码、重置两步验证、停用、删除
-    expect(disabled.length).toBe(6);
+    // 重置密码、重置两步验证、停用、删除
+    expect(disabled.length).toBe(4);
     //#else
-    // 分配角色、停用、删除
-    expect(disabled.length).toBe(3);
+    // 停用、删除
+    expect(disabled.length).toBe(2);
     //#endif
     for (const button of disabled) {
       expect(button.getAttribute('aria-describedby')).toBe(reason.id);
     }
 
-    // 桌面端行内按钮：读屏经 aria-describedby 读到原因，悬停外层可见同一句提示
-    const inlineReason = host().querySelector('[data-testid="user-super-admin-inline-reason"]')!;
-    expect(inlineReason.textContent).toMatch(SUPER_ADMIN_REASON);
+    // 桌面端行内按钮：原因并进按钮名称（不挂 aria-describedby，Brain Tooltip 收起时会删掉它），悬停外层可见同一句提示
     const inline = inlineButtons();
     //#if (LocalIdentity)
     expect(inline.length).toBe(2);
@@ -369,7 +413,8 @@ describe('UserTable', () => {
     //#endif
     for (const button of inline) {
       expect(button.disabled).toBe(true);
-      expect(button.getAttribute('aria-describedby')).toBe(inlineReason.id);
+      expect(button.getAttribute('aria-label')).toMatch(SUPER_ADMIN_REASON);
+      expect(button.hasAttribute('aria-describedby')).toBe(false);
       expect(button.parentElement!.getAttribute('tabindex')).toBe('0');
     }
     // 外层可聚焦：键盘聚焦即弹出原因提示（鼠标悬停走同一提示），并由提示自身补 aria-describedby
@@ -432,6 +477,54 @@ describe('UserTable', () => {
     fixture.componentRef.setInput('canUpdate', true);
     fixture.detectChanges();
     expect(getComputedStyle(rowMenuTrigger()!).display).not.toBe('none');
+  });
+
+  // 按后果认定的破坏性项（重置凭据、停用、删除）只在分隔线之后；解锁、启用留在之前。
+  // 桌面端分隔线之前只有行内按钮的窄屏副本时，分隔线随之隐藏
+  it('puts credential resets, disabling and deletion after a separator', async () => {
+    await page.viewport(1280, 800);
+    onTestFinished(() => page.viewport(1280, 800));
+    onTestFinished(() => document.querySelector('.cdk-overlay-container')?.remove());
+    const inactive = { ...user('2', 'bob'), isActive: false, isLockedOut: true };
+    fixture.componentRef.setInput('users', [user('1', 'alice'), inactive]);
+    fixture.componentRef.setInput('canManageRoles', false);
+    const [table] = await fixture.getDeferBlocks();
+    await table.render(DeferBlockState.Complete);
+    await fixture.whenStable();
+    const trigger = (index: number) =>
+      host().querySelectorAll<HTMLElement>('tbody button[aria-haspopup="menu"]')[index];
+    const settle = () => fixture.whenStable();
+
+    //#if (LocalIdentity)
+    expect(await readRowMenu(trigger(0), settle)).toEqual([
+      '!lucideKey',
+      '!lucideBan',
+      '!lucideTrash2',
+    ]);
+    expect(await readRowMenu(trigger(1), settle)).toEqual([
+      'lucideLockOpen',
+      'lucideCircleCheck',
+      '|',
+      '!lucideKey',
+      '!lucideTrash2',
+    ]);
+
+    await page.viewport(390, 844);
+    expect(await readRowMenu(trigger(0), settle)).toEqual([
+      'lucidePencil',
+      '|',
+      '!lucideKey',
+      '!lucideBan',
+      '!lucideTrash2',
+    ]);
+    //#else
+    expect(await readRowMenu(trigger(0), settle)).toEqual(['!lucideBan', '!lucideTrash2']);
+    expect(await readRowMenu(trigger(1), settle)).toEqual([
+      'lucideCircleCheck',
+      '|',
+      '!lucideTrash2',
+    ]);
+    //#endif
   });
 
   it('flags collapsed columns on narrow viewports but not on desktop', () => {
@@ -528,25 +621,48 @@ describe('UserTable', () => {
   });
 
   //#if (LocalIdentity)
-  // 窄容器里状态列不放"邮箱未验证"徽章，展开详情补上；只读权限也能看到
+  // 状态只标最要紧的一枚，邮箱未验证写在邮箱列：多枚徽章并排会把行撑高
+  it('keeps every row two lines high whatever the account state', async () => {
+    await page.viewport(1600, 900);
+    onTestFinished(() => page.viewport(1280, 800));
+    fixture.componentRef.setInput('users', [
+      user('1', 'alice'),
+      { ...user('2', 'bob'), isEmailVerified: false, isLockedOut: true, lockoutEnd: null },
+      { ...user('3', 'carol'), isActive: false, isLockedOut: true },
+    ]);
+    const [table] = await fixture.getDeferBlocks();
+    await table.render(DeferBlockState.Complete);
+    await fixture.whenStable();
+
+    const rows = [...(fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr')];
+    expect(rows.map((row) => row.querySelectorAll('app-status-badge').length)).toEqual([1, 1, 1]);
+    const locked = (row: Element) => row.querySelector('[data-testid="user-locked"]') !== null;
+    expect(rows.map(locked)).toEqual([false, true, false]);
+    expect(rows[1].querySelector('[data-testid="user-email-unverified"]')).not.toBeNull();
+    // 末行没有下边框，差半个像素
+    const heights = rows.map((row) => row.getBoundingClientRect().height);
+    expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(1);
+  });
+
+  // 邮箱列收起后随展开详情给出；只读权限也能看到
   it('shows an unverified email in the expanded row of a narrow table', async () => {
-    const host = fixture.nativeElement as HTMLElement;
-    host.style.display = 'block';
-    host.style.width = '480px';
     viewport.next(desktop(false));
     fixture.componentRef.setInput('users', [{ ...user('1', 'alice'), isEmailVerified: false }]);
     fixture.componentRef.setInput('canUpdate', false);
     const [table] = await fixture.getDeferBlocks();
     await table.render(DeferBlockState.Complete);
     fixture.detectChanges();
+    const unverified = () =>
+      (fixture.nativeElement as HTMLElement).querySelectorAll(
+        '[data-testid="user-email-unverified"]',
+      );
+    expect(unverified()).toHaveLength(0);
 
     expandButtons()[0].click();
     await fixture.whenStable();
-    fixture.detectChanges();
 
-    const status = host.querySelector<HTMLElement>('[data-testid="user-detail-email-status"]');
-    expect(status).not.toBeNull();
-    expect(getComputedStyle(status!).display).not.toBe('none');
+    expect(unverified()).toHaveLength(1);
+    expect(unverified()[0].closest('[data-detail-column="email"]')).not.toBeNull();
   });
 
   //#endif
@@ -602,7 +718,9 @@ describe('UserTable', () => {
       .toBe('mobile');
     await expect.poll(() => scroller.scrollWidth <= scroller.clientWidth).toBe(true);
 
-    const name = host.querySelector<HTMLElement>('tbody span.truncate')!;
+    const name = host.querySelector<HTMLElement>(
+      'tbody td[data-column-type="title"] .truncate:not([data-truncated-tooltip])',
+    )!;
     expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
     const status = host.querySelector<HTMLElement>('tbody [hlmBadge]')!;
     const actions = host.querySelector<HTMLElement>('tbody td:last-child')!;
@@ -610,9 +728,40 @@ describe('UserTable', () => {
       actions.getBoundingClientRect().left,
     );
   });
+  //#if (LocalIdentity && IncludeLocalization)
 
-  // 最窄一档主列截断了姓名，展开详情给出全文；更宽的档位主列完整，详情不重复
-  it('shows the full name in the expanded row only at the narrowest level', async () => {
+  it('keeps pseudo-localized status badges clear of the sticky actions on a phone', async () => {
+    await page.viewport(390, 844);
+    onTestFinished(() => page.viewport(1280, 800));
+    TestBed.inject(TranslocoService).setTranslation(
+      pseudoCatalog({
+        table: { colUser: 'User', colStatus: 'Status' },
+        status: { active: 'Active', locked: 'Locked', lockedIndefinitely: 'Until unlocked' },
+      }),
+      'users/en',
+    );
+    const host = fixture.nativeElement as HTMLElement;
+    host.style.display = 'block';
+    host.style.width = '356px';
+    viewport.next(desktop(false));
+    fixture.componentRef.setInput('users', [{ ...user('1', 'alice'), isLockedOut: true }]);
+    const [table] = await fixture.getDeferBlocks();
+    await table.render(DeferBlockState.Complete);
+    fixture.autoDetectChanges();
+
+    const scroller = host.querySelector<HTMLElement>('[hlmTableContainer]')!;
+    const locked = host.querySelector<HTMLElement>('[data-testid="user-locked"]')!;
+    const actions = host.querySelector<HTMLElement>('tbody td:last-child')!;
+    await expect.poll(() => scroller.scrollWidth <= scroller.clientWidth).toBe(true);
+    expect(locked.textContent).toContain('[');
+    expect(locked.getBoundingClientRect().right).toBeLessThanOrEqual(
+      actions.getBoundingClientRect().left,
+    );
+  });
+  //#endif
+
+  // 收列时主列可能截断姓名，触屏没有悬停提示，展开详情给出全文；全部列可见时没有展开行
+  it('shows the full name in the expanded row whenever columns are collapsed', async () => {
     await page.viewport(390, 844);
     onTestFinished(() => page.viewport(1280, 800));
     const longName = 'System Administrator of the Whole Organization';
@@ -638,13 +787,15 @@ describe('UserTable', () => {
     // 视口档位是表格档位的上限，加宽容器之外还要把视口放到桌面
     await page.viewport(1800, 900);
     viewport.next(desktop(true));
+    const level = () => host().querySelector('[data-table-fit]')?.getAttribute('data-table-fit');
+    const detail = () => host().querySelector('[data-testid="user-detail-identity"]');
+    host().style.width = '800px';
+    await expect.poll(level).toBe('tablet');
+    expect(detail()?.textContent).toContain(longName);
+
     host().style.width = '1600px';
-    await expect
-      .poll(() => host().querySelector('[data-table-fit]')?.getAttribute('data-table-fit'))
-      .not.toBe('mobile');
-    // 没有收起的列时展开行整个不渲染；渲染时这一项也不显示
-    const wide = host().querySelector<HTMLElement>('[data-testid="user-detail-identity"]');
-    expect(wide === null || getComputedStyle(wide).display === 'none').toBe(true);
+    await expect.poll(level).toBe('desktop');
+    await expect.poll(detail).toBeNull();
   });
 
   describe('roles column', () => {

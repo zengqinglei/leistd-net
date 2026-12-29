@@ -16,6 +16,7 @@ import {
 import {
   createTenant,
   deleteTenant,
+  findTenantsByEmailDomain,
   getTenantByHost,
   getTenantById,
   getTenantConnections,
@@ -106,6 +107,7 @@ describe('tenant mock', () => {
     const routes = Object.keys(TENANT_API);
 
     expect(routes).toContain('GET /api/v1/tenants/by-host');
+    expect(routes).toContain('POST /api/v1/tenants/by-email-domain');
     expect(routes).toContain('GET /api/v1/tenant-connections/:tenantId');
     expect(routes).toContain('PUT /api/v1/tenant-connections/:tenantId/:name');
     expect(routes).toContain('DELETE /api/v1/tenant-connections/:tenantId/:name');
@@ -246,6 +248,110 @@ describe('tenant mock', () => {
     expect(JSON.stringify(TENANTS.find((tenant) => tenant.id === created.id))).not.toContain(
       'probe-secret',
     );
+  });
+
+  // 登录邮箱域名可共用、只是推荐：只回启用租户的名称与显示名，按名称排序；不合规或没人登记都是空列表
+  it('discovers tenants by login email domain, shared or unique, skipping inactive ones', () => {
+    const names = (domain: string) =>
+      findTenantsByEmailDomain({ domain }).tenants.map((tenant) => tenant.name);
+
+    expect(findTenantsByEmailDomain({ domain: 'group.example' })).toEqual({
+      tenants: [
+        { name: 'acme', displayName: 'Acme Corp' },
+        { name: 'initech', displayName: 'Initech Ltd' },
+      ],
+    });
+    expect(names('ACME.example.')).toEqual(['acme']);
+    expect(names('nobody.example')).toEqual([]);
+    expect(names('not a domain')).toEqual([]);
+
+    TENANTS.find((tenant) => tenant.name === 'initech')!.isActive = false;
+    expect(names('group.example')).toEqual(['acme']);
+  });
+
+  it('stores normalized, de-duplicated domains on create and makes them discoverable', () => {
+    const created = createTenant({
+      name: 'probe-domains',
+      adminEmail: 'probe@example.test',
+      adminPassword: 'MockTenant!Adm1n',
+      loginEmailDomains: ['Probe.Example.', 'probe.example'],
+      siteHosts: ['portal.probe.example'],
+    });
+
+    expect(created.loginEmailDomains).toEqual(['probe.example']);
+    expect(getTenantById(created.id).siteHosts).toEqual(['portal.probe.example']);
+    expect(findTenantsByEmailDomain({ domain: 'probe.example' }).tenants).toEqual([
+      { name: 'probe-domains', displayName: null },
+    ]);
+  });
+
+  // 两组各自判断：省略保留，[] 清空，有值整组替换
+  it('keeps, clears or replaces each domain group on update', () => {
+    const update = (value: object) => updateTenant('tenant_acme', { name: 'acme', ...value });
+
+    expect(update({}).siteHosts).toEqual(['portal.acme.example']);
+    expect(update({ loginEmailDomains: null }).loginEmailDomains).toEqual([
+      'acme.example',
+      'group.example',
+    ]);
+    expect(update({ siteHosts: [] }).siteHosts).toEqual([]);
+    expect(update({ loginEmailDomains: ['new.example'] }).loginEmailDomains).toEqual([
+      'new.example',
+    ]);
+    expect(
+      findTenantsByEmailDomain({ domain: 'group.example' }).tenants.map((t) => t.name),
+    ).toEqual(['initech']);
+  });
+
+  // 站点域名全平台唯一：撞了别的租户 409，且这一次的其他改动都不保存
+  it('rejects a site host taken by another tenant with 409 and saves nothing', () => {
+    let thrown: MockException | undefined;
+    try {
+      updateTenant('tenant_initech', {
+        name: 'initech',
+        displayName: 'Renamed',
+        siteHosts: ['Portal.Acme.Example'],
+      });
+    } catch (error) {
+      thrown = error as MockException;
+    }
+
+    expect(thrown?.status).toBe(409);
+    expect(thrown?.error.code).toBe('Tenant:SiteHostTaken');
+    expect(getTenantById('tenant_initech')).toMatchObject({
+      displayName: 'Initech Ltd',
+      siteHosts: [],
+    });
+    // 同一租户保存自己已有的站点域名不算冲突
+    expect(
+      updateTenant('tenant_acme', { name: 'acme', siteHosts: ['portal.acme.example'] }).siteHosts,
+    ).toEqual(['portal.acme.example']);
+  });
+
+  it('rejects a malformed domain with 400', () => {
+    expectStatus(
+      () => updateTenant('tenant_acme', { name: 'acme', siteHosts: ['*.acme.example'] }),
+      400,
+    );
+    expectStatus(
+      () => updateTenant('tenant_acme', { name: 'acme', loginEmailDomains: ['acme.example:25'] }),
+      400,
+    );
+    // 与后端入口一致：非数组、原始条数超限（即使去重后不超）都 400，已有站点域名不被清掉
+    const before = getTenantById('tenant_acme').siteHosts;
+    expectStatus(
+      () => updateTenant('tenant_acme', { name: 'acme', siteHosts: 'portal.acme.example' }),
+      400,
+    );
+    expectStatus(
+      () =>
+        updateTenant('tenant_acme', {
+          name: 'acme',
+          loginEmailDomains: Array.from({ length: 21 }, () => 'acme.example'),
+        }),
+      400,
+    );
+    expect(getTenantById('tenant_acme').siteHosts).toEqual(before);
   });
 
   it('returns 400 for two connections with the same name on tenant creation', () => {

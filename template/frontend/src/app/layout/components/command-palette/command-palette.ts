@@ -4,25 +4,6 @@ import { Router } from '@angular/router';
 import { TranslocoDirective } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-// prettier-ignore
-import {
-  lucideBuilding2,
-  lucideCog,
-  lucideDatabase,
-  lucideGauge,
-  lucideHouse,
-  lucideIdCard,
-  lucideLayers,
-  lucideSettings,
-  lucideShieldCheck,
-  lucideUsers,
-  //#if (IncludeDistributedEvents)
-  lucideRadioTower,
-  //#endif
-  //#if (IncludeWebhooks)
-  lucideWebhook,
-  //#endif
-} from '@ng-icons/lucide';
 import { BrnDialogState } from '@spartan-ng/brain/dialog';
 import { HlmCommandImports } from '@spartan-ng/helm/command';
 
@@ -33,7 +14,7 @@ import { SystemDirectoryService } from '../../../core/services/system-directory-
 //#if (!IncludeLocalization)
 import { englishText } from '../../../shared/utils/english-text';
 //#endif
-import { NavigationService } from '../../services/navigation-service';
+import { NAVIGATION_ICONS, NavigationService } from '../../services/navigation-service';
 
 /**
  * 命令面板：列出当前区按权限裁剪后的菜单与可切换的区域，选中即跳转。每个布局放一个，⌘K / Ctrl+K
@@ -50,18 +31,7 @@ import { NavigationService } from '../../services/navigation-service';
     TranslocoDirective,
     //#endif
   ],
-  // 图标与侧栏菜单一致：菜单定义里的图标名在这里也要登记
-  // prettier-ignore
-  providers: [provideIcons({
-    lucideBuilding2, lucideCog, lucideDatabase, lucideGauge, lucideHouse, lucideIdCard,
-    lucideLayers, lucideSettings, lucideShieldCheck, lucideUsers,
-    //#if (IncludeDistributedEvents)
-    lucideRadioTower,
-    //#endif
-    //#if (IncludeWebhooks)
-    lucideWebhook,
-    //#endif
-  })],
+  providers: [provideIcons(NAVIGATION_ICONS)],
   host: { '(document:keydown)': 'onKeydown($event)' },
   templateUrl: './command-palette.html',
   changeDetection: ChangeDetectionStrategy.OnPush,

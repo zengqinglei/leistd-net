@@ -13,29 +13,24 @@ import {
 import { TranslocoDirective } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideCircleAlert,
-  lucideEllipsis,
-  lucideInbox,
-  lucidePanelRight,
-  lucideRotateCw,
-  lucideSearchX,
-} from '@ng-icons/lucide';
+import { lucideEllipsis, lucideInbox, lucidePanelRight, lucideRotateCw } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef, PaginationState } from '@tanstack/angular-table';
 
+import { TableLoadError } from '../../../../../../core/components/table-load-error/table-load-error';
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
   TableLoadingBody,
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
+import { TableColumnImports } from '../../../../../../shared/directives/table-column';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { TruncatedTooltip } from '../../../../../../shared/directives/truncated-tooltip';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
@@ -44,10 +39,8 @@ import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
 import {
-  ACTIONS_COLUMN_META,
+  columnType,
   tableColumnVisibility,
-  TITLE_COLUMN_META,
-  TITLE_CONTENT_CLASS,
 } from '../../../../../../shared/utils/table-column-meta';
 import {
   injectAppTable,
@@ -56,7 +49,7 @@ import {
 import { resolveTableUpdater } from '../../../../../../shared/utils/table-query-state';
 import { tableViewportSignal } from '../../../../../../shared/utils/table-viewport';
 import { WebhookDeliveryOutputDto } from '../../../../dtos/webhook.dto';
-import { DELIVERY_STATUS_KEYS, DELIVERY_STATUS_VARIANTS } from '../../webhook-display';
+import { DELIVERY_STATUS_KEYS, DELIVERY_STATUS_TONES } from '../../webhook-display';
 
 /**
  * 投递日志表：事件类型与 id、订阅、状态、尝试次数、最近状态码、下次重试、发生时间与操作（详情、重发）。
@@ -66,9 +59,11 @@ import { DELIVERY_STATUS_KEYS, DELIVERY_STATUS_VARIANTS } from '../../webhook-di
 @Component({
   selector: 'app-webhook-delivery-table',
   imports: [
-    ...HlmEmptyImports,
+    ListEmpty,
     NgTemplateOutlet,
     TableFit,
+    ...TableColumnImports,
+    TableLoadError,
     TableLoading,
     TableLoadingBody,
     AppDate,
@@ -88,12 +83,10 @@ import { DELIVERY_STATUS_KEYS, DELIVERY_STATUS_VARIANTS } from '../../webhook-di
   ],
   providers: [
     provideIcons({
-      lucideCircleAlert,
       lucideEllipsis,
       lucideInbox,
       lucidePanelRight,
       lucideRotateCw,
-      lucideSearchX,
     }),
   ],
   templateUrl: './webhook-delivery-table.html',
@@ -113,6 +106,8 @@ export class WebhookDeliveryTable {
   readonly pagination = input<PaginationState>({ pageIndex: 0, pageSize: 20 });
   readonly loading = input(false);
   readonly filtered = input(false);
+  /** 筛选无匹配时的「清除筛选」：由所属页面或面板清空本列表的全部筛选与搜索。 */
+  readonly clearFilters = output<void>();
   readonly loadError = input<string | null>(null);
   readonly canManage = input(false);
   /** 抽屉里打开的投递：该行高亮。 */
@@ -125,50 +120,59 @@ export class WebhookDeliveryTable {
   readonly retry = output<WebhookDeliveryOutputDto>();
 
   protected readonly tableViewport = tableViewportSignal();
-  protected readonly titleContentClass = TITLE_CONTENT_CLASS;
   private readonly tableFit = viewChild(TableFit);
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
 
   protected readonly columns: ColumnDef<AppTableFeatures, WebhookDeliveryOutputDto>[] = [
-    { accessorKey: 'eventType', id: 'event', enableSorting: false, meta: TITLE_COLUMN_META },
+    {
+      accessorKey: 'eventType',
+      id: 'event',
+      enableSorting: false,
+      ...columnType('title'),
+    },
     {
       accessorKey: 'subscriptionName',
       id: 'subscription',
       enableSorting: false,
-      meta: { priority: 'secondary' },
+      ...columnType('text', { priority: 'secondary' }),
     },
     {
       accessorKey: 'status',
       id: 'status',
       enableSorting: false,
       enableHiding: false,
-      meta: { priority: 'primary', locked: true },
+      ...columnType('status', { priority: 'primary', locked: true }),
     },
     {
       accessorKey: 'attemptCount',
       id: 'attempts',
       enableSorting: false,
-      meta: { priority: 'tertiary' },
+      ...columnType('count', { priority: 'tertiary' }),
     },
     {
       accessorKey: 'lastStatusCode',
       id: 'lastStatusCode',
       enableSorting: false,
-      meta: { priority: 'tertiary' },
+      ...columnType('count', { priority: 'tertiary' }),
     },
     {
       accessorKey: 'nextAttemptAt',
       id: 'nextAttemptAt',
       enableSorting: false,
-      meta: { priority: 'tertiary' },
+      ...columnType('datetime', { priority: 'tertiary' }),
     },
     {
       accessorKey: 'creationTime',
       id: 'creationTime',
       enableSorting: false,
-      meta: { priority: 'secondary' },
+      ...columnType('datetime', { priority: 'secondary' }),
     },
-    { id: 'actions', enableSorting: false, enableHiding: false, meta: ACTIONS_COLUMN_META },
+    {
+      id: 'actions',
+      enableSorting: false,
+      enableHiding: false,
+      ...columnType('actions', { slots: 2 }),
+    },
   ];
 
   private readonly columnVisibility = computed(() =>
@@ -186,7 +190,7 @@ export class WebhookDeliveryTable {
   };
 
   protected readonly statusKeys = DELIVERY_STATUS_KEYS;
-  protected readonly statusVariants = DELIVERY_STATUS_VARIANTS;
+  protected readonly statusTones = DELIVERY_STATUS_TONES;
 
   protected failureReason(
     delivery: WebhookDeliveryOutputDto,
@@ -251,13 +255,11 @@ export class WebhookDeliveryTable {
 const ENGLISH: Record<string, string> = {
   'common.actions': 'Actions',
   'common.details': 'View details',
-  'common.loadFailed': "Couldn't load the list",
   'common.pageOf': 'Page {{page}} of {{total}}',
   'common.pagination.first': 'First page',
   'common.pagination.last': 'Last page',
   'common.pagination.next': 'Next page',
   'common.pagination.previous': 'Previous page',
-  'common.retry': 'Retry',
   'common.rowsPerPage': 'Items per page',
   'webhooks.action.retry': 'Resend',
   'webhooks.action.retryPending': 'Still retrying; next attempt at {{time}}',
@@ -268,8 +270,6 @@ const ENGLISH: Record<string, string> = {
   'webhooks.deliveries.colOccurredAt': 'Occurred at',
   'webhooks.deliveries.colStatus': 'Status',
   'webhooks.deliveries.colSubscription': 'Subscription',
-  'webhooks.deliveries.emptyFilteredHint': 'Adjust the search or filters',
-  'webhooks.deliveries.emptyFilteredTitle': 'No matching deliveries',
   'webhooks.deliveries.emptyHint': 'Deliveries appear here once events are published',
   'webhooks.deliveries.emptyTitle': 'No deliveries yet',
   'webhooks.deliveries.httpFailure': 'The endpoint returned HTTP {{statusCode}}',

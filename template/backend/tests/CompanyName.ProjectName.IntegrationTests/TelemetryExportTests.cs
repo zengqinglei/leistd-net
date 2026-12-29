@@ -275,7 +275,7 @@ public sealed class TelemetryExportTests(TelemetryExportTests.TelemetryHost tele
             var recordsBefore = await OperationRecordCountAsync(host);
             using (var passed = await operations.Client.PostAsync(url, null))
             {
-                Assert.Equal(HttpStatusCode.OK, passed.StatusCode);
+                Assert.Equal(HttpStatusCode.NoContent, passed.StatusCode);
             }
 
             var probe = Assert.Single(receiver.Requests, request => request.Path == "/v1/traces");

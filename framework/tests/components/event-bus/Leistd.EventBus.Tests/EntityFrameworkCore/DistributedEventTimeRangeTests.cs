@@ -12,12 +12,12 @@ using Xunit;
 
 namespace Leistd.EventBus.Tests.EntityFrameworkCore;
 
-/// <summary>列表与按条件恢复的时间范围：闭区间、单边、缺省，以及与加载截止叠加。</summary>
+/// <summary>列表与按条件恢复的时间范围：左闭右开、单边、缺省，以及与加载截止叠加。</summary>
 public sealed class DistributedEventTimeRangeTests
 {
-    /// <summary>发件箱按创建时间筛选，两端都包含；上限取 EndTime 与 Before 中较早者。</summary>
+    /// <summary>发件箱按创建时间筛选，不含 EndTime，仍包含 Before。</summary>
     [Fact]
-    public async Task Outbox_list_filters_creation_time_inclusively_and_combines_with_before()
+    public async Task Outbox_list_filters_creation_time_excluding_end_and_combines_with_before()
     {
         await using var host = await DistributedEventTestHost.CreateAsync();
         var now = host.Clock.GetUtcNow().UtcDateTime;
@@ -34,17 +34,17 @@ public sealed class DistributedEventTimeRangeTests
             => (await service.GetOutboxListAsync(new() { StartTime = start, EndTime = end, Before = before })).TotalCount;
 
         Assert.Equal(3, await Count(null, null));
-        Assert.Equal(2, await Count(middle, now));
+        Assert.Equal(1, await Count(middle, now));
         Assert.Equal(2, await Count(middle, null));
-        Assert.Equal(2, await Count(null, middle));
-        Assert.Equal(1, await Count(middle, middle));
+        Assert.Equal(1, await Count(null, middle));
+        Assert.Equal(0, await Count(middle, middle));
         Assert.Equal(2, await Count(early, now, before: middle));
         Assert.Equal(0, await Count(now, null, before: middle));
     }
 
     /// <summary>收件箱与拒收按接收时间筛选，与发件箱同一套边界。</summary>
     [Fact]
-    public async Task Inbox_and_rejection_lists_filter_received_time_inclusively()
+    public async Task Inbox_and_rejection_lists_filter_received_time_excluding_end()
     {
         await using var host = await DistributedEventTestHost.CreateAsync();
         var now = host.Clock.GetUtcNow().UtcDateTime;
@@ -62,9 +62,9 @@ public sealed class DistributedEventTimeRangeTests
         await using var scope = host.Services.CreateAsyncScope();
         var service = scope.ServiceProvider.GetRequiredService<IDistributedEventManagementService>();
 
-        Assert.Equal(2, (await service.GetInboxListAsync(new() { StartTime = middle, EndTime = now })).TotalCount);
-        Assert.Equal(1, (await service.GetInboxListAsync(new() { EndTime = early })).TotalCount);
-        Assert.Equal(2, (await service.GetRejectionsAsync(new() { StartTime = early, EndTime = middle })).TotalCount);
+        Assert.Equal(1, (await service.GetInboxListAsync(new() { StartTime = middle, EndTime = now })).TotalCount);
+        Assert.Equal(0, (await service.GetInboxListAsync(new() { EndTime = early })).TotalCount);
+        Assert.Equal(1, (await service.GetRejectionsAsync(new() { StartTime = early, EndTime = middle })).TotalCount);
         Assert.Equal(1, (await service.GetRejectionsAsync(new() { StartTime = now })).TotalCount);
     }
 
@@ -91,18 +91,18 @@ public sealed class DistributedEventTimeRangeTests
 
         var redelivered = await service.RedeliverAsync(new() { Filter = new() { Before = now, StartTime = middle, EndTime = now } });
         var replayed = await service.ReplayAsync(new()
-        { Filter = new() { Before = now, StartTime = early, EndTime = early, Status = DistributedEventInboxStatus.Failed } });
+        { Filter = new() { Before = now, StartTime = early, EndTime = middle, Status = DistributedEventInboxStatus.Failed } });
         var discarded = await service.DiscardAsync(new() { Filter = new() { Before = now, EndTime = middle } });
 
-        Assert.Equal(2, redelivered.AffectedCount);
+        Assert.Equal(1, redelivered.AffectedCount);
         Assert.Equal(1, replayed.AffectedCount);
-        Assert.Equal(2, discarded.AffectedCount);
+        Assert.Equal(1, discarded.AffectedCount);
         var outbox = await host.ReadAsync(db => db.Set<DistributedEventOutbox>().ToListAsync());
-        Assert.Equal(DistributedEventOutboxStatus.DeadLettered, Assert.Single(outbox, x => x.CreationTime == early).Status);
+        Assert.Equal(DistributedEventOutboxStatus.DeadLettered, Assert.Single(outbox, x => x.CreationTime == now).Status);
         var inbox = await host.ReadAsync(db => db.Set<DistributedEventInbox>().ToListAsync());
         Assert.Equal(DistributedEventInboxStatus.Pending, Assert.Single(inbox, x => x.ReceivedAt == early).Status);
         var rejections = await host.ReadAsync(db => db.Set<DistributedEventRejection>().ToListAsync());
-        Assert.Equal(DistributedEventRejectionStatus.Pending, Assert.Single(rejections, x => x.ReceivedAt == now).Status);
+        Assert.Equal(DistributedEventRejectionStatus.Pending, Assert.Single(rejections, x => x.ReceivedAt == middle).Status);
         var audit = host.ManagedEvents.First(x => x.Action == DistributedEventManagementAction.Redelivered);
         Assert.Equal(middle, JsonDocument.Parse(audit.FilterJson!).RootElement.GetProperty("startTime").GetDateTime());
     }

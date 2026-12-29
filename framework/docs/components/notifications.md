@@ -108,6 +108,9 @@ builder.Services.TryAddTransient<INotificationRecipientResolver, UserEmailRecipi
 
 偏好是宿主定义的用户级布尔设置，名为 `{前缀}.{通知类型}.{渠道名}`（前缀默认 `Notifications`，邮件渠道名为 `EmailNotificationChannel.ChannelName`）；没有定义的组合一律投递。
 
+必达组合总是投递。要在设置页把它们显示为锁定开启，设置 `NotificationPreferenceOptions.SettingGroup`（设置分组标识）：组件为每个必达组合定义同名的用户级只读布尔设置（默认 `true`、对客户端可见，英文显示名可由宿主词条 `Setting:{设置名}` 覆盖），写入与清除返回 `Setting:ReadOnly`。
+设置分组后宿主不得再定义同名设置，否则首次解析设置定义时抛 `InvalidOperationException`；不设分组时组件不定义任何设置。
+
 前置：宿主须已注册 `AddUnitOfWork()` 与 `AddUnitOfWorkEfCore()`，EF 存储经 `IDbContextProvider<TDbContext>` 取得本工作单元已解析连接的上下文。
 
 ## 使用
@@ -166,7 +169,7 @@ public class MessageCenter(INotificationStore notificationStore)
 | `MapNotifications(configure)` | AspNetCore 包：`AccessPolicy` 必填；`GET /`（`offset` / `limit` / `unreadOnly`，按 `GetNotificationsInputDto` 校验，越界抛 `ValidationException`、经全局异常处理为 400；返回 `PagedResult<NotificationOutputDto>`）、`GET /unread-count`、`PUT /{id}/read`、`PUT /read-all`、`DELETE /`、`DELETE /{id}` |
 | 默认 HTTP 状态 | 组件默认状态：`NotificationErrorCodes.IdentityCannotOperate` → 403。由 `AddNotifications()` 自动登记；宿主 `MapCode` 可覆盖 |
 | `AddNotificationRetention<TDbContext>(configure?, configSectionPath?)` | EF 包：绑定 `configSectionPath`（默认 `Leistd:Notifications:Retention`）并启动期校验，校验消息按实际路径报键，重复调用换用另一配置节时抛出；登记集群周期任务 `notifications.retention` |
-| `AddNotificationPreferences(configure?)` | Settings 桥接包：以 `NotificationPreferenceOptions`（前缀、必达组合）替换默认投递过滤器 |
+| `AddNotificationPreferences(configure?)` | Settings 桥接包：以 `NotificationPreferenceOptions`（前缀、必达组合、必达组合的设置分组 `SettingGroup`）替换默认投递过滤器 |
 | `AddNotificationsSignalR()` / `AddNotificationsSignalR<THub>()` | SignalR 包：通知经 `NotificationHub`（配 `MapNotificationHub`）或宿主指定的 Hub 推送；客户端方法名 `NotificationClientMethods.Received`（`Notifications.Received`） |
 | `AddEmailNotifications(configure?, configSectionPath?)` / `INotificationRecipientResolver` | Email 桥接包：绑定 `Leistd:Notifications:Email`（`EmailNotificationOptions.PublicBaseUrl` 可选，配置时启动期校验为绝对 http(s) 地址），登记 `EmailNotificationChannel`，重复调用换用另一配置节时抛出；收件人地址由宿主解析，只发已验证地址，经后台队列异步发送 |
 | `INotificationStore.MarkAsReadAsync(notificationId, userId, ct)` | 标记单条通知为已读 |

@@ -98,7 +98,11 @@ public sealed class ApiExceptionMappingsTests(ProjectWebApplicationFactory facto
     [InlineData(AuthErrorCodes.CannotRevokeCurrentSession, StatusCodes.Status409Conflict)]
 #endif
     [InlineData(UserErrorCodes.EmailTaken, StatusCodes.Status409Conflict)]
+#if (RemoteTokenAuth)
+    [InlineData(Leistd.Security.Errors.SecurityErrorCodes.StepUpRequired, StatusCodes.Status403Forbidden)]
+#endif
 #if (ExternalLogin)
+    [InlineData(ExternalAuthErrorCodes.RegistrationDisabled, StatusCodes.Status403Forbidden)]
     [InlineData(ExternalAuthErrorCodes.UsernameAllocationFailed, StatusCodes.Status409Conflict)]
     [InlineData(SecurityErrorCodes.PasswordAlreadySet, StatusCodes.Status409Conflict)]
 #endif
@@ -143,7 +147,10 @@ public sealed class ApiExceptionMappingsTests(ProjectWebApplicationFactory facto
             typeof(ExternalAuthErrorCodes),
 #endif
 #if (OpenIddictServer)
-            typeof(OpenAppErrorCodes),
+            typeof(OpenAppErrorCodes), typeof(ServiceClientErrorCodes), typeof(ServiceApiErrorCodes), typeof(ServiceAccessErrorCodes),
+#endif
+#if (RemoteTokenAuth)
+            typeof(Leistd.Security.Errors.SecurityErrorCodes),
 #endif
             typeof(AuthenticationRequiredException),
             typeof(PermissionErrorCodes), typeof(MultiTenancyErrorCodes), typeof(SettingErrorCodes), typeof(OperationFailureCodes),

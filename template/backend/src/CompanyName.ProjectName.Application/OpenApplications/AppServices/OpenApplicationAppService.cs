@@ -11,10 +11,8 @@ using CompanyName.ProjectName.Application.OperationRecords.Provider;
 using CompanyName.ProjectName.Application.Permissions.Provider;
 using CompanyName.ProjectName.Application.Shared.Paging;
 using CompanyName.ProjectName.Application.Auth.OAuth;
-using CompanyName.ProjectName.Application.Auth.Options;
 using Leistd.Ddd.Application.AppServices;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using CompanyName.ProjectName.Application.OpenApplications.Mappings;
 using Leistd.ObjectMapping.Abstractions;
 using Leistd.OperationRecords.Models;
@@ -28,7 +26,7 @@ namespace CompanyName.ProjectName.Application.OpenApplications.AppServices;
 public class OpenApplicationAppService(
     IOpenIddictApplicationManager applicationManager,
     OpenApplicationHomeUrlValidator homeUrlValidator,
-    IOptions<OAuthResourceOptions> oauthOptions,
+    ServiceApiCatalog serviceApis,
     IObjectMapper objectMapper,
     IOperationRecorder operationRecorder,
     IClock clock,
@@ -36,31 +34,12 @@ public class OpenApplicationAppService(
 {
     private const string PkceRequirement = "ft:pkce";
 
-    /// <summary>本服务能签发的 scope 与其中仅限机器的那些，都取自 scope 目录（见 <see cref="OAuthScopes"/>）。</summary>
-    /// <remarks>
-    /// <para>写入时按目录校验 scope 与 audience，并校验交换客户端的权限组合，
-    /// 避免保存可登记但无法使用的客户端；不维护完整的官方权限词汇表。</para>
-    /// <para>仅限机器的 scope（租户连接回源与迁移控制面）只能发给服务间调用的机器客户端：
-    /// 授出去就没有回收窗口，创建时挡住比事后审计便宜；资源端策略另有一道。</para>
-    /// </remarks>
-    private IReadOnlyList<OAuthScope> ScopeCatalog => OAuthScopes.All(oauthOptions.Value);
-
-    /// <summary>代表自然人的授权流：与内部控制面 scope 互斥。</summary>
-    /// <remarks>
-    /// 同一个客户端既能拿 client credentials 机器令牌、又能走用户授权流时，
-    /// 机器 scope 会随用户令牌一起签发——那个令牌的 <c>sub</c> 是用户 GUID，
-    /// 过不了资源端的机器主体判定，但客户端配置本身已经把两种信任级别混在一起了，
-    /// 这是配置错误而不是运行期问题，应该在写入时就拒绝。
-    /// </remarks>
-    private static readonly string[] HumanGrantPermissions =
+    /// <summary>机器授权：只能经机器客户端接口授予，应用接口一律拒绝。</summary>
+    private static readonly string[] MachineGrantPermissions =
     [
-        OpenIddictConstants.Permissions.GrantTypes.AuthorizationCode,
-        OpenIddictConstants.Permissions.GrantTypes.Implicit,
-        OpenIddictConstants.Permissions.GrantTypes.Password,
-        OpenIddictConstants.Permissions.GrantTypes.RefreshToken,
-        OpenIddictConstants.Permissions.GrantTypes.DeviceCode
+        OpenIddictConstants.Permissions.GrantTypes.ClientCredentials,
+        OpenIddictConstants.Permissions.GrantTypes.TokenExchange
     ];
-
 
     public async Task<PagedResult<OpenApplicationOutputDto>> GetPagedListAsync(
         GetOpenApplicationPagedInputDto input,
@@ -69,6 +48,9 @@ public class OpenApplicationAppService(
         var intermediateItems = new List<OpenApplicationQueryItem>();
         await foreach (var app in applicationManager.ListAsync(count: null, offset: null, cancellationToken))
         {
+            // 机器客户端另有页签管理：在计数与分页之前排除
+            if (await applicationManager.HasApplicationTypeAsync(app, ServiceClientDirectory.ApplicationType, cancellationToken))
+                continue;
             intermediateItems.Add(new OpenApplicationQueryItem
             {
                 Application = app,
@@ -134,7 +116,15 @@ public class OpenApplicationAppService(
                 .WithData("ClientId", clientId);
         }
 
-        ValidateApplication(input.ApplicationType, input.ClientType, input.Requirements, input.Permissions);
+        // 后缀留给内部服务客户端；已有的交互应用不追溯
+        if (clientId.EndsWith(ServiceClientDirectory.InternalSuffix, StringComparison.Ordinal))
+        {
+            throw new BusinessException(OpenAppErrorCodes.ClientIdReserved,
+                    $"The suffix {ServiceClientDirectory.InternalSuffix} is reserved for internal services: {clientId}")
+                .WithData("ClientId", clientId);
+        }
+
+        await ValidateApplicationAsync(input.ApplicationType, input.ClientType, input.Requirements, input.Permissions, [], cancellationToken);
         homeUrlValidator.Validate(input.HomeUrl, input.ShowInSwitcher, input.ApplicationType);
 
         // Confidential 客户端：自动生成 Secret
@@ -197,12 +187,12 @@ public class OpenApplicationAppService(
         UpdateOpenApplicationInputDto input,
         CancellationToken cancellationToken = default)
     {
-        ValidateApplication(input.ApplicationType, input.ClientType, input.Requirements, input.Permissions);
-        homeUrlValidator.Validate(input.HomeUrl, input.ShowInSwitcher, input.ApplicationType);
-
         var application = await FindRequiredAsync(id, cancellationToken);
         var descriptor = new OpenIddictApplicationDescriptor();
         await applicationManager.PopulateAsync(descriptor, application, cancellationToken);
+        await ValidateApplicationAsync(input.ApplicationType, input.ClientType, input.Requirements, input.Permissions,
+            descriptor.Permissions, cancellationToken);
+        homeUrlValidator.Validate(input.HomeUrl, input.ShowInSwitcher, input.ApplicationType);
 
         descriptor.DisplayName = string.IsNullOrWhiteSpace(input.DisplayName) ? null : input.DisplayName.Trim();
         descriptor.ApplicationType = input.ApplicationType;
@@ -258,6 +248,7 @@ public class OpenApplicationAppService(
         var application = await applicationManager.FindByIdAsync(id, cancellationToken);
         if (application == null)
             return;
+        await EnsureNotServiceClientAsync(application, cancellationToken);
 
         // 名字在删除前取：删完再查什么都查不到，而审计要回答的正是"当时删掉的是哪一个"
         var name = await GetTargetNameAsync(application, cancellationToken);
@@ -299,7 +290,18 @@ public class OpenApplicationAppService(
                 .WithData("Id", id);
         }
 
+        await EnsureNotServiceClientAsync(application, cancellationToken);
         return application;
+    }
+
+    /// <summary>机器客户端由机器客户端接口管理，应用接口按 ID 加载后一律拒绝。</summary>
+    private async Task EnsureNotServiceClientAsync(object application, CancellationToken cancellationToken)
+    {
+        if (await applicationManager.HasApplicationTypeAsync(application, ServiceClientDirectory.ApplicationType, cancellationToken))
+        {
+            throw new BusinessException(OpenAppErrorCodes.ServiceClientManagedSeparately,
+                "Machine clients are managed through the machine client endpoints.");
+        }
     }
 
     /// <summary>操作记录的目标名：显示名，退到 Client ID；四个写操作同一套取值规则。</summary>
@@ -320,114 +322,65 @@ public class OpenApplicationAppService(
     }
 
     /// <inheritdoc />
-    public IReadOnlyList<OpenApplicationScopeOutputDto> GetScopes() =>
-        ScopeCatalog
-            .Select(scope => new OpenApplicationScopeOutputDto
-            {
-                Name = scope.Name,
-                DisplayName = scope.DisplayName,
-                Audience = !scope.MachineOnly && scope.Resources.Count == 1 ? scope.Resources[0] : null,
-                MachineOnly = scope.MachineOnly
-            })
-            .ToList();
+    public async Task<IReadOnlyList<OpenApplicationScopeOutputDto>> GetScopesAsync(CancellationToken cancellationToken = default) =>
+    [
+        .. OAuthScopes.Standard.Select(scope => new OpenApplicationScopeOutputDto { Name = scope.Name, DisplayName = scope.DisplayName }),
+        .. (await serviceApis.ListAsync(cancellationToken)).Where(api => !api.Disabled)
+            .Select(api => new OpenApplicationScopeOutputDto { Name = api.Name, DisplayName = api.DisplayName ?? api.Name, Audience = api.Audience })
+    ];
 
     /// <remarks>
-    /// 取值范围与回调地址格式由入参 DTO 校验；这里只判跨字段组合与依赖 scope 目录的规则。
+    /// 取值范围与回调地址格式由入参 DTO 校验；这里只判允许的类型、跨字段组合与依赖服务 API 目录的规则。
+    /// 机器类型与机器授权（client_credentials、令牌交换、<c>aud:</c>）只能经机器客户端接口登记。
     /// Secret 由后端自动生成，不从前端传入，无需校验。
     /// </remarks>
-    private void ValidateApplication(
+    /// <param name="previousPermissions">此前已有的权限；新建时为空。原本就授予的停用服务 API 原样保留。</param>
+    private async Task ValidateApplicationAsync(
         string applicationType,
         string clientType,
         IReadOnlyCollection<string> requirements,
-        IReadOnlyCollection<string> permissions)
+        IReadOnlyCollection<string> permissions,
+        IReadOnlyCollection<string> previousPermissions,
+        CancellationToken cancellationToken)
     {
+        if (applicationType == ServiceClientDirectory.ApplicationType)
+        {
+            throw new BusinessException(OpenAppErrorCodes.ApplicationTypeUnsupported,
+                "Machine clients are managed through the machine client endpoints.");
+        }
+
+        if (permissions.FirstOrDefault(permission => MachineGrantPermissions.Contains(permission) ||
+                permission.StartsWith(OpenIddictConstants.Permissions.Prefixes.Audience, StringComparison.Ordinal)) is { } machinePermission)
+        {
+            throw new BusinessException(OpenAppErrorCodes.MachinePermissionRejected, $"Machine permission is not allowed: {machinePermission}")
+                .WithData("Permission", machinePermission);
+        }
+
         if ((applicationType == OpenIddictConstants.ApplicationTypes.Native || clientType == OpenIddictConstants.ClientTypes.Public) &&
             !requirements.Contains(PkceRequirement))
         {
             throw new BusinessException(OpenAppErrorCodes.PkceRequired, "PKCE must be enabled for native/public clients.");
         }
 
-        foreach (var permission in permissions.Where(x =>
-                     x.StartsWith(OpenIddictConstants.Permissions.Prefixes.Scope, StringComparison.Ordinal)))
+        var apis = await serviceApis.ListAsync(cancellationToken);
+        var scopes = ScopeNames(permissions);
+        foreach (var scopeName in scopes)
         {
-            var scopeName = permission[OpenIddictConstants.Permissions.Prefixes.Scope.Length..];
-            if (ScopeCatalog.Any(scope => scope.Name == scopeName))
+            if (OAuthScopes.StandardNames.Contains(scopeName) || apis.Any(api => api.Name == scopeName))
                 continue;
 
-            throw new BusinessException(OpenAppErrorCodes.ScopeUnsupported, $"Unsupported scope permission: {permission}")
-                .WithData("Scope", permission);
+            throw new BusinessException(OpenAppErrorCodes.ScopeUnsupported, $"Unsupported scope permission: {scopeName}")
+                .WithData("Scope", OpenIddictConstants.Permissions.Prefixes.Scope + scopeName);
         }
 
-        ValidateMachineOnlyScopes(clientType, permissions);
-        if (permissions.Contains(OpenIddictConstants.Permissions.GrantTypes.TokenExchange) &&
-            (clientType != OpenIddictConstants.ClientTypes.Confidential ||
-             !permissions.Contains(OpenIddictConstants.Permissions.Endpoints.Token) ||
-             permissions.Any(HumanGrantPermissions.Contains)))
-            throw new BusinessException(OpenAppErrorCodes.ExchangeClientInvalid,
-                "Token Exchange requires a confidential service client with token permission and no user-facing grants.");
-        foreach (var permission in permissions.Where(permission => permission.StartsWith(OpenIddictConstants.Permissions.Prefixes.Audience, StringComparison.Ordinal)))
-        {
-            var audience = permission[OpenIddictConstants.Permissions.Prefixes.Audience.Length..];
-            if (!ScopeCatalog.SelectMany(scope => scope.Resources).Contains(audience))
-                throw new BusinessException(OpenAppErrorCodes.AudienceUnsupported, $"Unsupported audience: {audience}").WithData("Audience", audience);
-        }
+        ServiceApiRules.EnsureNotNewlyDisabled(scopes, ScopeNames(previousPermissions), apis);
     }
 
-
-    /// <summary>内部控制面 scope 的四条组合约束。</summary>
-    /// <remarks>
-    /// 内部控制面 scope 只允许 confidential 客户端，并要求 <c>client_credentials</c>
-    /// 与 <c>ept:token</c> 权限；缺少任一项都无法从令牌端点取得该 scope。
-    /// 同一客户端不得启用用户授权流，避免混合机器与自然人的信任边界。
-    /// <c>applicationType=service</c> 仅为分类信息，不作为安全断言。
-    /// </remarks>
-    private void ValidateMachineOnlyScopes(
-        string clientType,
-        IReadOnlyCollection<string> permissions)
-    {
-        var machineScopes = ScopeCatalog
-            .Where(scope => scope.MachineOnly)
-            .Select(scope => OpenIddictConstants.Permissions.Prefixes.Scope + scope.Name)
-            .Where(permissions.Contains)
+    private static List<string> ScopeNames(IEnumerable<string> permissions) =>
+        permissions
+            .Where(permission => permission.StartsWith(OpenIddictConstants.Permissions.Prefixes.Scope, StringComparison.Ordinal))
+            .Select(permission => permission[OpenIddictConstants.Permissions.Prefixes.Scope.Length..])
             .ToList();
-        if (machineScopes.Count == 0)
-        {
-            return;
-        }
-
-        var scopeList = string.Join(", ", machineScopes);
-
-        if (clientType != OpenIddictConstants.ClientTypes.Confidential)
-        {
-            throw new BusinessException(OpenAppErrorCodes.MachineScopeRequiresConfidential,
-                    $"Machine-only scopes ({scopeList}) require a confidential client.")
-                .WithData("Scopes", scopeList);
-        }
-
-        if (!permissions.Contains(OpenIddictConstants.Permissions.GrantTypes.ClientCredentials))
-        {
-            throw new BusinessException(OpenAppErrorCodes.MachineScopeRequiresClientCredentials,
-                    $"Machine-only scopes ({scopeList}) require the client_credentials grant type.")
-                .WithData("Scopes", scopeList);
-        }
-
-        if (!permissions.Contains(OpenIddictConstants.Permissions.Endpoints.Token))
-        {
-            throw new BusinessException(OpenAppErrorCodes.MachineScopeRequiresTokenEndpoint,
-                    $"Machine-only scopes ({scopeList}) require the token endpoint permission.")
-                .WithData("Scopes", scopeList);
-        }
-
-        var humanGrants = permissions.Where(HumanGrantPermissions.Contains).ToList();
-        if (humanGrants.Count > 0)
-        {
-            throw new BusinessException(OpenAppErrorCodes.MachineScopeRejectsUserGrants,
-                $"Machine-only scopes ({scopeList}) cannot be combined with user-facing grant " +
-                $"types ({string.Join(", ", humanGrants)}).")
-                .WithData("Scopes", scopeList)
-                .WithData("Grants", string.Join(", ", humanGrants));
-        }
-    }
 
     private static void ApplyCollections(
         OpenIddictApplicationDescriptor descriptor,

@@ -132,6 +132,7 @@ await emailSender.SendAsync(new EmailMessage
 
 ### Leistd.Email.Smtp（`SmtpEmailSender`）
 
+- 收件人地址必须包含域名。缺少域名时，构造邮件即抛出 `MimeKit.ParseException`，不会连接 SMTP 服务器。
 - 每次发送新建一个 `SmtpClient`，发完 `QUIT` 断开，不复用连接。收到接受确认后，`QUIT` 被取消不影响成功；`QUIT` 超时记 Warning，发送仍算成功。
 - `EnableSsl` 为 `true` 时按端口选握手方式：465 用隐式 TLS，其余用 STARTTLS。
 - 仅在 `Username` 非空时认证；用户名与口令由校验保证成对。

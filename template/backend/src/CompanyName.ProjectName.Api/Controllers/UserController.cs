@@ -5,6 +5,9 @@ using CompanyName.ProjectName.Application.Roles.Dtos;
 using CompanyName.ProjectName.Application.Users.AppServices;
 using CompanyName.ProjectName.Application.Users.Dtos;
 using Leistd.OperationRecords.AspNetCore.Attributes;
+#if (RemoteTokenAuth)
+using Leistd.Security.AspNetCore.StepUp;
+#endif
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Net.Http.Headers;
@@ -64,6 +67,9 @@ public sealed class UserController(IUserAppService userAppService) : BaseControl
     /// <summary>启用用户（需要用户更新权限）。</summary>
     [HttpPatch("{id}/enable")]
     [Authorize(Policy = PermissionConstant.Users.Update)]
+#if (RemoteTokenAuth)
+    [RequireStepUp]
+#endif
     [OperationRecordAction(OperationRecordActions.UserEnabled, "id")]
     public async Task EnableAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -73,6 +79,9 @@ public sealed class UserController(IUserAppService userAppService) : BaseControl
     /// <summary>禁用用户（需要用户更新权限）。</summary>
     [HttpPatch("{id}/disable")]
     [Authorize(Policy = PermissionConstant.Users.Update)]
+#if (RemoteTokenAuth)
+    [RequireStepUp]
+#endif
     [OperationRecordAction(OperationRecordActions.UserDisabled, "id")]
     public async Task DisableAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -101,13 +110,13 @@ public sealed class UserController(IUserAppService userAppService) : BaseControl
         await userAppService.UnlockAsync(id, cancellationToken);
     }
 
-    /// <summary>重置用户的两步验证（需要用户更新权限；不能重置自己；管理员的会话不够新时带上自己的当前口令）。</summary>
+    /// <summary>重置用户的两步验证（需要用户更新权限；不能重置自己；要求近期验证）。</summary>
     [HttpPost("{id}/reset-two-factor")]
     [Authorize(Policy = PermissionConstant.Users.Update)]
     [OperationRecordAction(OperationRecordActions.UserTwoFactorReset, "id")]
-    public async Task ResetTwoFactorAsync(Guid id, [FromBody] ResetUserTwoFactorInputDto input, CancellationToken cancellationToken)
+    public async Task ResetTwoFactorAsync(Guid id, CancellationToken cancellationToken)
     {
-        await userAppService.ResetTwoFactorAsync(id, input, cancellationToken);
+        await userAppService.ResetTwoFactorAsync(id, cancellationToken);
     }
 #endif
 
@@ -164,6 +173,11 @@ public sealed class UserController(IUserAppService userAppService) : BaseControl
     /// </remarks>
     [HttpPut("{id}/roles")]
     [Authorize(Policy = PermissionConstant.Users.ManageRoles)]
+#if (RemoteTokenAuth)
+    // 二次验证示例：近期没有完成多因素认证时，浏览器会话收到 Security:StepUpRequired，前端弹窗验证后自动重发；
+    // 本人还没有第二因子时豁免（RequireFactor = false）
+    [RequireStepUp]
+#endif
     // 目标标识取路由上的 id，与成功路径写下的值逐字一致，按目标检索才查得全
     [OperationRecordAction(OperationRecordActions.UserRolesReplaced, "id")]
     public async Task<IReadOnlyList<RoleBriefOutputDto>> ReplaceRolesAsync(
@@ -180,6 +194,9 @@ public sealed class UserController(IUserAppService userAppService) : BaseControl
     /// </remarks>
     [HttpPost("batch/enable")]
     [Authorize(Policy = PermissionConstant.Users.Update)]
+#if (RemoteTokenAuth)
+    [RequireStepUp]
+#endif
     [OperationRecordAction(OperationRecordActions.UserEnabled)]
     public async Task<BatchOperationOutputDto> BatchEnableAsync(
         [FromBody] BatchUsersInputDto input,
@@ -191,6 +208,9 @@ public sealed class UserController(IUserAppService userAppService) : BaseControl
     /// <summary>批量禁用用户（需要用户更新权限）。</summary>
     [HttpPost("batch/disable")]
     [Authorize(Policy = PermissionConstant.Users.Update)]
+#if (RemoteTokenAuth)
+    [RequireStepUp]
+#endif
     [OperationRecordAction(OperationRecordActions.UserDisabled)]
     public async Task<BatchOperationOutputDto> BatchDisableAsync(
         [FromBody] BatchUsersInputDto input,
@@ -215,6 +235,9 @@ public sealed class UserController(IUserAppService userAppService) : BaseControl
     /// <summary>批量为用户追加角色（需要角色分配权限）。</summary>
     [HttpPost("batch/assign-roles")]
     [Authorize(Policy = PermissionConstant.Users.ManageRoles)]
+#if (RemoteTokenAuth)
+    [RequireStepUp]
+#endif
     [OperationRecordAction(OperationRecordActions.UserRolesReplaced)]
     public async Task<BatchOperationOutputDto> BatchAssignRolesAsync(
         [FromBody] BatchAssignUserRolesInputDto input,

@@ -1,6 +1,7 @@
 import { NgComponentOutlet, NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
+  ChangeDetectorRef,
   Component,
   computed,
   inject,
@@ -15,21 +16,26 @@ import { TranslocoDirective, TranslocoService, translateObjectSignal } from '@js
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
-  lucideActivity,
   lucideCircleCheck,
   lucideCircleX,
-  lucideRotateCcw,
+  lucidePencil,
+  lucidePlugZap,
+  lucideSend,
+  lucideTrash2,
 } from '@ng-icons/lucide';
+import { BrnSelect } from '@spartan-ng/brain/select';
 import { toast } from '@spartan-ng/brain/sonner';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmComboboxImports } from '@spartan-ng/helm/combobox';
+import { HlmDialogService } from '@spartan-ng/helm/dialog';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
+import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { HlmSelectImports } from '@spartan-ng/helm/select';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { HlmSwitchImports } from '@spartan-ng/helm/switch';
+import { HlmSwitch, HlmSwitchImports } from '@spartan-ng/helm/switch';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -38,6 +44,7 @@ import {
   applicationErrorMessage,
 } from '../../../../core/errors/application-http-error';
 import { mapFormErrors } from '../../../../core/errors/form-errors';
+import { ConfirmService } from '../../../../core/feedback/confirm-service';
 //#if (IncludeLocalization)
 import { textAt } from '../../../../core/i18n/translation-text';
 //#endif
@@ -53,7 +60,6 @@ import {
   settingsInScope,
 } from '../../../../core/settings/setting-groups';
 import { SettingService } from '../../../../core/settings/setting-service';
-import { SETTINGS } from '../../../../core/settings/setting.constants';
 import { SettingOutputDto } from '../../../../core/settings/setting.dto';
 import { SETTINGS_SECTION_HEADING_LEVEL } from '../../../../core/settings/settings-section-heading-level';
 import { injectFormSubmission } from '../../../../core/validation/form-submission';
@@ -62,7 +68,9 @@ import {
   wasFormSubmitted,
 } from '../../../../core/validation/submit-error-state-matcher';
 import { InfoHint } from '../../../../shared/components/info-hint/info-hint';
+import { ListLoading } from '../../../../shared/components/list-loading/list-loading';
 import { ComboboxRevealSelected } from '../../../../shared/directives/combobox-reveal-selected';
+import { TruncatedTooltip } from '../../../../shared/directives/truncated-tooltip';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
@@ -72,28 +80,32 @@ import {
   ACCOUNT_PREFERENCE_SOURCE,
   AccountPreferenceSetting,
   browserTimeZone,
+  SETTING_CONFIRMATIONS,
   SETTING_CONTROLS,
   SETTING_DEPENDENCIES,
   SETTING_DESCRIPTIONS,
+  SETTING_SECTIONS,
+  SETTING_TESTS,
+  SETTING_UNITS,
   SETTING_VALUE_DESCRIPTIONS,
   SETTING_VALUE_LABELS,
   SettingControl,
   SettingControlContext,
   SettingCustomControl,
+  SettingTest,
   timeZoneGroups,
   timeZoneMatches,
   timeZoneOffsetLabel,
 } from '../../setting-choices';
 import {
   buildSettingTree,
+  sectionRows,
   SETTING_WRITE_GUARD,
   SettingRowNode,
+  SettingSectionNodes,
   SettingsPageState,
   shownChildren,
 } from '../../settings-page-state';
-//#if (Email)
-import { EMAIL_GROUP, EmailTest } from './widgets/email-test/email-test';
-//#endif
 //#if (ExternalLogin)
 import {
   EXTERNAL_LOGIN_GROUP,
@@ -102,7 +114,11 @@ import {
   partitionExternalLoginSettings,
 } from './widgets/external-login-providers/external-login-providers';
 //#endif
-import { SettingTestPanel } from './widgets/setting-test-panel/setting-test-panel';
+import {
+  SecretValueContext,
+  SecretValueDialog,
+} from './widgets/secret-value-dialog/secret-value-dialog';
+import { SettingSectionHeading } from './widgets/setting-section-heading/setting-section-heading';
 
 /**
  * 单项设置的写入状态。`saved` 在 {@link SAVED_HINT_MS} 后回到常态；
@@ -130,18 +146,15 @@ interface GroupView extends SettingGroup {
   preferencesUnavailable: boolean;
   /** 整组都是进程级设置：生效范围在分组顶部说一次，不在每行重复。 */
   hostScopeOnce: boolean;
+  /**
+   * 系统页按声明分节（见 `SETTING_SECTIONS`），剩下的顶层行在最后的「其他」节；为 `null` 时不分节，
+   * {@link rows} 照常平铺。个人页不分节。
+   */
+  sections: SettingSectionNodes[] | null;
   //#if (ExternalLogin)
-  /** 外部登录分组按提供方拆出的卡片；其他分组为空。 */
+  /** 外部登录分组按提供方拆出的节；其他分组为空。 */
   externalLoginProviders: ExternalLoginProviderSettings[];
   //#endif
-  //#if (Email)
-  /** 系统页的邮件分组在底部给"发送测试邮件"：改完参数最想确认的就是能否收到。 */
-  emailTest: boolean;
-  //#endif
-  /**
-   * 系统页的运维分组里有导出地址这一项时，在底部给"测试遥测导出"。部署关闭了导出配置时这几项设置不下发，
-   * 测试区随之不出现。
-   */
 }
 
 /** 继承来源的文案，由模板按当前语言传入。 */
@@ -184,16 +197,16 @@ export const SAVING_MIN_MS = 400;
     HlmSpinner,
     ...HlmComboboxImports,
     ...HlmFieldImports,
+    ...HlmInputGroupImports,
     ...HlmSelectImports,
     ...HlmSwitchImports,
     ...HlmTooltipImports,
     TranslocoDirective,
     ComboboxRevealSelected,
     InfoHint,
-    SettingTestPanel,
-    //#if (Email)
-    EmailTest,
-    //#endif
+    ListLoading,
+    SettingSectionHeading,
+    TruncatedTooltip,
     //#if (ExternalLogin)
     ExternalLoginProviders,
     //#endif
@@ -211,21 +224,30 @@ export const SAVING_MIN_MS = 400;
     HlmSpinner,
     ...HlmComboboxImports,
     ...HlmFieldImports,
+    ...HlmInputGroupImports,
     ...HlmSelectImports,
     ...HlmSwitchImports,
     ...HlmTooltipImports,
     ComboboxRevealSelected,
     InfoHint,
-    SettingTestPanel,
-    //#if (Email)
-    EmailTest,
-    //#endif
+    ListLoading,
+    SettingSectionHeading,
+    TruncatedTooltip,
     //#if (ExternalLogin)
     ExternalLoginProviders,
     //#endif
   ],
   //#endif
-  providers: [provideIcons({ lucideActivity, lucideCircleCheck, lucideCircleX, lucideRotateCcw })],
+  providers: [
+    provideIcons({
+      lucideCircleCheck,
+      lucideCircleX,
+      lucidePencil,
+      lucidePlugZap,
+      lucideSend,
+      lucideTrash2,
+    }),
+  ],
   templateUrl: './setting-section.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -243,9 +265,12 @@ export class SettingSection {
     );
   /** 多分组时的分区标题级别，由外壳按自己的标题层级给出。 */
   protected readonly headingLevel = inject(SETTINGS_SECTION_HEADING_LEVEL);
-  /** 遥测导出测试进行中：按钮显示进行中并禁用，避免重复外呼。 */
-  protected readonly telemetryTesting = signal(false);
+  /** 正在测试的节（节键）：按钮换成转圈，重复点击不再外呼。 */
+  protected readonly testing = signal<ReadonlySet<string>>(new Set());
   private readonly themeService = inject(ThemeService);
+  private readonly changeDetector = inject(ChangeDetectorRef);
+  private readonly dialog = inject(HlmDialogService);
+  private readonly confirm = inject(ConfirmService);
   //#if (IncludeLocalization)
   private readonly languageService = inject(LanguageService);
   private readonly transloco = inject(TranslocoService);
@@ -289,15 +314,14 @@ export class SettingSection {
   private readonly writeGenerations = new Map<string, number>();
   protected readonly settings = this.pageState.settings;
   private readonly labelFns = new Map<string, (value: unknown) => string>();
-  //#if (Email)
-
-  /** 发送测试邮件之前让邮件分组的写入落定（见 {@link settle}）；字段上建一次，输入不随变更检测变化。 */
-  protected readonly settleEmailGroup = (): Promise<boolean> => this.settle(EMAIL_GROUP);
-  //#endif
   //#if (ExternalLogin)
 
-  /** 外部登录分组的写入成功次数：提供方卡片据此在保存或恢复默认后重取生效状态。 */
+  /** 外部登录分组的写入成功次数：渠道节据此在保存或恢复默认后重取生效状态。 */
   protected readonly externalLoginRevision = signal(0);
+
+  /** 渠道开关此刻是否开着（含等待确认与未落定的写入）：关着时渠道节只剩标题行。 */
+  protected readonly isLeadOn = (setting: SettingOutputDto): boolean =>
+    this.isChecked(setting, this.scope());
   //#endif
 
   /** 分组由后端下发的分组标识驱动，前端不另列清单，否则漏登记的新设置会从界面上静默消失。 */
@@ -349,9 +373,11 @@ export class SettingSection {
       const others = group.settings;
       //#endif
 
+      const rows = buildSettingTree(others, SETTING_DEPENDENCIES);
       return {
         ...group,
-        rows: buildSettingTree(others, SETTING_DEPENDENCIES),
+        rows,
+        sections: this.scope() === 'system' ? sectionRows(rows, SETTING_SECTIONS) : null,
         preferencesUnavailable:
           this.scope() === 'account' &&
           group.key === ACCOUNT_PREFERENCE_GROUP &&
@@ -360,12 +386,32 @@ export class SettingSection {
         //#if (ExternalLogin)
         externalLoginProviders: providers,
         //#endif
-        //#if (Email)
-        emailTest: this.scope() === 'system' && group.key === EMAIL_GROUP,
-        //#endif
       };
     }),
   );
+
+  /**
+   * 带下级的一级设置（树上有子项的行，外部登录各渠道的开关同样算）：关闭或切换前先确认，恢复默认同样先确认。
+   */
+  private readonly leadNames = computed(() => {
+    const names = new Set<string>();
+    const walk = (nodes: readonly SettingRowNode[]) =>
+      nodes.forEach((node) => {
+        if (node.children.length > 0) {
+          names.add(node.setting.name);
+          walk(node.children);
+        }
+      });
+    for (const view of this.groupViews()) {
+      walk(view.rows);
+      //#if (ExternalLogin)
+      view.externalLoginProviders.forEach((provider) =>
+        walk(buildSettingTree(provider.settings, SETTING_DEPENDENCIES)),
+      );
+      //#endif
+    }
+    return names;
+  });
 
   /** 已在分组顶部说过生效范围的分组：其中的行不再各挂一个同样的徽章。 */
   private readonly hostScopeOnceGroups = computed(
@@ -421,8 +467,8 @@ export class SettingSection {
     });
   });
 
-  /** 该行是否单独挂"全实例生效"徽章：进程级设置，且所在分组没有在顶部统一说明。 */
-  protected showsRowHostScope(setting: SettingOutputDto): boolean {
+  /** 该行的说明是否带生效范围：进程级设置，且所在分组没有在顶部统一说明。 */
+  private showsRowHostScope(setting: SettingOutputDto): boolean {
     return setting.allowsHostScope && !this.hostScopeOnceGroups().has(setting.group);
   }
 
@@ -549,12 +595,26 @@ export class SettingSection {
   }
 
   /**
-   * 开关的 aria-describedby：`hlm-switch` 不会自动关联所在字段的描述与错误（输入框与下拉的触发器经
-   * Helm 的字段关联自动带上），要显式传入本行描述，有字段错误时再加上它。
+   * 本行描述与字段错误的 id：自定义控件经 `context.describedBy` 取用；开关与机密行的只读组也显式传入（组内按钮带 Tooltip，Brain 会改写按钮的 aria-describedby，读屏进组时读组描述），
+   * 与所在 Field 自动登记的 id 重复时由 Brain 去重。
    */
   protected switchDescribedByOf(setting: SettingOutputDto, scope: SettingScope): string {
-    const description = this.descriptionIdOf(setting);
-    return this.fieldErrorOf(setting, scope) ? `${description} ${setting.name}-error` : description;
+    return [
+      this.descriptionIdOf(setting),
+      this.hintTextOf(setting, scope) ? this.hintIdOf(setting) : '',
+      this.fieldErrorOf(setting, scope) ? `${setting.name}-error` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+  }
+
+  /** 一级控件的描述：写入状态（有时）与说明（有时）；都没有时不带。 */
+  protected leadDescribedByOf(setting: SettingOutputDto, scope: SettingScope): string | null {
+    const ids = [
+      this.stateOf(setting, scope) ? this.descriptionIdOf(setting) : '',
+      this.hintTextOf(setting, scope) ? this.hintIdOf(setting) : '',
+    ].filter(Boolean);
+    return ids.length > 0 ? ids.join(' ') : null;
   }
 
   /** 布尔设置由服务端标注并渲染为开关；前端不另列清单，免得漏登记的项渲染成文本框。 */
@@ -562,12 +622,83 @@ export class SettingSection {
     return setting.isBoolean === true;
   }
 
-  /** 机密设置（加密落库）用口令框：服务端从不下发其值，框里只有本次输入。 */
-  protected inputTypeOf(setting: SettingOutputDto): string {
-    if (setting.isSecret) {
-      return 'password';
+  /**
+   * 点名称不改值：开关、下拉与项目控件一点就改，而设置即改即存，名称的点击不转发给控件；
+   * `for` 照旧，读屏仍从名称读到控件名。文本框照常聚焦。
+   */
+  protected onNameClick(setting: SettingOutputDto, event: MouseEvent): void {
+    if (
+      this.customControlOf(setting) ||
+      this.isBoolean(setting) ||
+      this.isTimeZone(setting) ||
+      this.choicesOf(setting)
+    ) {
+      event.preventDefault();
     }
+  }
+
+  protected inputTypeOf(setting: SettingOutputDto): string {
     return this.isNumeric(setting) ? 'number' : 'text';
+  }
+
+  /** 单位与零值含义的词条键（见 `SETTING_UNITS`）；没有登记返回空串。 */
+  protected unitKeyOf(setting: SettingOutputDto): string {
+    return SETTING_UNITS[setting.name] ?? '';
+  }
+
+  /** 名称后信息图标里的文字（见 {@link hintTextOf}），同一段文字以隐藏描述关联到控件。 */
+  protected hintIdOf(setting: SettingOutputDto): string {
+    return `${setting.name}-hint`;
+  }
+
+  /** 单位附加块的读屏描述。 */
+  protected unitIdOf(setting: SettingOutputDto): string {
+    return `${setting.name}-unit`;
+  }
+
+  /**
+   * 机密行的只读值：有尾号时写 `••••••••尾号`（服务端解密后截取，只对声明了尾号的机密下发），否则写已设置或未设置。
+   */
+  protected secretTextOf(
+    setting: SettingOutputDto,
+    labels: { set: string; unset: string },
+  ): string {
+    if (!setting.hasSecretValue) {
+      return labels.unset;
+    }
+    return setting.secretSuffix ? `••••••••${setting.secretSuffix}` : labels.set;
+  }
+
+  /**
+   * 设置或替换机密值：在弹窗里输入新值（每次都是空框），确认后与其他写入一起排队，仍经写入包装（如确认身份）。
+   */
+  protected async editSecret(setting: SettingOutputDto, scope: SettingScope): Promise<void> {
+    const ref = this.dialog.open<string | undefined, SecretValueContext>(SecretValueDialog, {
+      context: {
+        heading: this.text(
+          setting.hasSecretValue ? 'settings.secret.replaceTitle' : 'settings.secret.setTitle',
+          { name: setting.displayName },
+        ),
+      },
+      contentClass: 'sm:max-w-md',
+    });
+    const value = await firstValueFrom(ref.closed$, { defaultValue: undefined });
+    if (value) {
+      this.write(setting, value, scope);
+    }
+  }
+
+  /** 清除机密值：危险样式确认后清除本层，读取回落到下一层。 */
+  protected async clearSecret(setting: SettingOutputDto, scope: SettingScope): Promise<void> {
+    const confirmed = await this.confirm.open({
+      header: this.text('settings.secret.clearTitle', { name: setting.displayName }),
+      message: this.text('settings.secret.clearMessage'),
+      confirmText: this.text('settings.secret.clear'),
+      variant: 'destructive',
+    });
+    if (confirmed) {
+      this.write(setting, null, scope);
+    }
   }
 
   /** 带取值区间的设置用数字输入框，并把上下界交给浏览器。 */
@@ -635,11 +766,11 @@ export class SettingSection {
     //#endif
   }
 
-  private text(key: string): string {
+  private text(key: string, params?: object): string {
     //#if (IncludeLocalization)
-    return this.transloco.translate(key);
+    return this.transloco.translate(key, params as Record<string, unknown> | undefined);
     //#else
-    return this.t(key);
+    return this.t(key, params);
     //#endif
   }
 
@@ -692,18 +823,28 @@ export class SettingSection {
     return fn;
   }
 
-  /** 下拉选中即写入：下拉没有"编辑中"的中间态，再要求点保存只是多一步。 */
+  /**
+   * 下拉选中即写入：下拉没有"编辑中"的中间态，再要求点保存只是多一步。
+   *
+   * @param name 确认弹窗里的名称；一级下拉传节名。
+   * @param control 下拉本身：确认时取消要把它拨回原值（它已经显示了新选的值）。
+   */
   protected onSelect(
     setting: SettingOutputDto,
     scope: SettingScope,
     value: string | null | undefined,
+    name = setting.displayName,
+    control?: BrnSelect<string>,
   ): void {
     // 值没变就不写：spartan 的 select 在重新渲染时也会发一次 valueChange。
-    if ((value ?? '') === this.draftOf(setting, scope)) {
+    const previous = this.draftOf(setting, scope);
+    if ((value ?? '') === previous) {
       return;
     }
 
-    void this.write(setting, value ? value : null, scope);
+    void this.confirmAndWrite(setting, value ? value : null, scope, name, () =>
+      control?.value.set(previous || null),
+    );
   }
 
   /** 本层未覆盖时以占位符展示继承来的值：账户继承系统默认值，系统继承代码默认值。 */
@@ -788,7 +929,7 @@ export class SettingSection {
   protected onCommit(setting: SettingOutputDto, scope: SettingScope, event: Event): void {
     const control = event.target as HTMLInputElement;
     const raw = control.value;
-    const value = setting.isSecret ? raw : raw.trim();
+    const value = raw.trim();
     const valid = control.validity.valid;
     if (!valid) {
       const key = draftKey(setting, scope);
@@ -801,9 +942,86 @@ export class SettingSection {
     });
   }
 
-  /** 开关：状态本身就是提交，没有中间态。 */
-  protected onToggle(setting: SettingOutputDto, scope: SettingScope, checked: boolean): void {
-    void this.write(setting, checked ? 'true' : 'false', scope);
+  /**
+   * 开关：状态本身就是提交，没有中间态。
+   *
+   * @param name 确认弹窗里的名称；一级开关传节名。
+   * @param control 开关本身：确认时取消要把它拨回原位（点击已经切换了它的状态）。
+   */
+  protected onToggle(
+    setting: SettingOutputDto,
+    scope: SettingScope,
+    checked: boolean,
+    name = setting.displayName,
+    control?: HlmSwitch,
+  ): void {
+    void this.confirmAndWrite(setting, checked ? 'true' : 'false', scope, name, () =>
+      control?.checked.set(!checked),
+    );
+  }
+
+  /**
+   * 关键操作先确认再写：关闭一级开关、切换一级下拉，以及 `SETTING_CONFIRMATIONS` 登记的项（一级设置登记后以登记为准）。
+   * 取消时控件回到原值（`revert`）、不写入；确认后与普通写入一样排队，失败照常回滚到快照。
+   */
+  private async confirmAndWrite(
+    setting: SettingOutputDto,
+    value: string | null,
+    scope: SettingScope,
+    name: string,
+    revert?: () => void,
+  ): Promise<void> {
+    const message = this.confirmationOf(setting, value, scope);
+    if (!message) {
+      this.write(setting, value, scope, revert);
+      return;
+    }
+
+    const turningOff =
+      this.isBoolean(setting) && this.effectiveOf(setting, value, scope) !== 'true';
+    const confirmed = await this.confirm.open({
+      header: this.text(turningOff ? 'settings.confirm.offTitle' : 'settings.confirm.changeTitle', {
+        name,
+      }),
+      message,
+      confirmText: this.text(turningOff ? 'settings.confirm.off' : 'common.ok'),
+    });
+    if (confirmed) {
+      this.write(setting, value, scope, revert);
+    } else if (revert) {
+      // 先把控件被点过的状态渲染出来，再拨回原值：两次之间没有渲染时绑定值看起来没变，控件不会跟着回去
+      this.changeDetector.detectChanges();
+      revert();
+    }
+  }
+
+  /** 这次写入要确认时的说明；不用确认返回空串。 */
+  private confirmationOf(
+    setting: SettingOutputDto,
+    value: string | null,
+    scope: SettingScope,
+  ): string {
+    const effective = this.effectiveOf(setting, value, scope);
+    const registered = SETTING_CONFIRMATIONS[setting.name];
+    if (registered) {
+      return (registered.when?.(effective) ?? true) ? this.text(registered.message) : '';
+    }
+    if (!this.leadNames().has(setting.name)) {
+      return '';
+    }
+    if (this.isBoolean(setting)) {
+      return effective === 'true' ? '' : this.text('settings.confirm.offMessage');
+    }
+    return this.text('settings.confirm.changeMessage');
+  }
+
+  /** 写入后生效的值：清除本层时为继承值。 */
+  private effectiveOf(
+    setting: SettingOutputDto,
+    value: string | null,
+    scope: SettingScope,
+  ): string {
+    return value ?? this.inheritedOf(setting, scope);
   }
 
   /**
@@ -831,18 +1049,88 @@ export class SettingSection {
     );
   }
 
-  /**
-   * 遥测测试区跟着导出地址这一行出现，渲染在这一行所在那一层的末尾：地址行是导出开关的子项时，
-   * 测试区就是子项块的最后一项、与子项同一缩进；开关关着地址行收起，测试区也不出现。
-   */
-  protected telemetryTestTarget(nodes: SettingRowNode[]): SettingOutputDto | undefined {
-    if (this.scope() !== 'system') {
+  /** 一节当前显示的行：有一级设置时为它此刻显示的下级，否则为成员。 */
+  protected sectionBodyOf(section: SettingSectionNodes, scope: SettingScope): SettingRowNode[] {
+    return section.lead ? this.childrenOf(section.lead, scope) : section.rows;
+  }
+
+  /** 节标题行上的测试：系统页、登记了测试、且被测设置此刻显示在这一节里（开关关着时不出）。 */
+  protected testOf(section: SettingSectionNodes, scope: SettingScope): SettingTest | undefined {
+    const test = SETTING_TESTS[section.key];
+    if (!test || scope !== 'system') {
       return undefined;
     }
 
-    return nodes.find(
-      (node) => node.setting.name === SETTINGS.telemetry.exportEndpoint && node.setting.canManage,
-    )?.setting;
+    const shown = (nodes: readonly SettingRowNode[]): boolean =>
+      nodes.some(
+        (node) =>
+          (node.setting.name === test.setting &&
+            node.setting.canManage &&
+            !node.setting.isReadOnly) ||
+          shown(this.childrenOf(node, scope)),
+      );
+    return shown(this.sectionBodyOf(section, scope)) ? test : undefined;
+  }
+
+  /**
+   * 回落值的展示文案：清掉本层覆盖后生效的值，为空串表示没有可写的回落值（机密行恒为空）。
+   * 语言与时区回落为空时就是跟随系统；个人页的账户偏好读不到组织值，写“跟随组织”（外观没有组织层，写“跟随系统”）。
+   */
+  protected fallbackTextOf(setting: SettingOutputDto, scope: SettingScope): string {
+    if (setting.isSecret) {
+      return '';
+    }
+    if (scope === 'account' && setting.name in this.preferenceFields) {
+      return this.text(
+        isDeviceDefaulted(setting) ? 'settings.followOrganization' : 'settings.followSystem',
+      );
+    }
+
+    const fallback = this.inheritedOf(setting, scope);
+    if (fallback) {
+      return this.valueTextOf(setting, fallback);
+    }
+    return isDeviceDefaulted(setting) ? this.text('settings.followSystem') : '';
+  }
+
+  /**
+   * “恢复默认”要回到的值；不提供按钮时为空串。只要本层有覆盖且回落值非空就提供（与本层值相同也给：清掉覆盖后才随下层变化），
+   * 机密行不提供。按钮只写“恢复默认”，回落值进 Tooltip 与可访问名。
+   */
+  protected restoreValueOf(setting: SettingOutputDto, scope: SettingScope): string {
+    if (setting.isReadOnly || !this.draftOf(setting, scope)) {
+      return '';
+    }
+    return this.fallbackTextOf(setting, scope);
+  }
+
+  /**
+   * 名称后信息图标的文字，一行只这一个图标：说明（有时）→ 生效范围（混合分组里的进程级行）→ 末行“默认：回落值”
+   * （回落值非空时，常在）；都没有返回空串，不出图标。同一段文字以隐藏描述关联到控件。
+   * 只读行的说明没有登记词条时写“此设置无法修改”，值固定，不写默认行。
+   */
+  protected hintTextOf(setting: SettingOutputDto, scope: SettingScope): string {
+    const key = this.hintKeyOf(setting, scope) || (setting.isReadOnly ? 'settings.readOnly' : '');
+    const fallback = setting.isReadOnly ? '' : this.fallbackTextOf(setting, scope);
+    return [
+      key ? this.text(key) : '',
+      this.showsRowHostScope(setting) ? this.text('settings.hostScope.hint') : '',
+      fallback ? this.text('settings.defaultValue', { value: fallback }) : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  /** 只读行显示的值：生效值恒为默认值，按取值标签格式化。 */
+  protected readOnlyTextOf(setting: SettingOutputDto): string {
+    return setting.defaultValue ? this.valueTextOf(setting, setting.defaultValue) : '';
+  }
+
+  /** 一个取值的展示文案：开关写开或关，其余见 {@link labelOf}。 */
+  private valueTextOf(setting: SettingOutputDto, value: string): string {
+    return this.isBoolean(setting)
+      ? this.text(value === 'true' ? 'settings.booleanValue.on' : 'settings.booleanValue.off')
+      : this.labelOf(setting, value);
   }
 
   /** 本层没设值时实际生效的那个值（继承来的，或跟随系统探测到的）。 */
@@ -850,18 +1138,40 @@ export class SettingSection {
     return this.inheritedOf(setting, scope) || this.systemDefaultOf(setting, scope);
   }
 
-  /** 清除本层级的值，读取回落到下一层。 */
-  protected reset(setting: SettingOutputDto, scope: SettingScope): void {
-    void this.write(setting, null, scope);
+  /**
+   * 清除本层级的值，读取回落到下一层；关键项与一级设置（关闭、切换模式）同样先确认。
+   *
+   * @param name 确认弹窗里的名称；一级控件传节名。
+   */
+  protected restore(
+    setting: SettingOutputDto,
+    scope: SettingScope,
+    name = setting.displayName,
+  ): void {
+    void this.confirmAndWrite(setting, null, scope, name);
   }
 
-  /** 写入一项：经 {@link enqueue} 串行执行 PUT → 重取快照 → 全局发布。 */
-  private write(setting: SettingOutputDto, value: string | null, scope: SettingScope): void {
+  /**
+   * 写入一项：经 {@link enqueue} 串行执行 PUT → 重取快照 → 全局发布。
+   *
+   * @param revert 把控件拨回原值：写入包装（如确认身份）被本人取消时调用。
+   */
+  private write(
+    setting: SettingOutputDto,
+    value: string | null,
+    scope: SettingScope,
+    revert?: () => void,
+  ): void {
     const key = draftKey(setting, scope);
     // 控件在写入期间照常可用，焦点留在原处：禁用会把焦点弹到页面上，键盘与读屏用户得从头找回来。
     // 再次操作就再排一次写入，以最后一次为准。表单里的值即最新意图：前一次写入刷新的快照不会把控件拨回旧值。
     this.setDraft(key, value ?? '');
     this.clearServerErrors(key);
+    // 恢复默认与即选即存的控件（开关、下拉、专用控件）没有留给本人再提交的输入：被拒时退回已读的值，
+    // 恢复入口与下级的显隐随之复原。文本框被拒时保留输入，改了再提交；取消一律退回，见下方
+    const revertOnFailure = value === null || !this.isTextInput(setting);
+    // 写入已被服务端接受：之后重取快照失败时库里已是新值，不能把控件拨回旧值
+    let written = false;
     const generation = (this.writeGenerations.get(key) ?? 0) + 1;
     this.writeGenerations.set(key, generation);
     const isLatest = () => this.writeGenerations.get(key) === generation;
@@ -904,6 +1214,7 @@ export class SettingSection {
             return;
           }
 
+          written = true;
           this.dropDraft(key, value, isLatest);
           await this.publishRowState(key, generation, startedAt, { status: 'saved' });
           return;
@@ -917,12 +1228,20 @@ export class SettingSection {
           { defaultValue: false },
         );
         if (!sent) {
-          // 取消不是失败：行回到常态，输入留在控件里，可以再提交
-          if (isLatest()) {
-            this.clearRowState(key);
+          // 取消不是失败，是本人放弃这次修改：行回到常态，各类控件（含文本框）都退回已读的值，
+          // 免得框里留着没保存的值、看起来像已经改好
+          if (!isLatest()) {
+            return;
           }
+          this.clearRowState(key);
+          // 控件已经显示了新值：包装可能同步完成（来不及渲染），绑定值看起来没变，控件不会自己回去。
+          // 与确认取消相同，先渲染一次再退回，不依赖包装完成的时机
+          this.changeDetector.detectChanges();
+          this.dropDraft(key, value, isLatest);
+          revert?.();
           return;
         }
+        written = true;
         //#if (ExternalLogin)
         // 写入已生效就重取状态，不等快照：快照刷新失败不影响本实例的方案目录已经变了
         if (setting.group === EXTERNAL_LOGIN_GROUP) {
@@ -958,8 +1277,21 @@ export class SettingSection {
           message === null ? null : { status: 'error', message },
           { errors, value: value ?? '' },
         );
+        if (revertOnFailure && !written) {
+          this.dropDraft(key, value, isLatest);
+        }
       }
     });
+  }
+
+  /** 普通文本框（含数字）：输入要本人提交，失败后留在框里再改。 */
+  private isTextInput(setting: SettingOutputDto): boolean {
+    return (
+      !this.isBoolean(setting) &&
+      !this.isTimeZone(setting) &&
+      !this.choicesOf(setting) &&
+      !this.customControlOf(setting)
+    );
   }
 
   /**
@@ -983,34 +1315,51 @@ export class SettingSection {
   }
 
   /**
-   * 用当前生效的导出地址与认证头测试遥测导出。结果只用提示给出：通过的自动消失；不通过的保留到手动关闭，
-   * 原因按错误码取本地词条（不依赖服务端文案），不认识的码与其他失败用归一化后的通用原因。
+   * 运行一节的测试（见 `SETTING_TESTS`）：要填测试对象的先开弹窗，取消就不测；测试前让被测设置所在分组的写入落定。
+   * 结果只用提示给出：通过的自动消失；不通过的保留到手动关闭（管理员要照着原因去改），原因按错误码取本地词条
+   * （不依赖服务端文案），不认识的码与其他失败用归一化后的通用原因。
    */
-  protected async testTelemetryExport(group: string): Promise<void> {
-    if (this.telemetryTesting()) {
+  protected async runTest(key: string, test: SettingTest): Promise<void> {
+    if (this.testing().has(key)) {
       return;
     }
 
-    this.telemetryTesting.set(true);
+    let body: object | undefined;
+    if (test.target) {
+      const ref = this.dialog.open<object | undefined>(test.target, {
+        contentClass: 'sm:max-w-md',
+      });
+      body = await firstValueFrom(ref.closed$, { defaultValue: undefined });
+      if (!body) {
+        return;
+      }
+    }
+
+    this.testing.update((current) => new Set(current).add(key));
     try {
-      if (!(await this.settle(group))) {
+      const group = this.settings().find((setting) => setting.name === test.setting)?.group;
+      if (group !== undefined && !(await this.settle(group))) {
         return;
       }
 
-      await firstValueFrom(this.settingService.testTelemetryExport());
-      toast.success(this.text('settings.telemetryTest.passed'), {
-        description: this.text('settings.telemetryTest.passedDescription'),
+      await firstValueFrom(test.run(this.settingService, body ?? null));
+      toast.success(this.text(`${test.texts}.passed`), {
+        description: this.text(`${test.texts}.passedDescription`, body),
       });
     } catch (error: unknown) {
       const code = error instanceof ApplicationHttpError ? error.code : undefined;
-      const reason = code ? TELEMETRY_TEST_FAILURES[code] : undefined;
-      toast.error(this.text('settings.telemetryTest.failed'), {
+      const reason = code ? test.failures[code] : undefined;
+      toast.error(this.text(`${test.texts}.failed`), {
         description: reason ? this.text(reason) : applicationErrorMessage(error),
         duration: Number.POSITIVE_INFINITY,
         closeButton: true,
       });
     } finally {
-      this.telemetryTesting.set(false);
+      this.testing.update((current) => {
+        const next = new Set(current);
+        next.delete(key);
+        return next;
+      });
     }
   }
 
@@ -1158,18 +1507,6 @@ function storedValueOf(setting: SettingOutputDto, scope: SettingScope): string {
 function isHostScopeOnly(settings: readonly SettingOutputDto[]): boolean {
   return settings.length > 0 && settings.every((setting) => setting.allowsHostScope);
 }
-
-/**
- * 遥测导出测试的失败码 → 本地词条，码与后端 `AppSettingErrorCodes.TelemetryExport*` 逐字一致。
- * 项目新增的码加到这里并补词条；不在表里的码走通用原因。
- */
-const TELEMETRY_TEST_FAILURES: Readonly<Partial<Record<string, string>>> = {
-  'AppSetting:TelemetryExportNotConfigured': 'settings.telemetryTest.failure.notConfigured',
-  'AppSetting:TelemetryExportUnavailable': 'settings.telemetryTest.failure.unavailable',
-  'AppSetting:TelemetryExportAuthRejected': 'settings.telemetryTest.failure.authRejected',
-  'AppSetting:TelemetryExportUnreachable': 'settings.telemetryTest.failure.unreachable',
-  'AppSetting:TelemetryExportUnexpectedStatus': 'settings.telemetryTest.failure.unexpectedStatus',
-};
 //#if (!IncludeLocalization)
 
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
@@ -1187,9 +1524,68 @@ const ENGLISH: Record<string, string> = {
   'settings.timeZoneToggle': 'Show time zones',
   'settings.timeZoneEmpty': 'No matching time zone',
   'settings.browserTimeZone': 'browser',
-  'settings.secretSet': 'Set (type a new value to replace it)',
-  'settings.secretUnset': 'Not set',
-  'settings.reset': 'Reset to default',
+  'settings.hintLabel': 'About {{name}}',
+  'settings.restore': 'Reset to default',
+  'settings.restoreTo': 'Reset to default: {{value}}',
+  'settings.defaultValue': 'Default: {{value}}',
+  'settings.readOnly': "This setting can't be changed",
+  'settings.booleanValue.on': 'On',
+  'settings.booleanValue.off': 'Off',
+  'settings.units.minutes': 'minutes',
+  'settings.units.seconds': 'seconds',
+  'settings.units.days': 'days',
+  'settings.units.attempts': 'attempts',
+  //#if (LocalIdentity)
+  'settings.sections.selfSignUp.title': 'Self sign-up',
+  //#if (ExternalLogin)
+  'settings.sections.externalSignUp.title': 'External sign-in',
+  //#endif
+  'settings.sections.lockout.title': 'Sign-in lockout',
+  'settings.sections.twoFactor.title': 'Two-factor authentication',
+  'settings.sections.sessions.title': 'Sessions',
+  //#endif
+  'settings.sections.recentVerification.title': 'Step-up verification for sensitive actions',
+  //#if (Email)
+  'settings.sections.smtp.title': 'SMTP sending',
+  'settings.sections.sender.title': 'Sender',
+  //#endif
+  'settings.sections.logging.title': 'Logging',
+  'settings.sections.telemetryExport.title': 'Telemetry export',
+  'settings.sections.telemetryExport.category': 'OTLP',
+  //#if (IncludeOperationRecords)
+  'settings.sections.auditRetention.title': 'Operation records',
+  //#endif
+  //#if (IncludeNotifications)
+  'settings.sections.notificationRetention.title': 'Notifications',
+  //#endif
+  'settings.sections.other.title': 'Other',
+  'settings.confirm.offTitle': 'Turn off {{name}}?',
+  'settings.confirm.changeTitle': 'Change {{name}}?',
+  'settings.confirm.off': 'Turn off',
+  'settings.confirm.offMessage':
+    'This stops it right away. Settings under it are kept and come back when you turn it on again.',
+  'settings.confirm.changeMessage':
+    'Settings under it follow the new value. Saved values are kept.',
+  //#if (ExternalLogin)
+  'settings.confirmations.externalLoginOff':
+    "The sign-in page stops showing this provider. People who only sign in with it can't sign in until it is turned back on. Saved credentials are kept.",
+  //#endif
+  'settings.confirmations.recentVerificationOff':
+    "After turning this off, managing roles, permissions and other people's accounts no longer requires step-up verification. Changing your own sign-in methods and these settings still does.",
+  'settings.confirmations.requireTwoFactor':
+    'This changes how everyone signs in: when on, people without two-factor authentication must set it up at their next sign-in; when off, it is no longer required.',
+  'settings.secret.set': 'Set',
+  'settings.secret.unset': 'Not set',
+  'settings.secret.setAction': 'Set {{name}}',
+  'settings.secret.replace': 'Replace {{name}}',
+  'settings.secret.clearAction': 'Clear {{name}}',
+  'settings.secret.setTitle': 'Set {{name}}',
+  'settings.secret.replaceTitle': 'Replace {{name}}',
+  'settings.secret.clearTitle': 'Clear {{name}}?',
+  'settings.secret.clearMessage':
+    'This level no longer keeps a value and reads fall back to the deployment configuration. Features that need it may stop working until it is set again.',
+  'settings.secret.clear': 'Clear',
+  'common.ok': 'OK',
   'settings.hostScope.hint':
     'One value for the whole system; changes reach every server within about 30 seconds',
   'settings.savedEverywhere': 'Saved; reaches every server within about 30 seconds',
@@ -1212,18 +1608,32 @@ const ENGLISH: Record<string, string> = {
     'Logs only errors. You may miss clues that are wrong without raising an error.',
   'settings.logLevelHints.Critical':
     'Logs only failures that stop the service from working. Almost the same as turning logging off.',
+  //#if (LocalIdentity)
+  'settings.settingHints.lockoutMaxFailedAttempts': '0 never locks the account.',
+  'settings.settingHints.rememberDeviceDays':
+    '0 never remembers; two-factor is asked at every sign-in.',
+  //#endif
+  //#if (ExternalLogin)
+  'settings.settingHints.externalRegistration':
+    'When off, only people who already have an account can use external sign-in; everyone else is turned away and asked to contact an administrator.',
+  //#endif
+  //#if (IncludeNotifications && LocalIdentity)
+  'settings.settingHints.mandatoryDelivery': "Required by the system; can't be turned off",
+  //#endif
   'settings.settingHints.telemetryExportEnabled':
     'Sends logs, metrics and traces over OTLP to a collector or observability platform.',
   'settings.settingHints.telemetryExportEndpoint':
     'OTLP base address, such as https://otel.example.com:4318. Logs, metrics and traces go to /v1/logs, /v1/metrics and /v1/traces under it, over http/protobuf only.',
   'settings.settingHints.telemetryExportHeaders':
     'Authentication headers for the collector or platform, written as key1=value1,key2=value2. Write-only: the saved value is never shown.',
+  //#if (RemoteTokenAuth)
+  'settings.settingHints.serviceClientSecret':
+    'Write-only; only the last 4 characters are shown. When not set, the secret from the deployment configuration is used.',
+  'settings.settingHints.identityBaseAddress':
+    'Base address of Identity for machine calls, such as https://identity.example.com/. Clients created after saving use it.',
+  //#endif
   'settings.testSaveFirst': "Some settings in this group weren't saved. Fix them, then test again",
-  'settings.telemetryTest.title': 'Test telemetry export',
-  'settings.telemetryTest.description':
-    'Sends an empty trace export with the saved endpoint and headers',
-  'settings.telemetryTest.run': 'Test',
-  'settings.telemetryTest.running': 'Testing…',
+  'settings.telemetryTest.action': 'Test the telemetry export connection',
   'settings.telemetryTest.passed': 'Telemetry export works',
   'settings.telemetryTest.passedDescription': 'The endpoint accepted the export',
   'settings.telemetryTest.failed': 'Telemetry export test failed',
@@ -1237,5 +1647,19 @@ const ENGLISH: Record<string, string> = {
     "Couldn't reach the endpoint, or it didn't answer in time. Check the address and the network",
   'settings.telemetryTest.failure.unexpectedStatus':
     'The endpoint answered with an unexpected status. Check that it is the OTLP base address',
+  //#if (Email)
+  'settings.emailTest.action': 'Send a test email',
+  'settings.emailTest.passed': 'Test email sent',
+  'settings.emailTest.passedDescription': 'Delivered to {{to}}. Check the inbox',
+  'settings.emailTest.failed': "The test email wasn't sent",
+  'settings.emailTest.failure.unreachable':
+    "Couldn't reach the SMTP server, or it's temporarily unavailable. Check the host, port and TLS setting, or try again later",
+  'settings.emailTest.failure.authRejected':
+    'The SMTP server rejected the sign-in. Check the username and password',
+  'settings.emailTest.failure.rejected':
+    'The SMTP server refused the message. Check the sender address and the recipient',
+  'settings.emailTest.failure.sendFailed':
+    "Couldn't connect, sign in or deliver through the SMTP server. Check the host, port, TLS and credentials; the server logs have the details",
+  //#endif
 };
 //#endif

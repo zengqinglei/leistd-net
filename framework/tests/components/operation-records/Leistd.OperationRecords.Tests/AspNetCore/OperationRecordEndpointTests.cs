@@ -145,6 +145,10 @@ public sealed class OperationRecordEndpointTests : IAsyncLifetime
 
     private sealed class CapturingQueryService : IOperationRecordQueryService
     {
+        public Task<IReadOnlyList<RecentOperationTarget>> GetRecentTargetsAsync(
+            GetRecentOperationTargetsInputDto input, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
         public GetOperationRecordPagedInputDto? LastPaged { get; private set; }
         public OperationRecordExportAudit? LastAudit { get; private set; }
 

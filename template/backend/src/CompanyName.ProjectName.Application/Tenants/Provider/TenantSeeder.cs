@@ -45,7 +45,7 @@ public class TenantSeeder(
     /// 开通与 DbMigrator 的租户管理员恢复共用：两者都改该租户的 Admin 角色与管理员账号。
     /// 恢复持锁到自己提交之后；开通在本方法返回时放锁，外层工作单元随后才提交，两边的整个事务并不互斥。
     /// </remarks>
-    public static string InitializationLockKey(Guid tenantId) => $"MyProject:tenant-init:{tenantId}";
+    public static string InitializationLockKey(Guid tenantId) => $"tenant-init:{tenantId}";
 
     /// <inheritdoc />
     public async Task ProvisionAsync(TenantProvisioningContext context, CancellationToken cancellationToken = default)

@@ -170,13 +170,13 @@ public sealed class SessionLifetimeTests(ProjectWebApplicationFactory factory)
         clock.Advance(TimeSpan.FromHours(1));
 
         using var enter = await admin.Client.PostAsync($"/api/v1/tenants/{id}/impersonate", null);
-        Assert.Equal(HttpStatusCode.OK, enter.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, enter.StatusCode);
         AssertExpiration(enter, expires);
         using var impersonated = ProjectWebApplicationFactory.CreateProjectClient(host);
         impersonated.DefaultRequestHeaders.Add("Cookie", CookieOf(enter));
         clock.Advance(TimeSpan.FromHours(1));
         using var exit = await impersonated.PostAsync("/api/v1/auth/end-impersonation", null);
-        Assert.Equal(HttpStatusCode.OK, exit.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, exit.StatusCode);
         AssertExpiration(exit, expires);
     }
 #endif

@@ -49,7 +49,6 @@ import { toast } from '@spartan-ng/brain/sonner';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmKbdImports } from '@spartan-ng/helm/kbd';
 //#if (LocalIdentity || IncludeNotifications)
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
@@ -75,13 +74,14 @@ import {
 import { WorkspaceContextService } from '../../../../core/services/workspace-context-service';
 //#endif
 //#if (IncludeNotifications)
+import { ListEmpty } from '../../../../shared/components/list-empty/list-empty';
 import { NotificationItem } from '../../../../shared/components/notification-item/notification-item';
 //#endif
 //#if (LocalIdentity || IncludeNotifications)
 import { RelativeTimeLabel } from '../../../../shared/components/relative-time-label/relative-time-label';
 //#endif
 //#if (LocalIdentity)
-import { StatusDot } from '../../../../shared/directives/status-dot';
+import { StatusBadge } from '../../../../shared/components/status-badge/status-badge';
 //#endif
 import { TruncatedTooltip } from '../../../../shared/directives/truncated-tooltip';
 //#if (LocalIdentity)
@@ -99,6 +99,7 @@ import { AppNumber } from '../../../../shared/pipes/app-number-pipe';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
+import { shortcutLabel } from '../../../../shared/utils/shortcut-label';
 //#if (LocalIdentity)
 import { DeviceKind, describeUserAgent } from '../../../../shared/utils/user-agent';
 //#endif
@@ -131,7 +132,6 @@ const DEVICE_ICONS: Record<DeviceKind, string> = {
   standalone: true,
   // prettier-ignore
   imports: [
-    ...HlmEmptyImports,
     RouterLink,
     NgIcon,
     HlmBadge,
@@ -144,11 +144,12 @@ const DEVICE_ICONS: Record<DeviceKind, string> = {
     RelativeTimeLabel,
     //#endif
     //#if (LocalIdentity)
-    StatusDot,
+    StatusBadge,
     //#endif
     TruncatedTooltip,
     //#if (IncludeNotifications)
     AppNumber,
+    ListEmpty,
     NotificationItem,
     //#endif
     //#if (IncludeLocalization)
@@ -186,6 +187,7 @@ export class WorkspaceDashboard {
   private readonly authorization = inject(AuthorizationService);
   private readonly accountPreferences = inject(AccountPreferencesService);
   protected readonly commandPalette = inject(CommandPaletteService);
+  protected readonly searchShortcut = shortcutLabel('K');
   protected readonly displayLocale = this.accountPreferences.displayLocale;
   /** 实际生效的展示时区：设置里的时区当前运行时用不了时回落到浏览器时区。 */
   protected readonly timeZone = computed(() =>
@@ -512,6 +514,7 @@ const ENGLISH: Record<string, string> = {
   //#if (IncludeNotifications)
   'workspace.dashboard.notifications.title': 'Recent notifications',
   'workspace.dashboard.notifications.empty': 'No notifications',
+  'layout.notifications.historyStale': "Couldn't refresh earlier notifications.",
   //#endif
   //#if (LocalIdentity)
   'workspace.dashboard.security.title': 'Account security',

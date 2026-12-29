@@ -22,11 +22,12 @@ import {
   setCoarsePointer,
   tapAt,
 } from '../../../../../../shared/utils/coarse-pointer.testing';
+import { readRowMenu } from '../../../../../../shared/utils/row-menu.testing';
 import { expectAriaSortOnSortedHeaderOnly } from '../../../../../../shared/utils/table-sorting.testing';
 import { OpenApplicationOutputDto } from '../../../../dtos/open-application.dto';
 import { OpenApplicationTable } from './open-application-table';
 
-/** 开放应用表格在最窄一档的身份信息：主列截断名称与 Client ID，展开详情补全文。 */
+/** 开放应用表格收列时的身份信息：主列可能截断名称与 Client ID，展开详情补全文。 */
 describe('OpenApplicationTable', () => {
   let fixture: ComponentFixture<OpenApplicationTable>;
   let viewport: BehaviorSubject<BreakpointState>;
@@ -123,7 +124,7 @@ describe('OpenApplicationTable', () => {
     expectAriaSortOnSortedHeaderOnly(host, null);
   });
 
-  it('shows the full name and client id in the expanded row only at the narrowest level', async () => {
+  it('shows the full name and client id in the expanded row while columns are collapsed', async () => {
     await page.viewport(390, 844);
     onTestFinished(() => page.viewport(1280, 800));
     const host = fixture.nativeElement as HTMLElement;
@@ -144,6 +145,8 @@ describe('OpenApplicationTable', () => {
         titleCell.getBoundingClientRect().right,
       );
     }
+    const name = titleCell.querySelector('.truncate.font-medium')!;
+    expect(name.clientWidth).toBeGreaterThanOrEqual(92);
 
     host.querySelector('tbody ng-icon[name="lucideChevronRight"]')!.closest('button')!.click();
     await fixture.whenStable();
@@ -159,9 +162,8 @@ describe('OpenApplicationTable', () => {
     host.style.width = '1600px';
     // 放得下全部列：收敛到桌面档
     await expect.poll(() => settledFit(host)).toBe('desktop');
-    // 没有收起的列时展开行整个不渲染；渲染时这一项也不显示
-    const wide = host.querySelector<HTMLElement>('[data-testid="open-app-detail-identity"]');
-    expect(wide === null || getComputedStyle(wide).display === 'none').toBe(true);
+    // 没有收起的列时展开行整个不渲染
+    expect(host.querySelector('[data-testid="open-app-detail-identity"]')).toBeNull();
   });
   describe('read-only lists', () => {
     const LONG_URI =
@@ -392,5 +394,35 @@ describe('OpenApplicationTable', () => {
     expect(buttons[1].disabled).toBe(false);
     fixture.detectChanges();
     expect(buttons[0].disabled).toBe(false);
+  });
+
+  // 三项操作（≤3）：桌面端全部平铺，重置密钥与删除保持破坏性样式；<sm 收进「…」，二者在分隔线之后
+  it('tiles all three actions on desktop and folds them into the menu on narrow screens', async () => {
+    fixture.componentRef.setInput('applications', [application('1')]);
+    fixture.componentRef.setInput('canDelete', true);
+    await page.viewport(1280, 800);
+    onTestFinished(() => page.viewport(1280, 800));
+    for (const block of await fixture.getDeferBlocks())
+      await block.render(DeferBlockState.Complete);
+    await fixture.whenStable();
+    const host = fixture.nativeElement as HTMLElement;
+    const trigger = () => host.querySelector<HTMLElement>('tbody button[aria-haspopup="menu"]')!;
+    const flatDestructive = () =>
+      [...host.querySelectorAll<HTMLElement>('tbody button.text-destructive')]
+        .filter((button) => button.checkVisibility())
+        .map((button) => button.querySelector('ng-icon')?.getAttribute('name'));
+    const settle = () => fixture.whenStable();
+
+    expect(flatDestructive()).toEqual(['lucideRefreshCw', 'lucideTrash2']);
+    expect(trigger().checkVisibility()).toBe(false);
+
+    await page.viewport(390, 844);
+    expect(flatDestructive()).toEqual([]);
+    expect(await readRowMenu(trigger(), settle)).toEqual([
+      'lucidePencil',
+      '|',
+      '!lucideRefreshCw',
+      '!lucideTrash2',
+    ]);
   });
 });

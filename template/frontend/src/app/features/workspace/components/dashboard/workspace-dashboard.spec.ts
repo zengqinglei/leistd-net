@@ -123,9 +123,12 @@ describe('WorkspaceDashboard', () => {
   //#endif
 
   it('opens the command palette from the search box', async () => {
+    vi.spyOn(Navigator.prototype, 'platform', 'get').mockReturnValue('Win32');
     await setup();
+    const search = fixture.nativeElement.querySelector('[data-testid="workbench-search"]');
+    expect(search.querySelector('kbd').textContent).toBe('Ctrl K');
 
-    fixture.nativeElement.querySelector('[data-testid="workbench-search"]').click();
+    search.click();
 
     expect(TestBed.inject(CommandPaletteService).isOpen()).toBe(true);
     TestBed.inject(CommandPaletteService).close();
@@ -280,6 +283,65 @@ describe('WorkspaceDashboard', () => {
   });
 
   // 图标由工作台自己整组注册（测试不在父级预先提供）：漏注册不会报错，列表里只剩一块空白
+  // 骨架、暂无与失败共用定高：三态切换时通知卡片高度不变，失败保留 role="alert" 与重试
+  // 历史读取失败不清掉已推送到的通知：照常列出，上方说明并给重试
+  it('keeps pushed notifications and offers a retry when loading the history fails', async () => {
+    await setup();
+    const service = TestBed.inject(NotificationService);
+    const retry = vi.spyOn(service, 'loadNotifications').mockResolvedValue();
+    TestBed.inject(SignalRService).notifications.set([
+      {
+        id: 'a',
+        title: 'A notification',
+        content: 'Its full body.',
+        type: 'System',
+        isRead: false,
+        creationTime: new Date().toISOString(),
+      },
+    ]);
+    service.loadFailed.set(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const card = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+      '[data-testid="workbench-notifications"]',
+    )!;
+
+    expect(card.querySelector('app-notification-item')).not.toBeNull();
+    expect(card.querySelector('[data-testid="workbench-notifications-stale"]')).not.toBeNull();
+    card.querySelector<HTMLButtonElement>('[data-testid="workbench-notifications-retry"]')!.click();
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the notifications card height across loading, failure and empty', async () => {
+    await setup();
+    const service = TestBed.inject(NotificationService);
+    const retry = vi.spyOn(service, 'loadNotifications').mockResolvedValue();
+    const card = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+      '[data-testid="workbench-notifications"]',
+    )!;
+    const heights: number[] = [];
+    const states = [
+      { loading: true, failed: false },
+      { loading: false, failed: true },
+      { loading: false, failed: false },
+    ];
+    for (const { loading, failed } of states) {
+      service.loading.set(loading);
+      service.loadFailed.set(failed);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      heights.push(card.getBoundingClientRect().height);
+      if (failed) {
+        expect(card.querySelector('app-list-empty [role="alert"]')).not.toBeNull();
+        card.querySelector<HTMLButtonElement>('[data-testid="list-retry"]')!.click();
+        expect(retry).toHaveBeenCalledOnce();
+      }
+    }
+    expect(card.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(card.querySelector('app-list-empty')).not.toBeNull();
+    expect(new Set(heights).size).toBe(1);
+  });
+
   it('registers the type icons it shows', async () => {
     await setup();
     TestBed.inject(SignalRService).notifications.set([

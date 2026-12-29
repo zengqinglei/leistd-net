@@ -3,7 +3,12 @@
 <!--#else-->
 <ng-container>
 <!--#endif-->
-  <section class="flex flex-col gap-5" data-testid="security-sessions">
+  <section
+    class="flex flex-col gap-5"
+    data-testid="security-sessions"
+    [class.opacity-50]="reloading()"
+    [attr.aria-busy]="loading() || null"
+  >
     <header
       class="flex flex-col gap-3 @md/panel:flex-row @md/panel:items-start @md/panel:justify-between border-b pb-3"
     >
@@ -57,9 +62,10 @@
               <div hlmItemTitle>
                 {{ row.device || t('account.sessions.unknownDevice') }}
                 @if (row.isCurrent) {
-                  <span hlmBadge appStatusDot variant="secondary" data-testid="current-session">{{
-                    t('account.sessions.current')
-                  }}</span>
+                  <app-status-badge
+                    data-testid="current-session"
+                    [label]="t('account.sessions.current')"
+                  />
                 }
               </div>
               <p hlmItemDescription class="break-words">

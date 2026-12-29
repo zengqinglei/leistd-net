@@ -8,6 +8,7 @@ using Leistd.BackgroundJobs.Recurring;
 using Leistd.Security.OpenIddict.Server;
 using Leistd.Security.OpenIddict.Server.Pruning;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Leistd.Security.AspNetCore.StepUp;
 using Leistd.Security.Claims;
 using Microsoft.Extensions.Options;
 using OpenIddict.Abstractions;
@@ -36,6 +37,8 @@ public static class OpenIddictServerExtensions
             options.Cookie.SecurePolicy = isDevelopmentEnvironment ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
         });
         builder.Services.TryAddSingleton<ConnectInteractionProtector>();
+        // 多因素的 acr 值：签发方与资源服务都用框架默认 acr（StepUpOptions.Acr），不经配置
+        builder.Services.AddOptions<StepUpOptions>();
 
         // 组合期读取并校验：下面 AddServer 的回调要到首次解析 OpenIddict 选项时才执行，那时才报错已经晚了。
         // 默认必须显式提供证书：开发证书生成在运行用户的证书存储里、每台机器各一份，多副本互不认，
@@ -53,7 +56,9 @@ public static class OpenIddictServerExtensions
         var resources = builder.Configuration.GetSection(OAuthResourceOptions.SectionName).Get<OAuthResourceOptions>() ?? new OAuthResourceOptions();
         if (new OAuthResourceOptionsValidator().Validate(null, resources) is { Failed: true } resourceValidation)
             throw new OptionsValidationException(OAuthResourceOptions.SectionName, typeof(OAuthResourceOptions), resourceValidation.Failures);
-        var oauthScopes = OAuthScopes.All(resources);
+        // 静态登记只含固定定义（标准 scope 与内置 API）：服务 API 登记在 scope 表里，OpenIddict 校验 scope 时回查该表，
+        // discovery 的 scopes_supported 因此也只公布固定定义
+        var fixedScopes = OAuthScopes.Fixed(resources);
 
         builder.Services.AddOpenIddict()
             .AddCore(options =>
@@ -106,15 +111,26 @@ public static class OpenIddictServerExtensions
                     server.RequestedTokenTypes.Add(OpenIddictConstants.TokenTypeIdentifiers.AccessToken);
                 });
                 options.RemoveEventHandler(OpenIddictServerHandlers.Exchange.ValidateAuthorizedParty.Descriptor);
+                // 官方处理器只拿请求的 audience 与静态登记的受众比对，会把库里登记的服务 API 提前拒掉。
+                // 未登记或未授予的受众、目标是否可作交换目标、是否停用都由令牌端点按客户端 aud: 权限与目录判定
+                options.RemoveEventHandler(OpenIddictServerHandlers.Exchange.ValidateAudiences.Descriptor);
                 options.AddEventHandler<OpenIddictServerEvents.ValidateTokenRequestContext>(handler =>
                     handler.UseScopedHandler<ResourceOwnerAuthorizedPartyHandler>()
                         .SetOrder(OpenIddictServerHandlers.Exchange.ValidateAuthorizedParty.Descriptor.Order));
-                options.RegisterAudiences(oauthScopes.SelectMany(scope => scope.Resources).Distinct().ToArray());
+                // 常规交换未授予或未登记的受众由令牌端点答 invalid_target，其余请求仍由官方处理器检查 aud: 权限
+                options.RemoveEventHandler(OpenIddictServerHandlers.Exchange.ValidateAudiencePermissions.Descriptor);
+                options.AddEventHandler<OpenIddictServerEvents.ValidateTokenRequestContext>(handler =>
+                    handler.UseScopedHandler<ExchangeAudiencePermissionsHandler>()
+                        .AddFilter<OpenIddictServerHandlerFilters.RequireClientIdParameter>()
+                        .AddFilter<OpenIddictServerHandlerFilters.RequireDegradedModeDisabled>()
+                        .AddFilter<OpenIddictServerHandlerFilters.RequireAudiencePermissionsEnabled>()
+                        .SetOrder(OpenIddictServerHandlers.Exchange.ValidateAudiencePermissions.Descriptor.Order));
+                options.RegisterAudiences(fixedScopes.SelectMany(scope => scope.Resources).Distinct().ToArray());
 
                 // 跨服务用签名 JWT：资源服务经 discovery/JWKS 验签，无需分发解密密钥；claim 对持有者可读（见 auth.md 用户认证小节）。
                 options.DisableAccessTokenEncryption();
 
-                options.RegisterScopes(oauthScopes.Select(scope => scope.Name).ToArray());
+                options.RegisterScopes(fixedScopes.Select(scope => scope.Name).ToArray());
 
                 if (oauthOpts.UseDevelopmentCertificates)
                 {

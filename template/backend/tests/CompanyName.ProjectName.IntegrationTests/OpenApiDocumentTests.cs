@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -38,6 +39,28 @@ public sealed class OpenApiDocumentTests
         Assert.Equal(2000, schema.GetProperty("maximum").GetInt32());
     }
 
+    /// <summary>无返回对象的动作成功时答 204，接口文档也只登记 204（NoContentConvention）。</summary>
+    [Fact]
+    public async Task Actions_without_a_result_answer_204_and_are_documented_as_204()
+    {
+        using var factory = new ProjectWebApplicationFactory();
+        using var host = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Development");
+            builder.ConfigureServices(services => services.AddControllers()
+                .AddApplicationPart(typeof(CustomPageController).Assembly));
+        });
+        using var client = host.CreateClient();
+
+        using var response = await client.DeleteAsync("/__tests/custom-page");
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+        using var document = JsonDocument.Parse(await client.GetStringAsync("/openapi/v1.json"));
+        var responses = document.RootElement.GetProperty("paths").GetProperty("/__tests/custom-page")
+            .GetProperty("delete").GetProperty("responses").EnumerateObject().Select(property => property.Name);
+        Assert.Equal(["204"], responses);
+    }
+
     [Fact]
     public async Task Development_serves_a_document_with_controllers_and_component_endpoints()
     {
@@ -51,26 +74,17 @@ public sealed class OpenApiDocumentTests
         Assert.Contains("\"/api/v1/users", document);
         // 组件以 Minimal API 映射的端点同样收录
         Assert.Contains("\"/api/v1/settings", document);
-    }
 #if (LocalIdentity && IncludeMultiTenancy)
-
-    /// <summary>租户列表固定排序：文档不声明 <c>sorting</c>，客户端不会把它当成可用的排序参数。</summary>
-    [Fact]
-    public async Task Tenant_listing_does_not_declare_a_sorting_parameter()
-    {
-        using var factory = new ProjectWebApplicationFactory();
-        using var host = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Development"));
-
-        using var document = JsonDocument.Parse(await host.CreateClient().GetStringAsync("/openapi/v1.json"));
-        var names = document.RootElement.GetProperty("paths").GetProperty("/api/v1/tenants")
+        // 租户列表固定排序：文档不声明 sorting，客户端不会把它当成可用的排序参数
+        using var parsed = JsonDocument.Parse(document);
+        var tenantParameters = parsed.RootElement.GetProperty("paths").GetProperty("/api/v1/tenants")
             .GetProperty("get").GetProperty("parameters").EnumerateArray()
             .Select(parameter => parameter.GetProperty("name").GetString())
             .ToList();
-
-        Assert.Contains("keyword", names);
-        Assert.DoesNotContain("sorting", names, StringComparer.OrdinalIgnoreCase);
-    }
+        Assert.Contains("keyword", tenantParameters);
+        Assert.DoesNotContain("sorting", tenantParameters, StringComparer.OrdinalIgnoreCase);
 #endif
+    }
 
     [Fact]
     public async Task Other_environments_do_not_expose_the_document()
@@ -84,11 +98,15 @@ public sealed class OpenApiDocumentTests
 }
 
 [ApiController]
+[AllowAnonymous]
 [Route("__tests/custom-page")]
 public sealed class CustomPageController : ControllerBase
 {
     [HttpGet]
     public CustomPageInput Get([FromQuery] CustomPageInput input) => input;
+
+    [HttpDelete]
+    public Task DeleteAsync() => Task.CompletedTask;
 }
 
 public sealed record CustomPageInput : PageRequest

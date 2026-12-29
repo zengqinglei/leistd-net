@@ -14,8 +14,8 @@ using Leistd.MultiTenancy.Management.Provisioning;
 using Leistd.BackgroundJobs.EntityFrameworkCore;
 using Leistd.Ddd.Infrastructure;
 using Leistd.Lock.Redis;
-using Leistd.Lock.Redis.Options;
 using Leistd.Lock.Memory;
+using Microsoft.Extensions.Caching.StackExchangeRedis;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Leistd.UnitOfWork.EntityFrameworkCore.Database;
@@ -73,6 +73,9 @@ using Microsoft.AspNetCore.Identity;
 
 #if (Email)
 using Leistd.Email.Smtp;
+#endif
+#if (OpenIddictServer)
+using CompanyName.ProjectName.Domain.Auth.Abstractions;
 #endif
 #if (ExternalLogin)
 using CompanyName.ProjectName.Infrastructure.Auth.OAuth.Options;
@@ -177,7 +180,7 @@ public static class DependencyInjection
     /// <remarks>
     /// <para><see cref="AddInfrastructureServices"/> 已包含它。只组合部分运行期能力的一次性作业（DbMigrator 的管理员恢复）单独调用：
     /// 它要与 API 里的初始化拿同一把锁，而不需要发信等外部适配器及其启动期校验。</para>
-    /// <para>Redis 锁键前缀的默认值在这里登记，可由 <c>Leistd:Lock:Redis:KeyPrefix</c> 覆盖；覆盖时 API 与所有迁移、恢复作业必须同值，否则锁键不同、彼此不互斥。</para>
+    /// <para>缓存与锁的键前缀都由 <see cref="RedisKeyspaceOptions"/> 派生（缓存 <c>{前缀}</c>、锁 <c>{前缀}lock:</c>），并共用一个 Redis 连接。</para>
     /// <para>进程内实现只在本进程内互斥。多副本 API，以及恢复作业与在线 API 或其他恢复作业同时运行（单副本 API 也是两个进程），
     /// 都要配置同一个 Redis；不配置时由运维串行执行这些作业。</para>
     /// </remarks>
@@ -190,18 +193,15 @@ public static class DependencyInjection
 
         if (!string.IsNullOrEmpty(redisConnStr))
         {
-            services.TryAddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redisConnStr));
+            var keyPrefix = RedisKeyspaceOptions.Resolve(configuration);
+            services.AddMyProjectRedisConnection(redisConnStr);
 
-            services.AddStackExchangeRedisCache(options =>
-            {
-                options.Configuration = redisConnStr;
-                options.InstanceName = "MyProject:";
-            });
+            services.AddStackExchangeRedisCache(options => options.InstanceName = keyPrefix);
+            services.AddOptions<RedisCacheOptions>().Configure<IServiceProvider>((options, provider) =>
+                options.ConnectionMultiplexerFactory = () => Task.FromResult(provider.GetRequiredService<IConnectionMultiplexer>()));
 
-            // 锁键前缀的默认值只在这里给：API 与迁移、恢复作业都经这里注册，同一个 Redis 上取的才是同一把锁。
-            // 先于组件注册登记，组件随后绑定的 Leistd:Lock:Redis 配置节仍可覆盖它（覆盖时各进程必须同值）
-            services.AddOptions<RedisLockOptions>().Configure(options => options.KeyPrefix = "companyname-projectname:");
-            services.AddRedisDistributedLock(redisConnStr);
+            // 经编程式配置传入：它在配置节绑定之后应用，旧部署残留的 Leistd:Lock:Redis:KeyPrefix 不会让各进程的锁键分叉
+            services.AddRedisDistributedLock(redisConnStr, options => options.KeyPrefix = keyPrefix + "lock:");
         }
         else
         {
@@ -209,6 +209,14 @@ public static class DependencyInjection
             services.AddMemoryLocalLock();
         }
 
+        return services;
+    }
+
+    /// <summary>登记本应用唯一的 Redis 连接与键前缀选项；缓存、锁与 Data Protection 共用这一个连接。</summary>
+    internal static IServiceCollection AddMyProjectRedisConnection(this IServiceCollection services, string connectionString)
+    {
+        services.TryAddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(connectionString));
+        services.AddOptions<RedisKeyspaceOptions>().BindConfiguration(RedisKeyspaceOptions.SectionName);
         return services;
     }
 
@@ -245,13 +253,15 @@ public static class DependencyInjection
 #if (RemoteTokenAuth)
         // 远端解析：向 Identity 回源租户连接配置，按 Leistd:MultiTenancy:Routing:CacheLifetime 缓存（默认 10 分钟，
         // 它决定租户改路由前的排空等待，可按环境覆盖）；同租户并发回源合并为一次。
-        // 远端存储由框架提供，回源 Identity 经 MapTenantConnections 暴露的机器端点（配置节 Leistd:ServiceClients:Identity）。
+        // 远端存储由框架提供，回源 Identity 经 MapTenantConnectionMachineReads 暴露的机器端点（/internal/v1/tenant-connections）。
+        // 客户端名按「服务+用途」命名，与其他 Identity 客户端共用配置节 Leistd:ServiceClients:Identity；裸服务名留给 Identity 自己发布的客户端包。
         services.AddRemoteTenantConnectionResolution();
-        var identityClient = services.AddRemoteTenantConnectionStore("Identity");
+        var identityClient = services.AddRemoteTenantConnectionStore(
+            "IdentityTenantConnections", configSectionPath: "Leistd:ServiceClients:Identity");
         if (HasServiceAuthentication(configuration))
         {
             services.AddServiceAuthentication();
-            identityClient.AddClientCredentials();
+            identityClient.AddClientCredentials(configSectionPath: "Leistd:ServiceClients:Identity");
         }
         identityClient.AddStandardResilienceHandler();
 #else
@@ -299,6 +309,8 @@ public static class DependencyInjection
             options.ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning));
             options.UseOpenIddict();
         });
+        // 服务访问清单的写入在这个上下文的数据库事务里，与同一作用域的 OpenIddict 存储共用连接
+        services.TryAddScoped<IOpenIddictStoreTransaction, OpenIddictStoreTransaction>();
 #endif
 
         services.AddDbContext<MyProjectDbContext>(options =>

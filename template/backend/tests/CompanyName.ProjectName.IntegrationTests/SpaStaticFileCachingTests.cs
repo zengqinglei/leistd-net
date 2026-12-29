@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Hosting;
 
 namespace CompanyName.ProjectName.IntegrationTests;
 
-/// <summary>前端静态文件的缓存头与压缩：带内容哈希的构建产物长期缓存并按请求压缩，其余每次校验、不压缩。</summary>
+/// <summary>前端静态文件的缓存头、压缩与内容安全策略：带内容哈希的构建产物长期缓存并按请求压缩，其余每次校验、不压缩。</summary>
 /// <remarks>
 /// 缺了 no-cache，发版后浏览器会继续用旧的 index.html 与词条文件；
 /// 反过来把不带哈希的文件标成 immutable，更新后一年内都取不到新内容。两头都不报错，只能在这里钉住。
@@ -92,6 +92,70 @@ public sealed class SpaStaticFileCachingTests : IDisposable
         }
 
         Assert.Empty(mismatches);
+    }
+
+    /// <summary>滚动更新期间请求到还没更新的实例时，404 不能被 CDN 与浏览器留住；其余路径照旧。</summary>
+    [Theory]
+    [InlineData("/chunk-B6s-Xnrj.js", HttpStatusCode.NotFound, "no-store")]
+    [InlineData("/styles-BTJSTJZA.css", HttpStatusCode.NotFound, "no-store")]
+    [InlineData("/media/geist-latin-400-normal-3YTLMAJE.woff2", HttpStatusCode.NotFound, "no-store")]
+    [InlineData("/media/123", HttpStatusCode.OK, Revalidate)]
+    [InlineData("/assets/legacy.js", HttpStatusCode.Unauthorized, null)]
+    public async Task Missing_bundles_answer_an_uncacheable_404_and_other_paths_are_unaffected(
+        string path, HttpStatusCode expectedStatus, string? expectedCache)
+    {
+        await File.WriteAllTextAsync(Path.Combine(webRoot.FullName, "index.html"), "index.html");
+        using var factory = new ProjectWebApplicationFactory();
+        using var host = factory.WithWebHostBuilder(builder =>
+            builder.UseSetting(WebHostDefaults.WebRootKey, webRoot.FullName));
+        using var client = ProjectWebApplicationFactory.CreateProjectClient(host);
+
+        using var response = await client.GetAsync(path);
+
+        Assert.Equal(expectedStatus, response.StatusCode);
+        Assert.Equal(expectedCache, response.Headers.CacheControl?.ToString());
+    }
+
+    /// <summary>内容安全策略只随前端外壳下发，且不放行内联脚本。</summary>
+    [Theory]
+    [InlineData("/", true)]
+    [InlineData("/index.html", true)]
+    [InlineData("/workspace/dashboard", true)]
+    [InlineData("/main-Q7K2WI64.js", false)]
+    [InlineData("/i18n/en.json", false)]
+    [InlineData("/healthz/live", false)]
+    public async Task Content_security_policy_is_sent_only_with_the_spa_shell(string path, bool expected)
+    {
+        foreach (var file in new[] { "index.html", "main-Q7K2WI64.js", "i18n/en.json" })
+        {
+            var target = Path.Combine(webRoot.FullName, file);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            await File.WriteAllTextAsync(target, file);
+        }
+
+        using var factory = new ProjectWebApplicationFactory();
+        using var host = factory.WithWebHostBuilder(builder =>
+            builder.UseSetting(WebHostDefaults.WebRootKey, webRoot.FullName));
+        using var client = ProjectWebApplicationFactory.CreateProjectClient(host);
+
+        var response = await client.GetAsync(path);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(expected, response.Headers.TryGetValues("Content-Security-Policy", out var values));
+        if (!expected)
+        {
+            return;
+        }
+
+        var directives = Assert.Single(values!).Split("; ");
+        Assert.Contains("script-src 'self'", directives);
+        Assert.Contains("frame-ancestors 'none'", directives);
+#if (OpenIddictServer)
+        // 退出确认页的表单提交后要跳回客户端
+        Assert.DoesNotContain(directives, directive => directive.StartsWith("form-action", StringComparison.Ordinal));
+#else
+        Assert.Contains("form-action 'self'", directives);
+#endif
     }
 
     public void Dispose() => webRoot.Delete(recursive: true);

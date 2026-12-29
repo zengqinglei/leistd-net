@@ -18,7 +18,7 @@ namespace CompanyName.ProjectName.Infrastructure.Persistence.Migrations.Control
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("companyname-projectname")
-                .HasAnnotation("ProductVersion", "10.0.11")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -58,6 +58,37 @@ namespace CompanyName.ProjectName.Infrastructure.Persistence.Migrations.Control
                     b.HasKey("TenantId", "Name");
 
                     b.ToTable("TenantConnectionRecord", "companyname-projectname");
+                });
+
+            modelBuilder.Entity("Leistd.MultiTenancy.EntityFrameworkCore.Entities.TenantDomainRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(253)
+                        .HasColumnType("character varying(253)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "Kind", "Name" }, "IX_TenantDomainRecord_Lookup");
+
+                    b.HasIndex(new[] { "Kind", "Name" }, "IX_TenantDomainRecord_SiteHost")
+                        .IsUnique()
+                        .HasFilter("\"Kind\" = 1");
+
+                    b.HasIndex(new[] { "TenantId", "Kind", "Name" }, "IX_TenantDomainRecord_Tenant")
+                        .IsUnique();
+
+                    b.ToTable("TenantDomainRecord", "companyname-projectname");
                 });
 
             modelBuilder.Entity("Leistd.MultiTenancy.EntityFrameworkCore.Entities.TenantRecord", b =>
@@ -123,15 +154,6 @@ namespace CompanyName.ProjectName.Infrastructure.Persistence.Migrations.Control
 
                     b.ToTable("TenantRecord", "companyname-projectname");
                 });
-
-            modelBuilder.Entity("Leistd.MultiTenancy.EntityFrameworkCore.Entities.TenantConnectionRecord", b =>
-                {
-                    b.HasOne("Leistd.MultiTenancy.EntityFrameworkCore.Entities.TenantRecord", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
 #if (TenantWorkspace)
             modelBuilder.Entity("CompanyName.ProjectName.Domain.Tenants.Entities.UserTenantAccess", b =>
                 {
@@ -156,6 +178,24 @@ namespace CompanyName.ProjectName.Infrastructure.Persistence.Migrations.Control
                     b.ToTable("UserTenantAccesses", "companyname-projectname");
                 });
 #endif
+
+            modelBuilder.Entity("Leistd.MultiTenancy.EntityFrameworkCore.Entities.TenantConnectionRecord", b =>
+                {
+                    b.HasOne("Leistd.MultiTenancy.EntityFrameworkCore.Entities.TenantRecord", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Leistd.MultiTenancy.EntityFrameworkCore.Entities.TenantDomainRecord", b =>
+                {
+                    b.HasOne("Leistd.MultiTenancy.EntityFrameworkCore.Entities.TenantRecord", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
 #pragma warning restore 612, 618
         }
     }

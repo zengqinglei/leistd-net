@@ -8,6 +8,7 @@ using Leistd.MultiTenancy.Context;
 using Leistd.MultiTenancy.AspNetCore.Options;
 #endif
 using Leistd.Tracing.Constants;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -139,7 +140,7 @@ public sealed class RequestLoggingTests(ProjectWebApplicationFactory factory) : 
         var tenantId = body.RootElement.GetProperty("id").GetGuid();
 
         var client = ProjectWebApplicationFactory.CreateProjectClient(host);
-        client.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenantId.ToString());
+        client.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenantId.ToString());
         return (client, tenantId);
     }
 #elif (IncludeMultiTenancy)
@@ -156,6 +157,7 @@ public sealed class RequestLoggingTests(ProjectWebApplicationFactory factory) : 
 
 /// <summary>请求日志用例的探针端点：按路由返回指定状态码，<c>fail</c> 抛出未处理异常（由全局异常处理转成 500）。</summary>
 [ApiController]
+[AllowAnonymous]
 [Route(BasePath)]
 public sealed class RequestLoggingProbeController : ControllerBase
 {

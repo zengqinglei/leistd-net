@@ -112,6 +112,18 @@ function Test-PublicContent([string]$Text, [string]$RelativePath = '') {
     return $false
 }
 
+# 整文件预判，只用于跳过不可能命中的文件；命中后仍逐行调用 Test-PublicContent 定位。
+# 剔除只能比逐行少删，否则会漏报：AllowedWords 剔除只看字母边界，换行不是字母，整文件与逐行一致；
+# 锁文件的 integrity 剔除含可跨行的 \s，整文件做会多删，所以锁文件不预判、直接逐行。
+$publicTermsPattern = '(?:' + (($allPublicTerms | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')'
+function Test-PublicContentFile([string]$Text, [string]$RelativePath) {
+    if ($RelativePath -like '*package-lock.json') { return $true }
+    foreach ($word in $publicTerms.AllowedWords) {
+        $Text = $Text -creplace ('(?<![a-zA-Z])' + [regex]::Escape($word) + '(?![a-zA-Z])'), ''
+    }
+    return $Text -match $publicTermsPattern
+}
+
 # 路线图与升级动作短语。§4.1 把"曾经是什么样、为什么改、升级动作"归给
 # docs/framework/versioning.md（仓库内、不分发），把"将来会怎样"排除在随包内容之外：
 # 消费者装上某个版本时只关心它现在是什么。
@@ -339,6 +351,8 @@ foreach ($relative in $publicFiles) {
     $content = [IO.File]::ReadAllText($path)
     if ($content.Contains([char]0)) { continue }
     $publicScanned++
+    # 先整文件判一次：剔除与词表都不跨行，整文件不命中则任何一行都不会命中
+    if (-not (Test-PublicContentFile $content $relative)) { continue }
     $index = 0
     foreach ($line in ($content -split '\r?\n')) {
         $index++
@@ -362,6 +376,16 @@ $files = $listed | Where-Object {
     (Test-Path -LiteralPath (Join-Path $RepoRoot $_) -PathType Leaf)
 }
 
+# 每类正则规则合并成一个多行模式，先对整文件判一次，命中的规则再逐行定位。
+# 各段包成非捕获组；(?m) 让 ^ 在每行行首生效。整文件判定只会比逐行宽（\s 可跨行），不会漏。
+# 待办规则的注释前缀与懒惰字符类在整文件上会跨行回溯（连续注释行近似二次），
+# 所以整文件只查区分大小写的标记本身；任何逐行命中都含该标记，命中后仍用 $todoMarker 逐行。
+function Join-Patterns([string[]]$Patterns) { '(?m)(?:' + (($Patterns | ForEach-Object { "(?:$_)" }) -join '|') + ')' }
+$retiredSymbolsAny = Join-Patterns $retiredSymbols
+$maintenanceFactAny = Join-Patterns $maintenanceFactPatterns
+$roundRecordAny = Join-Patterns $roundRecordPatterns
+$todoMarkerAny = '(?-i:\b(?:TODO|FIXME|HACK)\b)'
+
 $scanned = 0
 foreach ($relative in $files) {
     if (Test-Historical $relative) { continue }
@@ -369,41 +393,51 @@ foreach ($relative in $files) {
     $scanned++
     $isSource = $relative -match $sourceExtensions
     $isBuild = $relative -match $buildExtensions
-    # 强制成数组：单行文件下 Get-Content 返回字符串，按下标取到的是字符而不是整行。
-    $lines = @(Get-Content -LiteralPath (Join-Path $RepoRoot $relative) -Encoding UTF8)
+
+    # 作用域只取决于文件，在行循环外判定一次
+    $normalizedPath = $relative.Replace('\', '/')
+    $inDistribution = $false
+    foreach ($scope in $distributionScopes) {
+        if ($normalizedPath.StartsWith($scope)) { $inDistribution = $true; break }
+    }
+    $inTodoScope = $false
+    foreach ($scope in $todoScopes) {
+        if ($normalizedPath.StartsWith($scope)) { $inTodoScope = $true; break }
+    }
+    foreach ($exemptPath in $todoExemptPaths) {
+        if ($normalizedPath.StartsWith($exemptPath)) { $inTodoScope = $false; break }
+    }
+    $inMaintenanceScope = $normalizedPath.StartsWith($maintenanceFactScope) -and
+        -not ($maintenanceFactExemptPaths | Where-Object { $normalizedPath.StartsWith($_) })
+    $inRoundScope = ($isSource -or $isBuild) -and [bool]($roundRecordScopes | Where-Object { $normalizedPath.StartsWith($_) })
+
+    # 按行切分后再以 \n 拼回：单独的 \r 也是行尾，拼回后 (?m)^ 在每行行首都成立。
+    $lines = [IO.File]::ReadAllLines((Join-Path $RepoRoot $relative), [Text.Encoding]::UTF8)
+    $text = $lines -join "`n"
+    $checkSymbols = $isSource -and $text -match $retiredSymbolsAny
+    $roadmapHits = @(if ($inDistribution -and $isSource) { $roadmapPhrases | Where-Object { $text.Contains($_) } })
+    $checkMaintenance = $inMaintenanceScope -and $text -match $maintenanceFactAny
+    $checkRound = $inRoundScope -and $text -match $roundRecordAny
+    $checkTodo = $isSource -and $inTodoScope -and $text -match $todoMarkerAny
+    $phraseHits = @(if ($isSource) { $retiredPhrases.Keys | Where-Object { $text.Contains($_) } })
+    if (-not ($checkSymbols -or $roadmapHits.Count -or $checkMaintenance -or $checkRound -or $checkTodo -or $phraseHits.Count)) { continue }
 
     for ($index = 0; $index -lt $lines.Count; $index++) {
         $line = $lines[$index]
 
-        foreach ($symbol in $(if ($isSource) { $retiredSymbols } else { @() })) {
+        foreach ($symbol in $(if ($checkSymbols) { $retiredSymbols } else { @() })) {
             if ($line -match $symbol) {
                 $problems.Add("$relative`:$($index + 1) 引用了已删除的符号 '$symbol'")
             }
         }
 
-        $normalizedPath = $relative.Replace('\', '/')
-        $inDistribution = $false
-        foreach ($scope in $distributionScopes) {
-            if ($normalizedPath.StartsWith($scope)) { $inDistribution = $true; break }
-        }
-
-        if ($inDistribution -and $isSource) {
-            foreach ($phrase in $roadmapPhrases) {
-                if ($line.Contains($phrase)) {
-                    $problems.Add("$relative`:$($index + 1) 分发面出现路线图/升级动作表述 '$phrase'；归 docs/framework/versioning.md")
-                }
+        foreach ($phrase in $roadmapHits) {
+            if ($line.Contains($phrase)) {
+                $problems.Add("$relative`:$($index + 1) 分发面出现路线图/升级动作表述 '$phrase'；归 docs/framework/versioning.md")
             }
         }
 
-        $inTodoScope = $false
-        foreach ($scope in $todoScopes) {
-            if ($normalizedPath.StartsWith($scope)) { $inTodoScope = $true; break }
-        }
-        foreach ($exemptPath in $todoExemptPaths) {
-            if ($normalizedPath.StartsWith($exemptPath)) { $inTodoScope = $false; break }
-        }
-        if ($normalizedPath.StartsWith($maintenanceFactScope) -and
-            -not ($maintenanceFactExemptPaths | Where-Object { $normalizedPath.StartsWith($_) })) {
+        if ($checkMaintenance) {
             foreach ($pattern in $maintenanceFactPatterns) {
                 if ($line -match $pattern) {
                     $problems.Add("$relative`:$($index + 1) 模板载荷写了本仓库的维护事实 '$($Matches[0])'；生成项目里没有它，改写为生成项目视角")
@@ -411,7 +445,7 @@ foreach ($relative in $files) {
             }
         }
 
-        if (($isSource -or $isBuild) -and ($roundRecordScopes | Where-Object { $normalizedPath.StartsWith($_) })) {
+        if ($checkRound) {
             foreach ($pattern in $roundRecordPatterns) {
                 if ($line -match $pattern) {
                     $problems.Add("$relative`:$($index + 1) 记录了修复轮次 '$($Matches[0])'；注释写行为与理由，不写来历")
@@ -419,11 +453,11 @@ foreach ($relative in $files) {
             }
         }
 
-        if ($isSource -and $inTodoScope -and $line -match $todoMarker) {
+        if ($checkTodo -and $line -match $todoMarker) {
             $problems.Add("$relative`:$($index + 1) 留下了待办标记 '$($Matches['marker'])'；在当期按终局做法完成，不留待办")
         }
 
-        foreach ($phrase in $(if ($isSource) { $retiredPhrases.Keys } else { @() })) {
+        foreach ($phrase in $phraseHits) {
             if (-not $line.Contains($phrase)) { continue }
 
             $exempt = $false

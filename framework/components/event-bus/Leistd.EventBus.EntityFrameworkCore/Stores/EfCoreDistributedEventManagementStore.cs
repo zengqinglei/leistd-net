@@ -1,9 +1,11 @@
+using System.Linq.Expressions;
 using Leistd.Data.Paging;
 using Leistd.EventBus.Abstractions;
 using Leistd.EventBus.Distributed.Dtos;
 using Leistd.EventBus.Distributed.Diagnostics;
 using Leistd.EventBus.Distributed.Errors;
 using Leistd.EventBus.Distributed.Events;
+using Leistd.EventBus.Distributed.Management;
 using Leistd.EventBus.Distributed.Options;
 using Leistd.EventBus.Distributed.Stores;
 using Leistd.EventBus.EntityFrameworkCore.Entities;
@@ -27,6 +29,16 @@ internal sealed class EfCoreDistributedEventManagementStore<TDbContext>(
     public Task<IReadOnlyList<DistributedEventCatalogOutputDto>> GetCatalogAsync(CancellationToken cancellationToken = default)
         => catalog.GetAsync(cancellationToken);
 
+    // 指定排序时按最近状态变化时刻，同一时刻再按 Id 同向，翻页不重不漏
+    private static IOrderedQueryable<T> Order<T>(
+        IQueryable<T> query, string? sorting, Expression<Func<T, DateTime>> time, Expression<Func<T, long>> id)
+        => DistributedEventSorting.ParseDescending(sorting) switch
+        {
+            null => query.OrderByDescending(id),
+            true => query.OrderByDescending(time).ThenByDescending(id),
+            false => query.OrderBy(time).ThenBy(id)
+        };
+
     public async Task<PagedResult<DistributedEventOutboxOutputDto>> GetOutboxListAsync(GetDistributedEventOutboxInputDto input, CancellationToken cancellationToken = default)
     {
         var target = scope.Resolve(false);
@@ -38,7 +50,7 @@ internal sealed class EfCoreDistributedEventManagementStore<TDbContext>(
             if (input.Status is { } status) query = query.Where(x => x.Status == status);
             if (input.Before is { } before) query = query.Where(x => x.CreationTime <= before);
             if (input.StartTime is { } start) query = query.Where(x => x.CreationTime >= start);
-            if (input.EndTime is { } end) query = query.Where(x => x.CreationTime <= end);
+            if (input.EndTime is { } end) query = query.Where(x => x.CreationTime < end);
             if (input.Keyword is { } key)
             {
                 var isId = Guid.TryParse(key, out var id);
@@ -46,7 +58,7 @@ internal sealed class EfCoreDistributedEventManagementStore<TDbContext>(
                 query = query.Where(x => (isId && x.EventId == id) || x.OrderingKey == key || (traceId != null && x.TraceId == traceId) || x.CorrelationId == key);
             }
             return new PagedResult<DistributedEventOutboxOutputDto>(await query.LongCountAsync(ct),
-                await query.OrderByDescending(x => x.Id).Skip(input.Offset).Take(input.Limit).Select(DistributedEventProjections.Outbox).ToListAsync(ct));
+                await Order(query, input.Sorting, x => x.LastModificationTime, x => x.Id).Skip(input.Offset).Take(input.Limit).Select(DistributedEventProjections.Outbox).ToListAsync(ct));
         }, cancellationToken);
     }
 
@@ -62,7 +74,7 @@ internal sealed class EfCoreDistributedEventManagementStore<TDbContext>(
             if (input.Status is { } status) query = query.Where(x => x.Status == status);
             if (input.Before is { } before) query = query.Where(x => x.ReceivedAt <= before);
             if (input.StartTime is { } start) query = query.Where(x => x.ReceivedAt >= start);
-            if (input.EndTime is { } end) query = query.Where(x => x.ReceivedAt <= end);
+            if (input.EndTime is { } end) query = query.Where(x => x.ReceivedAt < end);
             if (input.Keyword is { } key)
             {
                 var isId = Guid.TryParse(key, out var id);
@@ -70,7 +82,7 @@ internal sealed class EfCoreDistributedEventManagementStore<TDbContext>(
                 query = query.Where(x => (isId && x.EventId == id) || x.OrderingKey == key || (traceId != null && x.TraceId == traceId) || x.CorrelationId == key);
             }
             return new PagedResult<DistributedEventInboxOutputDto>(await query.LongCountAsync(ct),
-                await query.OrderByDescending(x => x.Id).Skip(input.Offset).Take(input.Limit).Select(DistributedEventProjections.Inbox).ToListAsync(ct));
+                await Order(query, input.Sorting, x => x.LastModificationTime, x => x.Id).Skip(input.Offset).Take(input.Limit).Select(DistributedEventProjections.Inbox).ToListAsync(ct));
         }, cancellationToken);
     }
 
@@ -85,7 +97,7 @@ internal sealed class EfCoreDistributedEventManagementStore<TDbContext>(
             if (input.Status is { } status) query = query.Where(x => x.Status == status);
             if (input.Before is { } before) query = query.Where(x => x.ReceivedAt <= before);
             if (input.StartTime is { } start) query = query.Where(x => x.ReceivedAt >= start);
-            if (input.EndTime is { } end) query = query.Where(x => x.ReceivedAt <= end);
+            if (input.EndTime is { } end) query = query.Where(x => x.ReceivedAt < end);
             if (input.Keyword is { } key)
             {
                 var isId = Guid.TryParse(key, out var id);
@@ -93,7 +105,7 @@ internal sealed class EfCoreDistributedEventManagementStore<TDbContext>(
                 query = query.Where(x => (isId && x.EventId == id) || (traceId != null && x.TraceId == traceId) || x.CorrelationId == key);
             }
             return new PagedResult<DistributedEventRejectionOutputDto>(await query.LongCountAsync(ct),
-                await query.OrderByDescending(x => x.Id).Skip(input.Offset).Take(input.Limit).Select(DistributedEventProjections.Rejection).ToListAsync(ct));
+                await Order(query, input.Sorting, x => x.LastModificationTime, x => x.Id).Skip(input.Offset).Take(input.Limit).Select(DistributedEventProjections.Rejection).ToListAsync(ct));
         }, cancellationToken);
     }
 

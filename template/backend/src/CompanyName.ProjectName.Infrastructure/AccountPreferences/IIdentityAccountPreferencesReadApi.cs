@@ -12,7 +12,7 @@ public interface IIdentityAccountPreferencesReadApi
     /// <param name="userId">用户 Id。</param>
     /// <param name="ifNoneMatch">上一次的 ETag；没有时不带。</param>
     /// <param name="cancellationToken">取消令牌。</param>
-    [Get("/api/v1/internal/account-preferences/{tenant}/{userId}")]
+    [Get("/internal/v1/account-preferences/{tenant}/{userId}")]
     Task<HttpResponseMessage> GetAsync(
         string tenant,
         Guid userId,

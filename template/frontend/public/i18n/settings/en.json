@@ -1,5 +1,99 @@
 {
-  "reset": "Reset to default",
+  "hintLabel": "About {{name}}",
+  "restore": "Reset to default",
+  "restoreTo": "Reset to default: {{value}}",
+  "defaultValue": "Default: {{value}}",
+  "readOnly": "This setting can't be changed",
+  "booleanValue": {
+    "on": "On",
+    "off": "Off"
+  },
+  "units": {
+    "minutes": "minutes",
+    "seconds": "seconds",
+    "days": "days",
+    "attempts": "attempts"
+  },
+  "sections": {
+    //#if (LocalIdentity)
+    "selfSignUp": {
+      "title": "Self sign-up"
+    },
+    //#if (ExternalLogin)
+    "externalSignUp": {
+      "title": "External sign-in"
+    },
+    //#endif
+    "lockout": {
+      "title": "Sign-in lockout"
+    },
+    "twoFactor": {
+      "title": "Two-factor authentication"
+    },
+    "sessions": {
+      "title": "Sessions"
+    },
+    "recentVerification": {
+      "title": "Step-up verification for sensitive actions"
+    },
+    //#endif
+    //#if (Email)
+    "smtp": {
+      "title": "SMTP sending"
+    },
+    "sender": {
+      "title": "Sender"
+    },
+    //#endif
+    "logging": {
+      "title": "Logging"
+    },
+    "telemetryExport": {
+      "title": "Telemetry export",
+      "category": "OTLP"
+    },
+    //#if (IncludeOperationRecords)
+    "auditRetention": {
+      "title": "Operation records"
+    },
+    //#endif
+    //#if (IncludeNotifications)
+    "notificationRetention": {
+      "title": "Notifications"
+    },
+    //#endif
+    "other": {
+      "title": "Other"
+    }
+  },
+  "confirm": {
+    "offTitle": "Turn off {{name}}?",
+    "changeTitle": "Change {{name}}?",
+    "off": "Turn off",
+    "offMessage": "This stops it right away. Settings under it are kept and come back when you turn it on again.",
+    "changeMessage": "Settings under it follow the new value. Saved values are kept."
+  },
+  "confirmations": {
+    //#if (ExternalLogin)
+    "externalLoginOff": "The sign-in page stops showing this provider. People who only sign in with it can't sign in until it is turned back on. Saved credentials are kept.",
+    //#endif
+    "recentVerificationOff": "After turning this off, managing roles, permissions and other people's accounts no longer requires step-up verification. Changing your own sign-in methods and these settings still does.",
+    "requireTwoFactor": "This changes how everyone signs in: when on, people without two-factor authentication must set it up at their next sign-in; when off, it is no longer required."
+  },
+  "secret": {
+    "set": "Set",
+    "unset": "Not set",
+    "setAction": "Set {{name}}",
+    "replace": "Replace {{name}}",
+    "clearAction": "Clear {{name}}",
+    "setTitle": "Set {{name}}",
+    "replaceTitle": "Replace {{name}}",
+    "dialogDescription": "The new value takes effect as soon as it is saved. The old value cannot be recovered.",
+    "newValue": "New value",
+    "clearTitle": "Clear {{name}}?",
+    "clearMessage": "This level no longer keeps a value and reads fall back to the deployment configuration. Features that need it may stop working until it is set again.",
+    "clear": "Clear"
+  },
   "empty": "No configurable items in this section",
   "loadFailed": "Couldn't load settings",
   "timeZoneSearch": "Search city or UTC offset",
@@ -35,6 +129,20 @@
     "Critical": "Logs only failures that stop the service from working. Almost the same as turning logging off."
   },
   "settingHints": {
+    //#if (LocalIdentity)
+    "lockoutMaxFailedAttempts": "0 never locks the account.",
+    "rememberDeviceDays": "0 never remembers; two-factor is asked at every sign-in.",
+    //#endif
+    //#if (ExternalLogin)
+    "externalRegistration": "When off, only people who already have an account can use external sign-in; everyone else is turned away and asked to contact an administrator.",
+    //#endif
+    //#if (IncludeNotifications && LocalIdentity)
+    "mandatoryDelivery": "Required by the system; can't be turned off",
+    //#endif
+    //#if (RemoteTokenAuth)
+    "serviceClientSecret": "Write-only; only the last 4 characters are shown. When not set, the secret from the deployment configuration is used.",
+    "identityBaseAddress": "Base address of Identity for machine calls, such as https://identity.example.com/. Clients created after saving use it.",
+    //#endif
     "telemetryExportEnabled": "Sends logs, metrics and traces over OTLP to a collector or observability platform.",
     "telemetryExportEndpoint": "OTLP base address, such as https://otel.example.com:4318. Logs, metrics and traces go to /v1/logs, /v1/metrics and /v1/traces under it, over http/protobuf only.",
     "telemetryExportHeaders": "Authentication headers for the collector or platform, written as key1=value1,key2=value2. Write-only: the saved value is never shown."
@@ -73,11 +181,11 @@
     "Display": "Default language and time zone for everyone here; each person can override them in their preferences. Leave blank to use the deployment default, or follow each device when the deployment sets none",
     //#if (LocalIdentity)
     //#if (ExternalLogin)
-    "Registration": "Whether self sign-up is open (external sign-in can still create accounts), how new accounts are verified and how long codes stay valid",
+    "Registration": "Whether self sign-up is open, whether external sign-in creates accounts, how new accounts are verified and how long codes stay valid",
     //#else
     "Registration": "Whether self sign-up is open, how new accounts are verified and how long codes stay valid",
     //#endif
-    "Security": "Sign-in lockout, two-factor requirements and how long idle sessions last",
+    "Security": "Sign-in lockout, two-factor requirements, how long idle sessions last and step-up verification for sensitive actions",
     //#if (ExternalLogin)
     "ExternalLogin": "Sign-in with GitHub, Google and other providers: a switch and client credentials for each",
     //#endif
@@ -88,16 +196,14 @@
     //#if (IncludeOperationRecords || IncludeNotifications)
     "Retention": "How long expired data is kept before it is cleaned up",
     //#endif
+    //#if (RemoteTokenAuth)
+    "ServiceConnections": "Machine credentials and address this service uses to call Identity. Leave blank to use the deployment values",
+    //#endif
     "Operations": "Log detail, request logging and telemetry export"
   },
-  "secretSet": "Set (type a new value to replace it)",
-  "secretUnset": "Not set",
   "testSaveFirst": "Some settings in this group weren't saved. Fix them, then test again",
   "telemetryTest": {
-    "title": "Test telemetry export",
-    "description": "Sends an empty trace export with the saved endpoint and headers",
-    "run": "Test",
-    "running": "Testing…",
+    "action": "Test the telemetry export connection",
     "passed": "Telemetry export works",
     "passedDescription": "The endpoint accepted the export",
     "failed": "Telemetry export test failed",
@@ -112,31 +218,27 @@
   //#if (ExternalLogin)
   "externalLoginProviders": {
     "description": "Status shows the instance that answered this request.",
-    "active": "Active",
     "inactive": "Not active",
-    "off": "Off",
-    "clientId": "Client ID",
-    "clientSecret": "Client secret",
-    "configured": "Set",
-    "notConfigured": "Not set",
-    "missingClientId": "Enabled but not active: the client ID is missing.",
-    "missingClientSecret": "Enabled but not active: the client secret is missing.",
-    "missingBoth": "Enabled but not active: the client ID and client secret are missing.",
+    "stillActive": "Still active",
+    "notConfigured": "Not configured",
+    "fromDeployment": "Provided by deployment configuration",
     "pending": "Enabled and configured, but this instance has not picked it up yet. Refresh in about 30 seconds.",
     "stopping": "Turned off, but this instance still offers it. Refresh in about 30 seconds.",
     "callbackUrl": "Callback URL",
+    "callbackUrlHint": "Register this address as the callback URL in {{provider}}'s OAuth app.",
     "copyCallbackUrl": "Copy callback URL",
     "copied": "Copied",
     "loadFailed": "Couldn't load the sign-in status"
   },
   //#endif
   "emailTest": {
+    "action": "Send a test email",
     "title": "Send a test email",
     "description": "Sends an email with the saved settings to confirm the server can be reached and mail gets through",
     "recipient": "Recipient",
     "send": "Send",
-    "sent": "Test email sent",
-    "sentDescription": "Delivered to {{to}}. Check the inbox",
+    "passed": "Test email sent",
+    "passedDescription": "Delivered to {{to}}. Check the inbox",
     "failed": "The test email wasn't sent",
     "failure": {
       "unreachable": "Couldn't reach the SMTP server, or it's temporarily unavailable. Check the host, port and TLS setting, or try again later",

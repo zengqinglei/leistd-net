@@ -28,6 +28,9 @@ public sealed class WebhookSubscriptionChangedEvent(
     /// <summary>订阅名快照。</summary>
     public string SubscriptionName { get; } = subscriptionName;
 
+    /// <summary>订阅的接收方标识；<see langword="null"/> 为平台订阅。</summary>
+    public string? Recipient { get; init; }
+
     /// <summary>变更类别。</summary>
     public WebhookSubscriptionChangeKind Change { get; } = change;
 

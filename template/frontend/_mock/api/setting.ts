@@ -19,7 +19,11 @@ import {
   TENANT_SETTING_VALUES,
   USER_SETTING_VALUES,
 } from '../data/settings';
+// prettier-ignore
 import {
+  //#if (LocalIdentity)
+  ensureMockRecentVerification,
+  //#endif
   getCurrentUser,
   getMockSessionSubjectId,
   getMockSessionTenantKey,
@@ -67,6 +71,9 @@ const GROUP_PERMISSIONS: Readonly<Record<string, string>> = {
   //#if (IncludeOperationRecords || IncludeNotifications)
   Retention: PERMISSIONS.settings.retention,
   //#endif
+  //#if (RemoteTokenAuth)
+  ServiceConnections: PERMISSIONS.settings.serviceConnections,
+  //#endif
 };
 
 /**
@@ -84,6 +91,9 @@ const HOST_SIDE_PERMISSIONS: ReadonlySet<string> = new Set([
   PERMISSIONS.settings.operations,
   //#if (IncludeOperationRecords || IncludeNotifications)
   PERMISSIONS.settings.retention,
+  //#endif
+  //#if (RemoteTokenAuth)
+  PERMISSIONS.settings.serviceConnections,
   //#endif
 ]);
 
@@ -161,6 +171,16 @@ function assertScopeAllowed(definition: MockSettingDefinition, scope: 'tenant' |
   }
 }
 
+// 与后端一致：只读设置在任何层级都不能写入或清除，先于层级与值域校验
+function assertWritable(definition: MockSettingDefinition): void {
+  if (definition.isReadOnly) {
+    throw new MockException(400, {
+      code: 'Setting:ReadOnly',
+      message: `'${definition.displayName}' is fixed by the system and cannot be changed.`,
+    });
+  }
+}
+
 // 值域与后端保持一致：Mock 放行了真实后端会拒的值，只会把问题推迟到联调时才发现。
 function assertValidValue(definition: MockSettingDefinition, value: string | null): void {
   const name = definition.name;
@@ -213,6 +233,17 @@ function assertValidValue(definition: MockSettingDefinition, value: string | nul
     });
   }
 
+  //#if (RemoteTokenAuth)
+  // 服务连接的 Identity 地址与遥测导出地址同一值域，与后端 ServiceConnectionSettingValidator 一致
+  if (name === 'ServiceConnections.Identity.BaseAddress' && !isHttpBaseAddress(value)) {
+    throw new MockException(400, {
+      code: 'AppSetting:ServiceConnectionAddressInvalid',
+      message:
+        'The address must be an absolute http or https address without credentials, query or fragment.',
+    });
+  }
+
+  //#endif
   // 认证头按 OTEL_EXPORTER_OTLP_HEADERS 的格式：逗号分隔的 name=value，字段名是 HTTP token；机密值不回显
   if (name === 'Telemetry.Export.Headers' && !isHeaderList(value)) {
     throw new MockException(400, {
@@ -288,14 +319,13 @@ function readBody(req: MockRequest): { name: string; value: string | null } {
   return { name, value: value ?? null };
 }
 
-function write(map: StoredMap, key: string, value: string | null): null {
+function write(map: StoredMap, key: string, value: string | null): void {
   // null 是唯一的清除语义：删除该层级的行，读取回落到下一层。
   if (value === null) {
     map.delete(key);
   } else {
     map.set(key, value);
   }
-  return null;
 }
 
 //#if (ExternalLogin)
@@ -314,12 +344,26 @@ function getExternalLoginStatus(): ExternalLoginStatusOutputDto {
       hasClientId: hasExternalLoginCredential(config.clientId),
       hasClientSecret: hasExternalLoginCredential(config.clientSecret),
       active: isExternalLoginAvailable(config),
-      callbackUrl: `${location.origin}/api/v1/external-auth/${config.provider}/signin`,
+      callbackUrl: `${location.origin}/api/v1/auth/external/${config.provider}/signin`,
     })),
   };
 }
 
 //#endif
+/**
+ * 机密设置的尾号：与真实后端一样只对声明了尾号的定义、可写层的值至少 12 个字符时下发最后 4 个字符，
+ * 其余情况不带这个字段（值为 null 的属性不下发）。
+ */
+function secretSuffixOf(
+  definition: MockSettingDefinition,
+  tenantKey: string,
+): { secretSuffix?: string } {
+  const value = definition.secretSuffix
+    ? TENANT_SETTING_VALUES.get(`${tenantKey}:${definition.name}`)
+    : undefined;
+  return value && value.length >= 12 ? { secretSuffix: value.slice(-4) } : {};
+}
+
 /** 设置中心 Mock API（对应设置组件映射的 /api/v1/settings 端点）。 */
 export const SETTING_API = {
   //#if (IncludeLocalization)
@@ -348,13 +392,15 @@ export const SETTING_API = {
         group: definition.group,
         groupDisplayName: SETTING_GROUP_NAMES[definition.group] ?? definition.group,
         //#endif
-        // 机密设置与真实后端一致：一个值都不下发，只报告是否设过
-        userValue: definition.isSecret
-          ? null
-          : (USER_SETTING_VALUES.get(`${tenantKey}:${subjectId}:${definition.name}`) ?? null),
-        tenantValue: definition.isSecret
-          ? null
-          : (TENANT_SETTING_VALUES.get(`${tenantKey}:${definition.name}`) ?? null),
+        // 机密设置与真实后端一致：一个值都不下发，只报告是否设过；只读设置忽略留存的旧覆盖值
+        userValue:
+          definition.isSecret || definition.isReadOnly
+            ? null
+            : (USER_SETTING_VALUES.get(`${tenantKey}:${subjectId}:${definition.name}`) ?? null),
+        tenantValue:
+          definition.isSecret || definition.isReadOnly
+            ? null
+            : (TENANT_SETTING_VALUES.get(`${tenantKey}:${definition.name}`) ?? null),
         defaultValue: definition.isSecret ? null : definition.defaultValue,
         allowsTenantScope: definition.allowsTenantScope,
         allowsUserScope: definition.allowsUserScope,
@@ -369,6 +415,8 @@ export const SETTING_API = {
         isSecret: definition.isSecret ?? false,
         hasSecretValue:
           !!definition.isSecret && TENANT_SETTING_VALUES.has(`${tenantKey}:${definition.name}`),
+        ...secretSuffixOf(definition, tenantKey),
+        ...(definition.isReadOnly ? { isReadOnly: true } : {}),
         canManage: manageable,
       }));
   },
@@ -377,6 +425,7 @@ export const SETTING_API = {
     const subjectId = requireSubjectId();
     const { name, value } = readBody(req);
     const definition = requireDefinition(name);
+    assertWritable(definition);
     assertScopeAllowed(definition, 'user');
     assertValidValue(definition, value);
     return write(USER_SETTING_VALUES, `${getMockSessionTenantKey()}:${subjectId}:${name}`, value);
@@ -388,6 +437,7 @@ export const SETTING_API = {
     const { name, value } = readBody(req);
     const definition = requireDefinition(name);
     requireManage(definition);
+    assertWritable(definition);
     assertScopeAllowed(definition, 'tenant');
     const tenantKey = getMockSessionTenantKey();
     // 进程级设置只有宿主那一行：租户写不进去，否则会存成该租户自己的覆盖
@@ -401,11 +451,18 @@ export const SETTING_API = {
     //#if (IncludeNotifications)
     assertRetentionOrder(tenantKey, name, value);
     //#endif
+    //#if (LocalIdentity)
+    // 敏感操作二次验证两项的写入与清除始终要求近期验证，不受开关影响
+    const operator = getCurrentUser();
+    if (operator && name.startsWith('Security.RecentVerification.')) {
+      ensureMockRecentVerification(operator, true);
+    }
+    //#endif
     return write(TENANT_SETTING_VALUES, `${tenantKey}:${name}`, value);
   },
 
   // 与后端一致：只要运维分组的子权限（侧别为 Host），读宿主那一行的生效地址；导出开关关着也测。
-  // 结论确定：没有地址为未配置，有地址即通过（200 空正文）。纯探测，不留记录
+  // 结论确定：没有地址为未配置，有地址即通过（204 空正文）。纯探测，不留记录
   'POST /api/v1/settings/telemetry/test': () => {
     requireHeld(PERMISSIONS.settings.operations);
     const endpoint =
@@ -423,7 +480,6 @@ export const SETTING_API = {
   // mock 下不真的发信，只演示界面
   'POST /api/v1/settings/email/test': () => {
     requireHeld(PERMISSIONS.settings.email);
-    return 'ok';
   },
   //#endif
   //#if (ExternalLogin)

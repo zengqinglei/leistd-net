@@ -116,7 +116,7 @@ public sealed class EmailSettingsTests(ProjectWebApplicationFactory factory) : I
 
         using var response = await admin.Client.PostAsJsonAsync("/api/v1/settings/email/test", new { To = "someone@example.test" });
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.Contains("someone@example.test", mailbox.Recipients);
         Assert.Equal(recordedBefore + 1, await OperationRecordQueries.CountSucceededAsync(
             host, admin.Client, OperationRecordActions.SettingTestEmailSent, NoTarget));
@@ -240,7 +240,7 @@ public sealed class EmailSettingsTests(ProjectWebApplicationFactory factory) : I
         }
 
         using var tenantAdmin = ProjectWebApplicationFactory.CreateProjectClient(factory);
-        tenantAdmin.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenantId.ToString());
+        tenantAdmin.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenantId.ToString());
         using (var login = await tenantAdmin.PostAsJsonAsync(
                    "/api/v1/auth/session-login",
                    new { UsernameOrEmail = "admin", Password = TenantAdminPassword }))

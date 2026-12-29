@@ -32,7 +32,7 @@ let nextFacetedFilterId = 0;
 /**
  * 分面筛选器：虚线描边按钮 + 可搜索选项面板 + 清除。单选（默认）用 `value` / `valueChange`，
  * 选中即关闭；多选（`multiple`）用 `values` / `valuesChange`，连续勾选不关闭。文案由父级以已翻译
- * 字符串传入。
+ * 字符串传入。空字符串与 `null` 同样视为未选，地址参数缺省写成 `?? ''` 也不会出现空徽章。
  *
  * 无障碍采用 WAI-ARIA「combobox + listbox」模式并自持键盘导航：`aria-selected` 只表示业务选中，
  * 键盘高亮由 `aria-activedescendant` 表达。不复用 Command 原语，它把 `aria-selected` 绑定为键盘 active。
@@ -96,11 +96,13 @@ let nextFacetedFilterId = 0;
         }
       </button>
 
-      <!-- 面板几何对齐 helm command：容器 w-50 p-0 且不用 flex gap，各段用显式间距，避免隐式 gap 影响清除区。 -->
+      <!-- 面板几何对齐 helm command：容器 p-0 且不用 flex gap，各段用显式间距，避免隐式 gap 影响清除区。
+           宽度随选项取 200～320px 且不超出视口；开始搜索时定住（onQuery），筛选中面板不变宽变窄。 -->
       <div
+        #panel
         *hlmPopoverPortal
         hlmPopoverContent
-        class="w-50 gap-0 overflow-hidden rounded-xl p-0"
+        class="w-max min-w-50 max-w-[min(20rem,calc(100vw-1rem))] gap-0 overflow-hidden rounded-xl p-0"
         [appPopoverAria]="label()"
       >
         <div class="p-1 pb-0">
@@ -111,6 +113,7 @@ let nextFacetedFilterId = 0;
             <input
               #search
               type="text"
+              size="1"
               role="combobox"
               data-slot="command-input"
               class="h-full w-full text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
@@ -174,7 +177,7 @@ let nextFacetedFilterId = 0;
                 <ng-icon
                   name="lucideCheck"
                   aria-hidden="true"
-                  class="text-sm"
+                  class="shrink-0 text-sm"
                   [class.opacity-0]="!isSelected(opt)"
                 />
               }
@@ -235,6 +238,7 @@ export class FacetedFilter {
   protected readonly listboxId = `faceted-filter-${this.instanceId}-listbox`;
 
   private readonly listboxRef = viewChild<ElementRef<HTMLElement>>('listbox');
+  private readonly panelRef = viewChild<ElementRef<HTMLElement>>('panel');
   protected readonly query = signal('');
   protected readonly activeIndex = signal(0);
 
@@ -244,8 +248,11 @@ export class FacetedFilter {
     return keyword ? options.filter((o) => o.label.toLowerCase().includes(keyword)) : options;
   });
 
+  private readonly selectedValue = computed(() => (this.value() === '' ? null : this.value()));
+  private readonly selectedValues = computed(() => this.values().filter((value) => value !== ''));
+
   readonly selectedOption = computed(() => {
-    const value = this.value();
+    const value = this.selectedValue();
     return value === null
       ? null
       : (this.options().find((option) => option.value === value) ?? {
@@ -254,13 +261,13 @@ export class FacetedFilter {
         });
   });
   readonly selectedOptions = computed(() =>
-    this.values().map(
+    this.selectedValues().map(
       (value) =>
         this.options().find((option) => String(option.value) === value) ?? { value, label: value },
     ),
   );
   readonly hasSelection = computed(() =>
-    this.multiple() ? this.values().length > 0 : this.value() !== null,
+    this.multiple() ? this.selectedValues().length > 0 : this.selectedValue() !== null,
   );
 
   protected readonly activeOptionId = computed(() => {
@@ -287,6 +294,12 @@ export class FacetedFilter {
   }
 
   protected onQuery(event: Event): void {
+    // 这时列表还是全部选项的宽度。面板每次打开都是新元素，不用复位；取布局宽度，不受缩放动画影响；
+    // 向上取整，否则差零点几像素也会让最长的选项折行
+    const panel = this.panelRef()?.nativeElement;
+    if (panel && !panel.style.width) {
+      panel.style.width = `${Math.ceil(parseFloat(getComputedStyle(panel).width))}px`;
+    }
     this.query.set((event.target as HTMLInputElement).value);
   }
 
@@ -348,7 +361,7 @@ export class FacetedFilter {
   onSelect(option: FacetedFilterOption): void {
     if (this.multiple()) {
       const key = String(option.value);
-      const current = this.values();
+      const current = this.selectedValues();
       const next = current.includes(key) ? current.filter((v) => v !== key) : [...current, key];
       this.valuesChange.emit(next);
       // 多选：保持面板打开，便于连续勾选。

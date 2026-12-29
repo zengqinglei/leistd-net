@@ -15,31 +15,30 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideArrowUpDown,
   lucideChevronRight,
-  lucideCircleAlert,
   lucideEllipsis,
   lucideKeyRound,
   lucidePencil,
-  lucideSearchX,
   lucideShieldCheck,
   lucideSortAsc,
   lucideSortDesc,
   lucideTrash2,
 } from '@ng-icons/lucide';
-import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef, PaginationState, SortingState } from '@tanstack/angular-table';
 
+import { TableLoadError } from '../../../../../../core/components/table-load-error/table-load-error';
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import {
   TableLoading,
   TableLoadingBody,
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
+import { TableColumnImports } from '../../../../../../shared/directives/table-column';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
@@ -47,11 +46,9 @@ import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
 import {
-  ACTIONS_COLUMN_META,
+  columnType,
   hiddenDetailColumns,
   tableColumnVisibility,
-  TITLE_COLUMN_META,
-  TITLE_CONTENT_CLASS,
 } from '../../../../../../shared/utils/table-column-meta';
 import {
   injectAppTable,
@@ -71,16 +68,17 @@ import { RoleOutputDto } from '../../../../dtos/role.dto';
 @Component({
   selector: 'app-role-table',
   imports: [
-    ...HlmEmptyImports,
+    ListEmpty,
     NgTemplateOutlet,
     ColumnValue,
     TableFit,
+    ...TableColumnImports,
+    TableLoadError,
     TableLoading,
     TableLoadingBody,
     AppDate,
     AppNumber,
     NgIcon,
-    HlmBadge,
     HlmButton,
     TablePaginator,
     ...HlmDropdownMenuImports,
@@ -94,11 +92,9 @@ import { RoleOutputDto } from '../../../../dtos/role.dto';
     provideIcons({
       lucideArrowUpDown,
       lucideChevronRight,
-      lucideCircleAlert,
       lucideEllipsis,
       lucideKeyRound,
       lucidePencil,
-      lucideSearchX,
       lucideShieldCheck,
       lucideSortAsc,
       lucideSortDesc,
@@ -122,6 +118,8 @@ export class RoleTable {
   readonly sorting = input<SortingState>([]);
   readonly loading = input(false);
   readonly filtered = input(false);
+  /** 筛选无匹配时的「清除筛选」：由所属页面或面板清空本列表的全部筛选与搜索。 */
+  readonly clearFilters = output<void>();
   /** 加载失败的原因：有值且没有行时显示错误态与重试，与"暂无数据"区分。 */
   readonly loadError = input<string | null>(null);
   readonly retry = output<void>();
@@ -143,8 +141,6 @@ export class RoleTable {
   readonly managePermissions = output<RoleOutputDto>();
 
   protected readonly tableViewport = tableViewportSignal();
-  /** 主列内容外层：最窄一档下长名称截断，不撑宽表格（见 TITLE_COLUMN_META）。 */
-  protected readonly titleContentClass = TITLE_CONTENT_CLASS;
   private readonly tableFit = viewChild(TableFit);
   /** 实际折叠档位：视口给上限，容器放不下再降一档（见 TableFit）。 */
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
@@ -154,35 +150,35 @@ export class RoleTable {
       accessorKey: 'displayName',
       id: 'displayName',
       enableHiding: false,
-      meta: TITLE_COLUMN_META,
+      ...columnType('title'),
     },
     {
       accessorKey: 'userCount',
       id: 'userCount',
       enableSorting: false,
-      meta: { priority: 'secondary', detail: true },
+      ...columnType('count', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'permissionCount',
       id: 'permissionCount',
       enableSorting: false,
-      meta: { priority: 'secondary', detail: true },
+      ...columnType('count', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'sort',
       id: 'sort',
-      meta: { priority: 'tertiary', detail: true },
+      ...columnType('count', { priority: 'tertiary', detail: true }),
     },
     {
       accessorKey: 'creationTime',
       id: 'creationTime',
-      meta: { priority: 'tertiary', detail: true },
+      ...columnType('datetime', { priority: 'tertiary', detail: true }),
     },
     {
       id: 'actions',
       enableSorting: false,
       enableHiding: false,
-      meta: ACTIONS_COLUMN_META,
+      ...columnType('actions', { slots: 3 }),
     },
   ];
 
@@ -248,8 +244,6 @@ export class RoleTable {
 
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
-  'common.loadFailed': "Couldn't load the list",
-  'common.retry': 'Retry',
   'roles.colName': 'Role',
   'roles.colUsers': 'Users',
   'roles.colPermissions': 'Permissions',
@@ -263,8 +257,6 @@ const ENGLISH: Record<string, string> = {
   'common.edit': 'Edit',
   'roles.staticRoleHint': 'Built-in roles cannot be deleted',
   'common.delete': 'Delete',
-  'roles.table.emptyFilteredTitle': 'No matching roles',
-  'roles.table.emptyFilteredHint': 'Adjust the search keyword',
   'roles.table.emptyTitle': 'No roles yet',
   'roles.table.emptyHint': 'Create a new role',
   'roles.table.currentPageReport': '{{total}} in total',

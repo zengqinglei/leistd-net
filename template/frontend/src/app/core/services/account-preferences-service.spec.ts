@@ -210,6 +210,74 @@ describe('AccountPreferencesService', () => {
       expect(service.overrides()?.timeZone).toBeNull();
     });
 
+    // 恢复默认清掉外观覆盖：读取时空值沿用本设备，本人清除则是明确回到“跟随系统”，不停在旧外观
+    it('follows the system appearance after the theme override is cleared', async () => {
+      const theme = TestBed.inject(ThemeService);
+      theme.setMode('dark');
+      const write = service.write('theme', null);
+      await settle();
+      http.expectOne(URL).flush(knownOf({ theme: null }));
+
+      await expect(write).resolves.toEqual({ status: 'saved' });
+      expect(theme.mode()).toBe('system');
+    });
+
+    // 浏览器的外观过渡回调是延后执行的：恢复默认不能在它里面切换，否则会盖掉随后读到的外观
+    it('does not let a deferred transition of a cleared theme override a newer appearance', async () => {
+      const theme = TestBed.inject(ThemeService);
+      theme.setMode('dark');
+      const pending: (() => void)[] = [];
+      vi.mocked(document.startViewTransition).mockImplementation((update) => {
+        pending.push(update as () => void);
+        return {} as ViewTransition;
+      });
+      const write = service.write('theme', null);
+      await settle();
+      http.expectOne(URL).flush(knownOf({ theme: null }));
+      await write;
+
+      await read(knownOf({ theme: 'light' }), 'refresh');
+      pending.forEach((update) => update());
+
+      expect(theme.mode()).toBe('light');
+    });
+
+    //#if (IncludeLocalization)
+    // 响应带新语言、词条还在加载时重查到了更新的外观：恢复默认的“跟随系统”不能在词条加载完后把它盖掉
+    it('does not let a cleared theme override a newer appearance read while the language loads', async () => {
+      const theme = TestBed.inject(ThemeService);
+      theme.setMode('dark');
+      let finishLanguage!: () => void;
+      vi.spyOn(TestBed.inject(LanguageService), 'applyAccountLang').mockReturnValue(
+        new Promise<void>((resolve) => (finishLanguage = resolve)),
+      );
+      const write = service.write('theme', null);
+      await settle();
+      http.expectOne(URL).flush(knownOf({ theme: null, language: 'zh-CN' }));
+      await settle();
+      expect(theme.mode()).toBe('system');
+
+      const reread = read(knownOf({ theme: 'light', language: 'zh-CN' }), 'refresh');
+      expect(theme.mode()).toBe('light');
+      finishLanguage();
+      await Promise.all([write, reread]);
+
+      expect(theme.mode()).toBe('light');
+    });
+
+    //#endif
+    // 改别的偏好时外观仍为空：保持本设备当前外观
+    it('keeps the device appearance when another preference is written', async () => {
+      const theme = TestBed.inject(ThemeService);
+      theme.setMode('dark');
+      const write = service.write('timeZone', 'Asia/Tokyo');
+      await settle();
+      http.expectOne(URL).flush(knownOf({ timeZone: 'Asia/Tokyo' }));
+
+      await write;
+      expect(theme.mode()).toBe('dark');
+    });
+
     // 面板与页头各自发起的写入：响应乱序时，先完成的旧完整表示会盖掉后完成的新值，所以串行
     it('sends the next write only after the previous one has been applied', async () => {
       const first = service.write('theme', 'dark');

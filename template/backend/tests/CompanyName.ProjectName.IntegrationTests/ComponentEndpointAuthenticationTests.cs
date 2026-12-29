@@ -69,10 +69,10 @@ public sealed class ComponentEndpointAuthenticationTests(ProjectWebApplicationFa
             $"/api/v1/tenant-connections/{await CreateTenantAsync()}",
 #endif
 #if (IncludeWebhooks)
-            "/api/v1/webhooks/event-types",
-            "/api/v1/webhooks/subscriptions?offset=0&limit=10",
-            "/api/v1/webhooks/deliveries?offset=0&limit=10",
-            $"/api/v1/webhooks/statistics?startDate={DateTime.UtcNow:yyyy-MM-dd}&endDate={DateTime.UtcNow:yyyy-MM-dd}&timeZone=UTC",
+            "/api/v1/outbound-webhooks/event-types",
+            "/api/v1/outbound-webhooks/subscriptions?offset=0&limit=10",
+            "/api/v1/outbound-webhooks/deliveries?offset=0&limit=10",
+            $"/api/v1/outbound-webhooks/statistics?startDate={DateTime.UtcNow:yyyy-MM-dd}&endDate={DateTime.UtcNow:yyyy-MM-dd}&timeZone=UTC",
 #endif
         };
         var member = await CreateUserAsync(admin.Client);
@@ -152,12 +152,12 @@ public sealed class ComponentEndpointAuthenticationTests(ProjectWebApplicationFa
     [Fact]
     public async Task Machine_endpoints_admit_only_a_bearer_with_the_matching_scope()
     {
-        const string runtimePath = "/api/v1/tenant-connections/databases?name=Default&activeOnly=true";
-        const string migrationPath = "/api/v1/tenant-connections/migration?name=Default";
+        const string runtimePath = "/internal/v1/tenant-connections/databases?name=Default&activeOnly=true";
+        const string migrationPath = "/internal/v1/tenant-connections/migration?name=Default";
         using var admin = await Factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
         using var anonymous = Factory.CreateProjectClient();
         using var machine = await CreateMachineClientAsync(Factory, admin.Client, new OAuthResourceOptions().Resource);
-        using var unscopedMachine = await CreateMachineClientAsync(Factory, admin.Client, "profile");
+        using var unscopedMachine = await CreateMachineClientAsync(Factory, admin.Client, OtherApiScope);
         using var person = await CreateNaturalPersonBearerClientAsync(admin.Client);
 
         foreach (var path in (string[])[runtimePath, migrationPath])
@@ -244,10 +244,10 @@ public sealed class ComponentEndpointAuthenticationTests
             "/api/v1/operation-records/filter-options",
 #endif
 #if (IncludeWebhooks)
-            "/api/v1/webhooks/event-types",
-            "/api/v1/webhooks/subscriptions?offset=0&limit=10",
-            "/api/v1/webhooks/deliveries?offset=0&limit=10",
-            $"/api/v1/webhooks/statistics?startDate={DateTime.UtcNow:yyyy-MM-dd}&endDate={DateTime.UtcNow:yyyy-MM-dd}&timeZone=UTC",
+            "/api/v1/outbound-webhooks/event-types",
+            "/api/v1/outbound-webhooks/subscriptions?offset=0&limit=10",
+            "/api/v1/outbound-webhooks/deliveries?offset=0&limit=10",
+            $"/api/v1/outbound-webhooks/statistics?startDate={DateTime.UtcNow:yyyy-MM-dd}&endDate={DateTime.UtcNow:yyyy-MM-dd}&timeZone=UTC",
 #endif
         ];
         var subjectId = Guid.CreateVersion7();

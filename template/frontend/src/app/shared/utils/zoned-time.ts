@@ -74,62 +74,41 @@ function zoneOffsetMs(instant: Date, timeZone: string): number {
     read('second'),
   );
 
-  // 两边对齐到整秒再相减：`Intl` 只给到秒，否则毫秒被算进偏移，23:59:59.999 会跨进次日。
+  // 两边对齐到整秒再相减：`Intl` 只给到秒，否则毫秒被算进偏移。
   return wallAsUtc - (instant.getTime() - instant.getMilliseconds());
 }
 
-/**
- * 把"某时区里的墙上时间"换算成真实时刻。
- *
- * 迭代两次：第一次用猜测时刻的偏移，第二次用修正后时刻的偏移。夏令时切换当天，
- * 目标时刻两侧的偏移不同，只算一次会差整整一小时。
- */
-function wallTimeToInstant(
-  year: number,
-  month: number,
-  day: number,
-  hour: number,
-  minute: number,
-  second: number,
-  millisecond: number,
-  timeZone: string,
-): Date {
-  const wallAsUtc = Date.UTC(year, month, day, hour, minute, second, millisecond);
-  let instant = wallAsUtc - zoneOffsetMs(new Date(wallAsUtc), timeZone);
-  instant = wallAsUtc - zoneOffsetMs(new Date(instant), timeZone);
-  return new Date(instant);
+const DAY_MS = 86_400_000;
+
+/** 墙上读数对应的时刻：在切换点两侧取偏移并反算验证。重复的本地时间取较早一次，跳过的没有解。 */
+function wallInstant(wall: number, timeZone: string): number | null {
+  const offsets = new Set([
+    zoneOffsetMs(new Date(wall - DAY_MS), timeZone),
+    zoneOffsetMs(new Date(wall + DAY_MS), timeZone),
+  ]);
+  const candidates = [...offsets]
+    .map((offset) => wall - offset)
+    .filter((instant) => instant + zoneOffsetMs(new Date(instant), timeZone) === wall);
+  return candidates.length ? Math.min(...candidates) : null;
 }
 
-/**
- * 取「该日期在指定时区的当天 00:00:00.000」对应的 UTC ISO 串。
- *
- * `date` 只取其年月日（选择器给的是浏览器本地 `Date`，时分秒无意义）。
- */
+/** 先按日历推进，再用目标日期的时区偏移换算。夏令时切换时，相邻零点可能相差 23 或 25 小时。 */
+function zonedMidnightIso(date: Date, dayOffset: number, timeZone?: string): string {
+  const zone = resolveZone(timeZone);
+  const wall = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate() + dayOffset);
+  // 有的时区在零点拨快，这一天没有零点：用拨快前的偏移换算，正好落在跳变后的第一个时刻。
+  const instant = wallInstant(wall, zone) ?? wall - zoneOffsetMs(new Date(wall - DAY_MS), zone);
+  return new Date(instant).toISOString();
+}
+
+/** 取选择器的本地年月日，返回该日在展示时区的零点（UTC ISO）。 */
 export function zonedStartOfDayIso(date: Date, timeZone?: string): string {
-  return wallTimeToInstant(
-    date.getFullYear(),
-    date.getMonth(),
-    date.getDate(),
-    0,
-    0,
-    0,
-    0,
-    resolveZone(timeZone),
-  ).toISOString();
+  return zonedMidnightIso(date, 0, timeZone);
 }
 
-/** 取「该日期在指定时区的当天 23:59:59.999」对应的 UTC ISO 串；后端是闭区间。 */
-export function zonedEndOfDayIso(date: Date, timeZone?: string): string {
-  return wallTimeToInstant(
-    date.getFullYear(),
-    date.getMonth(),
-    date.getDate(),
-    23,
-    59,
-    59,
-    999,
-    resolveZone(timeZone),
-  ).toISOString();
+/** 展示时区次日零点（UTC ISO），用作按日筛选的不含上界。 */
+export function zonedStartOfNextDayIso(date: Date, timeZone?: string): string {
+  return zonedMidnightIso(date, 1, timeZone);
 }
 
 /**
@@ -151,4 +130,22 @@ export function isoToZonedDate(iso: string, timeZone?: string): Date | null {
 
   const read = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? '0');
   return new Date(read('year'), read('month') - 1, read('day'));
+}
+
+/** 展示时区里某天某个时间的 UTC ISO；被夏令时跳过的时间返回 null，重复的取较早一次。 */
+export function zonedDateTimeIso(date: Date, time: string, timeZone: string): string | null {
+  const [hours, minutes] = time.split(':').map(Number);
+  const wall = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), hours, minutes);
+  const instant = wallInstant(wall, timeZone);
+  return instant === null ? null : new Date(instant).toISOString();
+}
+
+/** 展示时区的 24 小时制读数，供原生 time 输入回显。 */
+export function zonedClockTime(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(iso));
 }

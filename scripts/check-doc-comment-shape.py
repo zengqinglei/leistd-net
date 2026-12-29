@@ -28,7 +28,7 @@ SUMMARY_OPEN_RE = re.compile(r'^\s*///\s*<summary>')
 REMARKS_OPEN_RE = re.compile(r'^\s*///\s*<remarks>')
 EXAMPLE_RE = re.compile(r'^\s*///\s*<example>')
 
-# `**` 也用于 URI 通配（`/api/health/**`）与 glob，那是字面量不是强调。
+# `**` 也用于 URI 通配（`/healthz/**`）与 glob，那是字面量不是强调。
 # 只在成对出现且中间无空白起止时判定为 Markdown 强调。
 MD_BOLD_RE = re.compile(r'\*\*(?=\S)(.+?)(?<=\S)\*\*')
 
@@ -117,7 +117,7 @@ SELF_TEST_CASES = [
     ('nonpublic', '    public void Api()', False),
     ('bold', '    /// 这是 <b>强调</b> 的正确写法', False),
     ('bold', '    /// 这是 **强调** 的错误写法', True),
-    ('bold', '    /// 排除的URI模式（如：/api/health/**）', False),
+    ('bold', '    /// 排除的URI模式（如：/healthz/**）', False),
     # 行内代码里的掩码星号：一行两处时旧正则会把它们配成一对强调
     ('bold', '    /// 中间换成 <c>***</c>，例如 <c>158***90</c>', False),
     # 抠掉行内代码之后，真正的强调仍要命中

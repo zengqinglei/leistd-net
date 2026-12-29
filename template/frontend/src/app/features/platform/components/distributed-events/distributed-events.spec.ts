@@ -6,8 +6,13 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
+//#if (IncludeLocalization)
+import { TranslocoService } from '@jsverse/transloco';
+//#endif
 import { toast } from '@spartan-ng/brain/sonner';
+import { BrnToggleGroupItem } from '@spartan-ng/brain/toggle-group';
 import { of, Subject, throwError } from 'rxjs';
+import { page } from 'vitest/browser';
 
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing';
@@ -147,6 +152,37 @@ describe('DistributedEvents page', () => {
   }
   afterEach(() => fixture?.destroy());
 
+  // 放不下的页签收进「更多」，页面不横向滚动（宿主四项、租户三项）
+  it('collects the tabs that do not fit on narrow screens', async () => {
+    await page.viewport(320, 800);
+    onTestFinished(() => page.viewport(1280, 800));
+    for (const tenantId of [null, 'tenant-1']) {
+      TestBed.resetTestingModule();
+      await setup(false, tenantId);
+      await settle();
+      const tabs = host().querySelector<HTMLElement>('app-page-tabs')!;
+      const more = () => tabs.querySelector('[data-testid=page-tabs-more]');
+      await expect.poll(more).not.toBeNull();
+      expect(tabs.querySelectorAll('[data-overflow-item]')).toHaveLength(tenantId === null ? 4 : 3);
+      expect(tabs.querySelector('[role=tab][aria-selected=true]')).not.toBeNull();
+      expect(tabs.scrollWidth).toBeLessThanOrEqual(tabs.clientWidth);
+      fixture.destroy();
+    }
+  });
+  //#if (IncludeLocalization)
+
+  it('updates the tab and status names when the texts change', async () => {
+    await setup(true);
+    TestBed.inject(TranslocoService).setTranslation(
+      { distributedEvents: { view: { outbox: 'Sent messages' }, state: { sent: 'Delivered' } } },
+      'en',
+    );
+    await settle();
+    expect(host().querySelector('[data-page-tab=outbox]')!.textContent).toContain('Sent messages');
+    expect(statusItem('sent').textContent).toContain('Delivered');
+  });
+  //#endif
+
   it('shows read-only metadata and hides every management and payload entry point', async () => {
     await setup(false, null, { record: OUTBOX.id });
     await settle();
@@ -167,7 +203,7 @@ describe('DistributedEvents page', () => {
     expect(service.getRejectionList).not.toHaveBeenCalled();
     expect(fixture.nativeElement.querySelector('[data-testid="event-database"]')).toBeNull();
     expect(fixture.nativeElement.textContent).not.toMatch(/Current tenant|Physical database/);
-    expect(fixture.nativeElement.querySelector('[hlmTabsTrigger="rejections"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-page-tab="rejections"]')).toBeNull();
     expect(service.getOutboxList.mock.calls.at(-1)?.[0]).not.toHaveProperty('database');
   });
 
@@ -295,6 +331,35 @@ describe('DistributedEvents page', () => {
     expect(sheet.payloadLoading()).toBe(false);
   });
 
+  it('keeps the list and selection when only the opened record changes, and refetches on refresh', async () => {
+    await setup(true);
+    component.selected.set([OUTBOX.id]);
+    const calls = service.getOutboxList.mock.calls.length;
+    component.openRecord(OUTBOX.id);
+    await settle();
+    expect(component.recordId()).toBe(OUTBOX.id);
+    component.closeDetail();
+    await settle();
+    expect(component.recordId()).toBeNull();
+    expect(service.getOutboxList).toHaveBeenCalledTimes(calls);
+    expect(component.selected()).toEqual([OUTBOX.id]);
+    component.reload();
+    await settle();
+    expect(service.getOutboxList).toHaveBeenCalledTimes(calls + 1);
+  });
+
+  it('does not refetch when closing a record opened from a filtered link', async () => {
+    await setup(true, null, { record: OUTBOX.id, status: 'deadLettered' });
+    const calls = service.getOutboxList.mock.calls.length;
+    const catalogCalls = service.getCatalog.mock.calls.length;
+    component.closeDetail();
+    await settle();
+    expect(component.recordId()).toBeNull();
+    expect(component.query()['status']).toBe('deadLettered');
+    expect(service.getOutboxList).toHaveBeenCalledTimes(calls);
+    expect(service.getCatalog).toHaveBeenCalledTimes(catalogCalls);
+  });
+
   it('hides test publication in tenant scope', async () => {
     await setup(true, 'tenant-1');
     expect(component.canTest()).toBe(false);
@@ -303,7 +368,7 @@ describe('DistributedEvents page', () => {
   });
 
   const START = '2026-01-01T00:00:00.000Z';
-  const END = '2026-01-07T23:59:59.999Z';
+  const END = '2026-01-08T00:00:00.000Z';
   const host = () => fixture.nativeElement as HTMLElement;
 
   it('sends a valid URL time range to the list and the recovery filter and lists it in the confirmation', async () => {
@@ -322,7 +387,7 @@ describe('DistributedEvents page', () => {
     expect(options.criteria).toContain('Time range');
     //#endif
     expect(options.criteria).toContain(
-      `${formatAppDate(START, 'full', 'UTC', 'en')} ~ ${formatAppDate(END, 'full', 'UTC', 'en')}`,
+      `[${formatAppDate(START, 'full', 'UTC', 'en')}, ${formatAppDate(END, 'full', 'UTC', 'en')})`,
     );
     expect(options.cutoff).not.toBe('');
     options.action!().subscribe();
@@ -387,7 +452,7 @@ describe('DistributedEvents page', () => {
     await setup(true, null, {
       status: 'deadLettered',
       startTime: '2026-01-01T08:00:00+08:00',
-      endTime: '2026-01-08T07:59:59.999+08:00',
+      endTime: '2026-01-08T08:00:00.000+08:00',
     });
     expect(service.getOutboxList.mock.calls.at(-1)?.[0]).toMatchObject({
       startTime: START,
@@ -464,29 +529,6 @@ describe('DistributedEvents page', () => {
     });
   });
 
-  it('recovers by the cutoff of the rows kept after a failed refresh with the same filter', async () => {
-    await setup(true, null, { status: 'deadLettered' });
-    const loadedBefore = component.cutoff();
-    expect(component.loadedCutoff()).toBe(loadedBefore);
-    const notice = vi.spyOn(toast, 'error').mockReturnValue('refresh-failed');
-    try {
-      // 刷新会推进截止时间；等过 1 毫秒，保证新截止与旧截止不同
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      service.getOutboxList.mockReturnValueOnce(throwError(() => new Error('offline')));
-      component.reload();
-      await settle();
-      expect(component.cutoff()).not.toBe(loadedBefore);
-      expect(host().querySelector(`[data-record-id="${OUTBOX.id}"]`)).not.toBeNull();
-      await component.recover('filter');
-      const options = confirm.open.mock.calls[0][0] as DistributedEventRecoveryOptions;
-      expect(options.cutoff).toBe(formatAppDate(loadedBefore, 'full', 'UTC', 'en'));
-      options.action!().subscribe();
-      expect(service.redeliver.mock.calls[0][0].filter.before).toBe(loadedBefore);
-    } finally {
-      notice.mockRestore();
-    }
-  });
-
   it('drops rows from the previous filter when loading a changed filter fails', async () => {
     await setup(true, null, { status: 'deadLettered' });
     expect(host().querySelector(`[data-record-id="${OUTBOX.id}"]`)).not.toBeNull();
@@ -514,7 +556,7 @@ describe('DistributedEvents page', () => {
     }
   });
 
-  it('keeps the loaded rows and shows a toast when a refresh fails, then recovers on retry', async () => {
+  it('clears the rows and offers a retry when a refresh fails, then recovers on retry', async () => {
     await setup(true);
     expect(host().querySelector(`[data-record-id="${OUTBOX.id}"]`)).not.toBeNull();
     const notice = vi.spyOn(toast, 'error').mockReturnValue('refresh-failed');
@@ -522,30 +564,76 @@ describe('DistributedEvents page', () => {
       service.getOutboxList.mockReturnValueOnce(throwError(() => new Error('offline')));
       component.reload();
       await settle();
-      expect(notice).toHaveBeenCalledOnce();
-      expect(host().querySelector(`[data-record-id="${OUTBOX.id}"]`)).not.toBeNull();
-      expect(component.totalCount()).toBe(1200);
-      expect(host().querySelector('[data-testid=event-load-error]')).toBeNull();
+      expect(notice).not.toHaveBeenCalled();
+      expect(host().querySelector(`[data-record-id="${OUTBOX.id}"]`)).toBeNull();
+      expect(component.totalCount()).toBe(0);
+      expect(host().querySelector('[data-testid=event-load-error]')).not.toBeNull();
       component.reload();
       await settle();
       expect(host().querySelector(`[data-record-id="${OUTBOX.id}"]`)).not.toBeNull();
-      expect(notice).toHaveBeenCalledOnce();
+      expect(notice).not.toHaveBeenCalled();
     } finally {
       notice.mockRestore();
     }
   });
 
-  it('shows a retryable empty state only when the first load fails', async () => {
+  it('shows a retryable failure inside the mounted table body only when the first load fails', async () => {
     const failing = mockService();
     failing.getOutboxList.mockReturnValueOnce(throwError(() => new Error('offline')));
     await setup(true, null, {}, failing);
     const error = host().querySelector('[data-testid=event-load-error]')!;
     expect(error.getAttribute('data-slot')).toBe('empty');
-    expect(host().querySelector('[data-testid=event-table]')).toBeNull();
+    // 表头保持挂载，失败占位在表体的跨列单元格里，与骨架同处一个表体
+    const table = host().querySelector('[data-testid=event-table]')!;
+    expect(table.querySelector('thead th')).not.toBeNull();
+    expect(error.closest('tbody td[colspan]')?.closest('[data-testid=event-table]')).toBe(table);
+    expect(error.querySelector('[role=alert]')).not.toBeNull();
     (error.querySelector('button') as HTMLButtonElement).click();
     await settle();
     expect(host().querySelector('[data-testid=event-load-error]')).toBeNull();
     expect(host().querySelector(`[data-record-id="${OUTBOX.id}"]`)).not.toBeNull();
+  });
+
+  it('shows no results inside the mounted table body', async () => {
+    await setup(true, null, { view: 'inbox' });
+    const table = host().querySelector('[data-testid=event-table]')!;
+    const empty = host().querySelector('[data-testid=event-empty]')!;
+    expect(empty.getAttribute('data-slot')).toBe('empty');
+    expect(table.querySelector('thead th')).not.toBeNull();
+    expect(empty.closest('tbody td[colspan]')?.closest('[data-testid=event-table]')).toBe(table);
+    expect(host().querySelector('[data-testid=event-load-error]')).toBeNull();
+  });
+
+  // 目录详情取自目录请求：失败时不展示旧目录，在抽屉里原位重试；等待时用骨架
+  it('retries a failed catalog in the detail sheet and shows its skeleton while waiting', async () => {
+    const item: Dto.DistributedEventCatalogOutputDto = {
+      eventName: 'order.paid',
+      outgoing: true,
+      incoming: false,
+      consumers: [],
+      pendingOutbox: 0,
+      pendingInbox: 0,
+      deadLettered: 0,
+      failedInbox: 0,
+    };
+    const stub = mockService();
+    stub.getCatalog.mockReturnValueOnce(throwError(() => new Error('Catalog unavailable')));
+    await setup(true, null, { view: 'catalog', record: 'order.paid' }, stub);
+    await settle();
+    expect(component.catalogDetail()).toBeNull();
+    expect(document.body.textContent).toContain('Catalog unavailable');
+
+    const pending = new Subject<Dto.DistributedEventCatalogOutputDto[]>();
+    service.getCatalog.mockReturnValueOnce(pending);
+    document.querySelector<HTMLButtonElement>('[data-testid=event-detail-retry]')!.click();
+    await settle();
+    expect(document.querySelector('app-dialog-loading')).not.toBeNull();
+
+    pending.next([item]);
+    pending.complete();
+    await settle();
+    expect(document.querySelector('app-dialog-loading')).toBeNull();
+    expect(document.querySelector('[data-testid=event-detail-summary]')).not.toBeNull();
   });
 
   it('hides the time range on the event catalog', async () => {
@@ -554,11 +642,21 @@ describe('DistributedEvents page', () => {
     expect(host().querySelector('[data-testid=event-status-filter]')).toBeNull();
   });
 
-  it('orders the toolbar right group as time range then a secondary refresh that never disables', async () => {
+  it('orders time range, reset and secondary refresh and keeps focus while loading', async () => {
+    const width = document.body.style.width;
+    document.body.style.width = '3200px';
+    onTestFinished(() => {
+      document.body.style.width = width;
+    });
     await setup(true);
     const refresh = host().querySelector('[data-testid=event-refresh]') as HTMLButtonElement;
     const range = host().querySelector('[data-testid=event-time-range]')!;
-    expect(range.parentElement).toBe(refresh.parentElement);
+    const reset = host().querySelector<HTMLButtonElement>('[data-testid="reset-filters"]')!;
+    expect(range.parentElement).toBe(reset.parentElement);
+    expect(range.parentElement!.parentElement).toBe(refresh.parentElement);
+    expect(range.compareDocumentPosition(reset)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(reset.compareDocumentPosition(refresh)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(reset.disabled).toBe(true);
     expect(range.compareDocumentPosition(refresh)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(refresh.classList).toContain('bg-secondary');
     const pending = new Subject<{
@@ -566,8 +664,10 @@ describe('DistributedEvents page', () => {
       totalCount: number;
     }>();
     service.getOutboxList.mockReturnValueOnce(pending);
+    refresh.focus();
     refresh.click();
     fixture.detectChanges();
+    expect(document.activeElement).toBe(refresh);
     expect(refresh.disabled).toBe(false);
     expect(refresh.querySelector('hlm-spinner')).not.toBeNull();
     pending.next({ items: [OUTBOX], totalCount: 1 });
@@ -576,24 +676,204 @@ describe('DistributedEvents page', () => {
     expect(refresh.querySelector('hlm-spinner')).toBeNull();
   });
 
-  it('filters status with a single-choice toggle group that clears on a second click', async () => {
+  it('requests the status snapshot apart from the list and only on first load, tab switch, refresh and writes', async () => {
+    await setup(true, null, { status: 'deadLettered' });
+    expect(service.getStatus).toHaveBeenCalledTimes(1);
+    component.update({ keyword: 'order' });
+    await settle();
+    component.changePage(1);
+    await settle();
+    expect(service.getOutboxList).toHaveBeenCalledTimes(3);
+    expect(service.getStatus).toHaveBeenCalledTimes(1);
+    component.setView('inbox');
+    await settle();
+    expect(service.getStatus).toHaveBeenCalledTimes(2);
+    component.reload();
+    await settle();
+    expect(service.getStatus).toHaveBeenCalledTimes(3);
+    component.setView('outbox');
+    await settle();
+    component.update({ status: 'deadLettered' });
+    await settle();
+    confirm.open.mockImplementationOnce(async (options: DistributedEventRecoveryOptions) => {
+      options.action!().subscribe();
+      return true;
+    });
+    await component.recover('filter');
+    await settle();
+    expect(service.getStatus).toHaveBeenCalledTimes(5);
+  });
+
+  it('shows a one-digit spinner in every tab count until the first snapshot and keeps old counts on refresh', async () => {
+    const pending = new Subject<Dto.DistributedEventStatusOutputDto>();
+    const stub = mockService();
+    stub.getStatus.mockReturnValueOnce(pending);
+    await setup(true, null, {}, stub);
+    const counts = () =>
+      Array.from(host().querySelectorAll('[role=tab] [data-testid=page-tab-count]'));
+    // 三个记录页签都放转圈，列表照常先到
+    expect(counts()).toHaveLength(3);
+    expect(counts().every((count) => count.querySelector('hlm-spinner'))).toBe(true);
+    expect(host().querySelector(`[data-record-id="${OUTBOX.id}"]`)).not.toBeNull();
+    pending.next(STATUS);
+    pending.complete();
+    await settle();
+    expect(counts().map((count) => count.textContent?.trim())).toEqual(['1', '0', '0']);
+    const refreshing = new Subject<Dto.DistributedEventStatusOutputDto>();
+    service.getStatus.mockReturnValueOnce(refreshing);
+    component.reload();
+    await settle();
+    expect(component.statusLoading()).toBe(true);
+    expect(counts().map((count) => count.textContent?.trim())).toEqual(['1', '0', '0']);
+    // 有快照时重载：传输行与指标卡保留并淡化
+    expect(host().querySelector('[data-testid=event-transport-row]')!.classList).toContain(
+      'opacity-50',
+    );
+    expect(host().querySelector('[data-testid=event-statistics-grid]')!.classList).toContain(
+      'opacity-50',
+    );
+    refreshing.next({ ...STATUS, deadLettered: 3 });
+    refreshing.complete();
+    await settle();
+    expect(counts()[0].textContent?.trim()).toBe('3');
+  });
+
+  // 计数晚到会把页签撑宽，直达的末项仍要留在行内，收起部分的件数合计标在「更多」上
+  it('keeps a deep-linked last tab in the row when the counts arrive later', async () => {
+    await page.viewport(320, 800);
+    onTestFinished(() => page.viewport(1280, 800));
+    const pending = new Subject<Dto.DistributedEventStatusOutputDto>();
+    const stub = mockService();
+    stub.getStatus.mockReturnValueOnce(pending);
+    await setup(true, null, { view: 'catalog' }, stub);
+    const tabs = host().querySelector<HTMLElement>('app-page-tabs')!;
+    const more = () => tabs.querySelector('[data-testid=page-tabs-more]');
+    await expect.poll(more).not.toBeNull();
+    pending.next({ ...STATUS, deadLettered: 123, failedInbox: 456 });
+    pending.complete();
+    await settle();
+    await expect
+      .poll(() => more()!.querySelector('[data-testid=page-tab-count]')?.textContent?.trim())
+      .toBe('579');
+    expect(tabs.querySelector('[role=tab][data-page-tab=catalog]')).not.toBeNull();
+    expect(tabs.scrollWidth).toBeLessThanOrEqual(tabs.clientWidth);
+  });
+
+  it('clears the status snapshot when it fails, shows a dash in every tab count and retries in place', async () => {
     await setup(true);
-    // 发件箱状态依次是待发送、已发送、死信
-    const item = () =>
-      host().querySelectorAll(
-        '[data-testid=event-status-filter] [hlmToggleGroupItem]',
-      )[2] as HTMLButtonElement;
-    expect(
-      host().querySelectorAll('[data-testid=event-status-filter] [hlmToggleGroupItem]'),
-    ).toHaveLength(3);
+    const counts = () =>
+      Array.from(host().querySelectorAll('[role=tab] [data-testid=page-tab-count]'));
+    expect(counts().map((count) => count.textContent?.trim())).toEqual(['1', '0', '0']);
+    service.getStatus.mockReturnValueOnce(throwError(() => new Error('offline')));
+    component.reload();
+    await settle();
+    expect(component.status()).toBeNull();
+    expect(counts().map((count) => count.textContent?.trim())).toEqual(['—', '—', '—']);
+    expect(host().querySelector('[data-testid=event-transport-row]')).toBeNull();
+    const failed = host().querySelector<HTMLElement>('[data-testid=event-status-failed]')!;
+    expect(failed).not.toBeNull();
+    // 失败后重试：传输行与指标卡用骨架占位，不整块收起
+    const retrying = new Subject<Dto.DistributedEventStatusOutputDto>();
+    service.getStatus.mockReturnValueOnce(retrying);
+    failed.querySelector<HTMLButtonElement>('button')!.click();
+    await settle();
+    expect(host().querySelector('[data-testid=event-status-failed]')).toBeNull();
+    expect(host().querySelector('[data-testid=event-transport-loading]')).not.toBeNull();
+    expect(host().querySelector('[data-testid=event-statistics-loading]')).not.toBeNull();
+    retrying.next(STATUS);
+    retrying.complete();
+    await settle();
+    expect(host().querySelector('[data-testid=event-statistics-loading]')).toBeNull();
+    expect(counts().map((count) => count.textContent?.trim())).toEqual(['1', '0', '0']);
+  });
+
+  // 分段项的值是绑定的输入，不反映到 DOM 属性上，从指令实例读
+  const statusItems = () =>
+    fixture.debugElement
+      .queryAll(By.css('[data-testid=event-status-filter] [data-value]'))
+      .map((node) => ({
+        value: node.injector.get(BrnToggleGroupItem).value(),
+        button: node.nativeElement as HTMLButtonElement,
+      }));
+  const statusItem = (value: string) => statusItems().find((item) => item.value === value)!.button;
+  const selectedStatus = () =>
+    statusItems()
+      .filter((item) => item.button.getAttribute('data-state') === 'on')
+      .map((item) => item.value);
+
+  it('keeps handled rejections in the last cell and shows the selected one there', async () => {
+    await setup(true, null, { view: 'rejections' });
+    expect(statusItems().map((item) => item.value)).toEqual(['all', 'pending', 'redecodePending']);
+    const more = () => host().querySelector('[data-testid=segments-more]')!;
+    expect(more().getAttribute('data-state')).toBe('off');
+
+    await router.navigate(['/platform/distributed-events'], {
+      queryParams: { view: 'rejections', status: 'discarded' },
+    });
+    await settle();
+    expect(service.getRejectionList.mock.calls.at(-1)?.[0]?.status).toBe('discarded');
+    expect(more().getAttribute('data-state')).toBe('on');
+    expect(more().textContent).toMatch(/discarded/i);
+    expect(selectedStatus()).toEqual([]);
+  });
+
+  // 首项「全部」；已选项再点不取消、不重复请求；点「全部」只清状态，保留其他筛选
+  it('filters status with a segment whose All clears only the status', async () => {
+    await setup(true, null, { eventName: 'order.paid' });
+    expect(statusItems().map((item) => item.value)).toEqual([
+      'all',
+      'pending',
+      'sent',
+      'deadLettered',
+    ]);
+    expect(selectedStatus()).toEqual(['all']);
     expect(host().querySelector('app-faceted-filter')?.textContent).not.toMatch(/status/i);
-    item().click();
+
+    statusItem('deadLettered').click();
     await settle();
     expect(component.query()['status']).toBe('deadLettered');
-    expect(item().getAttribute('data-state')).toBe('on');
-    item().click();
+    expect(service.getOutboxList.mock.calls.at(-1)?.[0]?.status).toBe('deadLettered');
+    expect(selectedStatus()).toEqual(['deadLettered']);
+
+    const calls = service.getOutboxList.mock.calls.length;
+    statusItem('deadLettered').click();
+    await settle();
+    expect(component.query()['status']).toBe('deadLettered');
+    expect(selectedStatus()).toEqual(['deadLettered']);
+    expect(service.getOutboxList).toHaveBeenCalledTimes(calls);
+
+    statusItem('all').click();
     await settle();
     expect(component.query()['status']).toBeUndefined();
+    expect(component.query()['eventName']).toBe('order.paid');
+    expect(service.getOutboxList.mock.calls.at(-1)?.[0]).toMatchObject({
+      status: undefined,
+      eventName: 'order.paid',
+    });
+    expect(selectedStatus()).toEqual(['all']);
+  });
+
+  // 无效值（含别的页签的状态）按「全部」处理：分段、请求与筛选激活判断一致；合法深链选中对应项
+  it('treats a status outside the current tab as All and selects a valid deep link', async () => {
+    await setup(true, null, { status: 'processed' });
+    expect(selectedStatus()).toEqual(['all']);
+    expect(service.getOutboxList.mock.calls.at(-1)?.[0]?.status).toBeUndefined();
+    expect(component.hasActiveFilters()).toBe(false);
+
+    await router.navigate(['/platform/distributed-events'], {
+      queryParams: { view: 'inbox', status: 'processed' },
+    });
+    await settle();
+    expect(selectedStatus()).toEqual(['processed']);
+    expect(service.getInboxList.mock.calls.at(-1)?.[0]?.status).toBe('processed');
+    expect(component.hasActiveFilters()).toBe(true);
+
+    // 目录页没有状态分段：带状态参数也不算生效的筛选
+    await router.navigate(['/platform/distributed-events'], {
+      queryParams: { view: 'catalog', status: 'pending' },
+    });
+    await settle();
+    expect(component.hasActiveFilters()).toBe(false);
   });
 
   it('shows the transport name with one health badge and relative report times', async () => {
@@ -614,7 +894,7 @@ describe('DistributedEvents page', () => {
       row.querySelector('[data-testid=event-transport-reported] time')?.getAttribute('datetime'),
     ).toBe('2026-01-01T11:22:33Z');
     expect(row.querySelector('p')?.classList).toContain('text-xs');
-    const send = row.querySelector('[data-testid=event-send-test]')!;
+    const send = host().querySelector('app-page-header [data-testid=event-send-test]')!;
     expect(send.classList).toContain('bg-background');
   });
 

@@ -256,7 +256,7 @@ describe('distributed event mock', () => {
   });
 
   it.each(['outbox', 'inbox', 'rejections'] as const)(
-    'filters %s by an inclusive time range on the creation or receive time',
+    'filters %s by a half-open time range on the creation or receive time',
     (kind) => {
       const route = `GET /api/v1/distributed-events/${kind}` as const;
       const source =
@@ -270,9 +270,10 @@ describe('distributed event mock', () => {
       const later = new Date(Date.parse(time) + 1).toISOString();
       const ids = (queryParams: Record<string, string>) =>
         call(route, { queryParams }).items.map((item) => item.id);
-      expect(ids({ startTime: time, endTime: time })).toEqual([record.id]);
+      expect(ids({ startTime: time, endTime: later })).toEqual([record.id]);
+      expect(ids({ startTime: time, endTime: time })).toEqual([]);
       expect(ids({ startTime: later })).not.toContain(record.id);
-      expect(ids({ endTime: time })).toContain(record.id);
+      expect(ids({ endTime: time })).not.toContain(record.id);
       expect(
         ids({ startTime: time, before: new Date(Date.parse(time) - 1).toISOString() }),
       ).toEqual([]);
@@ -285,9 +286,8 @@ describe('distributed event mock', () => {
     const local = new Date(Date.parse(record.creationTime) + 8 * 3600000)
       .toISOString()
       .replace('Z', '+08:00');
-    expect(
-      call(route, { queryParams: { startTime: local, endTime: local } }).items.map((i) => i.id),
-    ).toEqual([record.id]);
+    const bounds = { startTime: local, before: record.creationTime };
+    expect(call(route, { queryParams: bounds }).items.map((i) => i.id)).toEqual([record.id]);
     for (const queryParams of [
       { startTime: '2026-01-01T00:00:00' },
       { endTime: 'yesterday' },
@@ -297,12 +297,13 @@ describe('distributed event mock', () => {
   });
 
   it('recovers only dead letters inside the time range and accepts only UTC JSON instants', () => {
-    const [inside, outside] = DISTRIBUTED_EVENT_OUTBOX.filter(
+    const [outside, inside] = DISTRIBUTED_EVENT_OUTBOX.filter(
       (item) => item.record.status === 'deadLettered',
     ).map((item) => item.record);
     const before = new Date().toISOString();
+    const endTime = outside.creationTime;
     const result = call('POST /api/v1/distributed-events/outbox/redeliver', {
-      body: { filter: { before, startTime: inside.creationTime, endTime: inside.creationTime } },
+      body: { filter: { before, startTime: inside.creationTime, endTime } },
     });
     expect(result.affectedCount).toBe(1);
     expect(inside.status).toBe('pending');

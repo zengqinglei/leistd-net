@@ -27,6 +27,7 @@ public static class SharedSettingEndpoints
     /// <summary>映射 <c>GET /{tenant}</c>：返回该租户全部共享设置的生效值，带强 ETag。</summary>
     /// <remarks>
     /// <para>只含 <see cref="ISettingDefinition.IsShared"/> 的设置，值为该租户层的值，没有时为代码默认值（含部署基线），不含个人覆盖。
+    /// 进程级设置只在 <see cref="SharedSettingsDto.HostSegment"/> 的响应里，租户的响应不含它们。
     /// <paramref name="endpoints"/> 下的 <c>tenant</c> 段为 <see cref="SharedSettingsDto.HostSegment"/> 或租户 Id；机器调用不带环境租户，所以租户在路径里显式给出。</para>
     /// <para>注册了 <see cref="ITenantStore"/> 时租户须存在且启用，否则 404；没有注册多租户时只接受 <see cref="SharedSettingsDto.HostSegment"/>。
     /// <c>If-None-Match</c> 命中时回 304、不发响应体。</para>
@@ -34,7 +35,7 @@ public static class SharedSettingEndpoints
     /// </remarks>
     /// <example>
     /// <code>
-    /// app.MapGroup("/api/v1/internal/shared-settings").MapSharedSettings(options =&gt; options.Policy = "App.SharedSettings.Read");
+    /// app.MapGroup("/internal/v1/shared-settings").MapSharedSettings(options =&gt; options.Policy = "App.SharedSettings.Read");
     /// </code>
     /// </example>
     /// <param name="endpoints">路由构建器（通常是宿主的路由组）。</param>
@@ -103,7 +104,8 @@ public static class SharedSettingEndpoints
     }
 
     // 切换与工作单元建在这里：存储经当前工作单元读，连接归属在工作单元开启时决定，要在切到目标租户之后开新的。
-    // 共享设置不会有用户层、进程级或密文（定义校验保证），存储的租户值 ?? 代码默认值就是完整的回落
+    // 共享设置不会有密文，也不取用户层：存储的租户层值（进程级设置取宿主层值）?? 代码默认值就是完整的回落。
+    // 进程级设置全部署一份，只随宿主段下发：租户段不该看到它们，读取端也据此只向宿主段要
     private static async Task<byte[]> ReadAsync(
         IServiceProvider services,
         ICurrentTenant? currentTenant,
@@ -114,12 +116,21 @@ public static class SharedSettingEndpoints
     {
         using var tenantScope = currentTenant?.Change(tenantId, tenantName);
         using var unitOfWork = services.GetRequiredService<IUnitOfWorkManager>().Begin(requiresNew: true);
-        var stored = await services.GetRequiredService<ISettingStore>().GetAllAsync(SettingScopes.Tenant, userId: null, cancellationToken);
+        var store = services.GetRequiredService<ISettingStore>();
+        var shared = definitions.GetAll()
+            .Where(definition => definition.IsShared && (tenantId is null || !definition.Scopes.HasFlag(SettingScopes.Host)))
+            .ToList();
+        var stored = await store.GetAllAsync(SettingScopes.Tenant, userId: null, cancellationToken);
+        var hostStored = shared.Exists(definition => definition.Scopes.HasFlag(SettingScopes.Host))
+            ? await store.GetAllAsync(SettingScopes.Host, userId: null, cancellationToken)
+            : stored;
         // 按名称排序：同一组值总是同一份响应体、同一个 ETag
         var values = new SortedDictionary<string, string?>(StringComparer.Ordinal);
-        foreach (var definition in definitions.GetAll().Where(definition => definition.IsShared))
+        foreach (var definition in shared)
         {
-            values[definition.Name] = stored.TryGetValue(definition.Name, out var value) ? value : definition.DefaultValue;
+            var source = definition.Scopes.HasFlag(SettingScopes.Host) ? hostStored : stored;
+            // 只读设置忽略库中留存的旧覆盖值，与读取器一致
+            values[definition.Name] = !definition.IsReadOnly && source.TryGetValue(definition.Name, out var value) ? value : definition.DefaultValue;
         }
 
         return JsonSerializer.SerializeToUtf8Bytes(new SharedSettingsDto(values), SerializerOptions);

@@ -45,10 +45,10 @@ describe('ResourceLogin', () => {
     expect(startLogin).toHaveBeenCalledExactlyOnceWith('/workspace/settings');
   });
 
-  it('falls back to the workspace when no returnUrl is given', () => {
+  it('falls back to the default page when no returnUrl is given', () => {
     render().querySelector('button')?.click();
 
-    expect(startLogin).toHaveBeenCalledExactlyOnceWith('/workspace');
+    expect(startLogin).toHaveBeenCalledExactlyOnceWith('/home');
   });
 });
 //#endif

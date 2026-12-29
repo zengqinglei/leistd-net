@@ -18,19 +18,13 @@ import { maxLength, FormField, form, required, pattern } from '@angular/forms/si
 import { TranslocoDirective } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideFingerprint,
-  lucideKeyRound,
-  lucideMail,
-  lucideShieldCheck,
-  lucideSmartphone,
-} from '@ng-icons/lucide';
+import { lucideFingerprint, lucideShieldCheck } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { lastValueFrom } from 'rxjs';
+import { Observable, lastValueFrom } from 'rxjs';
 
 import { API_ERROR_CODES } from '../../../../core/errors/api-error-codes';
 import {
@@ -45,15 +39,20 @@ import {
   WebAuthnFailure,
 } from '../../../../core/webauthn/webauthn-error';
 import { OtpCodeInput } from '../../../../shared/components/otp-code-input/otp-code-input';
+import { TwoFactorMethodList } from '../../../../shared/components/two-factor-method-list/two-factor-method-list';
+import {
+  PasskeyOptionsOutputDto,
+  TwoFactorLoginInputDto,
+  TwoFactorLoginOutputDto,
+} from '../../../../shared/dtos/account-security.dto';
 import { TwoFactorMethod } from '../../../../shared/dtos/auth.dto';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
-import { TwoFactorLoginInputDto, TwoFactorLoginOutputDto } from '../../dtos/account.dto';
-import { AccountService } from '../../services/account-service';
 //#if (Email)
-import { resendCountdown } from '../../utils/resend-countdown';
+import { resendCountdown } from '../../../../shared/utils/resend-countdown';
 //#endif
+import { AccountService } from '../../services/account-service';
 
 /**
  * 登录第二步：本人此刻能用的方式与默认方式。待完成的登录本身由服务端的 HttpOnly 临时 Cookie 表明，
@@ -82,6 +81,18 @@ export function twoFactorPromptOf(context: TwoFactorLoginOutputDto): TwoFactorPr
   };
 }
 
+/** 第二步的服务端入口：登录第二步与二次验证共用本组件，只是入口不同。 */
+export interface TwoFactorChallengeApi {
+  /** 提交一种方式的凭证；通过即完成。 */
+  complete(input: TwoFactorLoginInputDto): Observable<void>;
+  /** 取用通行密钥验证的断言选项。 */
+  beginPasskey(): Observable<PasskeyOptionsOutputDto>;
+  //#if (Email)
+  /** 把验证码发到本人的邮箱。 */
+  sendEmailCode(): ReturnType<AccountService['sendTwoFactorEmailCode']>;
+  //#endif
+}
+
 /**
  * 离开第二步：本人选择返回（`back`）；待完成的登录已到期（`expired`，可能是另一个标签页已经完成了它）；
  * 账号此刻不能登录（`ended`，锁定或停用）。后两种带上服务端给出的原因（已本地化）。
@@ -104,14 +115,6 @@ const SECOND_STEP_ENDED: ReadonlySet<string> = new Set([
   API_ERROR_CODES.userDisabled,
 ]);
 const REUSE_HINT_ID = 'two-factor-code-reuse-hint';
-
-/** 各方式在"换一种验证方式"列表里的图标。 */
-const METHOD_ICONS: Record<TwoFactorMethod, string> = {
-  passkey: 'lucideFingerprint',
-  authenticator: 'lucideSmartphone',
-  email: 'lucideMail',
-  recoveryCode: 'lucideKeyRound',
-};
 
 /**
  * 登录第二步：直接给出默认方式（本人首选，否则按 通行密钥 → 身份验证器 → 邮箱验证码 的顺序），不先让本人选；
@@ -137,19 +140,12 @@ const METHOD_ICONS: Record<TwoFactorMethod, string> = {
     HlmInput,
     HlmSpinner,
     OtpCodeInput,
+    TwoFactorMethodList,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif
   ],
-  providers: [
-    provideIcons({
-      lucideFingerprint,
-      lucideKeyRound,
-      lucideMail,
-      lucideShieldCheck,
-      lucideSmartphone,
-    }),
-  ],
+  providers: [provideIcons({ lucideFingerprint, lucideShieldCheck })],
   templateUrl: './two-factor-challenge.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -166,6 +162,14 @@ export class TwoFactorChallenge {
 
   /** 待完成登录的可用方式。 */
   readonly prompt = input.required<TwoFactorPrompt>();
+  /** 服务端入口；默认是登录第二步（凭临时 Cookie），二次验证页换成自己的入口。 */
+  readonly api = input<TwoFactorChallengeApi>({
+    complete: (value) => this.accountService.completeTwoFactorLogin(value),
+    beginPasskey: () => this.accountService.beginTwoFactorPasskey(),
+    //#if (Email)
+    sendEmailCode: () => this.accountService.sendTwoFactorEmailCode(),
+    //#endif
+  });
   /**
    * 宿主页正在收尾（读当前用户、建立会话上下文或整页离开）。`completed` 不等收尾完成：
    * 本组件的验证请求一回来就复位，没有这一项的话，按钮会在页面跳走前恢复可点。
@@ -230,7 +234,6 @@ export class TwoFactorChallenge {
   protected readonly passkeySupport = passkeySupport();
 
   protected readonly inputIds = INPUT_IDS;
-  protected readonly methodIcons = METHOD_ICONS;
   protected readonly errorId = ERROR_ID;
   protected readonly reuseHintId = REUSE_HINT_ID;
 
@@ -255,18 +258,6 @@ export class TwoFactorChallenge {
     });
   }
   //#endif
-
-  /** 展开其余方式：按钮随之换成列表，焦点落到列表第一项，读屏与键盘不会落到页面顶部。 */
-  protected expandAlternatives(): void {
-    this.showAlternatives.set(true);
-    afterNextRender(
-      () =>
-        this.document
-          .querySelector<HTMLElement>('[data-testid="two-factor-methods"] button')
-          ?.focus(),
-      { injector: this.injector },
-    );
-  }
 
   /** 换到另一种方式：清掉输入与说明，收起列表，焦点落到新方式的输入框。 */
   protected selectMethod(method: TwoFactorMethod): void {
@@ -303,7 +294,7 @@ export class TwoFactorChallenge {
     this.sendingEmail.set(true);
     this.error.set(null);
     try {
-      const result = await lastValueFrom(this.accountService.sendTwoFactorEmailCode());
+      const result = await lastValueFrom(this.api().sendEmailCode());
       this.emailSent.set(true);
       this.resend.start(result.retryAfterSeconds);
     } catch (error) {
@@ -331,7 +322,7 @@ export class TwoFactorChallenge {
 
         this.submittedValue = this.value();
         try {
-          await lastValueFrom(this.accountService.completeTwoFactorLogin(this.loginInput()));
+          await lastValueFrom(this.api().complete(this.loginInput()));
           this.completed.emit();
         } catch (error) {
           const code = error instanceof ApplicationHttpError ? error.code : undefined;
@@ -379,11 +370,9 @@ export class TwoFactorChallenge {
     this.error.set(null);
     this.passkeyFailure.set(null);
     try {
-      const { options } = await lastValueFrom(this.accountService.beginTwoFactorPasskey());
+      const { options } = await lastValueFrom(this.api().beginPasskey());
       const passkey = await getPasskey(options);
-      await lastValueFrom(
-        this.accountService.completeTwoFactorLogin({ passkey, ...this.rememberDeviceInput() }),
-      );
+      await lastValueFrom(this.api().complete({ passkey, ...this.rememberDeviceInput() }));
       this.completed.emit();
     } catch (error) {
       const code = error instanceof ApplicationHttpError ? error.code : undefined;
@@ -469,14 +458,7 @@ const ENGLISH: Record<string, string> = {
     "The passkey couldn't be used. Try again, or try another way.",
   'account.twoFactorLogin.passkeyUnsupported':
     "This browser can't use passkeys here. Try another way.",
-  'account.twoFactorLogin.otherMethods': 'Try another way',
-  'account.twoFactorLogin.otherMethodsLabel': 'Other verification methods',
-  'account.twoFactorLogin.methods.passkey.name': 'Passkey',
-  'account.twoFactorLogin.methods.passkey.hint': 'Use your fingerprint, face or screen lock',
-  'account.twoFactorLogin.methods.authenticator.name': 'Authenticator app',
-  'account.twoFactorLogin.methods.authenticator.hint': 'Enter the 6-digit code from the app',
-  'account.twoFactorLogin.methods.recoveryCode.name': 'Recovery code',
-  'account.twoFactorLogin.methods.recoveryCode.hint': 'Use one of the codes you saved',
+  'common.twoFactorMethods.other': 'Try another way',
   // 输入框标签的三元式在两种形态下都在：不随邮件能力裁剪
   'account.twoFactorLogin.emailLabel': 'Email verification code',
   //#if (Email)
@@ -486,8 +468,6 @@ const ENGLISH: Record<string, string> = {
   'account.twoFactorLogin.resend': 'Resend code',
   'account.twoFactorLogin.resendIn': 'Resend in {{seconds}}s',
   'account.twoFactorLogin.useEmail': 'Use an email code',
-  'account.twoFactorLogin.methods.email.name': 'Email verification code',
-  'account.twoFactorLogin.methods.email.hint': 'Send a code to {{email}}',
   //#endif
   'account.twoFactorLogin.back': 'Back to sign in',
   'common.twoFactorCodeReuseHint': 'If you just used this code, wait for a new one.',

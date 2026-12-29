@@ -5,22 +5,24 @@ import {
   inject,
   provideAppInitializer,
   provideBrowserGlobalErrorListeners,
+  provideEnvironmentInitializer,
   provideZonelessChangeDetection,
 } from '@angular/core';
 import {
-  provideRouter,
   RouterFeatures,
   withComponentInputBinding,
+  withEnabledBlockingInitialNavigation,
   //#if (LocalIdentity)
   withHashLocation,
   //#endif
   withInMemoryScrolling,
-  withViewTransitions,
+  withNavigationErrorHandler,
 } from '@angular/router';
 //#if (IncludeLocalization)
 import { provideTransloco } from '@jsverse/transloco';
 //#endif
 import { provideErrorStateMatcher } from '@spartan-ng/brain/forms';
+import { provideHlmDateRangePickerConfig } from '@spartan-ng/helm/date-picker';
 import { provideHlmSidebarConfig } from '@spartan-ng/helm/sidebar';
 import { provideSpartanHlm } from '@spartan-ng/helm/utils';
 
@@ -32,6 +34,10 @@ import { GlobalErrorHandler } from './core/handlers/global-error-handler';
 //#if (IncludeLocalization)
 import { provideAppA11yLabels } from './core/i18n/a11y-labels';
 import { TranslocoHttpLoader } from './core/i18n/transloco-loader';
+//#endif
+import { NavigationErrorService } from './core/routing/navigation-error-service';
+import { provideAppRouter } from './core/routing/router-config';
+//#if (IncludeLocalization)
 import {
   DEFAULT_LANG,
   provideLanguageFallbackStrategy,
@@ -45,8 +51,10 @@ import { SubmitErrorStateMatcher } from './core/validation/submit-error-state-ma
 
 const routerFeatures: RouterFeatures[] = [
   withComponentInputBinding(),
-  withViewTransitions(),
   withInMemoryScrolling({ anchorScrolling: 'enabled', scrollPositionRestoration: 'enabled' }),
+  // 导航失败统一由 NavigationErrorService 处理（分块失败整页重载一次，其余提示一次）；
+  // Promise 解析为 false，不再以拒绝交给全局错误处理器重复提示
+  withNavigationErrorHandler((event) => inject(NavigationErrorService).handle(event)),
   //#if (LocalIdentity)
   ...(environment.useHash ? [withHashLocation()] : []),
   //#endif
@@ -60,9 +68,16 @@ export const appConfig: ApplicationConfig = {
     provideErrorStateMatcher(SubmitErrorStateMatcher),
     // 移动端点击侧栏菜单项（导航）后自动收起遮罩侧栏；非导航的下拉触发器单独关闭该行为。
     provideHlmSidebarConfig({ closeMobileSidebarOnMenuButtonClick: true }),
+    // 时间筛选都只回看到今天：上游默认并排两个月，第二个月多为不可选的未来日期，手机上竖叠还要在弹层内滚动
+    provideHlmDateRangePickerConfig({ numberOfMonths: 1 }),
     provideBrowserGlobalErrorListeners(),
     { provide: ErrorHandler, useClass: GlobalErrorHandler },
-    provideRouter(routes, ...routerFeatures),
+    // 首次导航（分块加载、守卫、解析器）完成前不结束启动，main.ts 撤遮罩时页面已渲染好，不露空白外壳。
+    // 首次导航与初始化器并行：守卫先等启动落定（StartupService.settled），词条解析器先等语言就位。
+    // 单测复用 routerFeatures，阻塞特性只登记在应用里。
+    provideAppRouter(routes, ...routerFeatures, withEnabledBlockingInitialNavigation()),
+    // 启动即监听成功导航，清除分块重载标记
+    provideEnvironmentInitializer(() => inject(NavigationErrorService)),
     //#if (IncludeLocalization)
     provideTransloco({
       config: {

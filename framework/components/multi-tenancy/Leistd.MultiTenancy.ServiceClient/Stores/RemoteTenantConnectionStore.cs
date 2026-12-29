@@ -15,8 +15,9 @@ namespace Leistd.MultiTenancy.ServiceClient.Stores;
 // 不把“路由不对”或“控制面不可达”表现成“租户不存在”。
 internal sealed class RemoteTenantConnectionStore(
     HttpClient httpClient,
-    IOptions<RemoteTenantConnectionClientOptions> options)
-    : ITenantConnectionConfigurationStore, ITenantDatabaseDirectory
+    IOptions<RemoteTenantConnectionClientOptions> options,
+    RemoteStoreRegistration registration)
+    : ITenantConnectionConfigurationStore, ITenantDatabaseDirectory, ITenantConnectionNameDirectory
 {
     public async Task<TenantConnectionLookupResult?> FindAsync(
         Guid tenantId,
@@ -29,15 +30,9 @@ internal sealed class RemoteTenantConnectionStore(
                 $"{Prefix}/runtime/{tenantId}?name={Uri.EscapeDataString(name)}",
                 cancellationToken);
 
-            if (response.StatusCode == HttpStatusCode.NotFound)
+            if (await IsTenantMissingAsync(response, cancellationToken))
             {
-                var error = await response.CreateRemoteErrorAsync(cancellationToken);
-                if (error.ErrorCode == MultiTenancyErrorCodes.NotFound)
-                {
-                    return null;
-                }
-
-                throw error;
+                return null;
             }
 
             // 空响应体由 ReadContentAsync 抛无效响应（对外 502），不会落到这里
@@ -92,5 +87,38 @@ internal sealed class RemoteTenantConnectionStore(
             [.. remote.FailedTenants.Select(x => new TenantDatabaseFailure(x.TenantId, x.Reason))]);
     }
 
-    private string Prefix => "/" + options.Value.RoutePrefix.Trim('/');
+    public async Task<IReadOnlyList<string>?> GetNamesAsync(
+        Guid tenantId,
+        string prefix,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = TenantConnectionNames.Normalize(prefix);
+        using var response = await httpClient.GetAsync(
+            $"{Prefix}/names/{tenantId}?prefix={Uri.EscapeDataString(normalized)}", cancellationToken);
+        if (await IsTenantMissingAsync(response, cancellationToken))
+        {
+            return null;
+        }
+
+        return (await response.ReadContentAsync<TenantConnectionNameListOutputDto>(cancellationToken: cancellationToken))!.Names;
+    }
+
+    // 其它 404（前缀配错、控制面还没有这条路由）照常抛出
+    private static async Task<bool> IsTenantMissingAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.StatusCode != HttpStatusCode.NotFound)
+        {
+            return false;
+        }
+
+        var error = await response.CreateRemoteErrorAsync(cancellationToken);
+        return error.ErrorCode == MultiTenancyErrorCodes.NotFound ? true : throw error;
+    }
+
+    // 每次回源都经过这里：基址可由启动后才推进的配置源提供，没有时按实际键名报错，不发出相对地址请求
+    private string Prefix => httpClient.BaseAddress is null
+        ? throw new InvalidOperationException(
+            $"{registration.ConfigSectionPath}:{nameof(RemoteTenantConnectionClientOptions.BaseAddress)} is required by the remote " +
+            "tenant connection store and must be an absolute URI of the control plane.")
+        : "/" + options.Value.RoutePrefix.Trim('/');
 }

@@ -3,28 +3,31 @@
 <!--#else-->
 <ng-container>
 <!--#endif-->
-  <!-- 表单包住测试区：收件人与发送按钮投影到测试区的操作区，回车即发送 -->
+  <hlm-dialog-header>
+    <h2 hlmDialogTitle id="email-test-title">{{ t('settings.emailTest.title') }}</h2>
+    <p hlmDialogDescription id="email-test-description">
+      {{ t('settings.emailTest.description') }}
+    </p>
+  </hlm-dialog-header>
+  <!-- 回车即发送 -->
   <form
     #emailTestRoot
     novalidate
+    class="flex flex-col gap-(--dialog-padding)"
     data-testid="email-test"
     (submit)="$event.preventDefault(); send()"
   >
-    <app-setting-test-panel
-      icon="lucideSend"
-      [heading]="t('settings.emailTest.title')"
-      [description]="t('settings.emailTest.description')"
-    >
-      <hlm-field class="@md/test-panel:w-56">
+    <div data-dialog-body class="flex flex-col gap-4">
+      <hlm-field>
+        <label hlmFieldLabel for="email-test-to">{{ t('settings.emailTest.recipient') }}</label>
         <input
           hlmInput
+          id="email-test-to"
           type="email"
           autocomplete="off"
           spellcheck="false"
           autocapitalize="off"
           data-testid="email-test-to"
-          [attr.aria-label]="t('settings.emailTest.recipient')"
-          [placeholder]="t('settings.emailTest.recipient')"
           [formField]="emailForm.to"
         />
         @for (error of emailForm.to().errors(); track error.kind) {
@@ -33,20 +36,14 @@
           }}</hlm-field-error>
         }
       </hlm-field>
-      <button
-        hlmBtn
-        type="submit"
-        variant="outline"
-        data-testid="email-test-send"
-        [disabled]="sending()"
-      >
-        @if (sending()) {
-          <hlm-spinner class="text-base" data-icon="inline-start" />
-        } @else {
-          <ng-icon name="lucideSend" data-icon="inline-start" />
-        }
+    </div>
+    <hlm-dialog-footer>
+      <button hlmBtn type="button" variant="outline" (click)="cancel()">
+        {{ t('common.cancel') }}
+      </button>
+      <button hlmBtn type="submit" data-testid="email-test-send">
         {{ t('settings.emailTest.send') }}
       </button>
-    </app-setting-test-panel>
+    </hlm-dialog-footer>
   </form>
 </ng-container>

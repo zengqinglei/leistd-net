@@ -18,6 +18,7 @@ internal static class AuthExceptionMappings
             AuthErrorCodes.UserLockedOut,
             AuthErrorCodes.UserTemporarilyLockedOut);
         ApiExceptionMappings.Map(options, StatusCodes.Status403Forbidden,
+            AuthErrorCodes.RecentVerificationRequired,
             AuthErrorCodes.RegistrationDisabled,
             AuthErrorCodes.TwoFactorSetupRequired,
             AuthErrorCodes.TwoFactorRequiredByPolicy);
@@ -43,6 +44,7 @@ internal static class AuthExceptionMappings
             ExternalAuthErrorCodes.ProviderAlreadyLinked,
             ExternalAuthErrorCodes.UsernameAllocationFailed,
             SecurityErrorCodes.PasswordAlreadySet);
+        options.MapCode(ExternalAuthErrorCodes.RegistrationDisabled, StatusCodes.Status403Forbidden);
         options.MapCode(ExternalAuthErrorCodes.ProviderNotConfigured, StatusCodes.Status503ServiceUnavailable);
 #endif
     }

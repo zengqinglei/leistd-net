@@ -12,7 +12,6 @@
       [columns]="table.getVisibleLeafColumns().length"
       [rowHeight]="53"
       [appTableFit]="tableViewport()"
-      [appTableFitContent]="roles()"
     >
       @defer {
         <div hlmTableContainer class="w-full overflow-x-auto" [attr.aria-busy]="loading()">
@@ -23,6 +22,7 @@
                   @for (header of headerGroup.headers; track header.id) {
                     <th
                       hlmTh
+                      [appColumn]="header.column"
                       [class]="header.column.columnDef.meta?.headClass ?? 'first:ps-4'"
                       [attr.aria-sort]="sortAria(header.column.id)"
                     >
@@ -65,19 +65,20 @@
                 @for (row of table.getRowModel().rows; track row.original.id) {
                   <tr hlmTr class="group text-sm hover:bg-muted/50 transition-colors">
                     @for (cell of row.getVisibleCells(); track cell.id) {
-                      <td hlmTd [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'">
+                      <td
+                        hlmTd
+                        [appColumn]="cell.column"
+                        [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'"
+                      >
                         @switch (cell.column.id) {
                           @case ('displayName') {
-                            <div
-                              class="flex min-w-0 items-center gap-3"
-                              [class]="titleContentClass"
-                            >
+                            <div class="flex min-w-0 items-center gap-3">
                               @if (hasCollapsedColumns()) {
                                 <button
                                   hlmBtn
                                   variant="ghost"
                                   size="icon-sm"
-                                  class="-ml-2 shrink-0"
+                                  class="-ms-2 shrink-0"
                                   [attr.aria-label]="t('common.details')"
                                   [attr.aria-expanded]="row.getIsExpanded()"
                                   (click)="row.toggleExpanded()"
@@ -90,27 +91,23 @@
                                 </button>
                               }
                               <div class="min-w-0 flex flex-col">
-                                <div class="flex flex-wrap items-center gap-2">
-                                  <span class="text-foreground text-sm font-medium truncate">{{
-                                    row.original.displayName
-                                  }}</span>
+                                <span class="text-foreground text-sm font-medium truncate">{{
+                                  row.original.displayName
+                                }}</span>
+                                <span class="text-xs text-muted-foreground truncate">
                                   @if (row.original.isStatic) {
-                                    <span hlmBadge variant="secondary">{{
-                                      t('roles.static')
-                                    }}</span>
+                                    {{ t('roles.static') }} ·
                                   }
                                   @if (row.original.isDefault) {
-                                    <span hlmBadge variant="outline">{{ t('roles.default') }}</span>
+                                    {{ t('roles.default') }} ·
                                   }
-                                </div>
-                                <span class="text-xs text-muted-foreground truncate">{{
-                                  row.original.name
-                                }}</span>
+                                  {{ row.original.name }}
+                                </span>
                               </div>
                             </div>
                           }
                           @case ('actions') {
-                            <!-- 操作列（3 项 ≤ 3）：桌面端全部平铺；<sm 收进 … 菜单省列宽。
+                            <!-- 操作列（3 项 ≤ 3）：桌面端全部平铺；<sm 收进 … 菜单，删除在分隔线之后。
                                规则见 docs/standards/frontend-lists.md §2。 -->
                             <div class="flex items-center justify-end gap-0.5">
                               @if (canManagePermissions()) {
@@ -146,26 +143,30 @@
                                 </button>
                               }
                               @if (canDelete()) {
-                                <button
-                                  hlmBtn
-                                  variant="ghost"
-                                  size="icon-sm"
-                                  class="hidden text-destructive hover:text-destructive sm:inline-flex"
-                                  [disabled]="row.original.isStatic"
-                                  [hlmTooltip]="
-                                    row.original.isStatic
-                                      ? t('roles.staticRoleHint')
-                                      : t('common.delete')
-                                  "
-                                  [attr.aria-label]="
-                                    row.original.isStatic
-                                      ? t('roles.staticRoleHint')
-                                      : t('common.delete') + ' - ' + row.original.displayName
-                                  "
-                                  (click)="delete.emit(row.original)"
+                                <!-- 内置角色置灰：禁用按钮收不到悬停与焦点，原因提示挂在外层，外层此时可聚焦 -->
+                                <span
+                                  class="hidden sm:inline-flex"
+                                  [hlmTooltip]="t('roles.staticRoleHint')"
+                                  [tooltipDisabled]="!row.original.isStatic"
+                                  [attr.tabindex]="row.original.isStatic ? 0 : null"
                                 >
-                                  <ng-icon name="lucideTrash2" />
-                                </button>
+                                  <button
+                                    hlmBtn
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    class="text-destructive hover:text-destructive"
+                                    [disabled]="row.original.isStatic"
+                                    [hlmTooltip]="t('common.delete')"
+                                    [attr.aria-label]="
+                                      row.original.isStatic
+                                        ? t('roles.staticRoleHint')
+                                        : t('common.delete') + ' - ' + row.original.displayName
+                                    "
+                                    (click)="delete.emit(row.original)"
+                                  >
+                                    <ng-icon name="lucideTrash2" />
+                                  </button>
+                                </span>
                               }
                               @if (hasRowActions()) {
                                 <button
@@ -175,6 +176,7 @@
                                   align="end"
                                   class="sm:hidden"
                                   [attr.aria-label]="t('common.actions')"
+                                  [hlmTooltip]="t('common.actions')"
                                   [hlmDropdownMenuTrigger]="rowMenu"
                                 >
                                   <ng-icon name="lucideEllipsis" />
@@ -200,7 +202,9 @@
                                     }
                                   </hlm-dropdown-menu-group>
                                   @if (canDelete()) {
-                                    <hlm-dropdown-menu-separator />
+                                    @if (canManagePermissions() || canUpdate()) {
+                                      <hlm-dropdown-menu-separator />
+                                    }
                                     <!-- 内置角色禁用删除并给出原因提示，而不是静默隐藏入口。 -->
                                     <button
                                       hlmDropdownMenuItem
@@ -240,7 +244,7 @@
                       </td>
                     }
                   </tr>
-                  <!-- 行展开：按列定义顺序列出被折叠的数据列（meta.detail） -->
+                  <!-- 行展开：按列定义顺序列出被折叠的数据列（meta.detail），再接不对应列的附加项 -->
                   @if (hasCollapsedColumns() && row.getIsExpanded()) {
                     <tr hlmTr class="bg-muted/30 hover:bg-muted/30">
                       <td
@@ -268,6 +272,22 @@
                               />
                             </dd>
                           }
+                          <!-- 附加项：收列时主列可能截断名称与标识，触屏又没有悬停提示，这里给出全文 -->
+                          <dt class="text-muted-foreground">{{ t('roles.colName') }}</dt>
+                          <dd class="min-w-0" data-testid="role-detail-identity">
+                            <span class="block font-medium wrap-anywhere">{{
+                              row.original.displayName
+                            }}</span>
+                            <span class="text-muted-foreground block text-xs wrap-anywhere">
+                              @if (row.original.isStatic) {
+                                {{ t('roles.static') }} ·
+                              }
+                              @if (row.original.isDefault) {
+                                {{ t('roles.default') }} ·
+                              }
+                              {{ row.original.name }}
+                            </span>
+                          </dd>
                         </dl>
                       </td>
                     </tr>
@@ -277,51 +297,17 @@
                     <td
                       hlmTd
                       [attr.colspan]="table.getVisibleLeafColumns().length"
-                      class="!p-0 !border-0"
+                      class="h-(--table-placeholder-height) !p-0 !border-0"
                     >
-                      <div hlmEmpty class="min-h-64">
-                        <div hlmEmptyHeader>
-                          <!-- 加载失败与"暂无数据"分开表达：说出原因并给重试，不让人误以为确实没有数据。 -->
-                          @if (loadError(); as error) {
-                            <div hlmEmptyMedia variant="icon">
-                              <ng-icon name="lucideCircleAlert" />
-                            </div>
-                            <p hlmEmptyTitle role="alert">
-                              {{ t('common.loadFailed') }}
-                            </p>
-                            <p hlmEmptyDescription>{{ error }}</p>
-                          } @else {
-                            <div hlmEmptyMedia variant="icon">
-                              <ng-icon
-                                [name]="filtered() ? 'lucideSearchX' : 'lucideShieldCheck'"
-                              />
-                            </div>
-                            @if (filtered()) {
-                              <p hlmEmptyTitle>
-                                {{ t('roles.table.emptyFilteredTitle') }}
-                              </p>
-                              <p hlmEmptyDescription>
-                                {{ t('roles.table.emptyFilteredHint') }}
-                              </p>
-                            } @else {
-                              <p hlmEmptyTitle>{{ t('roles.table.emptyTitle') }}</p>
-                              <p hlmEmptyDescription>{{ t('roles.table.emptyHint') }}</p>
-                            }
-                          }
-                        </div>
-                        @if (loadError()) {
-                          <div hlmEmptyContent>
-                            <button
-                              hlmBtn
-                              variant="outline"
-                              data-testid="table-retry"
-                              (click)="retry.emit()"
-                            >
-                              {{ t('common.retry') }}
-                            </button>
-                          </div>
-                        }
-                      </div>
+                      <app-list-empty
+                        icon="lucideShieldCheck"
+                        [title]="t('roles.table.emptyTitle')"
+                        [description]="t('roles.table.emptyHint')"
+                        [filtered]="filtered()"
+                        [error]="loadError()"
+                        (retry)="retry.emit()"
+                        (clearFilters)="clearFilters.emit()"
+                      />
                     </td>
                   </tr>
                 }
@@ -362,6 +348,8 @@
             }
           }
         </ng-template>
+      } @error {
+        <app-table-load-error />
       }
     </app-table-loading>
 

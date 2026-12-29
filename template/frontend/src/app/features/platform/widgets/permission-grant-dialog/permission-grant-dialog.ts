@@ -6,6 +6,7 @@ import {
   computed,
   inject,
   input,
+  linkedSignal,
   model,
   output,
   signal,
@@ -16,12 +17,7 @@ import { form } from '@angular/forms/signals';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideChevronDown,
-  lucideChevronRight,
-  lucideCircleAlert,
-  lucideSearch,
-} from '@ng-icons/lucide';
+import { lucideChevronDown, lucideChevronRight, lucideSearch } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
 import { HlmAccordionImports } from '@spartan-ng/helm/accordion';
 import { HlmBadge } from '@spartan-ng/helm/badge';
@@ -33,9 +29,8 @@ import {
   HlmInputGroupAddon,
   HlmInputGroupInput,
 } from '@spartan-ng/helm/input-group';
-import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { firstValueFrom, combineLatest, defer, EMPTY, of, Subject } from 'rxjs';
+import { firstValueFrom, combineLatest, defer, EMPTY, map, Observable, of, Subject } from 'rxjs';
 import { catchError, filter, finalize, startWith, switchMap, tap } from 'rxjs/operators';
 
 import { DialogClose } from '../../../../core/components/dialog-close/dialog-close';
@@ -45,8 +40,10 @@ import {
   ApplicationHttpError,
 } from '../../../../core/errors/application-http-error';
 import { injectFormSubmission } from '../../../../core/validation/form-submission';
+import { DialogLoading } from '../../../../shared/components/dialog-loading/dialog-loading';
 import { DialogFocus } from '../../../../shared/directives/dialog-focus';
 import { ImeGuard } from '../../../../shared/directives/ime-guard';
+import { KeepOpenOnHistory } from '../../../../shared/directives/keep-open-on-history';
 import {
   PermissionDefinitionGroupOutputDto,
   PermissionDefinitionOutputDto,
@@ -77,6 +74,9 @@ interface PermissionGroupRender extends PermissionGroupView {
   grantedCount: number;
 }
 
+/** 写入的包装：收到发出写入的函数，返回包装后的写入；完成而不发值表示本人取消。 */
+type WriteGuard = (send: () => Observable<unknown>) => Observable<unknown>;
+
 /**
  * 角色权限编辑器。授予是纯加法，没有"拒绝"：收回能力应调整角色构成，减法会让有效权限不可组合。
  *
@@ -86,9 +86,10 @@ interface PermissionGroupRender extends PermissionGroupView {
 @Component({
   selector: 'app-permission-grant-dialog',
   imports: [
-    HlmSkeleton,
     DialogFocus,
+    DialogLoading,
     ImeGuard,
+    KeepOpenOnHistory,
     DialogClose,
     NgIcon,
     HlmBadge,
@@ -104,9 +105,7 @@ interface PermissionGroupRender extends PermissionGroupView {
     TranslocoDirective,
     //#endif
   ],
-  providers: [
-    provideIcons({ lucideSearch, lucideChevronDown, lucideChevronRight, lucideCircleAlert }),
-  ],
+  providers: [provideIcons({ lucideSearch, lucideChevronDown, lucideChevronRight })],
   templateUrl: './permission-grant-dialog.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -117,6 +116,10 @@ export class PermissionGrantDialog {
   /** 角色展示名，仅用于标题。 */
   readonly roleName = input('');
   readonly saved = output<void>();
+  /**
+   * 写入的包装（页面经它确认身份）：完成而不发值表示本人取消，对话框保持打开、不提示。默认原样发出。
+   */
+  readonly guard = input<WriteGuard>((send) => send());
 
   private readonly permissionService = inject(PermissionManagementService);
   //#if (IncludeLocalization)
@@ -154,29 +157,45 @@ export class PermissionGrantDialog {
     return loaded !== null && loaded === this.roleId();
   });
 
-  /** 父子关系缓存，用于自动补齐祖先与清理子孙。 */
+  /** 父子关系缓存，用于自动补齐祖先、清理子孙与搜索带出上下级。 */
   private ancestors: Record<string, string[]> = {};
   private descendants: Record<string, string[]> = {};
 
-  /** 权限搜索关键字：权限多起来后没有搜索就只能靠肉眼扫，按显示名与权限名同时匹配。 */
-  readonly keyword = signal('');
+  /**
+   * 权限搜索关键字，按显示名与权限名同时匹配。每次打开从空开始；弹窗开着时重新加载（409、重试）
+   * 不清，保留正在看的位置。
+   */
+  readonly keyword = linkedSignal<boolean, string>({
+    source: this.open,
+    computation: (open, previous) => (open ? '' : (previous?.value ?? '')),
+  });
 
   readonly grantedCount = computed(() => this.granted().size);
 
-  /** 过滤并统计后的分组；组标题显示过滤后的授予数。 */
+  /**
+   * 过滤并统计后的分组；组标题显示过滤后的授予数。命中项连同祖先与子孙一起显示：
+   * 只留命中行时，看不出动作属于哪个资源，也看不出资源下还有哪些没授。
+   */
   readonly visibleGroups = computed<PermissionGroupRender[]>(() => {
     const keyword = this.keyword().trim().toLowerCase();
     const granted = this.granted();
 
     return this.groups()
       .map((group) => {
-        const rows = keyword
-          ? group.rows.filter(
+        const shown = new Set(
+          group.rows
+            .filter(
               (row) =>
                 row.displayName.toLowerCase().includes(keyword) ||
                 row.name.toLowerCase().includes(keyword),
             )
-          : group.rows;
+            .flatMap((row) => [
+              row.name,
+              ...this.ancestors[row.name],
+              ...this.descendants[row.name],
+            ]),
+        );
+        const rows = group.rows.filter((row) => shown.has(row.name));
 
         return {
           ...group,
@@ -289,12 +308,16 @@ export class PermissionGrantDialog {
 
     await this.submitForm(this.selectionForm, this.selectionRoot().nativeElement, async () => {
       try {
-        await firstValueFrom(
-          this.permissionService.replaceRoleGrants(roleId, {
-            expectedVersion: this.version(),
-            permissionNames: [...this.granted()],
-          }),
+        const input = { expectedVersion: this.version(), permissionNames: [...this.granted()] };
+        const sent = await firstValueFrom(
+          this.guard()(() => this.permissionService.replaceRoleGrants(roleId, input)).pipe(
+            map(() => true),
+          ),
+          { defaultValue: false },
         );
+        if (!sent) {
+          return;
+        }
 
         //#if (IncludeLocalization)
         toast.success(this.transloco.translate('permissions.saved'));
@@ -419,7 +442,7 @@ const ENGLISH: Record<string, string> = {
   'permissions.viewAccessHint': 'view list',
   'common.cancel': 'Cancel',
   'common.save': 'Save',
-  'permissions.loadFailed': "Couldn't load permissions",
+  'app.startup.loading': 'Loading...',
   'common.retry': 'Retry',
 };
 //#endif

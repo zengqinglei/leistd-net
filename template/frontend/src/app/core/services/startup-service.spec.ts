@@ -12,7 +12,14 @@ import {
   //#endif
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { NavigationEnd, provideRouter, Router } from '@angular/router';
+// prettier-ignore
+import {
+  NavigationEnd,
+  //#if (TenantWorkspace)
+  NavigationError,
+  //#endif
+  Router,
+} from '@angular/router';
 //#if (TenantWorkspace)
 import { RouterTestingHarness } from '@angular/router/testing';
 //#endif
@@ -42,6 +49,7 @@ import { EntryRouteService } from '../routing/entry-route-service';
 //#if (RemoteTokenAuth)
 import { FullPageNavigationService } from '../routing/full-page-navigation-service';
 //#endif
+import { provideAppRouter } from '../routing/router-config';
 import { AuthService } from './auth-service';
 import { SessionContextService } from './session-context-service';
 //#if (IncludeNotifications || IncludeRealTime)
@@ -74,7 +82,7 @@ describe('StartupService', () => {
     TestBed.configureTestingModule({
       providers: [
         StartupService,
-        provideRouter([
+        provideAppRouter([
           { path: 'platform/users', children: [] },
           {
             path: 'platform/retry',
@@ -191,7 +199,7 @@ describe('StartupService', () => {
       authService.initializeAuth.mockRejectedValue(httpError(503));
       await service.load();
       await firstValueFrom(service.settled('/platform/users?offset=20#list'));
-      // 守卫取消首次导航后 Router 会把地址栏还原成 /
+      // 模拟地址栏已变化，重试仍须使用扣下的目标
       openAt('/');
 
       authService.initializeAuth.mockResolvedValue();
@@ -326,7 +334,7 @@ describe('StartupService HTTP requests', () => {
     TestBed.configureTestingModule({
       providers: [
         // prettier-ignore
-        provideRouter([
+        provideAppRouter([
           { path: 'auth/login', children: [] },
           //#if (TenantWorkspace)
           { path: 'platform', component: WorkspaceContent, canActivate: [workspaceGuard] },
@@ -485,7 +493,12 @@ describe('StartupService HTTP requests', () => {
 
     expect(startup.status()).toBe('success');
     const harness = await RouterTestingHarness.create();
-    await expect(harness.navigateByUrl('/platform')).rejects.toMatchObject({ status: 503 });
+    const errors: unknown[] = [];
+    TestBed.inject(Router).events.subscribe((event) => {
+      if (event instanceof NavigationError) errors.push(event.error);
+    });
+    expect(await harness.navigateByUrl('/platform')).toBeNull();
+    expect(errors).toMatchObject([{ status: 503 }]);
     http.expectNone(directory);
     const retry = harness.navigateByUrl('/platform', WorkspaceContent);
     await vi.waitFor(() => http.expectOne(directory).flush(workspaces), { interval: 1 });

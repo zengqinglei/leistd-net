@@ -15,13 +15,13 @@ namespace Leistd.OperationRecords.EntityFrameworkCore.Stores;
 /// <summary>使用 EF Core 持久化操作记录，并提供历史读取。</summary>
 /// <remarks>
 /// <para>通过 <see cref="IDbContextProvider{TDbContext}"/> 参与工作单元：成功记录与业务数据同一事务提交。</para>
-/// <para>原表的租户隔离由 <c>IMultiTenant</c> 的全局查询过滤器承担；计数同时读不实现 <c>IMultiTenant</c> 的归档表，
+/// <para>原表的租户隔离由 <c>IMultiTenant</c> 的全局查询过滤器承担；计数与最近处理的对象同时读不实现 <c>IMultiTenant</c> 的归档表，
 /// 在那里按当前租户显式过滤，<c>IDataFilter.Disable&lt;IMultiTenant&gt;()</c> 时与原表一样放开。</para>
 /// </remarks>
 /// <typeparam name="TDbContext">宿主 DbContext 类型（需包含 OperationRecord 配置）。</typeparam>
 /// <param name="dbContextProvider">工作单元内的 DbContext 提供器。</param>
 /// <param name="unitOfWorkManager">工作单元管理器，失败记录据它独立提交。</param>
-/// <param name="currentTenant">当前租户上下文，失败记录据它切到记录所在的层，计数据它过滤归档表。</param>
+/// <param name="currentTenant">当前租户上下文，失败记录据它切到记录所在的层，读归档表时据它过滤。</param>
 /// <param name="dataFilter">数据过滤开关；未注册时租户过滤恒开启，与 DDD 基座的上下文同口径。</param>
 public class EfCoreOperationRecordStore<TDbContext>(
     IDbContextProvider<TDbContext> dbContextProvider,
@@ -30,6 +30,8 @@ public class EfCoreOperationRecordStore<TDbContext>(
     IDataFilter? dataFilter = null) : IOperationRecordWriter, IOperationRecordReader
     where TDbContext : DbContext
 {
+    private const int RecentTargetsBatchSize = 200;
+
     /// <inheritdoc />
     /// <remarks>
     /// <para>成功记录就地保存：有环境工作单元时落进它的事务，由它决定提交还是回滚；没有时保存即生效。</para>
@@ -124,7 +126,6 @@ public class EfCoreOperationRecordStore<TDbContext>(
                 || (x.ActorName != null && x.ActorName.ToLower().Contains(keyword)));
         }
 
-        // 两端闭区间：按天选择时调用方把上界取到当天 23:59:59.999
         if (criteria.StartTime is { } startTime)
         {
             query = query.Where(x => x.CreationTime >= startTime);
@@ -132,7 +133,7 @@ public class EfCoreOperationRecordStore<TDbContext>(
 
         if (criteria.EndTime is { } endTime)
         {
-            query = query.Where(x => x.CreationTime <= endTime);
+            query = query.Where(x => x.CreationTime < endTime);
         }
 
         var totalCount = await query.LongCountAsync(cancellationToken);
@@ -189,12 +190,62 @@ public class EfCoreOperationRecordStore<TDbContext>(
         return counts;
     }
 
+    /// <inheritdoc />
+    /// <remarks>按时间倒序分批读取，凑满条数即停：反复处理同一对象不会占掉其他对象的名额。</remarks>
+    public async Task<IReadOnlyList<RecentOperationTarget>> GetRecentTargetsAsync(
+        RecentOperationTargetCriteria criteria,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(criteria);
+        ArgumentException.ThrowIfNullOrWhiteSpace(criteria.ActorId);
+        ArgumentNullException.ThrowIfNull(criteria.TargetTypes);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(criteria.Limit);
+
+        var actorId = criteria.ActorId;
+        var actorTenantId = criteria.ActorTenantId;
+        var actionCodes = criteria.TargetTypes.Keys.ToArray();
+        var records = (await HistoryAsync(cancellationToken)).Where(x =>
+            x.ActorId == actorId && x.ActorTenantId == actorTenantId
+            && x.Outcome == OperationRecordOutcome.Succeeded
+            && x.TargetId != OperationTarget.NoTargetId
+            && actionCodes.Contains(x.Action));
+        if (criteria.StartTime is { } startTime)
+        {
+            records = records.Where(x => x.CreationTime >= startTime);
+        }
+
+        var ordered = records.OrderByDescending(x => x.CreationTime).ThenByDescending(x => x.Id);
+        var seen = new HashSet<(string Type, string Id)>();
+        var targets = new List<RecentOperationTarget>();
+        // 每批都带上限：提前结束读取时，数据库驱动仍会把整个结果读完
+        for (var offset = 0; ; offset += RecentTargetsBatchSize)
+        {
+            var batch = await ordered.Skip(offset).Take(RecentTargetsBatchSize).ToListAsync(cancellationToken);
+            foreach (var record in batch)
+            {
+                var type = criteria.TargetTypes[record.Action];
+                if (!seen.Add((type, record.TargetId)))
+                {
+                    continue;
+                }
+
+                targets.Add(new RecentOperationTarget(type, record.TargetId, record.TargetName, record.Action, record.CreationTime));
+                if (targets.Count == criteria.Limit)
+                {
+                    return targets;
+                }
+            }
+
+            if (batch.Count < RecentTargetsBatchSize)
+            {
+                return targets;
+            }
+        }
+    }
+
     // 原表与归档表投影成同一形状后 UNION ALL，筛选与聚合在一条语句里完成：
     // 归档作业同时在搬运时，两次分开的查询会把同一条记录数两遍或漏掉
-    private async Task<IQueryable<CountedRecord>> CountedRecordsAsync(
-        OperationRecordVisibilityScope scope,
-        IReadOnlyCollection<string>? actions,
-        CancellationToken cancellationToken)
+    private async Task<IQueryable<HistoryRecord>> HistoryAsync(CancellationToken cancellationToken)
     {
         var dbContext = await dbContextProvider.GetDbContextAsync(cancellationToken);
 
@@ -208,9 +259,12 @@ public class EfCoreOperationRecordStore<TDbContext>(
                 : archived.Where(x => x.TenantId == tenantId);
         }
 
-        var query = dbContext.Set<OperationRecord>().AsNoTracking()
-            .Select(x => new CountedRecord
+        return dbContext.Set<OperationRecord>().AsNoTracking()
+            .Select(x => new HistoryRecord
             {
+                Id = x.Id,
+                Outcome = x.Outcome,
+                TargetName = x.TargetName,
                 CreationTime = x.CreationTime,
                 Action = x.Action,
                 TargetId = x.TargetId,
@@ -218,8 +272,11 @@ public class EfCoreOperationRecordStore<TDbContext>(
                 ActorId = x.ActorId,
                 ActorTenantId = x.ActorTenantId
             })
-            .Concat(archived.Select(x => new CountedRecord
+            .Concat(archived.Select(x => new HistoryRecord
             {
+                Id = x.Id,
+                Outcome = x.Outcome,
+                TargetName = x.TargetName,
                 CreationTime = x.CreationTime,
                 Action = x.Action,
                 TargetId = x.TargetId,
@@ -227,7 +284,14 @@ public class EfCoreOperationRecordStore<TDbContext>(
                 ActorId = x.ActorId,
                 ActorTenantId = x.ActorTenantId
             }));
+    }
 
+    private async Task<IQueryable<HistoryRecord>> CountedRecordsAsync(
+        OperationRecordVisibilityScope scope,
+        IReadOnlyCollection<string>? actions,
+        CancellationToken cancellationToken)
+    {
+        var query = await HistoryAsync(cancellationToken);
         if (actions is { Count: > 0 })
         {
             var actionCodes = actions.ToArray();
@@ -250,9 +314,15 @@ public class EfCoreOperationRecordStore<TDbContext>(
         return query;
     }
 
-    // 计数用到的列；两张表投影成它才能合并
-    private sealed class CountedRecord
+    // 计数与最近处理的对象用到的列；两张表投影成它才能合并
+    private sealed class HistoryRecord
     {
+        public Guid Id { get; init; }
+
+        public OperationRecordOutcome Outcome { get; init; }
+
+        public string? TargetName { get; init; }
+
         public DateTime CreationTime { get; init; }
 
         public string Action { get; init; } = default!;

@@ -3,11 +3,12 @@ import { Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { of } from 'rxjs';
 
 import { ApplicationHttpError } from '../errors/application-http-error';
+import { provideAppRouter } from '../routing/router-config';
 import { AuthorizationService } from '../services/authorization-service';
 import { StartupService } from '../services/startup-service';
 import { WorkspaceContextService } from '../services/workspace-context-service';
@@ -30,7 +31,7 @@ describe('workspaceGuard', () => {
     recoverUnavailable.mockClear();
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([
+        provideAppRouter([
           { path: 'w/:workspace/platform', component: Content, canActivate: [workspaceGuard] },
           { path: 'platform', component: Content },
           {

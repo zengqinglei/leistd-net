@@ -1,6 +1,7 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { disabled, form, FormField, pattern, required } from '@angular/forms/signals';
+import { ErrorStateMatcher, provideErrorStateMatcher } from '@spartan-ng/brain/forms';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { userEvent } from 'vitest/browser';
 
@@ -43,7 +44,9 @@ describe('OtpCodeInput', () => {
     fixture.destroy();
   });
 
+  // 验证的是出错状态传到内部输入框的 aria-invalid，与应用的报错时机无关，所以登记 brain 默认的失焦即报错
   it('propagates blur, disabled, label and visible error descriptions to the internal input', async () => {
+    TestBed.configureTestingModule({ providers: [provideErrorStateMatcher(ErrorStateMatcher)] });
     const fixture = TestBed.createComponent(OtpHost);
     document.body.append(fixture.nativeElement);
     await fixture.whenStable();

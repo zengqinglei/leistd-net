@@ -11,6 +11,9 @@ import { ComponentFixture, DeferBlockState, TestBed } from '@angular/core/testin
 import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
 import { toast } from '@spartan-ng/brain/sonner';
+//#if (LocalIdentity)
+import { BrnToggleGroupItem } from '@spartan-ng/brain/toggle-group';
+//#endif
 import { PaginationState, SortingState } from '@tanstack/angular-table';
 import { of, Subject, throwError } from 'rxjs';
 
@@ -18,9 +21,12 @@ import { of, Subject, throwError } from 'rxjs';
 import {
   confirmWithCode,
   confirmWithPassword,
+  reauthenticateCancelButton,
   reauthenticateClosed,
   reauthenticateErrorText,
   reauthenticateForm,
+  reauthenticationAuthStub,
+  reauthenticationRequired,
 } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog.testing';
 //#endif
 //#if (LocalIdentity)
@@ -48,8 +54,11 @@ describe('Users page query round trip', () => {
   let fixture: ComponentFixture<Users>;
   let component: Users;
   let router: Router;
-  /** 当前用户：管理员操作他人时，确认身份按的是操作者本人的账号状态。 */
   const currentUser = signal<unknown>(null);
+  //#if (LocalIdentity)
+  /** 确认身份用到的认证中心入口：可用方式、二次验证与口令确认。 */
+  let auth: ReturnType<typeof reauthenticationAuthStub>;
+  //#endif
   // prettier-ignore
   let service: Pick<
     MockedObject<UserManagementService>,
@@ -72,6 +81,22 @@ describe('Users page query round trip', () => {
 
     return query;
   }
+  //#if (LocalIdentity)
+
+  // 分段项的值是绑定的输入，不反映到 DOM 属性上，从指令实例读
+  const statusItems = () =>
+    fixture.debugElement
+      .queryAll(By.css('[data-testid="user-status-filter"] [data-value]'))
+      .map((node) => ({
+        value: node.injector.get(BrnToggleGroupItem).value(),
+        button: node.nativeElement as HTMLButtonElement,
+      }));
+  const statusItem = (value: string) => statusItems().find((item) => item.value === value)!.button;
+  const selectedStatus = () =>
+    statusItems()
+      .filter((item) => item.button.getAttribute('data-state') === 'on')
+      .map((item) => item.value);
+  //#endif
 
   /** 真实的子表实例：事件必须从它的 output 发出，才能覆盖模板里的绑定名。 */
   function table(): UserTable {
@@ -79,6 +104,9 @@ describe('Users page query round trip', () => {
   }
 
   beforeEach(async () => {
+    //#if (LocalIdentity)
+    auth = reauthenticationAuthStub();
+    //#endif
     service = {
       disableUser: vi.fn(),
       getUsers: vi.fn().mockName('UserManagementService.getUsers'),
@@ -99,7 +127,14 @@ describe('Users page query round trip', () => {
         provideHttpClientTesting(),
         {
           provide: AuthService,
-          useValue: { currentUser, loadUser: () => of(undefined), signInAgain: vi.fn() },
+          useValue: {
+            //#if (LocalIdentity)
+            ...auth,
+            //#endif
+            currentUser,
+            loadUser: () => of(undefined),
+            signInAgain: vi.fn(),
+          },
         },
         //#if (IncludeLocalization)
         ...provideTranslocoTesting(['en']),
@@ -129,92 +164,84 @@ describe('Users page query round trip', () => {
 
   //#if (LocalIdentity)
   describe('confirming the administrator', () => {
-    beforeEach(() => currentUser.set({ id: 'admin', hasPassword: true, isTwoFactorEnabled: true }));
-    afterEach(() => currentUser.set(null));
-
-    // 管理员会话不够新：服务端要求确认身份，页面弹出对话框，带上管理员本人的验证码重试同一个重置
-    it('retries the two-factor reset with the administrator code', async () => {
+    // 管理员会话不满足近期多因素：弹出确认身份，用验证器验证后原样重发同一个重置（请求体不带任何证明）
+    it('verifies with an authenticator code and replays the two-factor reset', async () => {
       const target = { id: 'user-2', username: 'bob' } as never;
       service.resetTwoFactor.mockReturnValueOnce(throwError(() => reauthenticationRequired()));
       service.resetTwoFactor.mockReturnValueOnce(of(undefined));
 
       await component.handleResetTwoFactor(target);
       await fixture.whenStable();
-
-      expect(service.resetTwoFactor).toHaveBeenCalledWith('user-2', {
-        password: undefined,
-        twoFactorCode: undefined,
-      });
       expect(reauthenticateForm()).not.toBeNull();
 
       await confirmWithCode(fixture, '123456');
 
-      expect(service.resetTwoFactor).toHaveBeenLastCalledWith('user-2', {
-        password: undefined,
-        twoFactorCode: '123456',
-      });
+      expect(auth.completeStepUp).toHaveBeenCalledExactlyOnceWith({ code: '123456' });
+      expect(service.resetTwoFactor).toHaveBeenCalledTimes(2);
+      expect(service.resetTwoFactor).toHaveBeenLastCalledWith('user-2');
       expect(await reauthenticateClosed(fixture)).toBe(true);
+      expect(component.resettingTwoFactorId()).toBeNull();
     });
 
-    // 重置口令同理：带的是管理员自己的当前口令（currentPassword），新口令（password）原样不变
-    it('retries the password reset with the administrator password', async () => {
-      service.resetPassword.mockReturnValueOnce(throwError(() => reauthenticationRequired()));
+    // 没有第二因子的管理员超出有效期：对话框只给口令，口令确认后重发，新口令原样不变
+    it('confirms with the password for an account without a second factor', async () => {
+      service.resetPassword.mockReturnValueOnce(
+        throwError(() => reauthenticationRequired('Auth:ReauthenticationRequired')),
+      );
       service.resetPassword.mockReturnValueOnce(of(undefined));
 
       component.openResetPasswordDialog('user-2');
       component.handleResetPassword({ password: 'New!Passw0rd' }).subscribe();
       await fixture.whenStable();
 
-      expect(service.resetPassword).toHaveBeenCalledWith('user-2', {
-        password: 'New!Passw0rd',
-        currentPassword: undefined,
-        twoFactorCode: undefined,
-      });
-
       await confirmWithPassword(fixture, 'admin-password');
 
+      expect(auth.verifyPassword).toHaveBeenCalledExactlyOnceWith('admin-password');
       expect(service.resetPassword).toHaveBeenLastCalledWith('user-2', {
         password: 'New!Passw0rd',
-        currentPassword: 'admin-password',
-        twoFactorCode: undefined,
       });
       expect(component.resetPasswordDialogVisible()).toBe(false);
     });
 
-    // 改邮箱或标为已验证时服务端要管理员刚认证过：带上凭证重试同一次保存；凭证被拒就地说明
-    it('retries the user update and keeps a rejected code inside the dialog', async () => {
+    // 验证码不对时原因留在对话框里，原操作不重发；换对的码后才重发一次
+    it('keeps a rejected code inside the dialog and replays only after it passes', async () => {
       const update = { email: 'bob@example.test', isEmailVerified: true };
       service.updateUser.mockReturnValueOnce(throwError(() => reauthenticationRequired()));
-      service.updateUser.mockReturnValueOnce(
+      service.updateUser.mockReturnValueOnce(of(undefined) as never);
+      auth.completeStepUp.mockReturnValueOnce(
         throwError(() => rejection('Auth:TwoFactorCodeInvalid', 'Wait for the next code.')),
       );
-      service.updateUser.mockReturnValueOnce(of(undefined) as never);
       component.selectedUser.set({ id: 'user-2', username: 'bob' } as never);
 
       component.handleSave(update).subscribe();
       await fixture.whenStable();
       await confirmWithCode(fixture, '000000');
 
-      expect(service.updateUser).toHaveBeenNthCalledWith(2, 'user-2', {
-        ...update,
-        password: undefined,
-        twoFactorCode: '000000',
-      });
+      expect(service.updateUser).toHaveBeenCalledOnce();
       expect(reauthenticateErrorText()).toBe('Wait for the next code.');
 
       await confirmWithCode(fixture, '123456');
 
-      expect(service.updateUser).toHaveBeenLastCalledWith('user-2', {
-        ...update,
-        password: undefined,
-        twoFactorCode: '123456',
-      });
+      expect(service.updateUser).toHaveBeenCalledTimes(2);
+      expect(service.updateUser).toHaveBeenLastCalledWith('user-2', update);
+    });
+
+    // 批量停用被要求确认身份而本人取消：不重发、不提示成功，选择保留
+    it('drops a batch when the administrator cancels the verification', async () => {
+      const success = vi.spyOn(toast, 'success');
+      service.batchDisableUsers.mockReturnValueOnce(throwError(() => reauthenticationRequired()));
+      component.rowSelection.set({});
+
+      const done = component.batchSetActive(false);
+      await fixture.whenStable();
+      reauthenticateCancelButton()!.click();
+      await done;
+
+      expect(service.batchDisableUsers).toHaveBeenCalledOnce();
+      expect(success).not.toHaveBeenCalled();
+      expect(await reauthenticateClosed(fixture)).toBe(true);
     });
   });
-
-  function reauthenticationRequired(): ApplicationHttpError {
-    return rejection('Auth:ReauthenticationRequired');
-  }
 
   function rejection(code: string, detail = code): ApplicationHttpError {
     return ApplicationHttpError.from(
@@ -288,6 +315,16 @@ describe('Users page query round trip', () => {
     await fixture.whenStable();
 
     expect(lastQuery().sorting).toBe('creationTime desc');
+  });
+
+  it('goes back to the last page when the current one runs out of rows', async () => {
+    vi.mocked(service.getUsers).mockImplementation(((query: { offset?: number }) =>
+      of({ items: [], totalCount: query.offset ? 20 : 0 })) as never);
+    await router.navigate(['/platform/users'], { queryParams: { page: 2, pageSize: 20 } });
+    await fixture.whenStable();
+
+    expect(router.parseUrl(router.url).queryParams['page']).toBe('1');
+    expect(lastQuery().offset).toBe(0);
   });
 
   it('restores component state from the URL on reload and back/forward navigation', async () => {
@@ -366,7 +403,7 @@ describe('Users page query round trip', () => {
     expect(component.users()).toHaveLength(1);
   });
 
-  it('keeps the loaded rows and only notifies when a refresh fails', async () => {
+  it('clears the rows and offers a retry when a refresh fails', async () => {
     const notify = vi.spyOn(toast, 'error').mockImplementation(() => '');
     service.getUsers.mockReturnValue(of({ items: [loadedRow], totalCount: 1 }) as never);
     component.reloadList();
@@ -376,9 +413,22 @@ describe('Users page query round trip', () => {
     component.reloadList();
     await fixture.whenStable();
 
-    expect(component.users()).toHaveLength(1);
-    expect(component.loadError()).toBeNull();
-    expect(notify).toHaveBeenCalledOnce();
+    expect(component.users()).toEqual([]);
+    expect(component.loadError()).not.toBeNull();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('does not refetch when only a parameter outside the list query changes', async () => {
+    await router.navigate(['/platform/users'], { queryParams: { keyword: 'alice' } });
+    await fixture.whenStable();
+    const calls = service.getUsers.mock.calls.length;
+
+    await router.navigate(['/platform/users'], {
+      queryParams: { keyword: 'alice', panel: 'detail' },
+    });
+    await fixture.whenStable();
+
+    expect(service.getUsers).toHaveBeenCalledTimes(calls);
   });
 
   it('renders the failure reason and a retry button that refetches, not the empty state', async () => {
@@ -388,7 +438,7 @@ describe('Users page query round trip', () => {
     await deferred.render(DeferBlockState.Complete);
 
     const host = fixture.nativeElement as HTMLElement;
-    const retry = host.querySelector<HTMLButtonElement>('[data-testid="table-retry"]');
+    const retry = host.querySelector<HTMLButtonElement>('[data-testid="list-retry"]');
     expect(retry).not.toBeNull();
     expect(host.textContent).toContain('boom');
     expect(host.textContent).not.toMatch(/No users yet|users\.table\.emptyTitle/);
@@ -401,9 +451,152 @@ describe('Users page query round trip', () => {
 
     // 重试成功且确实为空：这时才显示"暂无数据"
     expect(service.getUsers).toHaveBeenCalledTimes(requests + 1);
-    expect(host.querySelector('[data-testid="table-retry"]')).toBeNull();
+    expect(host.querySelector('[data-testid="list-retry"]')).toBeNull();
     expect(host.textContent).toMatch(/No users yet|users\.table\.emptyTitle/);
   });
+
+  // 服务端列表：清除由页面一次导航完成，保留每页条数，由既有订阅按无筛选条件重查
+  it('clears every filter and the search from the filtered empty state and restores the results', async () => {
+    service.getUsers.mockImplementation(
+      (query: GetUsersInputDto) =>
+        (query.keyword || query.isActive === false || query.roles
+          ? of({ items: [], totalCount: 0 })
+          : of({ items: [loadedRow], totalCount: 1 })) as never,
+    );
+    await router.navigate(['/platform/users'], {
+      queryParams: {
+        keyword: 'nobody',
+        isActive: 'false',
+        roles: 'auditor',
+        page: 2,
+        pageSize: 50,
+      },
+    });
+    await fixture.whenStable();
+    const [deferred] = await fixture.getDeferBlocks();
+    await deferred.render(DeferBlockState.Complete);
+    const host = fixture.nativeElement as HTMLElement;
+    //#if (LocalIdentity)
+    // isActive=false 是有效选项，选中「停用」而不是默认的「启用」
+    expect(selectedStatus()).toEqual(['false']);
+    //#endif
+    // 搜索框里还有一次尚未写回 URL 的输入：清除后推进过防抖窗口，也不能再被写回
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+    });
+    try {
+      component.onSearchQueryChange('nobody-else');
+      const clear = host.querySelector<HTMLButtonElement>('[data-testid="list-clear-filters"]');
+      expect(clear).not.toBeNull();
+      clear!.click();
+      await vi.advanceTimersByTimeAsync(1000);
+    } finally {
+      vi.useRealTimers();
+    }
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const params = router.parseUrl(router.url).queryParams;
+    expect(params).toEqual({ page: '1', pageSize: '50' });
+    expect(lastQuery()).toEqual(expect.objectContaining({ keyword: undefined, roles: undefined }));
+    //#if (LocalIdentity)
+    expect(lastQuery().isActive).toBe(true);
+    //#else
+    expect(lastQuery().isActive).toBeUndefined();
+    //#endif
+    expect(component.searchQuery()).toBe('');
+    expect(component.hasActiveFilters()).toBe(false);
+    expect(host.textContent).toContain('alice');
+    expect(host.querySelector('[data-testid="list-clear-filters"]')).toBeNull();
+    //#if (LocalIdentity)
+    expect(selectedStatus()).toEqual(['true']);
+    //#endif
+  });
+  //#if (LocalIdentity)
+
+  // 默认只看启用的、不写进地址；已选项再点不取消、不重复请求；切换状态保留其他筛选
+  it('shows active users by default and keeps the default out of the URL', async () => {
+    await router.navigate(['/platform/users'], { queryParams: { roles: 'auditor', page: 2 } });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(statusItems().map((item) => item.value)).toEqual(['true', 'false', 'all']);
+    expect(selectedStatus()).toEqual(['true']);
+    expect(lastQuery().isActive).toBe(true);
+
+    const calls = service.getUsers.mock.calls.length;
+    statusItem('true').click();
+    await fixture.whenStable();
+    expect(service.getUsers).toHaveBeenCalledTimes(calls);
+
+    statusItem('all').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(router.parseUrl(router.url).queryParams).toEqual({
+      roles: 'auditor',
+      isActive: 'all',
+      page: '1',
+    });
+    expect(lastQuery().isActive).toBeUndefined();
+    expect(lastQuery().roles).toEqual(['auditor']);
+    expect(selectedStatus()).toEqual(['all']);
+
+    statusItem('true').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(router.parseUrl(router.url).queryParams).toEqual({ roles: 'auditor', page: '1' });
+    expect(lastQuery().isActive).toBe(true);
+    expect(component.hasActiveFilters()).toBe(true);
+  });
+
+  it('falls back to the default status when the URL carries an unknown one', async () => {
+    await router.navigate(['/platform/users'], { queryParams: { isActive: 'nope' } });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(selectedStatus()).toEqual(['true']);
+    expect(lastQuery().isActive).toBe(true);
+    expect(component.hasActiveFilters()).toBe(false);
+  });
+
+  // 停用的人默认不在列表里：搜不到时一步改在全部用户里找，搜索词保留
+  it('offers to search every user when the search misses in the default status', async () => {
+    service.getUsers.mockImplementation(
+      (query: GetUsersInputDto) =>
+        (query.isActive === undefined
+          ? of({ items: [loadedRow], totalCount: 1 })
+          : of({ items: [], totalCount: 0 })) as never,
+    );
+    await router.navigate(['/platform/users'], { queryParams: { keyword: 'alice' } });
+    await fixture.whenStable();
+    const [deferred] = await fixture.getDeferBlocks();
+    await deferred.render(DeferBlockState.Complete);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    host.querySelector<HTMLButtonElement>('[data-testid="list-search-all"]')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(router.parseUrl(router.url).queryParams).toEqual({
+      keyword: 'alice',
+      isActive: 'all',
+      page: '1',
+    });
+    expect(lastQuery().keyword).toBe('alice');
+    expect(host.textContent).toContain('Alice');
+  });
+
+  it('does not offer to search every user while all of them are already searched', async () => {
+    await router.navigate(['/platform/users'], {
+      queryParams: { keyword: 'nobody', isActive: 'all' },
+    });
+    await fixture.whenStable();
+    const [deferred] = await fixture.getDeferBlocks();
+    await deferred.render(DeferBlockState.Complete);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('[data-testid="list-clear-filters"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="list-search-all"]')).toBeNull();
+  });
+  //#endif
 
   describe('batch operations', () => {
     function grant(...permissions: string[]): void {

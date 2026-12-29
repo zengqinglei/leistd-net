@@ -16,12 +16,7 @@ import {
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Title } from '@angular/platform-browser';
-import {
-  NavigationCancel,
-  NavigationCancellationCode,
-  provideRouter,
-  Router,
-} from '@angular/router';
+import { NavigationCancel, NavigationCancellationCode, Router } from '@angular/router';
 //#if (IncludeLocalization)
 import {
   provideTranslocoScope,
@@ -31,6 +26,7 @@ import {
   TranslocoService,
 } from '@jsverse/transloco';
 //#endif
+import { toast } from '@spartan-ng/brain/sonner';
 // prettier-ignore
 import {
   //#if (IncludeLocalization)
@@ -42,15 +38,18 @@ import {
   throwError,
   //#endif
 } from 'rxjs';
+import { page } from 'vitest/browser';
 
 import { App } from './app';
 import { ApplicationHttpError } from './core/errors/application-http-error';
 import { authGuard } from './core/guards/auth-guard';
 import { permissionGuard } from './core/guards/permission-guard';
 //#if (IncludeLocalization)
-import { resolveTranslationScopes, TranslationScopeRecovery } from './core/i18n/translation-scopes';
+import { resolveTranslationScopes } from './core/i18n/translation-scopes';
 import { provideTranslocoTesting } from './core/i18n/transloco.testing';
+import { FirstNavigationRecovery } from './core/routing/first-navigation-recovery';
 //#endif
+import { provideAppRouter } from './core/routing/router-config';
 import { AuthService } from './core/services/auth-service';
 import { AuthorizationService } from './core/services/authorization-service';
 //#if (Impersonation)
@@ -79,7 +78,7 @@ describe('App startup failure page', () => {
     TestBed.configureTestingModule({
       providers: [
         provideZonelessChangeDetection(),
-        provideRouter([]),
+        provideAppRouter([]),
         {
           provide: StartupService,
           useValue: {
@@ -154,7 +153,7 @@ describe('App document title', () => {
     TestBed.configureTestingModule({
       providers: [
         provideZonelessChangeDetection(),
-        provideRouter([]),
+        provideAppRouter([]),
         {
           provide: StartupService,
           useValue: {
@@ -270,7 +269,7 @@ describe('App startup failure routing', () => {
           provide: MOCK_PLATFORM_LOCATION_CONFIG,
           useValue: { startUrl: `http://localhost${target}` },
         },
-        provideRouter([
+        provideAppRouter([
           {
             path: 'platform',
             canActivate: [authGuard, permissionGuard],
@@ -446,7 +445,7 @@ describe('App translation scope recovery', () => {
           provide: StartupService,
           useValue: { status: signal('success'), error: signal(null), retry: vi.fn() },
         },
-        provideRouter([
+        provideAppRouter([
           {
             path: 'users',
             component: ScopedPage,
@@ -473,7 +472,7 @@ describe('App translation scope recovery', () => {
       'An unknown error occurred. Please try again later.',
     );
     expect(host.querySelector('button')!.textContent!.trim()).toBe('Retry');
-    expect(TestBed.inject(TranslationScopeRecovery).failedUrl()).toBe(url);
+    expect(TestBed.inject(FirstNavigationRecovery).failedUrl()).toBe(url);
     expect(TestBed.inject(Location).path(true)).toBe(url);
     loader.restore('users/en');
     host.querySelector('button')!.click();
@@ -482,7 +481,7 @@ describe('App translation scope recovery', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(router.url).toBe(url);
-    expect(TestBed.inject(TranslationScopeRecovery).failedUrl()).toBeNull();
+    expect(TestBed.inject(FirstNavigationRecovery).failedUrl()).toBeNull();
     expect(host.querySelector('h1')).toBeNull();
     expect(host.textContent).toContain('Users');
     expect(TestBed.inject(StartupService).retry).not.toHaveBeenCalled();
@@ -501,7 +500,7 @@ describe('App translation scope recovery', () => {
           provide: StartupService,
           useValue: { status: signal('success'), error: signal(null), retry: vi.fn() },
         },
-        provideRouter([
+        provideAppRouter([
           {
             path: '',
             component: ScopedPage,
@@ -522,7 +521,7 @@ describe('App translation scope recovery', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     const host = fixture.nativeElement as HTMLElement;
-    const recovery = TestBed.inject(TranslationScopeRecovery);
+    const recovery = TestBed.inject(FirstNavigationRecovery);
     expect(router.url).toBe('/');
     expect(recovery.failedUrl()).toBe('/');
     expect(host.querySelector('h1')!.textContent).toBe('Application failed to load');
@@ -564,7 +563,7 @@ describe('App navigation progress', () => {
     TestBed.configureTestingModule({
       // prettier-ignore
       providers: [
-        provideRouter([
+        provideAppRouter([
           { path: 'first-layout', component: FirstLayout },
           { path: 'second-layout', component: SecondLayout, resolve: { ready: () => { resolved(); return gate; } } },
         ]),
@@ -606,5 +605,38 @@ describe('App navigation progress', () => {
       gate.complete();
       vi.useRealTimers();
     }
+  });
+});
+
+/** toast 固定在顶部居中：右下角是抽屉与弹窗的操作按钮。窄屏的组件样式另有写死的 top，两种宽度都要量。 */
+describe('App toaster placement', () => {
+  afterEach(async () => {
+    toast.dismiss();
+    await page.viewport(1280, 800);
+  });
+
+  it.each([1280, 390])('keeps toasts centered below the header at %ipx wide', async (width) => {
+    await page.viewport(width, 800);
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        provideAppRouter([]),
+        { provide: StartupService, useValue: { status: signal('success'), error: signal(null) } },
+        { provide: ThemeService, useValue: {} },
+        //#if (IncludeLocalization)
+        ...provideTranslocoTesting(),
+        //#endif
+      ],
+    });
+    const fixture = TestBed.createComponent(App);
+    toast.success('Saved');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const item = (fixture.nativeElement as HTMLElement).querySelector('[data-sonner-toast]')!;
+    const list = item.closest('[data-sonner-toaster]')!.getBoundingClientRect();
+    const { left, right } = item.getBoundingClientRect();
+    expect(list.top).toBe(96);
+    expect((left + right) / 2).toBeCloseTo(width / 2, 0);
   });
 });

@@ -4,18 +4,13 @@
 <ng-container>
 <!--#endif-->
   <hlm-dialog
+    appKeepOpenOnHistory
     disableClose
     [closeOnOutsidePointerEvents]="false"
     [state]="open() ? 'open' : 'closed'"
     (stateChanged)="open.set($event === 'open')"
   >
-    <hlm-dialog-content
-      appImeGuard
-      *hlmDialogPortal
-      [showCloseButton]="false"
-      (keydown.escape)="closeGuard.requestClose($event)"
-      class="sm:max-w-lg"
-    >
+    <hlm-dialog-content appImeGuard *hlmDialogPortal [showCloseButton]="false" class="sm:max-w-lg">
       <hlm-dialog-header>
         <h2 hlmDialogTitle>{{ isEdit() ? t('tenants.editTitle') : t('tenants.createTitle') }}</h2>
         <p hlmDialogDescription>{{ t('tenants.editDescription') }}</p>
@@ -75,6 +70,30 @@
               }}</hlm-field-error>
             }
           </hlm-field>
+
+          <app-tenant-domain-list
+            inputId="tenant-login-email-domain"
+            data-testid="tenant-login-email-domains"
+            [formField]="tenantForm.loginEmailDomains"
+            [label]="t('tenants.fieldLoginEmailDomains')"
+            [hint]="t('tenants.loginEmailDomainsHint')"
+            [placeholder]="t('tenants.loginEmailDomainPlaceholder')"
+            [addLabel]="t('tenants.addDomain')"
+            [removeLabel]="t('tenants.removeDomain')"
+            [invalidText]="t('validation.tenantDomainPattern')"
+          />
+
+          <app-tenant-domain-list
+            inputId="tenant-site-host"
+            data-testid="tenant-site-hosts"
+            [formField]="tenantForm.siteHosts"
+            [label]="t('tenants.fieldSiteHosts')"
+            [hint]="t('tenants.siteHostsHint')"
+            [placeholder]="t('tenants.siteHostPlaceholder')"
+            [addLabel]="t('tenants.addDomain')"
+            [removeLabel]="t('tenants.removeDomain')"
+            [invalidText]="t('validation.tenantDomainPattern')"
+          />
 
           @if (!isEdit()) {
             <hlm-field>

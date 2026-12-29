@@ -92,6 +92,9 @@ public static class PermissionConstant
 
         /// <summary>重置客户端密钥。等价于换发凭据，与普通编辑分开授权。</summary>
         public const string ResetSecret = Default + ".ResetSecret";
+
+        /// <summary>管理机器客户端与服务 API（读写同一权限）：它们决定哪个服务能代表谁调用哪个 API。</summary>
+        public const string ServiceAccess = Default + ".ServiceAccess";
     }
 
 #endif
@@ -166,7 +169,7 @@ public static class PermissionConstant
         /// <summary>注册：是否开放自助注册、验证方式与验证码时效。</summary>
         public const string Registration = Default + ".Registration";
 
-        /// <summary>登录与会话：登录锁定、两步验证与会话策略。</summary>
+        /// <summary>登录与会话：登录锁定、两步验证、会话与敏感操作二次验证策略。</summary>
         public const string Security = Default + ".Security";
 
 #if (ExternalLogin)
@@ -186,6 +189,11 @@ public static class PermissionConstant
 
         /// <summary>数据保留：过期操作记录与通知的清理（进程级）。</summary>
         public const string Retention = Default + ".Retention";
+#endif
+#if (RemoteTokenAuth)
+
+        /// <summary>服务连接：调用 Identity 的机器凭据与地址（进程级）。</summary>
+        public const string ServiceConnections = Default + ".ServiceConnections";
 #endif
     }
 

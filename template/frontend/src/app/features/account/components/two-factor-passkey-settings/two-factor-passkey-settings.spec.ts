@@ -3,11 +3,14 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { toast } from '@spartan-ng/brain/sonner';
-import { of, throwError } from 'rxjs';
+import { EMPTY, of, throwError } from 'rxjs';
 
 import {
+  confirmWithPasskey,
   confirmWithPassword,
   reauthenticateMethod,
+  reauthenticationAuthStub,
+  reauthenticationRequired,
 } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog.testing';
 import { ApplicationHttpError } from '../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
@@ -84,11 +87,9 @@ describe('TwoFactorPasskeySettings', () => {
     | 'regenerateRecoveryCodes'
     | 'setPreferredTwoFactorMethod'
   >;
-  let auth: {
+  let auth: ReturnType<typeof reauthenticationAuthStub> & {
     currentUser: ReturnType<typeof signal>;
     loadUser: ReturnType<typeof vi.fn>;
-    beginPasskeyReauthentication: ReturnType<typeof vi.fn>;
-    signInAgain: ReturnType<typeof vi.fn>;
   };
   let confirmed: boolean;
 
@@ -137,11 +138,11 @@ describe('TwoFactorPasskeySettings', () => {
       setPreferredTwoFactorMethod: vi.fn().mockName('AccountService.setPreferredTwoFactorMethod'),
     };
     auth = {
+      ...reauthenticationAuthStub(['passkey', 'recoveryCode']),
       currentUser: signal({ hasPassword: true, isTwoFactorEnabled: true, hasPasskeys: false }),
       loadUser: vi.fn().mockReturnValue(of(undefined)),
-      beginPasskeyReauthentication: vi.fn().mockReturnValue(of({ options: REQUEST_OPTIONS })),
-      signInAgain: vi.fn(),
     };
+    auth.beginStepUpPasskey.mockReturnValue(of({ options: REQUEST_OPTIONS }) as never);
     confirmed = true;
     TestBed.configureTestingModule({
       imports: [TwoFactorPasskeySettings],
@@ -153,7 +154,7 @@ describe('TwoFactorPasskeySettings', () => {
           provide: AccountPreferencesService,
           useValue: { timeZone: signal<string | undefined>('UTC'), displayLocale: signal('en') },
         },
-        { provide: Router, useValue: { url: '/workspace/settings/security' } },
+        { provide: Router, useValue: { url: '/workspace/settings/security', events: EMPTY } },
         //#if (IncludeLocalization)
         ...provideTranslocoTesting(['en']),
         //#endif
@@ -204,11 +205,7 @@ describe('TwoFactorPasskeySettings', () => {
     byTestId('passkeys-add')!.click();
     await settle();
 
-    expect(account.beginPasskeyRegistration).toHaveBeenCalledExactlyOnceWith({
-      password: undefined,
-      twoFactorCode: undefined,
-      passkey: undefined,
-    });
+    expect(account.beginPasskeyRegistration).toHaveBeenCalledExactlyOnceWith();
     expect(create).toHaveBeenCalledTimes(1);
     const [{ credential, name }] = account.completePasskeyRegistration.mock.calls[0]!;
     expect(credential).toMatchObject({ id: 'cred-new' });
@@ -216,8 +213,37 @@ describe('TwoFactorPasskeySettings', () => {
     expect(
       (fixture.nativeElement as HTMLElement).querySelector('app-recovery-codes'),
     ).not.toBeNull();
+    // 恢复码确认前收起添加入口：下一次添加的回调会覆盖这一组尚未保存的码
+    expect(byTestId('passkeys-add')).toBeNull();
     expect(auth.loadUser).toHaveBeenCalled();
     expect(sessionsChanged).toBe(1);
+  });
+
+  // 添加后的状态重取失败：恢复码照常显示；确认后才显示失败与重试，重试恢复
+  it('keeps the recovery codes when the follow-up refresh fails and retries after they are confirmed', async () => {
+    vi.spyOn(navigator.credentials, 'create').mockResolvedValue(fakeAttestation('cred-new'));
+    account.completePasskeyRegistration.mockReturnValue(
+      of({ passkey: LAPTOP, recoveryCodes: ['code-1', 'code-2'] }),
+    );
+    await render({ ...NONE, enabled: false, recoveryCodesLeft: 0 });
+    account.getTwoFactorStatus.mockReturnValue(throwError(() => new Error('offline')));
+
+    byTestId('passkeys-add')!.click();
+    await settle();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('app-recovery-codes')).not.toBeNull();
+    expect(byTestId('passkeys-retry')).toBeNull();
+
+    fixture.componentInstance['finishCodes']();
+    await settle();
+    expect(host.querySelector('app-recovery-codes')).toBeNull();
+    account.getTwoFactorStatus.mockReturnValue(
+      of({ ...NONE, enabled: false, passkeys: [LAPTOP], recoveryCodesLeft: 2 }),
+    );
+    byTestId('passkeys-retry')!.click();
+    await settle();
+    expect(byTestId('passkeys-retry')).toBeNull();
+    expect(byTestId('passkeys-add')).not.toBeNull();
   });
 
   it('skips the recovery codes when the account already had them', async () => {
@@ -248,11 +274,9 @@ describe('TwoFactorPasskeySettings', () => {
     await confirmWithPassword(fixture, 'Admin@123456');
     await settle();
 
-    expect(account.beginPasskeyRegistration).toHaveBeenLastCalledWith({
-      password: 'Admin@123456',
-      twoFactorCode: undefined,
-      passkey: undefined,
-    });
+    expect(auth.verifyPassword).toHaveBeenCalledExactlyOnceWith('Admin@123456');
+    expect(account.beginPasskeyRegistration).toHaveBeenCalledTimes(2);
+    expect(account.beginPasskeyRegistration).toHaveBeenLastCalledWith();
     expect(create).not.toHaveBeenCalled();
     expect(byTestId('passkeys-continue')).not.toBeNull();
 
@@ -261,6 +285,31 @@ describe('TwoFactorPasskeySettings', () => {
 
     expect(create).toHaveBeenCalledTimes(1);
     expect(account.completePasskeyRegistration).toHaveBeenCalledTimes(1);
+  });
+
+  // 浏览器里停留期间跨过了有效期：完成这一步要求近期多因素，验证后重发同一份凭据，不再调起创建
+  it('confirms identity when completing the registration requires it and sends the same credential again', async () => {
+    const create = vi
+      .spyOn(navigator.credentials, 'create')
+      .mockResolvedValue(fakeAttestation('cred-new'));
+    vi.spyOn(navigator.credentials, 'get').mockResolvedValue(fakeAssertion('cred-1'));
+    account.completePasskeyRegistration
+      .mockReturnValueOnce(throwError(() => reauthenticationRequired()))
+      .mockReturnValue(of({ passkey: LAPTOP, recoveryCodes: [] }));
+    await render({ ...NONE, passkeys: [LAPTOP] });
+    account.getTwoFactorStatus.mockReturnValue(of({ ...NONE, passkeys: [LAPTOP, SECURITY_KEY] }));
+
+    byTestId('passkeys-add')!.click();
+    await settle();
+    await vi.waitFor(() => expect(reauthenticateMethod()).toBe('passkey'));
+    await confirmWithPasskey(fixture);
+    await vi.waitFor(() => expect(account.completePasskeyRegistration).toHaveBeenCalledTimes(2));
+    await settle();
+
+    expect(create).toHaveBeenCalledTimes(1);
+    const [first, second] = account.completePasskeyRegistration.mock.calls;
+    expect(second![0]).toStrictEqual(first![0]);
+    expect(auth.loadUser).toHaveBeenCalled();
   });
 
   it('treats a cancelled browser prompt as a neutral note and registers nothing', async () => {
@@ -311,11 +360,7 @@ describe('TwoFactorPasskeySettings', () => {
     allByTestId('passkey-remove')[1]!.click();
     await settle();
 
-    expect(account.removePasskey).toHaveBeenCalledExactlyOnceWith('passkey-2', {
-      password: undefined,
-      twoFactorCode: undefined,
-      passkey: undefined,
-    });
+    expect(account.removePasskey).toHaveBeenCalledExactlyOnceWith('passkey-2');
     expect(defaultChanged).toBe(1);
   });
 
@@ -337,10 +382,12 @@ describe('TwoFactorPasskeySettings', () => {
     expect(byTestId('passkeys-removal-blocked')).not.toBeNull();
   });
 
-  // 只有通行密钥：提示再加一把或身份验证器；恢复码在这一节，用通行密钥重新生成
-  it('suggests a backup factor and regenerates recovery codes with a passkey', async () => {
+  // 只有通行密钥：提示再加一把或身份验证器；恢复码在这一节重新生成，会话不满足时用通行密钥确认身份后重发
+  it('suggests a backup factor and regenerates recovery codes after a passkey step-up', async () => {
     const get = vi.spyOn(navigator.credentials, 'get').mockResolvedValue(fakeAssertion('cred-1'));
-    account.regenerateRecoveryCodes.mockReturnValue(of({ recoveryCodes: ['new-1'] }));
+    account.regenerateRecoveryCodes
+      .mockReturnValueOnce(throwError(() => reauthenticationRequired()))
+      .mockReturnValueOnce(of({ recoveryCodes: ['new-1'] }));
     await render({ ...NONE, enabled: false, passkeys: [LAPTOP], recoveryCodesLeft: 2 });
 
     expect(byTestId('passkeys-only-hint')).not.toBeNull();
@@ -348,12 +395,16 @@ describe('TwoFactorPasskeySettings', () => {
 
     byTestId('passkeys-regenerate')!.click();
     await settle();
+    expect(reauthenticateMethod()).toBe('passkey');
+    await confirmWithPasskey(fixture);
+    await settle();
 
-    expect(auth.beginPasskeyReauthentication).toHaveBeenCalledTimes(1);
+    expect(auth.beginStepUpPasskey).toHaveBeenCalledTimes(1);
     expect(get).toHaveBeenCalledTimes(1);
-    expect(account.regenerateRecoveryCodes).toHaveBeenCalledExactlyOnceWith({
+    expect(auth.completeStepUp).toHaveBeenCalledExactlyOnceWith({
       passkey: expect.objectContaining({ id: 'cred-1' }),
     });
+    expect(account.regenerateRecoveryCodes).toHaveBeenCalledTimes(2);
     expect(
       (fixture.nativeElement as HTMLElement).querySelector('app-recovery-codes'),
     ).not.toBeNull();

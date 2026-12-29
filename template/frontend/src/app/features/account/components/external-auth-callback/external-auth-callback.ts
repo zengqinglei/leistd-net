@@ -8,10 +8,7 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { lastValueFrom } from 'rxjs';
 
-import {
-  ReauthenticateDialog,
-  ReauthenticationProof,
-} from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
+import { ReauthenticateDialog } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
 import { injectReauthentication } from '../../../../core/components/reauthenticate-dialog/reauthentication';
 import {
   ApplicationHttpError,
@@ -20,9 +17,9 @@ import {
 //#if (OpenIddictServer)
 import { FullPageNavigationService } from '../../../../core/routing/full-page-navigation-service';
 //#endif
+import { HomeRouteService } from '../../../../core/routing/home-route-service';
 import { ReturnUrlService } from '../../../../core/routing/return-url-service';
 import { AuthService } from '../../../../core/services/auth-service';
-import { AuthorizationService } from '../../../../core/services/authorization-service';
 import { SessionContextService } from '../../../../core/services/session-context-service';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
@@ -31,7 +28,7 @@ import { AccountService } from '../../services/account-service';
 
 /**
  * 外部登录回调：从路由取 provider（`/auth/external-callback/{provider}`）并读取完成意图，
- * 由后端消费短时外部票据完成登录或绑定，再按权限跳转。
+ * 由后端消费短时外部票据完成登录或绑定，再跳转。
  */
 @Component({
   selector: 'app-external-auth-callback',
@@ -50,7 +47,7 @@ import { AccountService } from '../../services/account-service';
 })
 export class ExternalAuthCallback implements OnInit {
   private authService = inject(AuthService);
-  private readonly authorizationService = inject(AuthorizationService);
+  private readonly home = inject(HomeRouteService);
   private readonly sessionContext = inject(SessionContextService);
   private accountService = inject(AccountService);
   private route = inject(ActivatedRoute);
@@ -170,7 +167,7 @@ export class ExternalAuthCallback implements OnInit {
   }
 
   /**
-   * 建立会话上下文（权限 + 设置）并按权限跳转；调用前当前用户已加载。
+   * 建立会话上下文（权限 + 设置）并跳转；调用前当前用户已加载。
    * 设置也必须在这里就位：SPA 内跳转不会重跑应用初始化器。
    */
   private async enterApplication(returnUrl?: string | null): Promise<void> {
@@ -180,10 +177,8 @@ export class ExternalAuthCallback implements OnInit {
       return;
     }
     await this.sessionContext.enter(() =>
-      this.returnUrls.navigate(returnUrl, () =>
-        this.router.navigate([
-          this.authorizationService.canAccessPlatform() ? '/platform' : '/workspace',
-        ]),
+      this.returnUrls.navigate(returnUrl, async () =>
+        this.router.navigateByUrl(await this.home.url()),
       ),
     );
   }
@@ -200,26 +195,20 @@ export class ExternalAuthCallback implements OnInit {
 
   /**
    * 完成绑定并回到「账户与安全」面板；失败也回去，由那里的列表反映实际状态。
-   * 会话不够新时服务端不消费外部票据：留在这里请本人确认身份，带上交出的凭证重试；凭证被拒时留在对话框里
-   * 就地说明，取消则回去。
+   * 会话不满足近期验证时服务端先拒绝、不消费外部票据：留在这里请本人确认身份，验证通过后重发同一个绑定请求；
+   * 验证没通过时留在对话框里就地说明，取消则回去。
    */
-  private async completeLink(provider: string, proof?: ReauthenticationProof): Promise<void> {
+  private async completeLink(provider: string): Promise<void> {
     this.pendingLinkProvider = provider;
     try {
-      await lastValueFrom(
-        this.accountService.linkExternalLogin(provider, {
-          password: proof?.password,
-          twoFactorCode: proof?.twoFactorCode,
-          passkey: proof?.passkey,
-        }),
-      );
+      await lastValueFrom(this.accountService.linkExternalLogin(provider));
       //#if (IncludeLocalization)
       toast.success(this.transloco.translate('account.externalLogins.linked'));
       //#else
       toast.success('Account linked');
       //#endif
     } catch (error) {
-      if (this.reauth.handleError(error, proof, (next) => void this.completeLink(provider, next))) {
+      if (this.reauth.handleError(error, () => void this.completeLink(provider))) {
         return;
       }
       this.showLinkError(error);
@@ -230,22 +219,18 @@ export class ExternalAuthCallback implements OnInit {
   }
 
   /** 本人关掉了确认身份的对话框：放弃这次绑定，回到「账户与安全」面板。 */
-  protected onReauthVisibleChange(visible: boolean): void {
-    this.reauth.setVisible(visible);
-    if (!visible && this.pendingLinkProvider) {
+  protected onReauthDismissed(): void {
+    if (this.pendingLinkProvider) {
       this.pendingLinkProvider = null;
       void this.returnToSecurity();
     }
   }
 
   /**
-   * 本人选择重新登录：回来后落在「账户与安全」面板，从那里重新发起绑定。这张外部票据只属于这一次会话，
+   * 本人选择重新登录后回到「账户与安全」面板，从那里重新发起绑定：这张外部票据只属于这一次会话，
    * 回到回调页无法再用。
    */
-  protected onSignInAgain(): void {
-    this.pendingLinkProvider = null;
-    this.reauth.signInAgain('/workspace/settings/security');
-  }
+  protected readonly signInAgainReturnUrl = '/workspace/settings/security';
 
   private showLinkError(error: unknown): void {
     //#if (IncludeLocalization)
@@ -284,7 +269,6 @@ const ENGLISH: Record<string, string> = {
   'account.externalCallback.failed': 'Third-party sign-in failed. Please go back and try again.',
   'account.externalCallback.cancelled': 'Third-party sign-in was cancelled.',
   'account.externalCallback.backToLogin': 'Back to sign in',
-  'account.externalLogins.linkReauthDescription':
-    'Linking another account adds a way to sign in. Confirm it is you to continue.',
+  'account.externalLogins.linkReauthDescription': 'Linking another account adds a way to sign in.',
 };
 //#endif

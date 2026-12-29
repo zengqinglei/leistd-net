@@ -270,7 +270,10 @@ internal sealed class WebhookManagementService(
         if (localEventBus is not null)
         {
             await localEventBus.PublishAsync(
-                new WebhookSubscriptionChangedEvent(subscription.Id, subscription.Name, change, disabledReason), cancellationToken);
+                new WebhookSubscriptionChangedEvent(subscription.Id, subscription.Name, change, disabledReason)
+                {
+                    Recipient = subscription.Recipient
+                }, cancellationToken);
         }
     }
 

@@ -304,17 +304,57 @@ public sealed class OfficialClientTests : IAsyncLifetime
         Assert.Throws<InvalidOperationException>(() => services.AddHttpClient("Billing").AddClientCredentials());
     }
 
+    // 签发者在启动校验；凭据可由启动后才推进的配置源提供，取令牌时才校验，两处都按实际路径报键名
     [Fact]
-    public void Custom_validation_reports_actual_configuration_path()
+    public async Task Custom_validation_reports_actual_configuration_path()
     {
         var services = new ServiceCollection(); services.AddLogging();
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         services.AddServiceAuthentication(configSectionPath: "Custom:Auth");
-        using var provider = services.BuildServiceProvider();
-        var exception = Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IOptions<ServiceAuthenticationOptions>>().Value);
-        Assert.Contains("Custom:Auth:Authority", exception.Message);
-        Assert.Contains("Custom:Auth:ClientId", exception.Message);
-        Assert.Contains("Custom:Auth:ClientSecret", exception.Message);
+        services.AddHttpClient("Billing").ConfigurePrimaryHttpMessageHandler(() => new Destination()).AddClientCredentials(value => value.Scope = "billing-api");
+        await using (var provider = services.BuildServiceProvider())
+        {
+            var exception = Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IOptions<ServiceAuthenticationOptions>>().Value);
+            Assert.Equal("Custom:Auth:Authority must be an absolute HTTP(S) issuer URI.", Assert.Single(exception.Failures));
+        }
+
+        services.Configure<ServiceAuthenticationOptions>(value => value.Authority = "http://localhost/");
+        await using (var provider = services.BuildServiceProvider())
+        {
+            Assert.Equal("http://localhost/", provider.GetRequiredService<IOptions<ServiceAuthenticationOptions>>().Value.Authority);
+            var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient("Billing");
+            var exception = await Assert.ThrowsAsync<OptionsValidationException>(() => client.GetAsync("https://billing.test/"));
+            Assert.Equal(["Custom:Auth:ClientId is required.", "Custom:Auth:ClientSecret is required."], exception.Failures);
+        }
+    }
+
+    // 凭据经配置源在运行期补上或更换（如宿主级设置推进后触发重载），下一次机器调用即用新值，不必重启
+    [Fact]
+    public async Task Credentials_changed_at_runtime_take_effect_on_the_next_machine_call()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Leistd:ServiceAuth:Authority"] = "http://localhost/" })
+            .Build();
+        var services = new ServiceCollection(); services.AddLogging();
+        services.AddSingleton<IConfiguration>(configuration);
+        services.AddSingleton<IHttpMessageHandlerBuilderFilter>(new ProtocolTransport(host.GetTestServer()));
+        services.AddServiceAuthentication();
+        services.AddHttpClient("Billing").ConfigurePrimaryHttpMessageHandler(() => new Destination()).AddClientCredentials(value => value.Scope = "billing-api");
+        await using var provider = services.BuildServiceProvider();
+        var factory = provider.GetRequiredService<IHttpClientFactory>();
+
+        await Assert.ThrowsAsync<OptionsValidationException>(() => factory.CreateClient("Billing").GetAsync("https://billing.test/"));
+
+        configuration["Leistd:ServiceAuth:ClientId"] = "orders-api";
+        configuration["Leistd:ServiceAuth:ClientSecret"] = "wrong-secret";
+        configuration.Reload();
+        await Assert.ThrowsAnyAsync<Exception>(() => factory.CreateClient("Billing").GetAsync("https://billing.test/"));
+
+        configuration["Leistd:ServiceAuth:ClientSecret"] = "test-secret";
+        configuration.Reload();
+        using var response = await factory.CreateClient("Billing").GetAsync("https://billing.test/");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.StartsWith("machine-", await response.Content.ReadAsStringAsync());
     }
 
     [Fact]

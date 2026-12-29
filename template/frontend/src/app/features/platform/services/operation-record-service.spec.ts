@@ -26,7 +26,7 @@ describe('OperationRecordService', () => {
         limit: 10,
         keyword: 'alice',
         startTime: '2026-01-01T00:00:00.000Z',
-        endTime: '2026-01-31T23:59:59.999Z',
+        endTime: '2026-02-01T00:00:00.000Z',
         categories: ['Users', 'Roles'],
         actions: ['Users.Create', 'Roles.Update'],
         outcome: 'failed',
@@ -36,7 +36,7 @@ describe('OperationRecordService', () => {
     const request = http.expectOne((req) => req.url === '/api/v1/operation-records');
     expect(request.request.params.toString()).toBe(
       'offset=20&limit=10&keyword=alice&startTime=2026-01-01T00:00:00.000Z' +
-        '&endTime=2026-01-31T23:59:59.999Z&categories=Users&categories=Roles' +
+        '&endTime=2026-02-01T00:00:00.000Z&categories=Users&categories=Roles' +
         '&actions=Users.Create&actions=Roles.Update&outcome=failed',
     );
     request.flush({ items: [], totalCount: 0 });

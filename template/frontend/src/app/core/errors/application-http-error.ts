@@ -20,6 +20,9 @@ interface ApiProblemDetails {
   code?: string;
   detail?: string;
   errors: ApiErrorItem[];
+  //#if (ResourceBrowserSession)
+  maxAge?: number;
+  //#endif
   title?: string;
   traceId?: string;
 }
@@ -69,6 +72,10 @@ export class ApplicationHttpError extends Error {
   readonly category: ApplicationHttpErrorCategory;
   readonly code?: string;
   readonly details: readonly ApiErrorItem[];
+  //#if (ResourceBrowserSession)
+  /** 二次验证被拒（`Security:StepUpRequired`）时，服务端这次判定用的认证有效期（秒）。 */
+  readonly maxAge?: number;
+  //#endif
   /** 内部诊断用：原始状态码。展示文案不由它推导。 */
   readonly status: number;
   readonly traceId?: string;
@@ -93,6 +100,9 @@ export class ApplicationHttpError extends Error {
     this.url = response.url;
     this.code = problem.code || problem.errors.find((item) => item.code)?.code;
     this.details = problem.errors;
+    //#if (ResourceBrowserSession)
+    this.maxAge = problem.maxAge;
+    //#endif
   }
 
   /**
@@ -210,6 +220,9 @@ function readProblemDetails(value: unknown): ApiProblemDetails {
     code: readCode(problem['code']),
     detail: readText(problem['detail']),
     errors: readErrors(problem['errors']),
+    //#if (ResourceBrowserSession)
+    maxAge: readMaxAge(problem['maxAge']),
+    //#endif
     title: readText(problem['title']),
     traceId: readTraceId(problem['traceId']),
   };
@@ -232,6 +245,12 @@ function readTraceId(value: unknown): string | undefined {
   return typeof value === 'string' && TRACE_ID_PATTERN.test(value) ? value : undefined;
 }
 
+//#if (ResourceBrowserSession)
+function readMaxAge(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+//#endif
 function readText(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim().length > 0 ? value : undefined;
 }

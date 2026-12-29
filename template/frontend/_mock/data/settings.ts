@@ -23,8 +23,15 @@ export interface MockSettingDefinition {
   isBoolean?: boolean;
   /** 机密设置：值不下发，只报告是否设过。 */
   isSecret?: boolean;
+  /**
+   * 机密设置下发尾号（与后端定义的 `WithSecretSuffix()` 一致）：机器生成的高熵密钥开启，人设口令不开启。
+   * 可写层的值至少 12 个字符时下发最后 4 个字符。
+   */
+  secretSuffix?: boolean;
   /** 候选值（与后端定义的 `WithAllowedValues` 一致）：界面据此渲染下拉，写入不在其中的值被拒绝。 */
   allowedValues?: readonly string[];
+  /** 只读设置（与后端定义的 `AsReadOnly()` 一致）：生效值恒为默认值，写入与清除都被拒绝。 */
+  isReadOnly?: boolean;
 }
 
 /** 日志级别，与后端 `SettingConstant.Logging.Levels` 一致（.NET `LogLevel` 名称，不含 `None`）。 */
@@ -66,7 +73,31 @@ function externalLoginSetting(
     allowsUserScope: false,
     allowsHostScope: true,
     ...(kind === 'boolean' ? { isBoolean: true } : {}),
-    ...(kind === 'secret' ? { isSecret: true } : {}),
+    ...(kind === 'secret' ? { isSecret: true, secretSuffix: true } : {}),
+  };
+}
+
+//#endif
+//#if (RemoteTokenAuth)
+/**
+ * 服务连接的一项设置定义：宿主级，非机密项以 Mock 的演示部署基线为默认值（对应真实部署的 `Leistd:ServiceAuth`
+ * 与 `Leistd:ServiceClients:Identity`）。与真实后端一样，部署提供的密钥不作为默认值下发，Mock 也不持有它。
+ */
+function serviceConnectionSetting(
+  name: string,
+  displayName: string,
+  defaultValue: string | null,
+  isSecret = false,
+): MockSettingDefinition {
+  return {
+    name,
+    displayName,
+    group: 'ServiceConnections',
+    defaultValue,
+    allowsTenantScope: false,
+    allowsUserScope: false,
+    allowsHostScope: true,
+    ...(isSecret ? { isSecret: true, secretSuffix: true } : {}),
   };
 }
 
@@ -129,7 +160,7 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
   //#if (LocalIdentity)
   {
     name: 'Registration.CaptchaExpiryMinutes',
-    displayName: 'Captcha lifetime (minutes)',
+    displayName: 'Captcha lifetime',
     group: 'Registration',
     defaultValue: '5',
     allowsTenantScope: true,
@@ -138,10 +169,21 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
     maximum: 60,
   },
   //#endif
+  //#if (ExternalLogin)
+  {
+    name: 'ExternalRegistration.Enabled',
+    displayName: 'Create accounts on external sign-in',
+    group: 'Registration',
+    defaultValue: 'true',
+    allowsTenantScope: true,
+    allowsUserScope: false,
+    isBoolean: true,
+  },
+  //#endif
   //#if (LocalIdentity)
   {
     name: 'Security.LockoutMaxFailedAttempts',
-    displayName: 'Lock the account after this many failed sign-ins (0 = never)',
+    displayName: 'Failed sign-ins before lockout',
     group: 'Security',
     defaultValue: '5',
     allowsTenantScope: true,
@@ -153,7 +195,7 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
   //#if (LocalIdentity)
   {
     name: 'Security.LockoutDurationMinutes',
-    displayName: 'Lockout duration (minutes)',
+    displayName: 'Lockout duration',
     group: 'Security',
     defaultValue: '15',
     allowsTenantScope: true,
@@ -213,6 +255,28 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
     allowsUserScope: false,
     minimum: 1,
     maximum: 7,
+  },
+  //#endif
+  //#if (LocalIdentity)
+  // 敏感操作二次验证：租户各自一份
+  {
+    name: 'Security.RecentVerification.Enabled',
+    displayName: 'Step-up verification for sensitive actions',
+    group: 'Security',
+    defaultValue: 'true',
+    allowsTenantScope: true,
+    allowsUserScope: false,
+    isBoolean: true,
+  },
+  {
+    name: 'Security.RecentVerification.WindowMinutes',
+    displayName: 'Verification valid for (minutes)',
+    group: 'Security',
+    defaultValue: '5',
+    allowsTenantScope: true,
+    allowsUserScope: false,
+    minimum: 1,
+    maximum: 60,
   },
   //#endif
   //#if (ExternalLogin)
@@ -304,6 +368,19 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
     allowsHostScope: true,
   },
   //#endif
+  //#if (RemoteTokenAuth)
+  serviceConnectionSetting(
+    'ServiceConnections.ClientId',
+    'Machine client ID',
+    'mock-resource-worker',
+  ),
+  serviceConnectionSetting('ServiceConnections.ClientSecret', 'Machine client secret', null, true),
+  serviceConnectionSetting(
+    'ServiceConnections.Identity.BaseAddress',
+    'Identity address',
+    'http://localhost:4200/',
+  ),
+  //#endif
   {
     name: 'Logging.MinimumLevel',
     displayName: 'Minimum log level',
@@ -371,7 +448,7 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
   //#if (IncludeOperationRecords)
   {
     name: 'Audit.RetentionDays',
-    displayName: 'Operation record retention (days)',
+    displayName: 'Operation record retention',
     group: 'Retention',
     defaultValue: '365',
     allowsTenantScope: false,
@@ -394,7 +471,7 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
   },
   {
     name: 'Notifications.ReadRetentionDays',
-    displayName: 'Read notification retention (days)',
+    displayName: 'Read notification retention',
     group: 'Retention',
     defaultValue: '90',
     allowsTenantScope: false,
@@ -405,7 +482,7 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
   },
   {
     name: 'Notifications.UnreadRetentionDays',
-    displayName: 'Unread notification retention (days)',
+    displayName: 'Unread notification retention',
     group: 'Retention',
     defaultValue: '365',
     allowsTenantScope: false,
@@ -424,6 +501,19 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
     allowsTenantScope: false,
     allowsUserScope: true,
     isBoolean: true,
+  },
+  //#endif
+  //#if (IncludeNotifications && LocalIdentity)
+  // 必达组合：后端由通知偏好组件定义为只读设置，显示为锁定开启
+  {
+    name: 'Notifications.Security.InApp',
+    displayName: 'Security alerts in the app',
+    group: 'Notifications',
+    defaultValue: 'true',
+    allowsTenantScope: false,
+    allowsUserScope: true,
+    isBoolean: true,
+    isReadOnly: true,
   },
   //#endif
   //#if (IncludeNotifications)
@@ -460,6 +550,9 @@ export const SETTING_GROUP_NAMES: Readonly<Record<string, string>> = {
   //#if (IncludeOperationRecords || IncludeNotifications)
   Retention: 'Data retention',
   //#endif
+  //#if (RemoteTokenAuth)
+  ServiceConnections: 'Service connections',
+  //#endif
   //#if (LocalIdentity)
   Registration: 'Registration',
   //#endif
@@ -492,6 +585,11 @@ export const SETTING_TEXTS_ZH_CN: Readonly<Record<string, string>> = {
   'Setting:Telemetry.Export.Enabled': '经 OTLP 导出遥测数据',
   'Setting:Telemetry.Export.Endpoint': 'OTLP 导出地址',
   'Setting:Telemetry.Export.Headers': 'OTLP 认证头',
+  //#if (RemoteTokenAuth)
+  'Setting:ServiceConnections.ClientId': '机器客户端 ID',
+  'Setting:ServiceConnections.ClientSecret': '机器客户端密钥',
+  'Setting:ServiceConnections.Identity.BaseAddress': 'Identity 地址',
+  //#endif
   //#if (IncludeOperationRecords)
   'Setting:Audit.RetentionEnabled': '到期操作记录搬入归档',
   //#endif
@@ -510,13 +608,16 @@ export const SETTING_TEXTS_ZH_CN: Readonly<Record<string, string>> = {
   'Setting:Registration.EnableEmailVerification': '要求邮箱验证',
   //#endif
   //#if (LocalIdentity)
-  'Setting:Registration.CaptchaExpiryMinutes': '图形验证码有效期（分钟）',
+  'Setting:Registration.CaptchaExpiryMinutes': '图形验证码有效期',
+  //#endif
+  //#if (ExternalLogin)
+  'Setting:ExternalRegistration.Enabled': '外部登录自动创建账号',
   //#endif
   //#if (LocalIdentity)
-  'Setting:Security.LockoutMaxFailedAttempts': '连续登录失败多少次后锁定（0 为不锁定）',
+  'Setting:Security.LockoutMaxFailedAttempts': '连续登录失败锁定次数',
   //#endif
   //#if (LocalIdentity)
-  'Setting:Security.LockoutDurationMinutes': '锁定时长（分钟）',
+  'Setting:Security.LockoutDurationMinutes': '锁定时长',
   //#endif
   //#if (LocalIdentity)
   'Setting:Security.RequireTwoFactor': '要求所有人启用两步验证',
@@ -528,6 +629,8 @@ export const SETTING_TEXTS_ZH_CN: Readonly<Record<string, string>> = {
   'Setting:Security.SessionIdleTimeoutDays': '保持登录档的空闲天数',
   'Setting:Security.AllowKeepSignedIn': '允许保持登录',
   'Setting:Security.RememberDeviceDays': '记住两步验证的天数',
+  'Setting:Security.RecentVerification.Enabled': '敏感操作二次验证',
+  'Setting:Security.RecentVerification.WindowMinutes': '验证有效期（分钟）',
   //#endif
   //#if (Email)
   'Setting:Email.SmtpHost': 'SMTP 主机',
@@ -561,6 +664,9 @@ export const SETTING_TEXTS_ZH_CN: Readonly<Record<string, string>> = {
   //#if (LocalIdentity)
   'Setting:Notifications.Security.Email': '安全提醒同时发邮件',
   //#endif
+  //#if (IncludeNotifications && LocalIdentity)
+  'Setting:Notifications.Security.InApp': '在站内接收安全提醒',
+  //#endif
   //#if (IncludeNotifications)
   'Setting:Notifications.System.InApp': '在站内接收系统通知',
   //#endif
@@ -571,6 +677,9 @@ export const SETTING_TEXTS_ZH_CN: Readonly<Record<string, string>> = {
   'SettingGroup:Operations': '运维',
   //#if (IncludeOperationRecords || IncludeNotifications)
   'SettingGroup:Retention': '数据保留',
+  //#endif
+  //#if (RemoteTokenAuth)
+  'SettingGroup:ServiceConnections': '服务连接',
   //#endif
   //#if (LocalIdentity)
   'SettingGroup:Registration': '注册',

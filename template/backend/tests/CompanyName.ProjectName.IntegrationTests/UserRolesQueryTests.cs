@@ -25,6 +25,17 @@ public sealed class UserRolesQueryTests(ProjectWebApplicationFactory factory)
         Assert.Empty(page.Items);
     }
 
+    /// <summary>当前用户资料里的角色供界面展示，给的是显示名称而不是内部名。</summary>
+    [Fact]
+    public async Task The_current_user_lists_role_display_names()
+    {
+        using var admin = await factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
+
+        var me = await admin.Client.GetFromJsonAsync<JsonElement>("/api/v1/auth/me");
+
+        Assert.Equal("Administrator", Assert.Single(me.GetProperty("roles").EnumerateArray()).GetString());
+    }
+
     [Fact]
     public async Task Roles_filter_should_normalize_whitespace_and_duplicate_values()
     {

@@ -33,6 +33,8 @@ function setting(name: string): SettingOutputDto {
     allowsTenantScope: false,
     allowsUserScope: false,
     allowsHostScope: true,
+    // 渠道开关是布尔设置，放在节标题行
+    isBoolean: name.endsWith('.Enabled'),
     canManage: true,
   };
 }
@@ -46,7 +48,7 @@ function provider(
     hasClientId: false,
     hasClientSecret: false,
     active: false,
-    callbackUrl: 'https://id.example.test/api/v1/external-auth/github/signin',
+    callbackUrl: 'https://id.example.test/api/v1/auth/external/github/signin',
     ...overrides,
   };
 }
@@ -97,21 +99,43 @@ describe('partitionExternalLoginSettings', () => {
   });
 });
 
-/** 行模板由宿主给出（真实页面里是设置区块的行），这里只渲染设置名，验卡片放了哪些行。 */
+/**
+ * 行模板与一级控件模板由宿主给出（真实页面里是设置区块的行与开关），这里只渲染设置名，验各节放了哪些行、
+ * 开关落在标题行；开关是否开着也由宿主判断。
+ */
 @Component({
   imports: [ExternalLoginProviders],
   template: `
-    <ng-template #row let-setting>
+    <ng-template #row let-setting let-status="status">
       <span data-testid="row">{{ setting.name }}</span>
+      @if (status) {
+        <span
+          data-testid="row-status"
+          [attr.data-row]="setting.name"
+          [attr.data-warning]="status.warning"
+          >{{ status.text }}</span
+        >
+      }
+    </ng-template>
+    <ng-template #lead let-setting let-labelledBy="labelledBy">
+      <span data-testid="lead" [attr.aria-labelledby]="labelledBy">{{ setting.name }}</span>
+    </ng-template>
+    <ng-template #leadState let-setting>
+      <span data-testid="lead-state">{{ setting.name }}</span>
     </ng-template>
     <app-external-login-providers
       [providers]="providers()"
       [rowTemplate]="row"
+      [leadTemplate]="lead"
+      [leadStateTemplate]="leadState"
+      [isOn]="isOn"
       [revision]="revision()"
     />
   `,
 })
 class TestHost {
+  readonly on = signal(true);
+  readonly isOn = (): boolean => this.on();
   readonly providers = signal<ExternalLoginProviderSettings[]>(
     partitionExternalLoginSettings([
       setting('ExternalLogin.Github.Enabled'),
@@ -154,6 +178,10 @@ describe('ExternalLoginProviders', () => {
       cardOf(name).querySelector('[data-testid="external-login-state"]')?.textContent?.trim() ??
       null
     );
+  }
+
+  function refreshSpinner(): Element | null {
+    return host().querySelector('[data-testid="external-login-status-refresh"] hlm-spinner');
   }
 
   function hintOf(name: string): string | null {
@@ -213,7 +241,13 @@ describe('ExternalLoginProviders', () => {
 
   afterEach(() => fixture.destroy());
 
-  it('renders one card per provider with its own rows, labelled by display name', async () => {
+  function leadOf(name: string): HTMLElement | null {
+    return cardOf(name).querySelector<HTMLElement>(
+      '[data-testid="setting-section-heading"] [data-testid="lead"]',
+    );
+  }
+
+  it('renders one section per provider with the switch in its heading and the rest as rows', async () => {
     await render({ providers: [] });
 
     expect(
@@ -221,11 +255,38 @@ describe('ExternalLoginProviders', () => {
         (card) => card.querySelector('h4')?.textContent?.trim(),
       ),
     ).toEqual(['GitHub', 'Google']);
-    expect(rowsOf('github')).toEqual([
-      'ExternalLogin.Github.Enabled',
-      'ExternalLogin.Github.ClientId',
-    ]);
-    expect(rowsOf('google')).toEqual(['ExternalLogin.Google.Enabled']);
+    expect(leadOf('github')?.textContent?.trim()).toBe('ExternalLogin.Github.Enabled');
+    // 开关以节名为名
+    expect(leadOf('github')?.getAttribute('aria-labelledby')).toBe(
+      cardOf('github').querySelector('h4')?.id,
+    );
+    expect(rowsOf('github')).toEqual(['ExternalLogin.Github.ClientId']);
+    expect(leadOf('google')?.textContent?.trim()).toBe('ExternalLogin.Google.Enabled');
+    expect(rowsOf('google')).toEqual([]);
+  });
+
+  // 开关的写入状态接在渠道名后面（与设置行的状态接在名称后面同一位置），不在右端控件旁
+  it('places the switch state right after the provider name, not beside the switch', async () => {
+    await render({ providers: [] });
+
+    const state = cardOf('github').querySelector<HTMLElement>('[data-testid="lead-state"]');
+    expect(state?.textContent?.trim()).toBe('ExternalLogin.Github.Enabled');
+    const nameColumn = cardOf('github').querySelector('h4')?.parentElement;
+    expect(nameColumn?.contains(state!)).toBe(true);
+    expect(nameColumn?.contains(leadOf('github')!)).toBe(false);
+  });
+
+  // 开关关着：只剩标题行（节名、开关），凭据、行与回调地址都不渲染；关着也没生效，与开关一致，不标状态
+  it('leaves only the heading row while the provider switch is off', async () => {
+    await render({ providers: [provider({ hasClientSecret: true })] });
+    fixture.componentInstance.on.set(false);
+    await settle();
+
+    expect(leadOf('github')).not.toBeNull();
+    expect(stateOf('github')).toBeNull();
+    expect(rowsOf('github')).toEqual([]);
+    expect(callbackOf('github')).toBeNull();
+    expect(cardOf('github').querySelector('[data-testid="row-status"]')).toBeNull();
   });
 
   // 新增的提供方前端没登记展示名时退回设置名里的原文，不能显示成空标题
@@ -237,20 +298,18 @@ describe('ExternalLoginProviders', () => {
     await settle();
 
     expect(cardOf('gitee').querySelector('h4')?.textContent?.trim()).toBe('Gitee');
-    expect(rowsOf('gitee')).toEqual(['ExternalLogin.Gitee.Enabled']);
+    expect(leadOf('gitee')?.textContent?.trim()).toBe('ExternalLogin.Gitee.Enabled');
   });
 
-  // 首次加载：状态位放徽章形骨架，不放裸 spinner（刷新按钮里的 spinner 属于按钮）
-  it('shows the rows with a state skeleton but no state while loading', async () => {
+  // 首次加载：设置行照常可改，节内不放骨架或裸 spinner（状态多数时候不显示，不预留位置）；加载中只在刷新按钮上
+  it('shows the rows without a state while loading', async () => {
     await render(new Subject<ExternalLoginStatusOutputDto>());
 
-    expect(rowsOf('github')).toHaveLength(2);
-    expect(
-      cardOf('github').querySelector('[data-testid="external-login-state-loading"]'),
-    ).not.toBeNull();
-    expect(cardOf('github').querySelector('hlm-spinner')).toBeNull();
+    expect(rowsOf('github')).toHaveLength(1);
+    expect(refreshSpinner()).not.toBeNull();
+    expect(cardOf('github').querySelector('hlm-spinner, [hlmSkeleton]')).toBeNull();
     expect(stateOf('github')).toBeNull();
-    expect(cardOf('github').querySelector('[data-testid="external-login-credentials"]')).toBeNull();
+    expect(cardOf('github').querySelector('[data-testid="row-status"]')).toBeNull();
     expect(host().querySelector('[data-testid="external-login-status-error"]')).toBeNull();
   });
 
@@ -261,18 +320,18 @@ describe('ExternalLoginProviders', () => {
     const errors = host().querySelectorAll('[data-testid="external-login-status-error"]');
     expect(errors).toHaveLength(1);
     expect(errors[0].textContent).toContain('The status service is unavailable.');
-    expect(rowsOf('github')).toHaveLength(2);
-    expect(rowsOf('google')).toHaveLength(1);
+    expect(rowsOf('github')).toHaveLength(1);
+    expect(leadOf('google')).not.toBeNull();
     expect(stateOf('github')).toBeNull();
     expect(callbackOf('github')).toBeNull();
-    expect(cardOf('github').querySelector('[data-testid="external-login-credentials"]')).toBeNull();
+    expect(cardOf('github').querySelector('[data-testid="row-status"]')).toBeNull();
 
     getStatus.mockReturnValue(of({ providers: [provider()] }));
     host().querySelector<HTMLButtonElement>('[data-testid="external-login-status-retry"]')!.click();
     await settle();
 
     expect(host().querySelector('[data-testid="external-login-status-error"]')).toBeNull();
-    expect(stateOf('github')).toBe(text('off', 'Off'));
+    expect(callbackOf('github')).toBe('https://id.example.test/api/v1/auth/external/github/signin');
   });
 
   // 重试在途时只有加载态：上一次的失败说明先撤下，不与状态骨架同屏
@@ -285,34 +344,29 @@ describe('ExternalLoginProviders', () => {
     await settle();
 
     expect(host().querySelector('[data-testid="external-login-status-error"]')).toBeNull();
-    expect(
-      cardOf('github').querySelector('[data-testid="external-login-state-loading"]'),
-    ).not.toBeNull();
+    expect(refreshSpinner()).not.toBeNull();
   });
 
-  it('shows each provider as off with its callback URL when none is enabled', async () => {
+  // 关着且没生效：与开关一致，节名后不写状态
+  it('shows no state but each callback URL when none is enabled', async () => {
     await render({
       providers: [provider(), provider({ provider: 'google', callbackUrl: 'https://cb/google' })],
     });
 
-    expect(stateOf('github')).toBe(text('off', 'Off'));
-    expect(stateOf('google')).toBe(text('off', 'Off'));
+    expect(stateOf('github')).toBeNull();
+    expect(stateOf('google')).toBeNull();
     expect(hintOf('github')).toBeNull();
-    // 回调地址在开启之前就要拿去提供方登记，且落在自己的卡片上
+    // 回调地址落在自己的节上
     expect(callbackOf('google')).toBe('https://cb/google');
-    expect(callbackOf('github')).toBe('https://id.example.test/api/v1/external-auth/github/signin');
+    expect(callbackOf('github')).toBe('https://id.example.test/api/v1/auth/external/github/signin');
   });
 
-  it.each([
-    [{ hasClientId: true }, 'missingClientSecret', 'the client secret is missing'],
-    [{ hasClientSecret: true }, 'missingClientId', 'the client ID is missing'],
-    [{}, 'missingBoth', 'the client ID and client secret are missing'],
-  ])('says what is missing when enabled but not active (%o)', async (configured, key, english) => {
-    await render({ providers: [provider({ enabled: true, ...configured })] });
+  // 缺凭据不在节内另起说明，写在各凭据行名后面（见下方用例）
+  it('gives no section hint when enabled but missing credentials', async () => {
+    await render({ providers: [provider({ enabled: true, hasClientSecret: true })] });
 
     expect(stateOf('github')).toBe(text('inactive', 'Not active'));
-    expect(hintOf('github')).toContain(text(key, english));
-    expect(hintOf('google')).toBeNull();
+    expect(hintOf('github')).toBeNull();
   });
 
   // 凭据齐全仍未生效：本实例还没刷新到，不能说成缺东西
@@ -332,7 +386,7 @@ describe('ExternalLoginProviders', () => {
   it('asks to refresh later when turned off but still active', async () => {
     await render({ providers: [provider({ active: true })] });
 
-    expect(stateOf('github')).toBe(text('active', 'Active'));
+    expect(stateOf('github')).toBe(text('stillActive', 'Still active'));
     expect(hintOf('github')).toBe(
       text(
         'stopping',
@@ -341,50 +395,86 @@ describe('ExternalLoginProviders', () => {
     );
   });
 
-  it('shows an active provider without a hint', async () => {
+  // 开着且已生效：与开关一致，不标状态也不说明
+  it('shows an active provider without a state or hint', async () => {
     await render({
       providers: [
         provider({ enabled: true, hasClientId: true, hasClientSecret: true, active: true }),
       ],
     });
 
-    expect(stateOf('github')).toBe(text('active', 'Active'));
+    expect(stateOf('github')).toBeNull();
     expect(hintOf('github')).toBeNull();
   });
 
-  function credentialOf(name: string, field: 'client-id' | 'client-secret'): string | null {
-    return (
-      cardOf(name)
-        .querySelector(`[data-testid="external-login-${field}"] dd`)
-        ?.textContent?.trim() ?? null
+  /** 换成带两项凭据的分区：Client ID 的设置值与机密是否已在设置里填过由参数给出。 */
+  async function withCredentials(clientId: string | null, secretSet: boolean): Promise<void> {
+    fixture.componentInstance.providers.set(
+      partitionExternalLoginSettings([
+        setting('ExternalLogin.Github.Enabled'),
+        { ...setting('ExternalLogin.Github.ClientId'), tenantValue: clientId },
+        {
+          ...setting('ExternalLogin.Github.ClientSecret'),
+          isSecret: true,
+          hasSecretValue: secretSet,
+        },
+      ]).providers,
     );
+    await settle();
   }
 
-  // 机密设置不回显：密钥来自部署配置时口令框显示"未设置"，未启用的提供方也要能看出凭据已配置
-  it('shows credentials from deployment as set while the provider is off', async () => {
-    await render({ providers: [provider({ hasClientSecret: true })] });
+  function rowStatusOf(name: string): { text: string; warning: string | null } | null {
+    const status = cardOf('github').querySelector<HTMLElement>(
+      `[data-testid="row-status"][data-row="ExternalLogin.Github.${name}"]`,
+    );
+    return status
+      ? { text: status.textContent?.trim() ?? '', warning: status.getAttribute('data-warning') }
+      : null;
+  }
 
-    expect(stateOf('github')).toBe(text('off', 'Off'));
-    // 按真实可见判定：只查文字的话，隐藏起来的一行也能通过
-    expect(
-      cardOf('github')
-        .querySelector<HTMLElement>('[data-testid="external-login-credentials"]')
-        ?.checkVisibility(),
-    ).toBe(true);
-    expect(credentialOf('github', 'client-id')).toBe(text('notConfigured', 'Not set'));
-    expect(credentialOf('github', 'client-secret')).toBe(text('configured', 'Set'));
-  });
+  const missing = { text: text('notConfigured', 'Not configured'), warning: 'true' };
+  const deployed = {
+    text: text('fromDeployment', 'Provided by deployment configuration'),
+    warning: 'false',
+  };
 
+  // 机密不回显：密钥来自部署配置时机密行显示"未设置"，行名后写明部署配置已提供，否则会被当成没配
   it.each([
-    [{ hasClientId: true, hasClientSecret: false }, 'configured', 'notConfigured'],
-    [{ hasClientId: false, hasClientSecret: true }, 'notConfigured', 'configured'],
-    [{ hasClientId: true, hasClientSecret: true }, 'configured', 'configured'],
-  ])('reports each credential on its own (%o)', async (flags, idKey, secretKey) => {
-    const english: Record<string, string> = { configured: 'Set', notConfigured: 'Not set' };
-    await render({ providers: [provider({ enabled: true, ...flags })] });
+    ['missing', false, null, false, missing],
+    ['provided by deployment', true, null, false, deployed],
+    ['set here', true, 'client-id', true, null],
+  ] as const)(
+    'marks each credential row as %s',
+    async (_, configured, clientId, secretSet, expected) => {
+      await render({
+        providers: [
+          provider({ enabled: true, hasClientId: configured, hasClientSecret: configured }),
+        ],
+      });
+      await withCredentials(clientId, secretSet);
 
-    expect(credentialOf('github', 'client-id')).toBe(text(idKey, english[idKey]));
-    expect(credentialOf('github', 'client-secret')).toBe(text(secretKey, english[secretKey]));
+      expect(rowStatusOf('ClientId')).toEqual(expected);
+      expect(rowStatusOf('ClientSecret')).toEqual(expected);
+    },
+  );
+
+  // 回调地址是只读输入组：单行省略，悬停看全文，复制按钮在框内右侧
+  it('shows the callback URL on one line with its full text on hover', async () => {
+    const url = 'https://id.example.test/api/v1/auth/external/github/signin';
+    await render({ providers: [provider()] });
+
+    const value = cardOf('github').querySelector<HTMLElement>(
+      '[data-testid="external-login-callback-url"]',
+    )!;
+    const group = value.closest<HTMLElement>('[data-slot="input-group"]')!;
+    expect(getComputedStyle(value).whiteSpace).toBe('nowrap');
+    expect(getComputedStyle(value).textOverflow).toBe('ellipsis');
+    expect(group.getAttribute('title')).toBe(url);
+    expect(
+      group.contains(
+        cardOf('github').querySelector('[data-testid="external-login-copy-callback"]'),
+      ),
+    ).toBe(true);
   });
 
   it('copies the callback URL of the clicked card', async () => {
@@ -416,12 +506,12 @@ describe('ExternalLoginProviders', () => {
     await render({ providers: [provider()] });
     expect(getStatus).toHaveBeenCalledOnce();
 
-    getStatus.mockReturnValue(of({ providers: [provider({ enabled: true, active: true })] }));
+    getStatus.mockReturnValue(of({ providers: [provider({ enabled: true })] }));
     fixture.componentInstance.revision.set(1);
     await settle();
 
     expect(getStatus).toHaveBeenCalledTimes(2);
-    expect(stateOf('github')).toBe(text('active', 'Active'));
+    expect(stateOf('github')).toBe(text('inactive', 'Not active'));
 
     host()
       .querySelector<HTMLButtonElement>('[data-testid="external-login-status-refresh"]')!
@@ -432,7 +522,7 @@ describe('ExternalLoginProviders', () => {
 
   // 已有状态时刷新失败：保留原内容并提示，不把整块换成错误态
   it('keeps the last status when a refresh fails', async () => {
-    await render({ providers: [provider({ enabled: true, active: true })] });
+    await render({ providers: [provider({ enabled: true })] });
 
     getStatus.mockReturnValue(throwError(() => new Error('offline')));
     host()
@@ -440,7 +530,7 @@ describe('ExternalLoginProviders', () => {
       .click();
     await settle();
 
-    expect(stateOf('github')).toBe(text('active', 'Active'));
+    expect(stateOf('github')).toBe(text('inactive', 'Not active'));
     expect(host().querySelector('[data-testid="external-login-status-error"]')).not.toBeNull();
   });
 });

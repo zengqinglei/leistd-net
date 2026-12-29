@@ -60,13 +60,15 @@ public sealed class EmailChangeAlertTests(EmailChangeAlertTests.Host fixture) : 
 #endif
     }
 
-    /// <summary>只改大小写不算换地址：不提醒。</summary>
-    [Fact]
-    public async Task Changing_only_the_letter_case_sends_nothing()
+    /// <summary>只差大小写或首尾空格不算换地址：不提醒。</summary>
+    [Theory]
+    [InlineData("self")]
+    [InlineData("admin")]
+    public async Task Changing_only_the_letter_case_or_surrounding_spaces_sends_nothing(string by)
     {
         var (username, userId, oldEmail) = await CreateUserAsync("mail_case", emailVerified: true);
 
-        using (var changed = await ChangeEmailAsync("admin", username, userId, oldEmail.ToUpperInvariant()))
+        using (var changed = await ChangeEmailAsync(by, username, userId, $" {oldEmail.ToUpperInvariant()} "))
             Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
 
         Assert.Equal(0, fixture.Alerts.Count(userId, SecurityAlertKind.EmailChanged));

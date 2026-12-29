@@ -13,7 +13,7 @@ import { ActivatedRoute, ParamMap, Params, Router } from '@angular/router';
 import { TranslocoDirective, TranslocoService, translateSignal } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucidePlus, lucideRefreshCw, lucideSearch } from '@ng-icons/lucide';
+import { lucideBuilding2, lucidePlus, lucideRefreshCw, lucideSearch } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
 import { HlmButton } from '@spartan-ng/helm/button';
 import {
@@ -27,6 +27,7 @@ import { PaginationState } from '@tanstack/angular-table';
 import { Observable, tap, combineLatest, defer, EMPTY, Subject } from 'rxjs';
 import { catchError, debounceTime, finalize, startWith, switchMap } from 'rxjs/operators';
 
+import { PageHeader } from '../../../../core/components/page-header/page-header';
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
 import { AuthorizationService } from '../../../../core/services/authorization-service';
@@ -34,12 +35,16 @@ import { AuthorizationService } from '../../../../core/services/authorization-se
 import { ImpersonationService } from '../../../../core/services/impersonation-service';
 //#endif
 import { LayoutService } from '../../../../core/services/layout-service';
+import { ListFilterReset } from '../../../../shared/components/list-filter-reset/list-filter-reset';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
+import { ToolbarFit } from '../../../../shared/directives/toolbar-fit';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
 import {
   keywordMatchesQuery,
+  lastPageWhenEmptied,
+  listRequests,
   paginationFromQuery,
   tableStateToQuery,
 } from '../../../../shared/utils/table-query-state';
@@ -50,19 +55,22 @@ import {
   UpdateTenantInputDto,
 } from '../../dtos/tenant.dto';
 import { TenantService } from '../../services/tenant-service';
-import { TenantDetailDialog } from './widgets/tenant-detail-dialog/tenant-detail-dialog';
+import { TenantDetailSheet } from './widgets/tenant-detail-sheet/tenant-detail-sheet';
 import { TenantEditDialog } from './widgets/tenant-edit-dialog/tenant-edit-dialog';
 //#if (TenantWorkspace)
 import { TenantStaffSheet } from './widgets/tenant-staff-sheet/tenant-staff-sheet';
 //#endif
 import { TenantTable } from './widgets/tenant-table/tenant-table';
 
-/** 租户管理页（仅宿主侧可见），列表状态（分页、关键字）落在 URL 查询参数上。 */
+/** 租户页（仅宿主侧可见），列表状态（分页、关键字）落在 URL 查询参数上。 */
 @Component({
   selector: 'app-tenants',
   imports: [
     NgIcon,
     HlmButton,
+    PageHeader,
+    ToolbarFit,
+    ListFilterReset,
     HlmSpinner,
     HlmInputGroup,
     HlmInputGroupAddon,
@@ -72,13 +80,13 @@ import { TenantTable } from './widgets/tenant-table/tenant-table';
     //#if (TenantWorkspace)
     TenantStaffSheet,
     //#endif
-    TenantDetailDialog,
+    TenantDetailSheet,
     TenantEditDialog,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif
   ],
-  providers: [provideIcons({ lucidePlus, lucideRefreshCw, lucideSearch })],
+  providers: [provideIcons({ lucideBuilding2, lucidePlus, lucideRefreshCw, lucideSearch })],
   templateUrl: './tenants.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -140,7 +148,7 @@ export class Tenants {
   readonly editDialogOpen = signal(false);
   readonly editingTenant = signal<TenantOutputDto | null>(null);
 
-  readonly detailDialogOpen = signal(false);
+  readonly detailSheetOpen = signal(false);
   readonly detailTenant = signal<TenantOutputDto | null>(null);
 
   // 操作入口按权限裁剪；前端隐藏只影响体验，后端仍逐个请求校验。
@@ -165,22 +173,22 @@ export class Tenants {
     // 搜索框即时值随 URL 回填（前进后退 / 分享链接场景）。
     effect(() => this.searchQuery.set(this.queryParams().get('keyword') ?? ''));
 
-    // URL 变化或显式刷新时重新拉取列表。
-    combineLatest([this.route.queryParamMap, this.refreshRequests.pipe(startWith(undefined))])
+    // URL 变化或显式刷新时重新拉取列表；失败一律清空行与总数，显示失败与重试。
+    combineLatest([
+      listRequests(this.route.queryParamMap, (params) => this.queryFromParams(params)),
+      this.refreshRequests.pipe(startWith(undefined)),
+    ])
       .pipe(
         // 开始状态放进当前请求的订阅里：switchMap 先取消旧请求（其 finalize 置 false）再订阅新请求，
         // 写在 switchMap 外的话，旧请求的 finalize 会在新请求还没返回时把 loading 关掉。
-        switchMap(([params]) =>
+        switchMap(([input]) =>
           defer(() => {
             this.loading.set(true);
-            return this.tenantService.getTenants(this.queryFromParams(params)).pipe(
+            return this.tenantService.getTenants(input).pipe(
               catchError((error: unknown) => {
-                // 已有行时刷新失败：保留旧行，只做提示
-                if (this.tenants().length > 0) {
-                  toast.error(applicationErrorMessage(error));
-                } else {
-                  this.loadError.set(applicationErrorMessage(error));
-                }
+                this.tenants.set([]);
+                this.totalCount.set(0);
+                this.loadError.set(applicationErrorMessage(error));
                 return EMPTY;
               }),
               finalize(() => this.loading.set(false)),
@@ -191,6 +199,11 @@ export class Tenants {
       )
       .subscribe((result) => {
         this.loadError.set(null);
+        const lastPage = lastPageWhenEmptied(result, this.pagination());
+        if (lastPage) {
+          this.updateQuery({ page: lastPage }, true);
+          return;
+        }
         this.tenants.set([...result.items]);
         this.totalCount.set(result.totalCount);
       });
@@ -200,12 +213,19 @@ export class Tenants {
     const title = translateSignal('tenants.title', {}, { scope: 'tenants' });
     effect(() => this.layoutService.title.set(title()));
     //#else
-    this.layoutService.title.set('Tenant management');
+    this.layoutService.title.set('Tenants');
     //#endif
   }
 
   reload(): void {
     this.refreshRequests.next();
+  }
+
+  /** 空态「清除筛选」：一次导航清空筛选与搜索并回到第一页，保留排序与每页条数；待写回的搜索一并作废。 */
+  clearFilters(): void {
+    this.searchQuery.set('');
+    this.searchSubject.next('');
+    this.updateQuery({ keyword: null, page: 1 });
   }
 
   onSearchQueryChange(value: string): void {
@@ -229,7 +249,7 @@ export class Tenants {
 
   openDetail(tenant: TenantOutputDto): void {
     this.detailTenant.set(tenant);
-    this.detailDialogOpen.set(true);
+    this.detailSheetOpen.set(true);
   }
 
   /** 详情里点「编辑」：详情已自行关闭，这里只负责接力打开编辑。 */

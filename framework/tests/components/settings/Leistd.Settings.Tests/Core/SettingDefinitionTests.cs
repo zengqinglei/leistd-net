@@ -50,10 +50,10 @@ public class SettingDefinitionTests
         Assert.Contains("host scope is exclusive", error.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>共享端点下发明文的租户值：机密、进程级与只有用户层的设置不能共享，首次访问定义时列出全部违规项。</summary>
+    /// <summary>共享端点下发明文的租户层或进程级值：机密与只有用户层的设置不能共享，首次访问定义时列出全部违规项。</summary>
     /// <remarks>标记可能在 <c>PostDefine</c> 里才加上，所以在全部定义完成之后才校验。</remarks>
     [Fact]
-    public void Only_plain_tenant_settings_can_be_shared()
+    public void Only_plain_tenant_or_host_settings_can_be_shared()
     {
         var manager = Build(
             new DelegateProvider(c =>
@@ -69,8 +69,8 @@ public class SettingDefinitionTests
         var error = Assert.Throws<InvalidOperationException>(() => manager.GetAll());
 
         Assert.Contains("'Captcha.Secret' is encrypted", error.Message, StringComparison.Ordinal);
-        Assert.Contains("'Logging.MinimumLevel' is a host-scope setting", error.Message, StringComparison.Ordinal);
-        Assert.Contains("'Display.Theme' does not allow the tenant scope", error.Message, StringComparison.Ordinal);
+        Assert.Contains("'Display.Theme' allows neither the tenant nor the host scope", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Logging.MinimumLevel", error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("Security.StepUp.Enabled", error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("Display.Language", error.Message, StringComparison.Ordinal);
     }
@@ -87,6 +87,45 @@ public class SettingDefinitionTests
 
         Assert.Equal(["Display.Language", "Security.StepUp.Enabled"],
             manager.GetAll().Where(d => d.IsShared).Select(d => d.Name).Order());
+    }
+
+    // 尾号从解密后的明文截取：非机密设置开启它没有意义；允许用户层时个人页与系统页各有一层，
+    // 尾号取不准是哪一层，还会把组织层的尾号发给只能改个人值的人。两者都就地失败而不是静默忽略
+    [Fact]
+    public void Only_encrypted_settings_without_the_user_scope_can_expose_a_secret_suffix()
+    {
+        var manager = Build(new DelegateProvider(c =>
+        {
+            c.Add("Github.ClientId", scopes: SettingScopes.Host).WithSecretSuffix();
+            c.Add("Github.ClientSecret", scopes: SettingScopes.Host).WithSecretSuffix().IsEncrypted = true;
+            c.Add("Captcha.SecretKey", scopes: SettingScopes.Tenant).WithSecretSuffix().IsEncrypted = true;
+            c.Add("Personal.ApiKey", scopes: SettingScopes.All).WithSecretSuffix().IsEncrypted = true;
+        }));
+
+        var error = Assert.Throws<InvalidOperationException>(() => manager.GetAll());
+
+        Assert.Contains("'Github.ClientId' is not encrypted", error.Message, StringComparison.Ordinal);
+        Assert.Contains("'Personal.ApiKey' allows the user scope", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Github.ClientSecret", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Captcha.SecretKey", error.Message, StringComparison.Ordinal);
+    }
+
+    // 只读设置的生效值恒为代码默认值：没有默认值就无值可显示，机密默认值又不加密
+    [Fact]
+    public void Only_plain_settings_with_a_default_can_be_read_only()
+    {
+        var manager = Build(new DelegateProvider(c =>
+        {
+            c.Add("Security.InApp", "true", SettingScopes.User).AsReadOnly();
+            c.Add("Security.Empty", scopes: SettingScopes.User).AsReadOnly();
+            c.Add("Security.Secret", "s", SettingScopes.Tenant).AsReadOnly().IsEncrypted = true;
+        }));
+
+        var error = Assert.Throws<InvalidOperationException>(() => manager.GetAll());
+
+        Assert.Contains("'Security.Empty' has no default value", error.Message, StringComparison.Ordinal);
+        Assert.Contains("'Security.Secret' is encrypted", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Security.InApp", error.Message, StringComparison.Ordinal);
     }
 
     // 重名会让后注册的那份定义静默失效，读取时表现为"默认值不对"，所以就地失败。

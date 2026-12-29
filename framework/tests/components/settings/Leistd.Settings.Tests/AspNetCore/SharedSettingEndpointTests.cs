@@ -65,7 +65,7 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
                     app.UseRouting();
                     app.UseAuthentication();
                     app.UseAuthorization();
-                    app.UseEndpoints(endpoints => endpoints.MapGroup("/api/v1/internal/shared-settings")
+                    app.UseEndpoints(endpoints => endpoints.MapGroup("/internal/v1/shared-settings")
                         .MapSharedSettings(options => options.Policy = Policy));
                 }))
             .StartAsync();
@@ -94,7 +94,7 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
     {
         _store.Rows[TenantA] = new() { ["Security.StepUp.WindowMinutes"] = "30", ["Export.MaxRowsPerFile"] = "100" };
 
-        var response = await _client.GetAsync($"/api/v1/internal/shared-settings/{TenantA}");
+        var response = await _client.GetAsync($"/internal/v1/shared-settings/{TenantA}");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<SharedSettingsDto>();
@@ -102,6 +102,7 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
             new Dictionary<string, string?>
             {
                 ["Display.Language"] = null,
+                ["Security.AuditTrail"] = "true",
                 ["Security.StepUp.Enabled"] = "true",
                 ["Security.StepUp.WindowMinutes"] = "30",
             },
@@ -117,28 +118,53 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
     {
         _store.Rows[Guid.Empty] = new() { ["Security.StepUp.Enabled"] = "false" };
 
-        var body = await _client.GetFromJsonAsync<SharedSettingsDto>($"/api/v1/internal/shared-settings/{SharedSettingsDto.HostSegment}");
+        var body = await _client.GetFromJsonAsync<SharedSettingsDto>($"/internal/v1/shared-settings/{SharedSettingsDto.HostSegment}");
 
         Assert.Equal("false", body!.Values["Security.StepUp.Enabled"]);
         Assert.Equal([null], _store.ReadTenants);
+    }
+
+    /// <summary>进程级设置只随宿主段下发：有宿主值用它、没有用代码默认值；租户的响应不含它，也不去读宿主层。</summary>
+    [Fact]
+    public async Task Host_scope_settings_are_served_only_under_the_host_segment()
+    {
+        var baseline = await _client.GetFromJsonAsync<SharedSettingsDto>($"/internal/v1/shared-settings/{SharedSettingsDto.HostSegment}");
+        _store.HostRows["Security.ClientIpHeader"] = "X-Real-IP";
+        var changed = await _client.GetFromJsonAsync<SharedSettingsDto>($"/internal/v1/shared-settings/{SharedSettingsDto.HostSegment}");
+        var tenant = await _client.GetFromJsonAsync<SharedSettingsDto>($"/internal/v1/shared-settings/{TenantA}");
+
+        Assert.Equal("X-Forwarded-For", baseline!.Values["Security.ClientIpHeader"]);
+        Assert.Equal("X-Real-IP", changed!.Values["Security.ClientIpHeader"]);
+        Assert.DoesNotContain("Security.ClientIpHeader", tenant!.Values.Keys);
+    }
+
+    /// <summary>只读设置与读取器一致：库中留存的旧租户值不下发，只给代码默认值。</summary>
+    [Fact]
+    public async Task A_read_only_shared_setting_ignores_a_stale_tenant_value()
+    {
+        _store.Rows[TenantA] = new() { ["Security.AuditTrail"] = "false" };
+
+        var body = await _client.GetFromJsonAsync<SharedSettingsDto>($"/internal/v1/shared-settings/{TenantA}");
+
+        Assert.Equal("true", body!.Values["Security.AuditTrail"]);
     }
 
     /// <summary>强 ETag：同一组值同一个标签，<c>If-None-Match</c> 命中时 304 不带响应体；值变了标签跟着变。</summary>
     [Fact]
     public async Task A_matching_etag_is_answered_with_not_modified()
     {
-        var first = await _client.GetAsync($"/api/v1/internal/shared-settings/{TenantA}");
+        var first = await _client.GetAsync($"/internal/v1/shared-settings/{TenantA}");
         var etag = first.Headers.ETag!;
         Assert.False(etag.IsWeak);
 
-        var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/internal/shared-settings/{TenantA}");
+        var request = new HttpRequestMessage(HttpMethod.Get, $"/internal/v1/shared-settings/{TenantA}");
         request.Headers.IfNoneMatch.Add(etag);
         var revalidated = await _client.SendAsync(request);
         Assert.Equal(HttpStatusCode.NotModified, revalidated.StatusCode);
         Assert.Empty(await revalidated.Content.ReadAsByteArrayAsync());
 
         _store.Rows[TenantA] = new() { ["Security.StepUp.Enabled"] = "false" };
-        request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/internal/shared-settings/{TenantA}");
+        request = new HttpRequestMessage(HttpMethod.Get, $"/internal/v1/shared-settings/{TenantA}");
         request.Headers.IfNoneMatch.Add(etag);
         var changed = await _client.SendAsync(request);
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
@@ -156,7 +182,7 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
             client.DefaultRequestHeaders.Add("X-Scope", scope);
         }
 
-        var response = await client.GetAsync($"/api/v1/internal/shared-settings/{TenantA}");
+        var response = await client.GetAsync($"/internal/v1/shared-settings/{TenantA}");
 
         Assert.Equal(expected, response.StatusCode);
         Assert.Empty(_store.ReadTenants);
@@ -170,7 +196,7 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
     [InlineData("HOST")]
     public async Task An_unknown_or_inactive_tenant_is_not_found(string tenant)
     {
-        var response = await _client.GetAsync($"/api/v1/internal/shared-settings/{tenant}");
+        var response = await _client.GetAsync($"/internal/v1/shared-settings/{tenant}");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Empty(_store.ReadTenants);
@@ -185,6 +211,9 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
             // 组织给默认、个人可覆盖：共享的是租户层，不含个人覆盖
             context.Add("Display.Language", scopes: SettingScopes.All).IsShared = true;
             context.Add("Export.MaxRowsPerFile", "50000");
+            context.Add("Security.AuditTrail", "true").AsBoolean().AsReadOnly().IsShared = true;
+            context.Add("Security.ClientIpHeader", "X-Forwarded-For", SettingScopes.Host).IsShared = true;
+            context.Add("Logging.MinimumLevel", "Information", SettingScopes.Host);
         }
     }
 
@@ -204,6 +233,8 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
     {
         public Dictionary<Guid, Dictionary<string, string>> Rows { get; } = [];
 
+        public Dictionary<string, string> HostRows { get; } = [];
+
         public List<Guid?> ReadTenants { get; } = [];
 
         public bool UserRead { get; private set; }
@@ -215,7 +246,9 @@ public sealed class SharedSettingEndpointTests : IAsyncLifetime
         {
             if (scope == SettingScopes.Host)
             {
-                return Task.FromException<IReadOnlyDictionary<string, string>>(new HostScopeUnavailableException());
+                return CanAccessHostScope
+                    ? Task.FromResult<IReadOnlyDictionary<string, string>>(HostRows)
+                    : Task.FromException<IReadOnlyDictionary<string, string>>(new HostScopeUnavailableException());
             }
 
             if (scope == SettingScopes.User)

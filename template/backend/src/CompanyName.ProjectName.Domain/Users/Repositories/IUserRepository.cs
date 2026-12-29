@@ -8,10 +8,13 @@ public interface IUserRepository : IRepository<User, Guid>
 {
     /// <summary>取用户已落库的角色名，按名称排序；没有角色时为空列表。</summary>
     /// <remarks>
-    /// 供登录签发的角色声明、令牌主体与当前用户资料共用。按当前租户与软删除过滤：
+    /// 供登录签发的角色声明与令牌主体共用。按当前租户与软删除过滤：
     /// 已删除的角色或关联行不计入。工作单元内刚插入、尚未落库的关联行读不到，写路径直接用自己刚分配的角色名。
     /// </remarks>
     Task<List<string>> GetRoleNamesAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>用户当前角色的显示名称，过滤与顺序同 <see cref="GetRoleNamesAsync"/>；供当前用户资料展示。</summary>
+    Task<List<string>> GetRoleDisplayNamesAsync(Guid userId, CancellationToken cancellationToken = default);
 
     /// <summary>按 Id 取用户并加载角色成员关系；不存在时为 <see langword="null"/>。</summary>
     /// <remarks>

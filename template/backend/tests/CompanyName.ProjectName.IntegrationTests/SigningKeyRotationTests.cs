@@ -158,7 +158,7 @@ public sealed class SigningKeyRotationTests(SigningKeyRotationTests.Baseline bas
     public async Task An_unavailable_key_set_keeps_the_known_keys_and_is_not_requested_per_request()
     {
         using var issuer = new RotatingIssuer();
-        using var host = Host(baseline.Factory, issuer, fetchTimeout: TimeSpan.FromMilliseconds(300));
+        using var host = Host(baseline.Factory, issuer, httpClientTimeout: TimeSpan.FromMilliseconds(300));
         using var client = Client(host);
         client.Timeout = TimeSpan.FromSeconds(5);
         Assert.Equal(HttpStatusCode.OK, await MeAsync(client, issuer.AccessToken(issuer.Current)));
@@ -228,24 +228,31 @@ public sealed class SigningKeyRotationTests(SigningKeyRotationTests.Baseline bas
         Assert.All(timeouts, timeout => Assert.Equal(expected, timeout));
     }
 
-    // JWKS 迟迟不返回：请求等到抓取超时为止，按原有公钥判定，不无限挂起
+    // JWKS 迟迟不返回：请求等到抓取超时为止，按原有公钥判定，不无限挂起。
+    // 生产 10 秒默认值由上一例核对；这里给处理器与 HTTP client 同一个短预算，只验证预算生效。
     [Fact]
     public async Task A_slow_key_set_is_bounded_by_the_fetch_timeout()
     {
+        var budget = TimeSpan.FromSeconds(2);
         using var issuer = new RotatingIssuer();
-        using var host = Host(baseline.Factory, issuer);
+        var timeouts = new ConcurrentBag<TimeSpan>();
+        using var host = Host(baseline.Factory, issuer, refreshBudget: budget, observeClient: client => timeouts.Add(client.Timeout));
         using var client = Client(host);
         Assert.Equal(HttpStatusCode.OK, await MeAsync(client, issuer.AccessToken(issuer.Current)));
-        issuer.KeySetDelay = host.Services.GetRequiredService<IOptions<SigningKeyRefreshOptions>>().Value.FetchTimeout * 3;
-        using var forgedRsa = RSA.Create(2048);
-        var forged = new RsaSecurityKey(forgedRsa) { KeyId = "forged" };
+        Assert.Equal(budget, host.Services.GetRequiredService<IOptions<SigningKeyRefreshOptions>>().Value.FetchTimeout);
+        Assert.NotEmpty(timeouts);
+        Assert.All(timeouts, timeout => Assert.Equal(budget, timeout));
+        var fetches = issuer.KeySetRequests;
+        // 新公钥已发布：JWKS 按时返回时这张令牌能通过，401 只能来自超时放弃
+        issuer.Rotate();
+        issuer.KeySetDelay = budget * 3;
 
         var watch = Stopwatch.StartNew();
-        Assert.Equal(HttpStatusCode.Unauthorized, await MeAsync(client, issuer.AccessToken(forged)));
-        Assert.True(watch.Elapsed < host.Services.GetRequiredService<IOptions<SigningKeyRefreshOptions>>().Value.FetchTimeout * 2, $"waited {watch.Elapsed}");
+        Assert.Equal(HttpStatusCode.Unauthorized, await MeAsync(client, issuer.AccessToken(issuer.Current)));
+        Assert.True(issuer.KeySetRequests > fetches, "The slow key set was never requested.");
+        Assert.True(watch.Elapsed < budget * 2, $"waited {watch.Elapsed}");
 
-        issuer.KeySetDelay = TimeSpan.Zero;
-        Assert.Equal(HttpStatusCode.OK, await MeAsync(client, issuer.AccessToken(issuer.Current)));
+        Assert.Equal(HttpStatusCode.OK, await MeAsync(client, issuer.AccessToken(issuer.Previous!)));
     }
 
     // 一个等待者取消，只放弃它自己：共享的那次抓取照常完成，其他等待者拿到结果，抓取不因取消多发
@@ -393,7 +400,7 @@ public sealed class SigningKeyRotationTests(SigningKeyRotationTests.Baseline bas
     }
 
     private static WebApplicationFactory<Program> Host(ProjectWebApplicationFactory factory, RotatingIssuer issuer,
-        TimeSpan? fetchTimeout = null, Action<HttpClient>? observeClient = null) =>
+        TimeSpan? httpClientTimeout = null, Action<HttpClient>? observeClient = null, TimeSpan? refreshBudget = null) =>
         factory.WithWebHostBuilder(builder => builder.UseSetting("Authentication:Audience", "resource-api").ConfigureTestServices(services =>
         {
             // 两条链路都用真实的配置管理器：不给静态配置，只替换它们的 HTTP
@@ -402,10 +409,12 @@ public sealed class SigningKeyRotationTests(SigningKeyRotationTests.Baseline bas
 #endif
             services.AddSingleton<IHttpMessageHandlerBuilderFilter>(new ValidationTransport(issuer));
             services.AddSingleton<IStartupFilter>(new RequestEntry(issuer.WaiterEntered));
-            if (fetchTimeout is not null || observeClient is not null)
+            // 刷新预算经选项同时进入处理器等待上限与抓取客户端超时，即两个有效入口
+            if (refreshBudget is { } budget) services.Configure<SigningKeyRefreshOptions>(options => options.FetchTimeout = budget);
+            if (httpClientTimeout is not null || observeClient is not null)
                 services.PostConfigure<OpenIddictValidationSystemNetHttpOptions>(options => options.HttpClientActions.Add(client =>
                 {
-                    if (fetchTimeout is { } timeout) client.Timeout = timeout;
+                    if (httpClientTimeout is { } timeout) client.Timeout = timeout;
                     observeClient?.Invoke(client);
                 }));
         }));

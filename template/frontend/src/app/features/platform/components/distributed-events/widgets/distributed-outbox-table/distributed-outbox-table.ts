@@ -23,11 +23,11 @@ export class DistributedOutboxTable extends DistributedEventTable {
     return [
       ...this.selectionColumns(),
       this.titleColumn(),
-      this.dataColumn('orderingKey'),
+      this.dataColumn('orderingKey', 'code'),
       this.statusColumn(),
-      this.dataColumn('attempts', 'secondary'),
-      this.dataColumn('next'),
-      this.dataColumn('time'),
+      this.dataColumn('attempts', 'count', 'secondary'),
+      this.dataColumn('next', 'datetime'),
+      this.dataColumn('time', 'datetime'),
       this.actionsColumn(),
     ];
   }

@@ -175,7 +175,7 @@
                 hlmBtn
                 type="button"
                 variant="outline"
-                class="ml-2 min-w-28 tabular-nums"
+                class="ms-2 min-w-28 tabular-nums"
                 data-testid="email-send-code"
                 [disabled]="sendingCode() || resendSeconds() > 0"
                 (click)="sendEmailCode()"
@@ -319,18 +319,7 @@
   </form>
 
   <app-reauthenticate-dialog
-    [visible]="reauth.visible()"
-    (visibleChange)="reauth.setVisible($event)"
-    [saving]="reauth.saving()"
-    [(error)]="reauth.error"
+    [reauth]="reauth"
     [description]="t('account.profile.reauthDescription')"
-    [hasPassword]="reauth.hasPassword()"
-    [twoFactorEnabled]="reauth.twoFactorEnabled()"
-    [hasPasskeys]="reauth.hasPasskeys()"
-    [(passkeyFailure)]="reauth.passkeyFailure"
-    [codeRejected]="reauth.codeRejected()"
-    (confirmed)="reauth.confirm($event)"
-    (passkeyRequested)="reauth.confirmWithPasskey()"
-    (signInAgain)="reauth.signInAgain()"
   />
 </ng-container>

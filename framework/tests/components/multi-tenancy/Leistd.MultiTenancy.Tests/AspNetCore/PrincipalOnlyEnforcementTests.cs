@@ -81,7 +81,7 @@ public class PrincipalOnlyEnforcementTests
             services.AddInMemoryTenantStore(_ => { });
         });
 
-        Assert.Equal(4, contributors.Count);
+        Assert.Equal(5, contributors.Count);
         Assert.IsType<CurrentPrincipalTenantResolveContributor>(contributors[0]);
     }
 

@@ -94,7 +94,7 @@ public sealed class RemoteTenantConnectionStoreTests
 
         var list = await Store().GetListAsync("billing");
 
-        Assert.Equal("/api/v1/tenant-connections/migration", _handler.Requests[0].RequestUri!.AbsolutePath);
+        Assert.Equal("/internal/v1/tenant-connections/migration", _handler.Requests[0].RequestUri!.AbsolutePath);
         Assert.Equal(new TenantMigrationConnection(TenantId, "default", "Host=a"), Assert.Single(list.Connections));
         Assert.Equal(new TenantDatabaseFailure(failed, "no connection named 'billing'"), Assert.Single(list.FailedTenants));
     }
@@ -140,14 +140,12 @@ public sealed class RemoteTenantConnectionStoreTests
         Assert.Contains("exactly one authoritative source", error.Message);
     }
 
-    // 路由全靠相对地址回源：没有 BaseAddress 时组合照常成功，要到首个租户请求才以不带键名的 URI 错误暴露
-    [Theory]
-    [InlineData(null)]
-    [InlineData("identity")]
-    public void Missing_or_relative_base_address_is_rejected_with_the_configuration_key(string? baseAddress)
+    // 填了却不是绝对地址：启动即拒绝并报键名（缺失的情形在回源时报错，见注册测试）
+    [Fact]
+    public void A_relative_base_address_is_rejected_with_the_configuration_key()
     {
         var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["Leistd:ServiceClients:Identity:BaseAddress"] = baseAddress })
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Leistd:ServiceClients:Identity:BaseAddress"] = "identity" })
             .Build();
         using var provider = new ServiceCollection().AddLogging().AddSingleton<IConfiguration>(configuration)
             .AddRemoteTenantConnectionStore("Identity").Services
@@ -176,6 +174,28 @@ public sealed class RemoteTenantConnectionStoreTests
     }
 
     [Fact]
+    public async Task Connection_names_are_asked_by_prefix()
+    {
+        _handler.Responder = _ => Json(HttpStatusCode.OK, """{"names":["mirror-a","mirror-b"]}""");
+
+        var names = await Store().GetNamesAsync(TenantId, "Mirror-");
+
+        Assert.Equal(["mirror-a", "mirror-b"], names);
+        Assert.Equal($"/internal/v1/tenant-connections/names/{TenantId}?prefix=mirror-", _handler.Requests[0].RequestUri!.PathAndQuery);
+    }
+
+    // 控制面还没升级时这条路由答不带码的 404，不能当成"租户不存在"
+    [Fact]
+    public async Task Connection_names_tell_a_missing_tenant_from_a_missing_route()
+    {
+        _handler.Responder = _ => Json(HttpStatusCode.NotFound, """{"status":404,"code":"Tenant:NotFound"}""");
+        Assert.Null(await Store().GetNamesAsync(TenantId, "mirror-"));
+
+        _handler.Responder = _ => new HttpResponseMessage(HttpStatusCode.NotFound);
+        await Assert.ThrowsAsync<RemoteServiceException>(() => Store().GetNamesAsync(TenantId, "mirror-"));
+    }
+
+    [Fact]
     public void Database_directory_resolves_the_registered_control_plane_client()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -190,7 +210,8 @@ public sealed class RemoteTenantConnectionStoreTests
     private RemoteTenantConnectionStore Store(string prefix = RemoteTenantConnectionClientOptions.DefaultRoutePrefix)
         => new(
             new HttpClient(_handler) { BaseAddress = new Uri("https://identity.test") },
-            Microsoft.Extensions.Options.Options.Create(new RemoteTenantConnectionClientOptions { RoutePrefix = prefix }));
+            Microsoft.Extensions.Options.Options.Create(new RemoteTenantConnectionClientOptions { RoutePrefix = prefix }),
+            new RemoteStoreRegistration("Identity", "Leistd:ServiceClients:Identity"));
 
     private static HttpResponseMessage Json(HttpStatusCode status, string body)
         => new(status) { Content = new StringContent(body, Encoding.UTF8, status == HttpStatusCode.OK ? "application/json" : "application/problem+json") };

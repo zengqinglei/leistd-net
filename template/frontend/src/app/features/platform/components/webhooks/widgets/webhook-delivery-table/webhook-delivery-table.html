@@ -12,7 +12,6 @@
       [columns]="table.getVisibleLeafColumns().length"
       [rowHeight]="57"
       [appTableFit]="tableViewport()"
-      [appTableFitContent]="deliveries()"
     >
       @defer {
         <div hlmTableContainer class="w-full overflow-x-auto" [attr.aria-busy]="loading()">
@@ -21,7 +20,11 @@
               @for (headerGroup of table.getHeaderGroups(); track headerGroup.id) {
                 <tr hlmTr class="text-sm font-medium">
                   @for (header of headerGroup.headers; track header.id) {
-                    <th hlmTh [class]="header.column.columnDef.meta?.headClass ?? 'first:ps-4'">
+                    <th
+                      hlmTh
+                      [appColumn]="header.column"
+                      [class]="header.column.columnDef.meta?.headClass ?? 'first:ps-4'"
+                    >
                       @if (header.column.id === 'actions') {
                         <span class="sr-only">{{ t('common.actions') }}</span>
                       } @else {
@@ -52,11 +55,15 @@
                     (click)="onRowClick($event, delivery.id)"
                   >
                     @for (cell of row.getVisibleCells(); track cell.id) {
-                      <td hlmTd [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'">
+                      <td
+                        hlmTd
+                        [appColumn]="cell.column"
+                        [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'"
+                      >
                         @switch (cell.column.id) {
                           @case ('event') {
                             <!-- 事件类型、事件 ID 与订阅名截断时才提示全文并成为 Tab 停靠点 -->
-                            <div class="flex min-w-0 flex-col" [class]="titleContentClass">
+                            <div class="flex min-w-0 flex-col">
                               <span
                                 #eventTypeText
                                 #eventTypeTip="appTruncatedTooltip"
@@ -69,7 +76,7 @@
                               <span
                                 #eventIdText
                                 #eventIdTip="appTruncatedTooltip"
-                                class="text-muted-foreground focus-visible:ring-ring/50 max-w-[12rem] truncate rounded-sm font-mono text-xs outline-none focus-visible:ring-[3px]"
+                                class="text-muted-foreground focus-visible:ring-ring/50 truncate rounded-sm font-mono text-xs outline-none focus-visible:ring-[3px]"
                                 [hlmTooltip]="delivery.eventId"
                                 [appTruncatedTooltip]="eventIdText"
                                 [attr.tabindex]="eventIdTip.truncated() ? 0 : null"
@@ -81,7 +88,7 @@
                             <span
                               #subscriptionText
                               #subscriptionTip="appTruncatedTooltip"
-                              class="focus-visible:ring-ring/50 block max-w-[16rem] truncate rounded-sm outline-none focus-visible:ring-[3px]"
+                              class="focus-visible:ring-ring/50 block truncate rounded-sm outline-none focus-visible:ring-[3px]"
                               [hlmTooltip]="delivery.subscriptionName"
                               [appTruncatedTooltip]="subscriptionText"
                               [attr.tabindex]="subscriptionTip.truncated() ? 0 : null"
@@ -91,7 +98,7 @@
                           @case ('status') {
                             <app-status-badge
                               [label]="t(statusKeys[delivery.status])"
-                              [variant]="statusVariants[delivery.status]"
+                              [tone]="statusTones[delivery.status]"
                               [reason]="failureReason(delivery, t)"
                             />
                           }
@@ -174,6 +181,7 @@
                                       delivery.status === 'pending' || retryingId() !== null
                                     "
                                     [attr.aria-label]="t('webhooks.action.retry')"
+                                    [hlmTooltip]="t('webhooks.action.retry')"
                                     (click)="retry.emit(delivery)"
                                   >
                                     @if (retryingId() === delivery.id) {
@@ -192,6 +200,7 @@
                                 class="sm:hidden"
                                 data-testid="webhook-delivery-menu"
                                 [attr.aria-label]="t('common.actions')"
+                                [hlmTooltip]="t('common.actions')"
                                 [hlmDropdownMenuTrigger]="rowMenu"
                               >
                                 @if (retryingId() === delivery.id) {
@@ -255,44 +264,17 @@
                     <td
                       hlmTd
                       [attr.colspan]="table.getVisibleLeafColumns().length"
-                      class="!p-0 !border-0"
+                      class="h-(--table-placeholder-height) !p-0 !border-0"
                     >
-                      <div hlmEmpty class="min-h-64">
-                        <div hlmEmptyHeader>
-                          @if (loadError(); as error) {
-                            <div hlmEmptyMedia variant="icon">
-                              <ng-icon name="lucideCircleAlert" />
-                            </div>
-                            <p hlmEmptyTitle role="alert">{{ t('common.loadFailed') }}</p>
-                            <p hlmEmptyDescription>{{ error }}</p>
-                          } @else {
-                            <div hlmEmptyMedia variant="icon">
-                              <ng-icon [name]="filtered() ? 'lucideSearchX' : 'lucideInbox'" />
-                            </div>
-                            @if (filtered()) {
-                              <p hlmEmptyTitle>{{ t('webhooks.deliveries.emptyFilteredTitle') }}</p>
-                              <p hlmEmptyDescription>
-                                {{ t('webhooks.deliveries.emptyFilteredHint') }}
-                              </p>
-                            } @else {
-                              <p hlmEmptyTitle>{{ t('webhooks.deliveries.emptyTitle') }}</p>
-                              <p hlmEmptyDescription>{{ t('webhooks.deliveries.emptyHint') }}</p>
-                            }
-                          }
-                        </div>
-                        @if (loadError()) {
-                          <div hlmEmptyContent>
-                            <button
-                              hlmBtn
-                              variant="outline"
-                              data-testid="table-retry"
-                              (click)="reload.emit()"
-                            >
-                              {{ t('common.retry') }}
-                            </button>
-                          </div>
-                        }
-                      </div>
+                      <app-list-empty
+                        icon="lucideInbox"
+                        [title]="t('webhooks.deliveries.emptyTitle')"
+                        [description]="t('webhooks.deliveries.emptyHint')"
+                        [filtered]="filtered()"
+                        [error]="loadError()"
+                        (retry)="reload.emit()"
+                        (clearFilters)="clearFilters.emit()"
+                      />
                     </td>
                   </tr>
                 }
@@ -300,6 +282,8 @@
             </tbody>
           </table>
         </div>
+      } @error {
+        <app-table-load-error />
       }
     </app-table-loading>
 

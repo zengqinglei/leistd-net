@@ -12,7 +12,7 @@
 
 带浏览器会话的 Resource 的 Smart policy scheme 以 Authorization 头是否存在确定 Bearer/Cookie，DefaultPolicy 与当前用户策略都使用 Smart；验证失败不尝试其他方案。模板的 IUserAccessTokenAccessor 读经过验证的 Bearer 或 Cookie 服务端票据，不改框架现有 Bearer-only 实现。刷新使用公开 OnValidatePrincipal、官方访问令牌验证服务与已有分布式锁。
 
-OAuth:ApiResources 是对象目录，资源名、scope、OwnerClientId 单一来源，scope/owner 默认资源名。Scope 与 audience 可不同、同一客户端可拥有多个资源、同一资源只有一个归属；启动期拒绝重复资源/Scope。用户访问令牌的 Token Exchange 只允许单跳，目标为一个资源与 scope，发起方必须拥有来源资源，目标 audience/scope 与登记权限对应。OpenIddict 7.8 ValidateAuthorizedParty 直接看主体 aud，ValidAudiences 不改其逻辑；模板只对 access-token exchange 替换这一处理器，其余分支委托官方实现，不能全局关闭验证。
+服务 API 目录在 scope 表里（服务访问清单或开放应用页维护），名称、受众、所属客户端单一来源。Scope 与 audience 可不同、同一客户端可拥有多个资源、同一受众只有一个服务 API。用户访问令牌的 Token Exchange 只允许单跳，目标为一个资源与 scope，发起方必须拥有来源资源，目标 audience/scope 与登记权限对应，未授予或未登记的受众答 invalid_target。OpenIddict 7.8 ValidateAuthorizedParty 直接看主体 aud，ValidAudiences 不改其逻辑；模板只对 access-token exchange 替换这一处理器与受众权限处理器，其余分支委托官方实现，不能全局关闭验证。
 
 协议测试仅替换通信依赖，运行生产注册的官方处理器与失败事件；业务测试可直接输入规范化 ExternalUserInfo。提供商以 `AuthenticationSchemeNames.ExternalProviderPrefix` 登记官方远程 scheme，目录过滤此专用前缀与远程处理器类型；绑定入口执行自然人策略与受限会话规则。站内回跳地址由 challenge 校验后随受保护票据保存，并贯穿外部登录和第二步验证。
 
@@ -43,7 +43,7 @@ Identity 的授权与退出端点启用 OpenIddict 请求缓存并保留 passthr
 
 Google、GitHub 的真实登录有机器人检测，不做自动化；协议细节由上表的集成测试承担。改动外部登录（处理器配置、回调地址、资料映射、绑定规则）后，在可访问的部署上手工走一遍：
 
-1. 提供商控制台登记的回调与 `https://<站点>/api/v1/external-auth/<provider>/signin` 逐字一致；部署配置打开 `ExternalAuth:Google:Enabled`（或 `ExternalAuth:Github:Enabled`），并给出 ClientId 与 ClientSecret。
+1. 提供商控制台登记的回调与 `https://<站点>/api/v1/auth/external/<provider>/signin` 逐字一致；部署配置打开 `ExternalAuth:Google:Enabled`（或 `ExternalAuth:Github:Enabled`），并给出 ClientId 与 ClientSecret。
 2. 从依赖方发起登录，在登录页点提供商按钮，授权后回到依赖方原页面，顶栏显示的是本地投影的用户。
 3. 已开启两步验证的账号再走一次：外部登录后进入第二步，用验证码或恢复码完成后接续原授权请求。
 4. 在浏览器开发者工具里确认：Cookie 只有会话引用，本地存储、会话存储与地址栏里都没有令牌。

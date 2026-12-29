@@ -208,7 +208,7 @@ describe('DistributedEventRecordSheet', () => {
     expect(sheet.querySelector('[data-testid=event-detail-status]')).not.toBeNull();
   });
 
-  // 重取同一条记录（恢复后、列表刷新）：保留已显示的详情与载荷并标忙，不换回骨架
+  // 重取同一条记录（恢复后、列表刷新）：保留已显示的详情与载荷、淡化并标忙，不换回骨架
   it('keeps the shown detail and payload busy while the same record is refetched', async () => {
     const pending = new Subject<DistributedEventOutboxDetailOutputDto>();
     const getOutbox = vi.fn().mockReturnValueOnce(of(DETAIL)).mockReturnValueOnce(pending);
@@ -228,6 +228,7 @@ describe('DistributedEventRecordSheet', () => {
     expect(sheet.querySelector('[data-testid=event-detail-status]')).not.toBeNull();
     expect(fixture.componentInstance.payload()).toBe('{"orderId":1}');
     expect(body.getAttribute('aria-busy')).toBe('true');
+    expect(body.classList).toContain('opacity-50');
 
     pending.next({ ...DETAIL, record: { ...DETAIL.record, status: 'deadLettered' } });
     pending.complete();
@@ -236,8 +237,8 @@ describe('DistributedEventRecordSheet', () => {
     expect(body.hasAttribute('aria-busy')).toBe(false);
   });
 
-  // 重取失败：保留原内容，在内容上方说明原因并给重试
-  it('keeps the shown detail and offers a retry when a refetch fails', async () => {
+  // 重取失败：清空原内容，原位说明原因并给重试
+  it('clears the shown detail and offers a retry when a refetch fails', async () => {
     const failed = new Subject<DistributedEventOutboxDetailOutputDto>();
     const getOutbox = vi.fn().mockReturnValueOnce(of(DETAIL)).mockReturnValueOnce(failed);
     const sheet = await open({ getOutbox }, { recordId: DETAIL.record.id });
@@ -248,7 +249,8 @@ describe('DistributedEventRecordSheet', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(sheet.querySelector('[data-testid=event-detail-status]')).not.toBeNull();
+    expect(fixture.componentInstance.detail()).toBeNull();
+    expect(sheet.querySelector('[data-testid=event-detail-status]')).toBeNull();
     expect(sheet.querySelector('[data-testid=event-detail-retry]')).not.toBeNull();
     expect(sheet.textContent).toContain('Detail unavailable');
   });
@@ -282,11 +284,41 @@ describe('DistributedEventRecordSheet', () => {
     expect(meta.textContent).toMatch(/outbox/i);
     expect(meta.textContent).toContain(DETAIL.record.id);
     expect(meta.textContent).toContain(DETAIL.record.eventId);
+    expect(meta.querySelector('app-copyable-id')?.textContent).toContain(DETAIL.record.eventId);
     expect(sheet.querySelector('[data-testid=event-detail-alert]')).toBeNull();
-    for (const heading of Array.from(sheet.querySelectorAll('section h3')))
-      expect(heading.closest('.border-b')).not.toBeNull();
-    for (const list of Array.from(sheet.querySelectorAll('dl')))
+  });
+
+  it('puts the summary in a field panel and titles the later sections outside their boxes without underlines', async () => {
+    const sheet = await open(
+      { getOutbox: () => of({ ...DETAIL, headers: { 'content-type': 'application/json' } }) },
+      { recordId: DETAIL.record.id },
+    );
+    const summary = sheet.querySelector('[data-testid=event-detail-summary]')!;
+    expect(summary.tagName).toBe('DL');
+    expect(summary.classList).toContain('field-panel');
+    expect(summary.previousElementSibling?.classList).toContain('sr-only');
+    expect(summary.parentElement!.classList).toContain('gap-8');
+    const headings = Array.from(sheet.querySelectorAll('section > h3'));
+    expect(headings.length).toBeGreaterThan(0);
+    for (const heading of headings) {
+      expect(heading.closest('.border-b')).toBeNull();
+      expect(heading.parentElement!.classList).toContain('gap-3');
+    }
+    // 每块只一层框：字段面板不嵌在别的框里，也不再套框
+    for (const list of Array.from(sheet.querySelectorAll('dl'))) {
+      expect(list.classList).toContain('field-panel');
       expect(list.classList).toContain('grid-cols-[8rem_minmax(0,1fr)]');
+      expect(list.querySelector('.field-panel, ul, pre')).toBeNull();
+    }
+  });
+
+  it('renders no empty field panel when a record has no headers', async () => {
+    const sheet = await open({ getOutbox: () => of(DETAIL) }, { recordId: DETAIL.record.id });
+    const headers = Array.from(sheet.querySelectorAll('section > h3')).find((heading) =>
+      /headers/i.test(heading.textContent ?? ''),
+    )!;
+    expect(headers.parentElement!.querySelector('dl')).toBeNull();
+    expect(headers.parentElement!.textContent).toContain('—');
   });
 
   it('explains a dead letter with its error code, diagnostic and next step above the overview', async () => {
@@ -312,9 +344,9 @@ describe('DistributedEventRecordSheet', () => {
     //#else
     expect(alert.textContent).toContain('then redeliver');
     //#endif
-    expect(alert.compareDocumentPosition(sheet.querySelector('section')!)).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
+    expect(
+      alert.compareDocumentPosition(sheet.querySelector('[data-testid=event-detail-summary]')!),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(sheet.querySelector('[hlmSheetHeader]')?.textContent).toMatch(/redeliver/i);
   });
 
@@ -391,8 +423,6 @@ describe('DistributedEventRecordSheet', () => {
       expect(icon()).not.toBe(copyIcon);
       expect(icon()).toContain('M20 6');
       expect(fixture.componentInstance['payloadClipboard'].copied()).toBe(true);
-      // 事件 ID 的复制图标不受载荷复制影响
-      expect(fixture.componentInstance['clipboard'].copied()).toBe(false);
 
       (sheet.querySelector('[data-testid=event-detail-more]') as HTMLButtonElement).click();
       fixture.detectChanges();

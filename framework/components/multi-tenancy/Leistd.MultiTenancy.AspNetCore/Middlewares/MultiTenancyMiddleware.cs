@@ -21,11 +21,15 @@ namespace Leistd.MultiTenancy.AspNetCore.Middlewares;
 /// </remarks>
 public class MultiTenancyMiddleware(RequestDelegate next, ILogger<MultiTenancyMiddleware> logger)
 {
+    // 本请求的解析结论，供 by-host 端点复用，不再二次跑链
+    internal static readonly object ResolveResultKey = new();
+
     /// <summary>处理当前请求。</summary>
     public async Task InvokeAsync(HttpContext context)
     {
         var resolver = context.RequestServices.GetRequiredService<ITenantResolver>();
         var result = await resolver.ResolveAsync();
+        context.Items[ResolveResultKey] = result;
 
         // 记录是哪个来源确定了租户：排查"租户怎么来的"只需要这一个名字。
         if (logger.IsEnabled(LogLevel.Debug))

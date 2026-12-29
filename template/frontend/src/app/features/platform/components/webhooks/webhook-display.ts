@@ -1,3 +1,4 @@
+import { StatusTone } from '../../../../shared/components/status-badge/status-badge';
 import {
   WebhookAttemptTrigger,
   WebhookDeliveryStatus,
@@ -9,13 +10,11 @@ import { WEBHOOK_ALL_EVENTS } from '../../services/webhook-service';
 /** 页面上的两个视图，写在查询参数 `view` 里；缺省是订阅。 */
 export type WebhookView = 'subscriptions' | 'deliveries';
 
-export type BadgeVariant = 'success' | 'warning' | 'destructive' | 'secondary' | 'outline';
-
-/** 投递状态的徽章与词条：`pending` 显示为"重试中"。 */
-export const DELIVERY_STATUS_VARIANTS: Record<WebhookDeliveryStatus, BadgeVariant> = {
-  succeeded: 'success',
+/** 投递状态的档位与词条：`pending` 显示为"重试中"；失败可重新投递，用 warning。 */
+export const DELIVERY_STATUS_TONES: Record<WebhookDeliveryStatus, StatusTone> = {
+  succeeded: 'neutral',
   pending: 'warning',
-  failed: 'destructive',
+  failed: 'warning',
 };
 export const DELIVERY_STATUS_KEYS: Record<WebhookDeliveryStatus, string> = {
   succeeded: 'webhooks.deliveryStatus.succeeded',
@@ -47,9 +46,9 @@ export function subscriptionState(subscription: WebhookSubscriptionOutputDto): S
     : 'disabled';
 }
 
-export const SUBSCRIPTION_STATE_VARIANTS: Record<SubscriptionState, BadgeVariant> = {
-  enabled: 'success',
-  disabled: 'secondary',
+export const SUBSCRIPTION_STATE_TONES: Record<SubscriptionState, StatusTone> = {
+  enabled: 'neutral',
+  disabled: 'muted',
   autoDisabled: 'warning',
 };
 export const SUBSCRIPTION_STATE_KEYS: Record<SubscriptionState, string> = {

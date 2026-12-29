@@ -7,6 +7,7 @@ using Leistd.Authorization.Definitions;
 using CompanyName.ProjectName.Api;
 using CompanyName.ProjectName.Api.Auth.Authorization;
 using Leistd.Security.AspNetCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.Authorization;
 using System.Security.Claims;
 #endif
@@ -33,18 +34,18 @@ public sealed class AuthenticationModeTests(ProjectWebApplicationFactory factory
         Assert.Equal(TimeSpan.FromMinutes(10), options.AccessTokenLifetime);
     }
 
+    // 服务 API 以库为准：不在配置里的 scope 行（界面登记的服务 API）重启后仍在
     [Fact]
-    public async Task Initialization_removes_a_stored_scope_outside_the_catalog()
+    public async Task Initialization_keeps_scopes_outside_the_configuration()
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var scopeManager = scope.ServiceProvider.GetRequiredService<IOpenIddictScopeManager>();
-        var staleName = $"retired-{Guid.NewGuid():N}";
-        await scopeManager.CreateAsync(new OpenIddictScopeDescriptor { Name = staleName });
-        Assert.NotNull(await scopeManager.FindByNameAsync(staleName));
+        var name = $"registered-{Guid.NewGuid():N}";
+        await scopeManager.CreateAsync(new OpenIddictScopeDescriptor { Name = name });
 
         await scope.ServiceProvider.GetRequiredService<ISystemInitializer>().InitializeAsync();
 
-        Assert.Null(await scopeManager.FindByNameAsync(staleName));
+        Assert.NotNull(await scopeManager.FindByNameAsync(name));
     }
 
     [Fact]
@@ -57,7 +58,7 @@ public sealed class AuthenticationModeTests(ProjectWebApplicationFactory factory
 
         var available = await admin.Client.GetFromJsonAsync<OpenApplicationScopeOutputDto[]>("/api/v1/open-applications/scopes");
         Assert.NotNull(available);
-        Assert.Contains(available, option => option.Name == resource && option.Audience == resource && !option.MachineOnly);
+        Assert.Contains(available, option => option.Name == resource && option.Audience == resource);
         Assert.NotNull(await scopeManager.FindByNameAsync(resource));
     }
 }
@@ -83,6 +84,8 @@ public sealed class AuthenticationModeTests(ProjectWebApplicationFactory factory
         // 这里只看自然人断言：成员状态的判定要查库，由 ResourceMemberAccessTests 在真实宿主上验证，此处判为满足
         services.Remove(services.Single(descriptor => descriptor.ImplementationType == typeof(LocalMemberAccessHandler)));
         services.AddSingleton<IAuthorizationHandler, SatisfiedLocalMember>();
+        // 授权会解析全部处理器：二次验证的选项绑定配置，这里给空配置（这两条策略不含二次验证）
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         await using var provider = services.BuildServiceProvider();
         var options = provider.GetRequiredService<IOptions<AuthorizationOptions>>().Value;
         var authorization = provider.GetRequiredService<IAuthorizationService>();

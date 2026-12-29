@@ -12,6 +12,13 @@ using Leistd.Authorization.Constants;
 using Leistd.Notifications.AspNetCore.Endpoints;
 #endif
 using Leistd.OperationRecords.AspNetCore.Attributes;
+#if (LocalIdentity)
+using CompanyName.ProjectName.Application.Auth.AppServices;
+#endif
+#if (RemoteTokenAuth)
+using Leistd.Security.AspNetCore.StepUp;
+using Microsoft.AspNetCore.Authorization;
+#endif
 #if (IncludeOperationRecords)
 using Leistd.OperationRecords.AspNetCore.Endpoints;
 #endif
@@ -54,6 +61,13 @@ public static class ComponentEndpoints
             // 界面启动就要读：受限会话（要求两步验证而本人未启用）也得能渲染出两步验证设置页
             .WithMetadataOn(SettingEndpoints.GetName, new AllowDuringTwoFactorSetupAttribute())
 #endif
+#if (RemoteTokenAuth)
+            // 写入端点只登记了设置权限的命名策略；显式叠加「当前用户」，本服务停用的成员照常带 User:* 错误码拒绝
+            .WithMetadataOn(SettingEndpoints.SetForCurrentTenantName, new AuthorizeAttribute(ApiPolicies.CurrentUser))
+#endif
+            // 只有敏感设置（安全策略、外部连接、机密值，见 SensitiveSettings）的写入与清除要求近期验证，日常设置不要求；
+            // 看请求体里的设置名才知道，因此是写入端点上的过滤器，不是授权元数据
+            .AddEndpointFilter(SensitiveSettingVerification.InvokeAsync)
             ;
 
         api.MapGroup("permissions")
@@ -66,6 +80,22 @@ public static class ComponentEndpoints
             })
 #if (LocalIdentity)
             .WithMetadataOn(PermissionManagementEndpoints.GetCurrentName, new AllowDuringTwoFactorSetupAttribute())
+            // 角色授权替换是管理他人的敏感操作：与角色、用户管理同一判定（开关关闭时放行）
+            .AddEndpointFilter(async (context, next) =>
+            {
+                if (context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName ==
+                    PermissionManagementEndpoints.ReplaceGrantsName(PermissionGrantProviderNames.Role))
+                {
+                    await context.HttpContext.RequestServices.GetRequiredService<IAuthAppService>()
+                        .EnsureRecentVerificationForOthersAsync(context.HttpContext.RequestAborted);
+                }
+
+                return await next(context);
+            })
+#endif
+#if (RemoteTokenAuth)
+            // 角色授权替换是管理他人的敏感操作：要求近期多因素认证，受开关控制
+            .WithMetadataOn(PermissionManagementEndpoints.ReplaceGrantsName(PermissionGrantProviderNames.Role), new RequireStepUpAttribute())
 #endif
             // 授权阶段被拒也要留痕；目标标识拼成 "Role/{roleId}"，与成功路径写下的逐字一致，按目标检索才查得全
             .WithMetadataOn(
@@ -88,7 +118,7 @@ public static class ComponentEndpoints
 
         // 订阅的写操作留痕：成功记录由订阅变更事件的处理器在提交后写（见 WebhookSubscriptionChangedAuditHandler），
         // 被拒与业务拒绝由端点上的动作码补记失败。测试事件与手动重发不改变"谁能收到、凭什么验签"，不记
-        api.MapGroup("webhooks")
+        api.MapGroup("outbound-webhooks")
             .MapWebhooks(options =>
             {
                 options.ReadPolicy = PermissionConstant.Webhooks.Default;
@@ -122,15 +152,20 @@ public static class ComponentEndpoints
             options.DeletePolicy = PermissionConstant.Tenants.Delete;
         });
 
-        api.MapGroup("tenant-connections").MapTenantConnections(options =>
-        {
-            options.ManagePolicy = PermissionConstant.Tenants.Update;
+        // 登录前的匿名租户发现（by-host、by-email-domain）与管理端点同属 tenants 资源，单独映射以显式放行匿名
+        api.MapGroup("tenants").MapTenantDiscovery();
+
+        api.MapGroup("tenant-connections").MapTenantConnections(options => options.ManagePolicy = PermissionConstant.Tenants.Update);
 #if (OpenIddictServer)
-            // 机器端点只在签发令牌的形态下映射：不签发令牌时不可能存在机器主体，永远无人可用的内部端点只是攻击面
+
+        // 机器端点只在签发令牌的形态下映射：不签发令牌时不可能存在机器主体，永远无人可用的内部端点只是攻击面。
+        // 挂在 /internal/v1 下，入口不转发这个前缀（部署 README「对外暴露」）
+        app.MapGroup("/internal/v1/tenant-connections").MapTenantConnectionMachineReads(options =>
+        {
             options.RuntimeReadPolicy = ApiPolicies.IdentityMachine;
             options.MigrationReadPolicy = ApiPolicies.IdentityMachine;
-#endif
         });
+#endif
 #endif
 
 #if (IncludeDistributedEvents)

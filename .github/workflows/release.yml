@@ -6,6 +6,8 @@ name: Release
 #   template 通道（template-release 作业）：与框架同号。main 上框架正式版与 Leistd.Templates 总是一起发布（任一侧有变化即两侧都发），
 #     模板版本即框架版本（tag template-vX.Y.Z，nuget.org + GitHub Release）；develop 上模板有变化时只打包验证，不推送。
 # 发布原则：所有通道都打唯一 tag；stable Release Notes 从上一个 stable tag 累积预发布期间的变更。
+# 同树复用（quality 的计划作业核验并冻结见证）：develop 推送复用合入 PR 的放行级当场证据，main 推送复用 develop 推送的当场证据；
+#   复用时跳过代码质量作业，依赖审计仍现场执行且须成功，下方 release / template-release 的打包、隔离消费、来源证明与发布照常执行。
 on:
   push:
     branches: [main, develop]
@@ -14,6 +16,8 @@ on:
 permissions:
   contents: read
   actions: read
+  # quality 调用 ci.yml，其计划器读取合并提交对应的 PR；被调用工作流的权限不能超过这里
+  pull-requests: read
 
 jobs:
   candidate:

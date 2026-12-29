@@ -236,9 +236,10 @@ const titleRestriction = {
 
 /*
  * 模板类名档位（frontend-ui.md 第 2.2、2.6 节）。只检查静态 `class="…"` 与 `[class.xxx]` 的类名；
- * 已知边界：`[class]`/`[ngClass]` 绑定的表达式、带插值的 `class="a {{b}}"` 与 TS 字符串（host、cva）
- * 不在覆盖内，留给评审。具体色板只拦带色阶的色名与十六进制任意值，`black`/`white` 不带色阶，
- * 图像遮罩与二维码底色两类例外因此天然放过；`ng-icon`、`hlm-spinner` 上的 `text-*` 是图标尺寸。
+ * 已知边界：`[class]`/`[ngClass]` 绑定的表达式与带插值的 `class="a {{b}}"` 不在覆盖内，留给评审；
+ * TS 字符串（host、cva）只查字号与左右方向，见 typescriptClassSyntax。具体色板只拦带色阶的色名与十六进制
+ * 任意值，`black`/`white` 不带色阶，图像遮罩与二维码底色两类例外因此天然放过；`ng-icon`、
+ * `hlm-spinner` 上的 `text-*` 是图标尺寸。
  */
 const classToken = String.raw`(^|\s)([^\s]*:)?`;
 const paletteUtilities =
@@ -248,7 +249,20 @@ const paletteHues =
 /** 静态 class 属性或 `[class.xxx]` 绑定的类名命中 `pattern`（esquery 正则，不得含 `/`）。 */
 const classMatching = (/** @type {string} */ pattern) =>
   `:matches(TextAttribute[name='class'][value=/${pattern}/], BoundAttribute[name=/${pattern}/])`;
-const templateClassSyntax = [
+
+/** 左右方向的物理类名。`left-1/2`、`left-full` 配合 `-translate-x-*` 居中或贴边，换成逻辑方向反而错位，保留。 */
+const physicalDirectionClass = String.raw`${classToken}!?-?((m|p|scroll-m|scroll-p)[lr]-|(left|right)-(?!1\x2f2|full)|border-[lr](-|!|\s|$)|rounded-([lr]|[tb][lr])(-|!|\s|$)|(text|float|clear)-(left|right)(!|\s|$))`;
+const physicalDirectionMessage =
+  'Use logical direction classes (ms-/me-/ps-/pe-/start-/end-/border-s/border-e/rounded-s/rounded-e/text-start/text-end) instead of left/right.';
+
+/** 不在字号档位里的命名字号；两类例外按文件登记在配置末尾，见 fontSizeExceptions。 */
+const offTierSizes = 'lg|xl|[4-9]xl';
+const fontSizeClass = (/** @type {string} */ sizes) =>
+  String.raw`${classToken}!?text-(${sizes})(\x2f|!|\s|$)`;
+const arbitraryFontSizeClass = String.raw`${classToken}!?text-(\[([0-9.]|length:|calc\(|clamp\(|min\(|max\()|\(length:)`;
+const fontSizeMessage =
+  'Use the font-size tiers (text-xs/sm/base/2xl/3xl); other sizes are only for ng-icon and hlm-spinner.';
+const templateClassSyntax = (/** @type {string} */ sizes) => [
   {
     selector: classMatching(String.raw`${classToken}-?space-[xy]-`),
     message: 'Separate siblings with flex/grid + gap-* instead of space-x-*/space-y-*.',
@@ -269,11 +283,45 @@ const templateClassSyntax = [
     message: 'Use semantic theme tokens instead of hex color values.',
   },
   {
-    selector: `:not(Element[name=/^(ng-icon|hlm-spinner)$/]) > ${classMatching(String.raw`${classToken}text-\[[0-9.]`)}`,
-    message:
-      'Use the font-size tiers (text-xs/sm/base/2xl/3xl); arbitrary text-[…] sizes are only for ng-icon and hlm-spinner.',
+    selector: `:not(Element[name=/^(ng-icon|hlm-spinner)$/]) > ${classMatching(`(${fontSizeClass(sizes)}|${arbitraryFontSizeClass})`)}`,
+    message: fontSizeMessage,
+  },
+  { selector: classMatching(physicalDirectionClass), message: physicalDirectionMessage },
+];
+
+/** 字号例外（frontend-ui.md 第 2.6 节）：`sizes` 是该处仍然禁止的命名字号，任意值一律禁止。 */
+const fontSizeExceptions = [
+  {
+    // 营销页可用 text-4xl 到 text-6xl 的展示字号
+    files: [
+      'src/app/features/public/components/landing/landing.html',
+      'src/app/features/account/components/auth-shell/auth-shell.html',
+    ],
+    sizes: 'lg|xl|[7-9]xl',
+  },
+  {
+    // 确认框标题沿用 Spartan 官方的 text-lg
+    files: [
+      'src/app/core/feedback/confirm-dialog.ts/*.html',
+      'src/app/features/platform/components/distributed-events/widgets/distributed-event-recovery-confirm/distributed-event-recovery-confirm.ts/*.html',
+    ],
+    sizes: 'xl|[4-9]xl',
   },
 ];
+
+/** TS 字符串里的类名（host、cva、返回类名的函数）；内联模板由模板规则检查，这里跳过。 */
+const typescriptClassSyntax = ['Literal[value=', 'TemplateElement[value.raw='].flatMap(
+  (literal) => [
+    {
+      selector: `${literal}/${fontSizeClass(offTierSizes)}|${arbitraryFontSizeClass}/]:not(Property[key.name='template'] *)`,
+      message: fontSizeMessage,
+    },
+    {
+      selector: `${literal}/${physicalDirectionClass}/]:not(Property[key.name='template'] *)`,
+      message: physicalDirectionMessage,
+    },
+  ],
+);
 
 /*
  * 加载态（frontend-ui.md 第 1 节）：首次加载用骨架占位，hlm-spinner 只放在按钮、链接按钮与菜单项里
@@ -295,6 +343,107 @@ const spinnerPlacement = {
         node,
       ) {
         context.report({ node, messageId: 'placement' });
+      },
+    };
+  },
+};
+
+/*
+ * 图标按钮（frontend-ui.md 第 2.5 节）：静态 `size="icon…"` 的 `hlmBtn` / `hlmInputGroupButton` 要有
+ * 可访问名称（`aria-label` 或子元素里的 `sr-only` 文字）和 `hlmTooltip`，悬停与键盘聚焦都能看到含义。
+ * 三类按钮含义是通行约定、状态本身可见，只要求名称、不要求 Tooltip，判定集中在下表，不按文件豁免。
+ * libs/ui 是 Spartan 生成代码（输入框内的清除、日历、下拉按钮与内置关闭），按官方原样维护，不在本规则范围。
+ */
+const iconButtonTooltipExceptions = [
+  // 弹窗与抽屉的关闭 ×：Helm 的 hlmDialogClose / hlmSheetClose，以及 app-dialog-close 调 requestClose() 的按钮
+  (/** @type {any} */ node) =>
+    hasAttribute(node, 'hlmDialogClose') ||
+    hasAttribute(node, 'hlmSheetClose') ||
+    (node.outputs ?? []).some(
+      (/** @type {any} */ output) =>
+        output.name === 'click' && /^\s*requestClose\(\)\s*$/.test(output.handler?.source ?? ''),
+    ),
+  // 口令显隐：图标在 lucideEye / lucideEyeOff 之间切换
+  (/** @type {any} */ node) =>
+    descendants(node).some(
+      (/** @type {any} */ child) =>
+        child.name === 'ng-icon' &&
+        (child.inputs ?? []).some(
+          (/** @type {any} */ input) =>
+            input.name === 'name' && /lucideEye/.test(input.value?.source ?? ''),
+        ),
+    ),
+  // 行展开箭头：绑定了 [attr.aria-expanded] 且图标是 lucideChevron…；菜单、浮层等其他展开入口仍要 Tooltip
+  (/** @type {any} */ node) =>
+    hasAttribute(node, 'aria-expanded') &&
+    descendants(node).some(
+      (/** @type {any} */ child) =>
+        child.name === 'ng-icon' &&
+        (child.attributes ?? []).some(
+          (/** @type {any} */ attribute) =>
+            attribute.name === 'name' && /^lucideChevron/.test(attribute.value ?? ''),
+        ),
+    ),
+];
+
+/** 静态属性或绑定（`[x]`、`[attr.x]`）里有名为 `name` 的项。 */
+function hasAttribute(/** @type {any} */ node, /** @type {string} */ name) {
+  return [...(node.attributes ?? []), ...(node.inputs ?? [])].some(
+    (/** @type {any} */ attribute) => attribute.name === name,
+  );
+}
+
+/** 元素的全部后代元素（穿过 @if/@for 等控制流块）。 */
+function descendants(/** @type {any} */ node) {
+  /** @type {any[]} */
+  const found = [];
+  const visit = (/** @type {any} */ current) => {
+    for (const key of ['children', 'branches', 'cases']) {
+      for (const child of current?.[key] ?? []) {
+        if (child.name !== undefined && Array.isArray(child.attributes)) found.push(child);
+        visit(child);
+      }
+    }
+    if (current?.empty) visit(current.empty);
+  };
+  visit(node);
+  return found;
+}
+
+const iconButtonTooltip = {
+  meta: {
+    type: 'suggestion',
+    schema: [],
+    messages: {
+      label:
+        'Give icon buttons an accessible name: aria-label (static, [attr.aria-label] or [aria-label]) or sr-only text (frontend-ui.md §2.5).',
+      tooltip:
+        'Give icon buttons an hlmTooltip so the meaning shows on hover and keyboard focus; only dialog close, password visibility and row expand buttons are exempt (frontend-ui.md §2.5).',
+    },
+  },
+  create(context) {
+    return {
+      'Element, Element$1'(node) {
+        const button = hasAttribute(node, 'hlmBtn') || hasAttribute(node, 'hlmInputGroupButton');
+        const size = (node.attributes ?? []).find(
+          (/** @type {any} */ attribute) => attribute.name === 'size',
+        );
+        if (!button || !/^icon(-|$)/.test(size?.value ?? '')) return;
+        const named =
+          hasAttribute(node, 'aria-label') ||
+          descendants(node).some((child) =>
+            (child.attributes ?? []).some(
+              (/** @type {any} */ attribute) =>
+                attribute.name === 'class' && /(^|\s)sr-only(\s|$)/.test(attribute.value),
+            ),
+          );
+        if (!named) context.report({ node, messageId: 'label' });
+        if (
+          !hasAttribute(node, 'hlmTooltip') &&
+          !iconButtonTooltipExceptions.some((exempt) => exempt(node))
+        ) {
+          context.report({ node, messageId: 'tooltip' });
+        }
       },
     };
   },
@@ -404,7 +553,12 @@ export default defineConfig(
         { vars: 'all', varsIgnorePattern: '^_', args: 'after-used', argsIgnorePattern: '^_' },
       ],
       'prefer-template': 'error',
-      'no-restricted-syntax': ['error', importPathSyntax, dtoOutsideDtoFileSyntax],
+      'no-restricted-syntax': [
+        'error',
+        importPathSyntax,
+        dtoOutsideDtoFileSyntax,
+        ...typescriptClassSyntax,
+      ],
     },
   },
   {
@@ -467,13 +621,33 @@ export default defineConfig(
     extends: [...angular.configs.templateRecommended, ...angular.configs.templateAccessibility],
     plugins: {
       local: {
-        rules: { 'no-invalid-disabled': noInvalidDisabled, 'spinner-placement': spinnerPlacement },
+        rules: {
+          'icon-button-tooltip': iconButtonTooltip,
+          'no-invalid-disabled': noInvalidDisabled,
+          'spinner-placement': spinnerPlacement,
+        },
       },
     },
     rules: {
-      'no-restricted-syntax': ['error', ...templateClassSyntax],
+      // 模板里 `== null` 同时判 null 与 undefined，保留；其余一律全等
+      '@angular-eslint/template/eqeqeq': ['error', { allowNullOrUndefined: true }],
+      'no-restricted-syntax': ['error', ...templateClassSyntax(offTierSizes)],
+      'local/icon-button-tooltip': 'error',
       'local/no-invalid-disabled': 'error',
       'local/spinner-placement': 'error',
+    },
+  },
+  ...fontSizeExceptions.map(({ files, sizes }) => ({
+    files,
+    rules: {
+      'no-restricted-syntax': /** @type {any} */ (['error', ...templateClassSyntax(sizes)]),
+    },
+  })),
+  {
+    // Spartan 生成代码按官方原样维护，见 iconButtonTooltip 的说明；spec 的内联模板是测量与交互夹具，不是界面
+    files: ['libs/ui/**/*.html', '**/*.spec.ts/*.html'],
+    rules: {
+      'local/icon-button-tooltip': 'off',
     },
   },
 );

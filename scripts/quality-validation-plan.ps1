@@ -1,6 +1,7 @@
 # Receipts are checked against this independently supplied candidate plan.
 # Tier full: every registered scenario and responsibility (only a verified documentation push may narrow).
 # Tier core: a direct-PR plan; its selection comes from the planner, here only its shape.
+# ReleaseGrade: a ready PR into develop carrying the release responsibilities (Tier full), without publication rights.
 #   ScenarioSelection selector: narrowed by proof; representative: inputs unproven, so every core scenario with
 #   full stages, all framework tests and consumers, and every job except the path-triggered PostgreSQL/OIDC.
 function Read-QualityValidationPlan([string]$Path, [string]$ExpectedTier) {
@@ -12,7 +13,7 @@ function Read-QualityValidationPlan([string]$Path, [string]$ExpectedTier) {
         $plan.ReleaseChannel -cnotin @('', 'stable', 'beta') -or
         $plan.DocsOnly -isnot [bool] -or $plan.FrameworkTests -isnot [bool] -or $plan.ContainerSmoke -isnot [bool] -or
         $plan.ReleaseRequired -isnot [bool] -or $plan.GeneratedDocumentation -isnot [bool] -or $plan.PackageDocumentation -isnot [bool] -or
-        $plan.DependencyAudit -isnot [bool] -or
+        $plan.DependencyAudit -isnot [bool] -or $plan.ReleaseGrade -isnot [bool] -or $plan.WorkflowSha -isnot [string] -or
         $plan.Jobs -isnot [pscustomobject] -or
         (Compare-Object ($jobNames | Sort-Object) @($plan.Jobs.PSObject.Properties.Name | Sort-Object))) {
         throw 'Invalid quality plan: version, candidate, tier, mode or responsibilities differ.'
@@ -41,29 +42,36 @@ function Read-QualityValidationPlan([string]$Path, [string]$ExpectedTier) {
         }
     }
     $reuse = $plan.QualityReuse
-    $reuseFields = @('Verified', 'RunId', 'Attempt', 'HeadSha', 'Tree', 'PlanArtifactId')
+    $reuseFields = @('Verified', 'RunId', 'Attempt', 'HeadSha', 'CandidateSha', 'Tree', 'PlanArtifactId')
     if ($plan.QualityExecution -cnotin @('current', 'reuse') -or $plan.QualityValidated -isnot [bool] -or
         $reuse -isnot [pscustomobject] -or $reuse.Verified -isnot [bool] -or
         (Compare-Object $reuseFields @($reuse.PSObject.Properties.Name)) -or
         $reuse.RunId -isnot [long] -or $reuse.Attempt -isnot [long] -or $reuse.PlanArtifactId -isnot [long] -or
-        $reuse.HeadSha -isnot [string] -or $reuse.Tree -isnot [string]) {
+        $reuse.HeadSha -isnot [string] -or $reuse.CandidateSha -isnot [string] -or $reuse.Tree -isnot [string]) {
         throw 'Invalid quality execution evidence.'
     }
     if ($plan.QualityExecution -ceq 'current') {
         if ($reuse.Verified -or $reuse.RunId -ne 0 -or $reuse.Attempt -ne 0 -or $reuse.PlanArtifactId -ne 0 -or
-            $reuse.HeadSha -cne '' -or $reuse.Tree -cne '') { throw 'Current execution cannot claim reused evidence.' }
+            $reuse.HeadSha -cne '' -or $reuse.CandidateSha -cne '' -or $reuse.Tree -cne '') { throw 'Current execution cannot claim reused evidence.' }
     } else {
+        # stable 复用 develop 推送（来源候选即第二父）；beta 复用 PR（来源候选是 PR 的测试合并提交，第二父是 PR head）。
+        # 两者都现场执行依赖审计
         if (-not $reuse.Verified -or $reuse.RunId -le 0 -or $reuse.Attempt -le 0 -or $reuse.PlanArtifactId -le 0 -or
-            $reuse.HeadSha -cnotmatch '^[0-9a-f]{40}$' -or $reuse.Tree -cnotmatch '^[0-9a-f]{40}$' -or
-            $plan.ReleaseChannel -cne 'stable' -or $plan.Event -cne 'push' -or -not $plan.ReleaseRequired -or
-            $plan.Mode -cne 'full' -or $plan.Tier -cne 'full') { throw 'Invalid stable reuse evidence.' }
+            $reuse.HeadSha -cnotmatch '^[0-9a-f]{40}$' -or $reuse.CandidateSha -cnotmatch '^[0-9a-f]{40}$' -or
+            $reuse.Tree -cnotmatch '^[0-9a-f]{40}$' -or $plan.Event -cne 'push' -or -not $plan.DependencyAudit -or
+            $plan.Mode -cne 'full' -or $plan.Tier -cne 'full' -or
+            ($plan.ReleaseChannel -ceq 'stable' -and (-not $plan.ReleaseRequired -or $reuse.CandidateSha -cne $reuse.HeadSha)) -or
+            $plan.ReleaseChannel -cnotin @('stable', 'beta')) { throw 'Invalid quality reuse evidence.' }
         $parents = (git show -s --format=%P $head) -split ' '
         if ($LASTEXITCODE -ne 0 -or $parents.Count -ne 2 -or $parents[1] -cne $reuse.HeadSha) {
             throw 'Reused evidence is not from the candidate second parent.'
         }
         $tree = git rev-parse "$head^{tree}"
         if ($LASTEXITCODE -ne 0 -or $tree -cne $reuse.Tree) { throw 'Reused evidence tree differs from the candidate.' }
-        $sourceTree = git rev-parse "$($reuse.HeadSha)^{tree}"
+        # PR 的测试合并提交不在发布候选的历史里，缺失时按固定 SHA 取回
+        git cat-file -e "$($reuse.CandidateSha)^{commit}" 2>$null
+        if ($LASTEXITCODE -ne 0) { $null = git fetch --no-tags origin $reuse.CandidateSha }
+        $sourceTree = git rev-parse "$($reuse.CandidateSha)^{tree}"
         if ($LASTEXITCODE -ne 0 -or $sourceTree -cne $tree) { throw 'Reused source tree differs from the candidate.' }
     }
     foreach ($name in $jobNames) {
@@ -93,9 +101,15 @@ function Read-QualityValidationPlan([string]$Path, [string]$ExpectedTier) {
         ($plan.Jobs.'package-consumption' -and -not $plan.Jobs.'framework-pack') -or
         ($plan.GeneratedDocumentation -and -not $plan.Jobs.'template-generation') -or
         ($plan.PackageDocumentation -and -not $plan.Jobs.'package-consumption')) { throw 'Invalid quality plan responsibility set.' }
-    # 发布候选的放行责任：全部作业（含 PG/OIDC，不得不适用）、全部场景、全部框架测试与两个容器场景
-    if (($plan.ReleaseRequired -or $template.Required) -and ($plan.Mode -cne 'full' -or $plan.Tier -cne 'full' -or -not $plan.ContainerSmoke -or
+    # 放行级 PR 只来自直接 PR 的当场执行，不发布、不复用、不承接文档增量
+    if ($plan.ReleaseGrade -and ($plan.Event -cne 'pull_request' -or $plan.ReleaseChannel -cne '' -or
+        $plan.QualityExecution -cne 'current' -or $documents.Verified)) {
+        throw 'Invalid release-grade PR plan.'
+    }
+    # 发布候选与放行级 PR 的放行责任：全部作业（含 PG/OIDC，不得不适用）、全部场景、全部框架测试与两个容器场景
+    if (($plan.ReleaseRequired -or $template.Required -or $plan.ReleaseGrade) -and ($plan.Mode -cne 'full' -or $plan.Tier -cne 'full' -or -not $plan.ContainerSmoke -or
         $plan.FrameworkTestSelection -cne 'all' -or $null -ne $plan.ConsumerProjects -or
+        -not $plan.GeneratedDocumentation -or -not $plan.PackageDocumentation -or
         $selected.Count -ne $registered.Count -or @($jobNames | Where-Object { -not $plan.Jobs.$_ }).Count -gt 0)) {
         throw 'Publication requires full candidate validation.'
     }

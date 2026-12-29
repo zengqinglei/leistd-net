@@ -72,8 +72,7 @@ internal sealed class WorkspaceAuthenticationHandler(
 #endif
     }
 
-    internal static bool IsHomeRequest(PathString path) => path.StartsWithSegments("/api/v1/auth") ||
-        path.StartsWithSegments("/api/v1/external-auth") || path.StartsWithSegments("/connect");
+    internal static bool IsHomeRequest(PathString path) => path.StartsWithSegments("/api/v1/auth") || path.StartsWithSegments("/connect");
 
     private AuthenticateResult Deny(string code)
     {

@@ -12,7 +12,6 @@
       [columns]="table.getVisibleLeafColumns().length"
       [rowHeight]="57"
       [appTableFit]="tableViewport()"
-      [appTableFitContent]="subscriptions()"
     >
       @defer {
         <div hlmTableContainer class="w-full overflow-x-auto" [attr.aria-busy]="loading()">
@@ -21,7 +20,11 @@
               @for (headerGroup of table.getHeaderGroups(); track headerGroup.id) {
                 <tr hlmTr class="text-sm font-medium">
                   @for (header of headerGroup.headers; track header.id) {
-                    <th hlmTh [class]="header.column.columnDef.meta?.headClass ?? 'first:ps-4'">
+                    <th
+                      hlmTh
+                      [appColumn]="header.column"
+                      [class]="header.column.columnDef.meta?.headClass ?? 'first:ps-4'"
+                    >
                       @if (header.column.id === 'actions') {
                         <span class="sr-only">{{ t('common.actions') }}</span>
                       } @else {
@@ -47,18 +50,19 @@
                     data-testid="webhook-subscription-row"
                   >
                     @for (cell of row.getVisibleCells(); track cell.id) {
-                      <td hlmTd [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'">
+                      <td
+                        hlmTd
+                        [appColumn]="cell.column"
+                        [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'"
+                      >
                         @switch (cell.column.id) {
                           @case ('name') {
-                            <div
-                              class="flex min-w-0 items-center gap-2 whitespace-nowrap"
-                              [class]="titleContentClass"
-                            >
+                            <div class="flex min-w-0 items-center gap-2 whitespace-nowrap">
                               <button
                                 hlmBtn
                                 variant="ghost"
                                 size="icon-sm"
-                                class="-ml-2 shrink-0"
+                                class="-ms-2 shrink-0"
                                 [attr.aria-label]="t('common.details')"
                                 [attr.aria-expanded]="row.getIsExpanded()"
                                 (click)="row.toggleExpanded()"
@@ -84,7 +88,7 @@
                                 <span
                                   #urlText
                                   #urlTip="appTruncatedTooltip"
-                                  class="text-muted-foreground focus-visible:ring-ring/50 max-w-[22rem] truncate rounded-sm font-mono text-xs outline-none focus-visible:ring-[3px]"
+                                  class="text-muted-foreground focus-visible:ring-ring/50 truncate rounded-sm font-mono text-xs outline-none focus-visible:ring-[3px]"
                                   [hlmTooltip]="subscription.url"
                                   [appTruncatedTooltip]="urlText"
                                   [attr.tabindex]="urlTip.truncated() ? 0 : null"
@@ -96,7 +100,7 @@
                           @case ('status') {
                             <app-status-badge
                               [label]="t(stateKeys[state(subscription)])"
-                              [variant]="stateVariants[state(subscription)]"
+                              [tone]="stateTones[state(subscription)]"
                               [reason]="disabledReason(subscription, t)"
                             />
                           }
@@ -133,6 +137,7 @@
                                       !subscription.isEnabled || busyId() === subscription.id
                                     "
                                     [attr.aria-label]="t('webhooks.action.sendTest')"
+                                    [hlmTooltip]="t('webhooks.action.sendTest')"
                                     (click)="sendTest.emit(subscription.id)"
                                   >
                                     @if (busyId() === subscription.id) {
@@ -149,43 +154,58 @@
                                   align="end"
                                   [disabled]="busyId() === subscription.id"
                                   [attr.aria-label]="t('common.actions')"
+                                  [hlmTooltip]="t('common.actions')"
                                   [hlmDropdownMenuTrigger]="rowMenu"
                                 >
                                   <ng-icon name="lucideEllipsis" />
                                 </button>
                               } @else {
+                                <!-- 只读：sm 起平铺查看投递；<sm 与可管理行一样收进 …，菜单只有这一项 -->
                                 <button
                                   hlmBtn
                                   variant="ghost"
                                   size="icon-sm"
+                                  class="hidden sm:inline-flex"
                                   [hlmTooltip]="t('webhooks.action.viewDeliveries')"
                                   [attr.aria-label]="t('webhooks.action.viewDeliveries')"
                                   (click)="viewDeliveries.emit(subscription.id)"
                                 >
                                   <ng-icon name="lucideList" />
                                 </button>
+                                <button
+                                  hlmBtn
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  align="end"
+                                  class="sm:hidden"
+                                  [attr.aria-label]="t('common.actions')"
+                                  [hlmTooltip]="t('common.actions')"
+                                  [hlmDropdownMenuTrigger]="rowMenu"
+                                >
+                                  <ng-icon name="lucideEllipsis" />
+                                </button>
                               }
                               <ng-template #rowMenu>
                                 <hlm-dropdown-menu>
                                   <hlm-dropdown-menu-group>
-                                    <!-- 窄屏行内按钮收起，常用项也进菜单 -->
-                                    <button
-                                      hlmDropdownMenuItem
-                                      class="sm:hidden"
-                                      (click)="edit.emit(subscription.id)"
-                                    >
-                                      <ng-icon name="lucidePencil" />
-                                      {{ t('common.edit') }}
-                                    </button>
-                                    <button
-                                      hlmDropdownMenuItem
-                                      class="sm:hidden"
-                                      [disabled]="!subscription.isEnabled"
-                                      (click)="sendTest.emit(subscription.id)"
-                                    >
-                                      <ng-icon name="lucideSend" />
-                                      {{ t('webhooks.action.sendTest') }}
-                                    </button>
+                                    <!-- 窄屏行内按钮收起，常用项也进菜单；sm 起不渲染这些副本 -->
+                                    @if (canManage() && !smViewport()) {
+                                      <button
+                                        hlmDropdownMenuItem
+                                        (click)="edit.emit(subscription.id)"
+                                      >
+                                        <ng-icon name="lucidePencil" />
+                                        {{ t('common.edit') }}
+                                      </button>
+                                      <button
+                                        hlmDropdownMenuItem
+                                        [disabled]="!subscription.isEnabled"
+                                        (click)="sendTest.emit(subscription.id)"
+                                      >
+                                        <ng-icon name="lucideSend" />
+                                        {{ t('webhooks.action.sendTest') }}
+                                      </button>
+                                    }
                                     <button
                                       hlmDropdownMenuItem
                                       (click)="viewDeliveries.emit(subscription.id)"
@@ -193,22 +213,7 @@
                                       <ng-icon name="lucideList" />
                                       {{ t('webhooks.action.viewDeliveries') }}
                                     </button>
-                                    <button
-                                      hlmDropdownMenuItem
-                                      (click)="rotateSecret.emit(subscription.id)"
-                                    >
-                                      <ng-icon name="lucideKeyRound" />
-                                      {{ t('webhooks.action.rotateSecret') }}
-                                    </button>
-                                    @if (subscription.isEnabled) {
-                                      <button
-                                        hlmDropdownMenuItem
-                                        (click)="disable.emit(subscription.id)"
-                                      >
-                                        <ng-icon name="lucidePowerOff" />
-                                        {{ t('webhooks.action.disable') }}
-                                      </button>
-                                    } @else {
+                                    @if (canManage() && !subscription.isEnabled) {
                                       <button
                                         hlmDropdownMenuItem
                                         (click)="enable.emit(subscription)"
@@ -218,15 +223,36 @@
                                       </button>
                                     }
                                   </hlm-dropdown-menu-group>
-                                  <hlm-dropdown-menu-separator />
-                                  <button
-                                    hlmDropdownMenuItem
-                                    variant="destructive"
-                                    (click)="delete.emit(subscription)"
-                                  >
-                                    <ng-icon name="lucideTrash2" />
-                                    {{ t('common.delete') }}
-                                  </button>
+                                  @if (canManage()) {
+                                    <!-- 破坏性项按后果认定：轮换使旧签名密钥失效，停用让待投递记录失败，删除不可恢复 -->
+                                    <hlm-dropdown-menu-separator />
+                                    <button
+                                      hlmDropdownMenuItem
+                                      variant="destructive"
+                                      (click)="rotateSecret.emit(subscription.id)"
+                                    >
+                                      <ng-icon name="lucideKeyRound" />
+                                      {{ t('webhooks.action.rotateSecret') }}
+                                    </button>
+                                    @if (subscription.isEnabled) {
+                                      <button
+                                        hlmDropdownMenuItem
+                                        variant="destructive"
+                                        (click)="disable.emit(subscription.id)"
+                                      >
+                                        <ng-icon name="lucidePowerOff" />
+                                        {{ t('webhooks.action.disable') }}
+                                      </button>
+                                    }
+                                    <button
+                                      hlmDropdownMenuItem
+                                      variant="destructive"
+                                      (click)="delete.emit(subscription)"
+                                    >
+                                      <ng-icon name="lucideTrash2" />
+                                      {{ t('common.delete') }}
+                                    </button>
+                                  }
                                 </hlm-dropdown-menu>
                               </ng-template>
                             </div>
@@ -271,20 +297,17 @@
                               />
                             </dd>
                           }
-                          @if (foldLevel() === 'mobile') {
-                            <dt class="text-muted-foreground">
-                              {{ t('webhooks.subscriptions.colName') }}
-                            </dt>
-                            <dd class="min-w-0">
-                              <span class="block font-medium wrap-anywhere">{{
-                                subscription.name
-                              }}</span>
-                              <span
-                                class="text-muted-foreground block font-mono text-xs break-all"
-                                >{{ subscription.url }}</span
-                              >
-                            </dd>
-                          }
+                          <dt class="text-muted-foreground">
+                            {{ t('webhooks.subscriptions.colName') }}
+                          </dt>
+                          <dd class="min-w-0">
+                            <span class="block font-medium wrap-anywhere">{{
+                              subscription.name
+                            }}</span>
+                            <span class="text-muted-foreground block font-mono text-xs break-all">{{
+                              subscription.url
+                            }}</span>
+                          </dd>
                           @if (disabledReason(subscription, t); as reason) {
                             <dt class="text-muted-foreground">
                               {{ t('webhooks.subscriptions.disabledReason') }}
@@ -335,46 +358,17 @@
                     <td
                       hlmTd
                       [attr.colspan]="table.getVisibleLeafColumns().length"
-                      class="!p-0 !border-0"
+                      class="h-(--table-placeholder-height) !p-0 !border-0"
                     >
-                      <div hlmEmpty class="min-h-64">
-                        <div hlmEmptyHeader>
-                          @if (loadError(); as error) {
-                            <div hlmEmptyMedia variant="icon">
-                              <ng-icon name="lucideCircleAlert" />
-                            </div>
-                            <p hlmEmptyTitle role="alert">{{ t('common.loadFailed') }}</p>
-                            <p hlmEmptyDescription>{{ error }}</p>
-                          } @else {
-                            <div hlmEmptyMedia variant="icon">
-                              <ng-icon [name]="filtered() ? 'lucideSearchX' : 'lucideInbox'" />
-                            </div>
-                            @if (filtered()) {
-                              <p hlmEmptyTitle>
-                                {{ t('webhooks.subscriptions.emptyFilteredTitle') }}
-                              </p>
-                              <p hlmEmptyDescription>
-                                {{ t('webhooks.subscriptions.emptyFilteredHint') }}
-                              </p>
-                            } @else {
-                              <p hlmEmptyTitle>{{ t('webhooks.subscriptions.emptyTitle') }}</p>
-                              <p hlmEmptyDescription>{{ t('webhooks.subscriptions.emptyHint') }}</p>
-                            }
-                          }
-                        </div>
-                        @if (loadError()) {
-                          <div hlmEmptyContent>
-                            <button
-                              hlmBtn
-                              variant="outline"
-                              data-testid="table-retry"
-                              (click)="retry.emit()"
-                            >
-                              {{ t('common.retry') }}
-                            </button>
-                          </div>
-                        }
-                      </div>
+                      <app-list-empty
+                        icon="lucideInbox"
+                        [title]="t('webhooks.subscriptions.emptyTitle')"
+                        [description]="t('webhooks.subscriptions.emptyHint')"
+                        [filtered]="filtered()"
+                        [error]="loadError()"
+                        (retry)="retry.emit()"
+                        (clearFilters)="clearFilters.emit()"
+                      />
                     </td>
                   </tr>
                 }
@@ -447,9 +441,10 @@
                     "
                     (click)="viewDeliveries.emit(subscription.id)"
                   >
-                    <span hlmBadge appStatusDot [variant]="deliveryStatusVariants[last.status]">{{
-                      t(deliveryStatusKeys[last.status])
-                    }}</span>
+                    <app-status-badge
+                      [label]="t(deliveryStatusKeys[last.status])"
+                      [tone]="deliveryStatusTones[last.status]"
+                    />
                   </button>
                   <app-relative-time-label
                     class="text-muted-foreground text-xs"
@@ -485,6 +480,8 @@
             }
           }
         </ng-template>
+      } @error {
+        <app-table-load-error />
       }
     </app-table-loading>
 

@@ -11,7 +11,7 @@ export type RelativeTime =
 /**
  * 按展示时区的日历日分档，扫一眼就知道远近（与 GitHub、Linear 等同一思路）：今天之内写相对时长
  * （1 分钟内与时钟稍快导致的未来时刻都写「刚刚」），昨天写「昨天 HH:mm」，一周内写「N 天前」，
- * 更早只写日期（今年省略年份）。完整时刻由调用方放进提示。
+ * 更早只写日期（今年省略年份）。完整时刻由调用方放进提示。认不出的时刻写「-」。
  */
 export function formatRelativeTime(
   instant: string,
@@ -20,6 +20,9 @@ export function formatRelativeTime(
   locale: string | undefined,
 ): RelativeTime {
   const time = Date.parse(instant);
+  if (Number.isNaN(time)) {
+    return { kind: 'text', text: '-' };
+  }
   const today = zonedCalendarDate(now, timeZone);
   const day = zonedCalendarDate(time, timeZone);
 

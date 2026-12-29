@@ -1,9 +1,8 @@
 #if (OpenIddictServer || RemoteTokenAuth)
 using CompanyName.ProjectName.Api;
-#if (OpenIddictServer)
 using CompanyName.ProjectName.Api.Auth.Authorization;
+#if (OpenIddictServer)
 using CompanyName.ProjectName.Application.Auth.Options;
-using CompanyName.ProjectName.Application.Systems.Constants;
 #endif
 using Leistd.Security.AspNetCore;
 using Leistd.Security.Claims;
@@ -106,20 +105,23 @@ public sealed class MachineScopePolicyTests : IDisposable
         Assert.False(succeeded);
     }
 
-#if (OpenIddictServer)
     [Theory]
-    [InlineData(Machine, ServiceScope, true)]
-    [InlineData(Machine, "billing-api", false)]
-    [InlineData(Machine, "", false)]
-    [InlineData(NaturalPerson, "", true)]
-    public async Task System_directory_admits_natural_people_and_only_explicitly_scoped_machines(string subject, string scope, bool expected)
+    [InlineData("orders-api billing-api", true)]
+    [InlineData("orders-api", false)]
+    [InlineData("billing-api", false)]
+    public async Task Combined_machine_requirements_check_each_scope_on_its_own(string scopes, bool expected)
     {
         await using var provider = Services();
+        var claimTypes = provider.GetRequiredService<IOptions<ClaimTypeOptions>>().Value;
+        var policy = new AuthorizationPolicyBuilder()
+            .AddRequirements(new MachineScopeRequirement("orders-api", claimTypes), new MachineScopeRequirement("billing-api", claimTypes))
+            .Build();
+
         var result = await provider.GetRequiredService<IAuthorizationService>()
-            .AuthorizeAsync(Principal(subject, scope, "verified"), null, SystemDirectoryPolicies.Read);
+            .AuthorizeAsync(Principal(Machine, scopes, "verified"), resource: null, policy);
+
         Assert.Equal(expected, result.Succeeded);
     }
-#endif
 
     private ServiceProvider Services()
     {

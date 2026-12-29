@@ -28,5 +28,8 @@ public static class SettingGroupPermissions
 #if (IncludeOperationRecords || IncludeNotifications)
         [SettingConstant.Groups.Retention] = PermissionConstant.Settings.Retention,
 #endif
+#if (RemoteTokenAuth)
+        [SettingConstant.Groups.ServiceConnections] = PermissionConstant.Settings.ServiceConnections,
+#endif
     };
 }

@@ -65,7 +65,6 @@ export const USERS: MockUser[] = [
     email: 'admin@example.com',
     password: 'Admin@123456',
     displayName: 'Administrator',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=admin',
     isActive: true,
     isSuperAdmin: true,
     isEmailVerified: true,
@@ -79,7 +78,6 @@ export const USERS: MockUser[] = [
     email: 'demo@example.com',
     password: 'Demo@123456',
     displayName: 'Demo User',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=demo',
     isActive: true,
     isSuperAdmin: false,
     isEmailVerified: true,
@@ -212,10 +210,16 @@ export function rotateSecurityVersion(user: MockUser): void {
   user.securityVersion = (user.securityVersion ?? 0) + 1;
 }
 
-/** 邮箱是否已被占用（含已删除用户），按唯一索引原样比较，只差大小写的是另一个地址。 */
+/** 邮箱的入库写法，与后端 `EmailPolicy` 一致：去首尾空白、转小写，只差大小写的是同一个地址。 */
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+/** 邮箱是否已被占用（含已删除用户），不区分大小写。 */
 export function isEmailTaken(email: string, excludeUserId?: string): boolean {
+  const normalized = normalizeEmail(email);
   return [...USERS, ...DELETED_USERS].some(
-    (user) => user.email === email && user.id !== excludeUserId,
+    (user) => user.email === normalized && user.id !== excludeUserId,
   );
 }
 //#endif
@@ -272,8 +276,8 @@ export function toUserOutput(user: MockUser): UserOutputDto {
     //#if (LocalIdentity)
     creationTime: user.creationTime,
     //#endif
-    // 当前用户模型只需要角色名（用于展示徽章），不需要 Id。
-    roles: user.roles,
+    // 只用于展示，给显示名称
+    roles: ROLES.filter((role) => user.roles.includes(role.name)).map((role) => role.displayName),
   };
 }
 

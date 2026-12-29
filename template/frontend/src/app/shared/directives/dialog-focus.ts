@@ -12,7 +12,7 @@ export class DialogFocus {
       const content = this.element.nativeElement;
       if (document.activeElement !== content.querySelector('[hlmDialogTitle]')) return;
       const controls = content.querySelectorAll<HTMLElement>(
-        'input:not([type="file"]), textarea, button[role="combobox"]',
+        'input:not([type="file"]), textarea, button[role="combobox"], button[role="checkbox"]',
       );
       for (const control of controls) {
         if (

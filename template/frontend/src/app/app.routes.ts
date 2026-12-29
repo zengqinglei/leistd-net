@@ -4,6 +4,9 @@ import { provideTranslocoScope } from '@jsverse/transloco';
 //#endif
 
 import { authGuard } from './core/guards/auth-guard';
+//#if (RemoteTokenAuth)
+import { homeGuard } from './core/guards/home-guard';
+//#endif
 import { forbiddenGuard, permissionGuard } from './core/guards/permission-guard';
 //#if (TenantWorkspace)
 import { workspaceDeniedGuard, workspaceGuard } from './core/guards/workspace-guard';
@@ -68,12 +71,26 @@ const baseRoutes: Routes = [
     loadComponent: () =>
       import('./core/components/sign-in-failed/sign-in-failed').then((m) => m.SignInFailed),
   },
+  // 二次验证标签页的回调页：通知发起页后关闭自己，不经认证守卫（会话刚换发，页面只发一条消息）
+  {
+    path: 'auth/step-up-complete',
+    loadComponent: () =>
+      import('./core/components/step-up/step-up-complete').then((m) => m.StepUpComplete),
+  },
   //#endif
   //#if (RemoteTokenAuth)
   {
     path: 'auth/login',
     loadComponent: () =>
       import('./core/components/resource-login/resource-login').then((m) => m.ResourceLogin),
+  },
+  //#endif
+  //#if (RemoteTokenAuth)
+  // 登录后的中转：先由父路由确认已登录，再决定去管理后台还是工作空间
+  {
+    path: 'home',
+    canActivate: [authGuard],
+    children: [{ path: '', pathMatch: 'full', canActivate: [homeGuard], children: [] }],
   },
   //#endif
   // 工作空间：面向业务用户，顶栏导航。入口多了需要分组时换回 DefaultLayout（见 frontend-navigation.md §2）

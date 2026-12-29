@@ -86,7 +86,7 @@ test(
       const searchResponse = page.waitForResponse((response) => {
         const url = new URL(response.url());
         return (
-          url.pathname.endsWith('/webhooks/subscriptions') &&
+          url.pathname.endsWith('/outbound-webhooks/subscriptions') &&
           url.searchParams.get('keyword') === name &&
           url.searchParams.get('limit') === '20'
         );

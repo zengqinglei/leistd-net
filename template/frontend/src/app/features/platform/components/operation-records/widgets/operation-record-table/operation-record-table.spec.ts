@@ -16,6 +16,8 @@ import { of } from 'rxjs';
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
 //#endif
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import { focusWithKeyboard } from '../../../../../../shared/utils/keyboard-focus.testing';
+import { parkPointer } from '../../../../../../shared/utils/pointer.testing';
 import { OperationRecordOutputDto } from '../../../../dtos/operation-record.dto';
 import { OperationRecordTable } from './operation-record-table';
 
@@ -24,6 +26,69 @@ import { OperationRecordTable } from './operation-record-table';
  * 宽屏下已显示的操作人不再重复。
  */
 describe('OperationRecordTable rows', () => {
+  it('offers full targets on focus only for shortened or overflowing sentences', async () => {
+    TestBed.configureTestingModule({
+      // prettier-ignore
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        //#if (IncludeLocalization)
+        ...provideTranslocoTesting(['en'], {
+          getTranslation: () =>
+            of({ operationRecords: { actions: { 'user.created': 'Created user {{target}}' } } }),
+        }),
+        //#endif
+      ],
+    });
+    TestBed.inject(AccountPreferencesService);
+    const fixture = TestBed.createComponent(OperationRecordTable);
+    const target = '12345678-90ab-cdef-1234-567890abcdef';
+    const longName = 'Long name '.repeat(40).trim();
+    fixture.componentRef.setInput(
+      'records',
+      [target, 'Sam', longName].map((name, i) => ({
+        id: String(i),
+        action: 'user.created',
+        targetId: target,
+        targetName: i ? name : undefined,
+        authorizationBasis: 'App.Users.Create',
+        outcome: 'succeeded',
+        creationTime: '2026-09-20T10:00:00Z',
+      })),
+    );
+    const host = fixture.nativeElement as HTMLElement;
+    host.style.display = 'block';
+    host.style.width = '1100px';
+    fixture.detectChanges();
+    const [table] = await fixture.getDeferBlocks();
+    await table.render(DeferBlockState.Complete);
+    await fixture.whenStable();
+    await parkPointer();
+    const [shortened, short, long] = [...host.querySelectorAll<HTMLElement>('tbody tr')].map(
+      (row) =>
+        // 单元格自身的截断包层也以同一句开头；取最内层的句子元素
+        [...row.querySelectorAll('span')]
+          .filter((span) => span.textContent.trim().startsWith('Created user'))
+          .at(-1)!,
+    );
+    expect(shortened.textContent).toContain('12345678…');
+    expect(shortened.scrollWidth).toBeLessThanOrEqual(shortened.clientWidth);
+    expect(short.tabIndex).toBe(-1);
+    expect(long.scrollWidth).toBeGreaterThan(long.clientWidth);
+    for (const [element, text] of [
+      [shortened, target],
+      [long, longName],
+    ] as const) {
+      expect(element.tabIndex).toBe(0);
+      await focusWithKeyboard(element);
+      const tooltip = () => document.querySelector('[role="tooltip"]');
+      await expect.poll(() => tooltip()?.textContent?.trim()).toBe(`Created user ${text}`);
+      element.blur();
+      await expect.poll(tooltip).toBeNull();
+    }
+  });
+
   async function renderExpanded(breakpoints: Record<string, boolean>): Promise<HTMLElement> {
     await TestBed.configureTestingModule({
       imports: [OperationRecordTable],
@@ -62,31 +127,39 @@ describe('OperationRecordTable rows', () => {
 
     const host = fixture.nativeElement as HTMLElement;
     const expander = host.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+    // 展开箭头在每行首个数据列（时间）开头，与用户、角色等列表同一位置
+    expect(expander.closest('td')).toBe(expander.closest('tr')!.querySelector('td'));
+    expect(expander.getAttribute('aria-expanded')).toBe('false');
+    expander.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    // 结果列在手机上收进展开详情，宽屏留在行内；两处是同一枚徽章
     const trigger = host.querySelector<HTMLButtonElement>(
       '[data-testid="operation-record-failed"] button',
     )!;
     const badge = trigger.querySelector<HTMLElement>('[hlmBadge]')!;
     expect(getComputedStyle(badge).whiteSpace).toBe('nowrap');
     expect(badge.scrollWidth).toBeLessThanOrEqual(badge.clientWidth);
-    expect(
-      document.getElementById(trigger.getAttribute('aria-describedby')!)?.textContent?.trim(),
-    ).toBe('Order:Unknown');
+    // 原因并进徽章按钮的可访问名称（status-badge 不用会被 Tooltip 删掉的 aria-describedby）
+    expect(trigger.textContent).toContain('Order:Unknown');
+    // 点徽章看原因不收起行
     trigger.click();
-    expect(expander.getAttribute('aria-expanded')).toBe('false');
-    expander.click();
     fixture.detectChanges();
-    await fixture.whenStable();
+    expect(expander.getAttribute('aria-expanded')).toBe('true');
 
     return host.querySelector<HTMLElement>('app-operation-record-detail')!;
   }
 
-  it('lists the collapsed operator column first, then the trace fields, on a phone', async () => {
+  it('lists the collapsed columns first, then the trace fields, on a phone', async () => {
     const detail = await renderExpanded({});
 
     const labels = Array.from(detail.querySelectorAll('dt')).map((dt) => dt.textContent?.trim());
     // 测试用词条只返回键，不含本地化时是英文表的值；两种形态都按"操作人在目标之前"断言
+    // 手机上收起的列按定义顺序在前（操作人、结果），再接追查字段
     expect(labels[0]).toMatch(/^(Operator|operationRecords\.table\.colActor)$/);
-    expect(labels[1]).toMatch(/^(Target|operationRecords\.table\.colTarget)$/);
+    expect(labels[1]).toMatch(/^(Outcome|operationRecords\.table\.colOutcome)$/);
+    expect(labels[2]).toMatch(/^(Target|operationRecords\.table\.colTarget)$/);
     expect(detail.querySelector('[data-detail-column="actor"]')?.textContent).toMatch(
       /Anonymous|operationRecords\.table\.unknownActor/,
     );

@@ -11,6 +11,7 @@ using Leistd.Security.AspNetCore;
 using CompanyName.ProjectName.Application.Auth.Sessions;
 using CompanyName.ProjectName.Application.Shared;
 using CompanyName.ProjectName.Domain.Auth.Options;
+using CompanyName.ProjectName.Infrastructure.Auth.Passkeys;
 using CompanyName.ProjectName.Application.Users.Options;
 using Leistd.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
@@ -40,6 +41,8 @@ internal static class LocalSessionAuthenticationExtensions
                 "SessionCookie lifetimes are out of range.")
             .ValidateOnStart();
         builder.Services.AddRequestClientInfo();
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.TryAddSingleton<IPasskeyRequestOrigin, HttpPasskeyRequestOrigin>();
         builder.Services.TryAddTransient<SessionCookieIssuer>();
         builder.Services.TryAddTransient<PendingSignInCookie>();
         builder.Services.TryAddTransient<RememberedDeviceCookie>();
@@ -182,6 +185,14 @@ internal static class LocalSessionAuthenticationExtensions
             .Bind(configuration.GetSection(UserRegistrationOptions.SectionName))
             .ValidateDataAnnotations()
             .ValidateOnStart();
+    }
+
+    // 通行密钥按当前请求的协议与主机判断可用性；转发头已由 UseForwardedHeaders 按受信代理还原
+    private sealed class HttpPasskeyRequestOrigin(IHttpContextAccessor accessor) : IPasskeyRequestOrigin
+    {
+        public string? Current => accessor.HttpContext?.Request is { Host.HasValue: true } request
+            ? $"{request.Scheme}://{request.Host.ToUriComponent()}"
+            : null;
     }
 }
 #endif

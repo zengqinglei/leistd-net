@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 #if (RemoteTokenAuth)
 using CompanyName.ProjectName.Api.Options;
 #endif
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 #if (OpenIddictServer)
@@ -51,6 +52,50 @@ public sealed class DeploymentSafeguardsTests
     }
 
 #endif
+    // 新版本必须能在旧配置上启动：Production 环境只给 .env.example 的必填键，宿主设置一律不填，全部启动校验仍须通过
+    [Fact]
+    public void Production_host_starts_with_only_the_required_deployment_keys()
+    {
+#if (OpenIddictServer)
+        using var certificates = new CertificateFiles();
+#endif
+        using var factory = new ProjectWebApplicationFactory();
+        using var host = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Production");
+#if (OpenIddictServer)
+            builder.UseSetting("OAuth:UseDevelopmentCertificates", "false");
+            builder.UseSetting("OAuth:SigningCertificates:0:Path", Path.Combine(certificates.Directory, "signing-0.pfx"));
+            builder.UseSetting("OAuth:SigningCertificates:0:Password", "test-password");
+            builder.UseSetting("OAuth:EncryptionCertificates:0:Path", Path.Combine(certificates.Directory, "encryption-0.pfx"));
+            builder.UseSetting("OAuth:EncryptionCertificates:0:Password", "test-password");
+#endif
+            // 测试夹具为方便测试预置的非必填项，在这里还原成部署未提供的样子；
+            // 数据库、Redis、Data Protection 目录、RabbitMQ 与远端身份的必填键沿用夹具里的占位值
+            builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                // 生产默认的哈希强度（夹具为提速压低了它）
+                ["PasswordHash:IterationCount"] = "220000",
+#if (LocalIdentity)
+                // 首次部署必填：库里还没有超级管理员时用来创建
+                ["DefaultAdmin:Password"] = ProjectWebApplicationFactory.TestAdminPassword,
+                ["Passkeys:RelyingPartyId"] = "",
+                ["Passkeys:Origins:0"] = "",
+                ["Passkeys:Origins:1"] = "",
+#endif
+#if (Email)
+                ["Leistd:Email:Smtp:Host"] = "smtp.example.test",
+                ["Leistd:Email:Smtp:Port"] = "587",
+                ["Leistd:Email:Smtp:DefaultFromAddress"] = "noreply@example.test",
+                ["Leistd:Security:VerificationCodes:Key"] = "",
+                ["UserRegistration:EnableEmailVerification"] = null,
+#endif
+            }));
+        });
+
+        host.Services.GetRequiredService<IStartupValidator>().Validate();
+    }
+
     // 所有形态都有机密设置（如 OTLP 认证头）：本地密钥目录随容器重建而消失、多副本之间不共享，密文随之无法解密
     [Fact]
     public void Data_protection_keys_must_be_persisted_outside_development()

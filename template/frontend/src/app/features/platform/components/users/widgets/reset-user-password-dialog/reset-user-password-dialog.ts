@@ -36,6 +36,7 @@ import {
   PASSWORD_MIN_LENGTH,
 } from '../../../../../../core/validation/password-rule';
 import { ImeGuard } from '../../../../../../shared/directives/ime-guard';
+import { KeepOpenOnHistory } from '../../../../../../shared/directives/keep-open-on-history';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
@@ -45,6 +46,7 @@ import { ResetUserPasswordInputDto } from '../../../../dtos/user-management.dto'
   selector: 'app-reset-user-password-dialog',
   imports: [
     ImeGuard,
+    KeepOpenOnHistory,
     ...HlmAlertImports,
     DialogClose,
     FormField,

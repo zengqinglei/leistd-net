@@ -1,9 +1,11 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
+import { Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { page, userEvent } from 'vitest/browser';
 
+import { provideAppRouter } from '../../../../core/routing/router-config';
+import { LayoutService } from '../../../../core/services/layout-service';
 import { SettingsPanelLink, SettingsShell } from './settings-shell';
 
 @Component({
@@ -11,6 +13,7 @@ import { SettingsPanelLink, SettingsShell } from './settings-shell';
   imports: [SettingsShell],
   template: `
     <app-settings-shell
+      icon="lucideChevronDown"
       heading="System settings"
       description="Defaults for this tenant."
       navLabel="Settings panels"
@@ -44,7 +47,7 @@ describe('SettingsShell', () => {
   async function render(): Promise<HTMLElement> {
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([
+        provideAppRouter([
           {
             path: 'settings',
             component: SettingsPage,
@@ -56,6 +59,7 @@ describe('SettingsShell', () => {
         ]),
       ],
     });
+    TestBed.inject(LayoutService).title.set('System settings');
     harness = await RouterTestingHarness.create('/settings/email');
     await harness.fixture.whenStable();
     return harness.fixture.nativeElement as HTMLElement;

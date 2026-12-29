@@ -5,6 +5,14 @@
 <!--#endif-->
   <div class="flex flex-col h-full overflow-hidden">
     <div class="relative flex flex-1 flex-col gap-6 overflow-y-auto p-4 sm:p-6 *:shrink-0">
+      <app-page-header icon="lucideWebhook">
+        @if (canManage() && view() === 'subscriptions') {
+          <button hlmBtn class="shrink-0 max-sm:px-3" (click)="openCreateDialog()">
+            <ng-icon name="lucidePlus" />
+            <span class="max-sm:sr-only">{{ t('webhooks.action.create') }}</span>
+          </button>
+        }
+      </app-page-header>
       <app-webhook-statistics
         [statistics]="statistics()"
         [preset]="preset()"
@@ -16,18 +24,17 @@
         (showFailed)="showFailedDeliveries()"
       />
 
-      <div class="flex flex-col gap-4">
-        <!-- 标签列表做视图导航（同官方 line 示例），分隔线由外层下边框给出；面板见下方 -->
-        <hlm-tabs class="border-b" [tab]="view()" (tabActivated)="setView($event)">
-          <hlm-tabs-list
-            variant="line"
-            [attr.aria-label]="t('webhooks.view.label')"
-            data-testid="webhook-view"
-          >
-            <button hlmTabsTrigger="subscriptions">{{ t('webhooks.view.subscriptions') }}</button>
-            <button hlmTabsTrigger="deliveries">{{ t('webhooks.view.deliveries') }}</button>
-          </hlm-tabs-list>
-        </hlm-tabs>
+      <div class="flex flex-col gap-6">
+        <app-page-tabs
+          data-testid="webhook-view"
+          [tabs]="[
+            { value: 'subscriptions', label: t('webhooks.view.subscriptions') },
+            { value: 'deliveries', label: t('webhooks.view.deliveries') },
+          ]"
+          [value]="view()"
+          [label]="t('webhooks.view.label')"
+          (valueChange)="setView($event)"
+        />
 
         <!-- 视图面板：显隐仍由 view() 决定；id 与 aria-labelledby 对上 Brain 给当前标签生成的 aria-controls 与 id -->
         <div
@@ -37,10 +44,13 @@
           [attr.aria-labelledby]="viewTabId()"
           data-testid="webhook-view-panel"
         >
-          <!-- 工具栏写法同开放应用：左组 flex-auto，窄屏按钮 flex-1 平分一行 -->
-          <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-            <div class="flex min-w-0 flex-auto flex-wrap items-center gap-3">
-              <hlm-input-group class="w-full sm:w-auto sm:max-w-xs sm:min-w-56 sm:flex-1">
+          <div
+            appToolbarFit
+            #fit="appToolbarFit"
+            class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3"
+          >
+            <div data-toolbar-left class="flex min-w-0 flex-auto flex-wrap items-center gap-3">
+              <hlm-input-group class="w-full min-w-0 sm:w-56 sm:max-w-xs sm:min-w-56 sm:flex-1">
                 <hlm-input-group-addon>
                   <ng-icon name="lucideSearch" />
                 </hlm-input-group-addon>
@@ -65,25 +75,27 @@
                 />
               </hlm-input-group>
 
-              <!-- 状态只有两三个值：单选分段快捷切换，再点一次取消即为全部；选中项是中性色（styles.css 分段样式） -->
+              <app-status-segment-filter
+                data-testid="webhook-status-filter"
+                [label]="t('webhooks.filter.status')"
+                [options]="
+                  view() === 'deliveries'
+                    ? [
+                        { value: 'succeeded', label: t('webhooks.deliveryStatus.succeeded') },
+                        { value: 'pending', label: t('webhooks.deliveryStatus.pending') },
+                        { value: 'failed', label: t('webhooks.deliveryStatus.failed') },
+                      ]
+                    : [
+                        { value: 'enabled', label: t('webhooks.subscriptionStatus.enabled') },
+                        { value: 'disabled', label: t('webhooks.subscriptionStatus.disabled') },
+                      ]
+                "
+                [value]="
+                  view() === 'deliveries' ? selectedDeliveryStatus() : selectedSubscriptionStatus()
+                "
+                (valueChange)="onFilterChange('status', $event)"
+              />
               @if (view() === 'deliveries') {
-                <hlm-toggle-group
-                  type="single"
-                  [value]="selectedDeliveryStatus()"
-                  [attr.aria-label]="t('webhooks.filter.status')"
-                  data-testid="webhook-status-filter"
-                  (valueChange)="onFilterChange('status', $event)"
-                >
-                  <button hlmToggleGroupItem value="succeeded">
-                    {{ t('webhooks.deliveryStatus.succeeded') }}
-                  </button>
-                  <button hlmToggleGroupItem value="pending">
-                    {{ t('webhooks.deliveryStatus.pending') }}
-                  </button>
-                  <button hlmToggleGroupItem value="failed">
-                    {{ t('webhooks.deliveryStatus.failed') }}
-                  </button>
-                </hlm-toggle-group>
                 <hlm-combobox
                   class="min-w-0 max-w-full"
                   data-testid="subscription-filter"
@@ -158,21 +170,6 @@
                     }
                   </hlm-combobox-content>
                 </hlm-combobox>
-              } @else {
-                <hlm-toggle-group
-                  type="single"
-                  [value]="selectedSubscriptionStatus()"
-                  [attr.aria-label]="t('webhooks.filter.status')"
-                  data-testid="webhook-status-filter"
-                  (valueChange)="onFilterChange('status', $event)"
-                >
-                  <button hlmToggleGroupItem value="enabled">
-                    {{ t('webhooks.subscriptionStatus.enabled') }}
-                  </button>
-                  <button hlmToggleGroupItem value="disabled">
-                    {{ t('webhooks.subscriptionStatus.disabled') }}
-                  </button>
-                </hlm-toggle-group>
               }
               <app-faceted-filter
                 [label]="t('webhooks.filter.eventType')"
@@ -185,61 +182,61 @@
               />
             </div>
 
-            <!-- 右组依次是时间范围、刷新、本视图的主操作；订阅是配置清单，不按时间筛选 -->
             <div
-              class="ml-auto flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto"
+              class="ms-auto flex flex-wrap items-center justify-end gap-2"
               data-testid="webhook-toolbar-actions"
             >
-              @if (view() === 'deliveries') {
-                <label class="sr-only" for="webhook-delivery-date-range">{{
-                  t('webhooks.filter.dateRange')
-                }}</label>
-                <hlm-date-range-picker
-                  class="w-full sm:w-auto"
-                  align="end"
-                  [date]="selectedRange()"
-                  [formatDates]="formatRange()"
-                  (dateChange)="onRangeChange($event)"
-                >
-                  <!-- 宽度沿用操作记录按最长写法实测的取值（md 以下输入框为 16px 字号，故更宽） -->
-                  <hlm-date-range-input
-                    class="w-full sm:w-[20rem] md:w-[18rem]"
-                    inputId="webhook-delivery-date-range"
-                    showClear
-                    [placeholder]="t('webhooks.filter.dateRange')"
-                    [clearAriaLabel]="t('common.clearFilter')"
-                    [calendarAriaLabel]="t('webhooks.filter.dateRange')"
-                    [parseDate]="parseRangeInput()"
-                    [formatInputDates]="formatRange()"
-                  />
-                </hlm-date-range-picker>
-              }
+              <app-list-filter-reset
+                [active]="hasActiveFilters()"
+                (resetFilters)="clearFilters()"
+                [rangeSelected]="!!selectedRange()"
+                [rangeFormat]="formatRange()"
+                [rangePlaceholder]="t('common.dateRangePlaceholder')"
+              >
+                @if (view() === 'deliveries') {
+                  <ng-template #dateRange>
+                    <label class="sr-only" for="webhook-delivery-date-range">{{
+                      t('webhooks.filter.dateRange')
+                    }}</label>
+                    <hlm-date-range-picker
+                      [class]="fit.collapsed() ? 'w-full' : 'w-(--toolbar-range-width)'"
+                      align="end"
+                      [date]="selectedRange()"
+                      [formatDates]="formatRange()"
+                      (dateChange)="onRangeChange($event)"
+                    >
+                      <hlm-date-range-input
+                        class="w-full"
+                        inputId="webhook-delivery-date-range"
+                        showClear
+                        [placeholder]="t('common.dateRangePlaceholder')"
+                        [clearAriaLabel]="t('common.clearFilter')"
+                        [calendarAriaLabel]="t('webhooks.filter.dateRange')"
+                        [parseDate]="parseRangeInput()"
+                        [formatInputDates]="formatRange()"
+                      />
+                    </hlm-date-range-picker>
+                  </ng-template>
+                }
+              </app-list-filter-reset>
               <button
                 hlmBtn
+                data-toolbar-action
+                [size]="fit.collapsed() ? 'icon' : 'default'"
+                [attr.aria-label]="t('common.refresh')"
+                [hlmTooltip]="t('common.refresh')"
+                [tooltipDisabled]="!fit.collapsed()"
                 variant="secondary"
-                class="flex-1 sm:flex-none"
                 data-testid="webhook-refresh"
                 (click)="reload()"
-                [hlmTooltip]="t('common.refresh')"
               >
                 @if (loading()) {
                   <hlm-spinner data-icon="inline-start" />
                 } @else {
                   <ng-icon name="lucideRefreshCw" data-icon="inline-start" />
                 }
-                {{ t('common.refresh') }}
+                <span [class.sr-only]="fit.collapsed()">{{ t('common.refresh') }}</span>
               </button>
-              @if (canManage() && view() === 'subscriptions') {
-                <button
-                  hlmBtn
-                  variant="default"
-                  class="flex-1 sm:flex-none"
-                  (click)="openCreateDialog()"
-                >
-                  <ng-icon name="lucidePlus" data-icon="inline-start" />
-                  {{ t('webhooks.action.create') }}
-                </button>
-              }
             </div>
           </div>
 
@@ -255,6 +252,7 @@
               [selectedId]="deliveryId()"
               [retryingId]="retryingDeliveryId()"
               (reload)="reload()"
+              (clearFilters)="clearFilters()"
               (paginationChange)="onPaginationChange($event)"
               (open)="openDelivery($event)"
               (retry)="retryDelivery($event)"
@@ -271,6 +269,7 @@
               [now]="now()"
               [busyId]="busySubscriptionId()"
               (retry)="reload()"
+              (clearFilters)="clearFilters()"
               (paginationChange)="onPaginationChange($event)"
               (edit)="openEditDialog($event)"
               (sendTest)="sendTestEvent($event)"

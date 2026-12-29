@@ -101,7 +101,7 @@ public sealed record OperationActionOptionDto
 /// <summary>分页查询条件。</summary>
 /// <remarks>
 /// 类别与动作是两个筛选维度：维度内多选取并集，维度之间取交集。
-/// 时间按 UTC 比较，两端都是闭区间。
+/// 时间按 UTC 比较，区间为 <c>[StartTime, EndTime)</c>。
 /// </remarks>
 public record GetOperationRecordPagedInputDto : PageRequest, IValidatableObject
 {
@@ -112,7 +112,7 @@ public record GetOperationRecordPagedInputDto : PageRequest, IValidatableObject
     /// <summary>起始时刻（UTC，含）。</summary>
     public DateTime? StartTime { get; init; }
 
-    /// <summary>结束时刻（UTC，含）。</summary>
+    /// <summary>结束时刻（UTC，不含）。</summary>
     public DateTime? EndTime { get; init; }
 
     /// <summary>类别，命中任一即匹配。</summary>
@@ -153,7 +153,7 @@ public sealed record ExportOperationRecordsInputDto : IValidatableObject
     /// <summary>起始时刻（UTC，含）。</summary>
     public DateTime? StartTime { get; init; }
 
-    /// <summary>结束时刻（UTC，含）。</summary>
+    /// <summary>结束时刻（UTC，不含）。</summary>
     public DateTime? EndTime { get; init; }
 
     /// <summary>类别，命中任一即匹配。</summary>
@@ -183,6 +183,21 @@ public sealed record ExportOperationRecordsInputDto : IValidatableObject
                 [nameof(StartTime), nameof(EndTime)]);
         }
     }
+}
+
+/// <summary>查询本人最近处理过的对象。</summary>
+public sealed record GetRecentOperationTargetsInputDto
+{
+    /// <summary>单次最多返回多少个对象。</summary>
+    public const int MaximumLimit = 50;
+
+    /// <summary>返回多少个对象，1 到 <see cref="MaximumLimit"/>，默认 10。</summary>
+    [Range(1, MaximumLimit)]
+    public int Limit { get; init; } = 10;
+
+    /// <summary>只看此刻（含）之后的操作，UTC；为空则回看全部历史。</summary>
+    /// <remarks>记录很多时应给出（如最近 90 天）：处理过的对象凑不满条数时，不设下界会一直读到最早的记录。</remarks>
+    public DateTime? StartTime { get; init; }
 }
 
 /// <summary>导出文件。</summary>

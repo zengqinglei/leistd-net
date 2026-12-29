@@ -54,6 +54,14 @@ describe('AppDate', () => {
       expect(us).not.toBe(gb);
     });
 
+    // 泰语默认佛历：2026 年会写成 2569，与其他语言和服务端日期对不上
+    it('writes Gregorian years even where the locale defaults to another calendar', () => {
+      const thai = pipe.transform(utc, 'date', 'UTC', 'th');
+
+      expect(thai).toContain('2026');
+      expect(thai).not.toContain('2569');
+    });
+
     it('leaves the 12/24-hour clock to the locale', () => {
       expect(pipe.transform(utc, 'full', 'Asia/Shanghai', 'en-US')).toContain('PM');
       expect(pipe.transform(utc, 'full', 'Asia/Shanghai', 'en-GB')).toContain('18:');
@@ -102,6 +110,43 @@ describe('AppDate', () => {
     });
   });
 
+  /**
+   * `YYYY-MM-DD`（后端 DateOnly，如出生日期、统计区间）是日历日而不是时刻：`new Date('1990-02-12')`
+   * 按 UTC 零点解析，再按 UTC 以西的时区渲染会早一天。
+   */
+  describe('calendar dates are days, not instants', () => {
+    it('renders a calendar date as the same day in any display time zone', () => {
+      // 基里巴斯（Kiritimati）1990 年的偏移是 UTC-10，1995 年才改成 +14：这一条测的是当时的西半球偏移
+      for (const zone of [
+        'America/Los_Angeles',
+        'Pacific/Honolulu',
+        'America/Sao_Paulo',
+        'Pacific/Kiritimati',
+        'Asia/Shanghai',
+      ]) {
+        expect(pipe.transform('1990-02-12', 'date', zone, 'zh-CN')).toBe('1990-02-12');
+      }
+    });
+
+    it('keeps the localized writing for calendar dates', () => {
+      const rendered = pipe.transform('1990-02-12', 'date', 'America/Los_Angeles', 'en-US');
+
+      expect(rendered).toContain('Feb');
+      expect(rendered).toContain('12');
+      expect(rendered).not.toContain('11');
+    });
+
+    it('renders nothing for a calendar date that does not exist', () => {
+      expect(pipe.transform('1990-02-31', 'date', 'UTC', 'zh-CN')).toBe('');
+    });
+
+    it('still converts instants that carry a time of day', () => {
+      expect(pipe.transform('2026-09-04T00:30:00Z', 'date', 'America/New_York', 'zh-CN')).toBe(
+        '2026-09-03',
+      );
+    });
+  });
+
   it('renders empty and invalid values as an empty string, not Invalid Date', () => {
     expect(pipe.transform(null, 'full', 'Asia/Shanghai')).toBe('');
     expect(pipe.transform(undefined, 'full', 'Asia/Shanghai')).toBe('');
@@ -118,14 +163,15 @@ describe('AppDate', () => {
 describe('parseAppCalendarDate', () => {
   const days = [
     new Date(2026, 0, 1),
+    new Date(2026, 2, 1),
     new Date(2026, 8, 17),
     new Date(2028, 1, 29),
     new Date(2026, 11, 31),
   ];
 
   it('parses back representative date formats across calendar boundaries', () => {
-    // ISO 数字格式、美式月前、德语日前和日语年月日顺序
-    for (const locale of ['zh-CN', 'en', 'de', 'ja']) {
+    // ISO 数字格式、美式月前、德语日前、日语年月日顺序，以及 1 月与 3 月只差组合元音的泰语
+    for (const locale of ['zh-CN', 'en', 'de', 'ja', 'th']) {
       for (const day of days) {
         const shown = formatAppDate(day, 'date', undefined, locale);
         expect(parseAppCalendarDate(shown, locale)?.getTime(), `${locale}: ${shown}`).toBe(

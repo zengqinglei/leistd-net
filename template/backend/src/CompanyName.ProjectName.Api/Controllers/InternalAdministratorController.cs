@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace CompanyName.ProjectName.Api.Controllers;
 
 /// <summary>资源服务首次建立本地成员时，以机器身份查询指定用户的内置管理员资格。</summary>
-[Route("api/v1/internal/administrators")]
+[Route("internal/v1/administrators")]
 public sealed class InternalAdministratorController(IAdministratorAppService administratorAppService) : BaseController
 {
     /// <summary>读取指定作用域内的内置管理员资格。租户不存在或已停用时返回 404。</summary>

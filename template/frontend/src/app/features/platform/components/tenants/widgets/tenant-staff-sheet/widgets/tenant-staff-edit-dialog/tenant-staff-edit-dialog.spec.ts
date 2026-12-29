@@ -184,11 +184,11 @@ describe('TenantStaffEditDialog', () => {
     form.addEventListener('submit', submitted);
     const save = vi.spyOn(fixture.componentInstance, 'save');
 
-    // 在弹出层的搜索框里真实键入，经防抖后按关键字请求服务端
+    // 一次填入关键字，经防抖后请求服务端；逐字键入在机器忙时会超过防抖间隔，发出多次请求
     await openPicker();
     const search = document.querySelector<HTMLInputElement>('input[brnComboboxInput]')!;
     await userEvent.click(search);
-    await userEvent.keyboard('ali');
+    await userEvent.fill(search, 'ali');
     const searched = () =>
       http.match((req) => req.url === CANDIDATES_URL && req.params.get('keyword') === 'ali');
     await expect.poll(searched).toHaveLength(1);
@@ -248,7 +248,7 @@ describe('TenantStaffEditDialog', () => {
     };
     const rows = [...dialog().querySelectorAll<HTMLElement>('[data-testid="staff-role"]')];
     rows.forEach((row, index) => {
-      const [name, code] = [...row.querySelectorAll<HTMLElement>('label > span')];
+      const [name, code] = [...row.querySelectorAll<HTMLElement>('label > span > span')];
       readable(name, roles[index].displayName);
       readable(code, roles[index].name);
     });
@@ -314,12 +314,13 @@ describe('TenantStaffEditDialog', () => {
     );
 
     const rows = [...dialog().querySelectorAll<HTMLElement>('[data-testid="staff-role"]')];
+    // 代码名只在与显示名不同（不计大小写）时出现：support 与 Support 只差大小写，不重复
     expect(rows.map((row) => row.querySelector('.font-mono')?.textContent?.trim())).toEqual([
       'Admin',
-      'support',
+      undefined,
     ]);
     expect(rows.map((row) => !!row.querySelector('[hlmBadge]'))).toEqual([true, false]);
-    rows[1].querySelector<HTMLLabelElement>('label')!.click();
+    rows[1].click();
     await fixture.whenStable();
     expect(dialog().querySelector('[data-testid="staff-role-count"]')?.textContent).toContain(
       '1 selected',

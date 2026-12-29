@@ -90,7 +90,8 @@ public sealed class WorkspaceAuthenticationTests(ProjectWebApplicationFactory fa
         {
             Assert.Contains("platform.admin", await response.Content.ReadAsStringAsync());
             using var removedEndpoint = await session.Client.PostAsync($"/api/v1/tenants/{tenantId}/impersonate", null);
-            Assert.Equal(HttpStatusCode.NotFound, removedEndpoint.StatusCode);
+            // 同一路径只剩其他方法的端点
+            Assert.Equal(HttpStatusCode.MethodNotAllowed, removedEndpoint.StatusCode);
 #if (IncludeOperationRecords)
             Guid targetId;
             Guid memberId;
@@ -137,7 +138,7 @@ public sealed class WorkspaceAuthenticationTests(ProjectWebApplicationFactory fa
         using var body = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
         var tenantId = body.RootElement.GetProperty("id").GetGuid();
         using var tenantClient = ProjectWebApplicationFactory.CreateProjectClient(factory);
-        tenantClient.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenantId.ToString());
+        tenantClient.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenantId.ToString());
         using var login = await tenantClient.PostAsJsonAsync("/api/v1/auth/session-login", new { UsernameOrEmail = "admin", Password = "Tenant@123456" });
         login.EnsureSuccessStatusCode();
         tenantClient.DefaultRequestHeaders.Add("Cookie", string.Join("; ", login.Headers.GetValues("Set-Cookie").Select(value => value.Split(';', 2)[0])));

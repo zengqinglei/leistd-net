@@ -21,10 +21,15 @@ export interface MockTenant {
   creationTime: string;
   /** 该租户已登记的连接，按名字唯一；空数组即不单独分库。 */
   connections: MockTenantConnection[];
+  /** 站点域名（规范化后），全平台唯一。 */
+  siteHosts: string[];
+  /** 登录邮箱域名（规范化后），可多个租户共用。 */
+  loginEmailDomains: string[];
 }
 
 // 一启用一停用：覆盖登录页「租户已停用」与登录 403 的演示路径。
 // 连接也一空一多：空数组是"不分库"那一档，globex 的两条覆盖"同一租户在多个服务各登记一条"。
+// 登录邮箱域名：group.example 由 acme 与 initech 共用（登录页多命中要选），acme.example 只有 acme（单命中自动选中）。
 export const TENANTS: MockTenant[] = [
   //#if (IncludeDistributedEvents)
   {
@@ -34,6 +39,8 @@ export const TENANTS: MockTenant[] = [
     isActive: true,
     creationTime: '2025-05-01T00:00:00Z',
     connections: [],
+    siteHosts: [],
+    loginEmailDomains: [],
   },
   {
     id: DISTRIBUTED_EVENT_TENANTS[1],
@@ -42,6 +49,8 @@ export const TENANTS: MockTenant[] = [
     isActive: true,
     creationTime: '2025-05-02T00:00:00Z',
     connections: [{ name: 'default', version: 1 }],
+    siteHosts: [],
+    loginEmailDomains: [],
   },
   //#endif
   {
@@ -52,6 +61,8 @@ export const TENANTS: MockTenant[] = [
     isActive: true,
     creationTime: '2025-03-01T00:00:00Z',
     connections: [],
+    siteHosts: ['portal.acme.example'],
+    loginEmailDomains: ['acme.example', 'group.example'],
   },
   {
     id: 'tenant_globex',
@@ -67,6 +78,18 @@ export const TENANTS: MockTenant[] = [
       { name: 'default', version: 3 },
       { name: 'billing', version: 1 },
     ],
+    siteHosts: [],
+    loginEmailDomains: ['globex.example'],
+  },
+  {
+    id: 'tenant_initech',
+    name: 'initech',
+    displayName: 'Initech Ltd',
+    isActive: true,
+    creationTime: '2025-04-20T00:00:00Z',
+    connections: [],
+    siteHosts: [],
+    loginEmailDomains: ['group.example'],
   },
 ];
 //#if (LocalIdentity)
@@ -79,6 +102,8 @@ export function toTenantOutput(tenant: MockTenant): TenantOutputDto {
     description: tenant.description,
     isActive: tenant.isActive,
     creationTime: tenant.creationTime,
+    siteHosts: [...tenant.siteHosts],
+    loginEmailDomains: [...tenant.loginEmailDomains],
   };
 }
 

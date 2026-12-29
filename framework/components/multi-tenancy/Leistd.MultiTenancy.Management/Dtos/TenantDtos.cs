@@ -35,6 +35,12 @@ public record TenantOutputDto
 
     /// <summary>创建时间。</summary>
     public required DateTime CreationTime { get; init; }
+
+    /// <summary>站点域名（规范化后）；未登记或宿主未注册域名能力时为空数组。</summary>
+    public IReadOnlyList<string> SiteHosts { get; init; } = [];
+
+    /// <summary>登录邮箱域名（规范化后）；未登记或宿主未注册域名能力时为空数组。</summary>
+    public IReadOnlyList<string> LoginEmailDomains { get; init; } = [];
 }
 
 /// <summary>域名对租户的定案结果。</summary>
@@ -44,13 +50,13 @@ public record TenantOutputDto
 /// </remarks>
 public enum HostTenantDecision
 {
-    /// <summary>主机名不在受管域内，或未配置域名格式：域名不参与定案。</summary>
+    /// <summary>主机名不是登记的站点域名，也不在受管域内（或未配置域名格式）：域名不参与定案。</summary>
     Undecided,
 
     /// <summary>受管域内但未指向任何租户：定案为宿主。</summary>
     Host,
 
-    /// <summary>受管域内的租户子域：定案为该租户。</summary>
+    /// <summary>登记的站点域名或受管域内的租户子域：定案为该租户。</summary>
     Tenant
 }
 
@@ -73,6 +79,30 @@ public sealed record AnonymousTenantOutputDto
 {
     /// <summary>租户名。</summary>
     public required string Name { get; init; }
+}
+
+/// <summary>按登录邮箱域名发现租户的入参。</summary>
+public sealed record TenantsByEmailDomainInputDto
+{
+    /// <summary>邮箱 <c>@</c> 之后的域名段；不合法或为空时按未登记处理。</summary>
+    public string? Domain { get; init; }
+}
+
+/// <summary>按登录邮箱域名发现租户的结果；命中 0、1、多个形状相同。</summary>
+public sealed record TenantsByEmailDomainOutputDto
+{
+    /// <summary>登记了该域名的启用租户，按名称排序。</summary>
+    public required IReadOnlyList<DiscoveredTenantOutputDto> Tenants { get; init; }
+}
+
+/// <summary>邮箱域名发现返回的租户：只有名称与显示名。</summary>
+public sealed record DiscoveredTenantOutputDto
+{
+    /// <summary>租户名。</summary>
+    public required string Name { get; init; }
+
+    /// <summary>显示名。</summary>
+    public string? DisplayName { get; init; }
 }
 
 /// <summary>创建租户入参。宿主要在开通时收集更多信息（如租户管理员），就派生这个类型并交给端点与开通器。</summary>
@@ -105,6 +135,14 @@ public record CreateTenantInputDto
 
     private readonly IReadOnlyList<CreateTenantConnectionInputDto> _connections = [];
 
+    /// <summary>站点域名，全平台唯一；<see langword="null"/> 或空数组即不登记。</summary>
+    [MaxLength(TenantDomainNames.MaxCountPerKind)]
+    public IReadOnlyList<string>? SiteHosts { get; init; }
+
+    /// <summary>登录邮箱域名，可被多个租户共用；<see langword="null"/> 或空数组即不登记。</summary>
+    [MaxLength(TenantDomainNames.MaxCountPerKind)]
+    public IReadOnlyList<string>? LoginEmailDomains { get; init; }
+
     /// <summary>不输出连接串。</summary>
     public override string ToString() =>
         $"{nameof(CreateTenantInputDto)} {{ Name = {Name}, DisplayName = {DisplayName}, Connections = {Connections.Count} }}";
@@ -128,7 +166,7 @@ public record CreateTenantConnectionInputDto
     public override string ToString() => $"{nameof(CreateTenantConnectionInputDto)} {{ Name = {Name} }}";
 }
 
-/// <summary>更新租户入参；三个字段都按传入值覆盖。</summary>
+/// <summary>更新租户入参；名称、显示名与描述按传入值覆盖，两组域名为 <see langword="null"/> 时保留原值。</summary>
 public record UpdateTenantInputDto
 {
     /// <summary>
@@ -146,6 +184,14 @@ public record UpdateTenantInputDto
     /// <summary>简短描述；传 <see langword="null"/> 即清空。</summary>
     [MaxLength(256)]
     public string? Description { get; init; }
+
+    /// <summary>站点域名，整组替换；<see langword="null"/> 保留原值，空数组即清空。</summary>
+    [MaxLength(TenantDomainNames.MaxCountPerKind)]
+    public IReadOnlyList<string>? SiteHosts { get; init; }
+
+    /// <summary>登录邮箱域名，整组替换；<see langword="null"/> 保留原值，空数组即清空。</summary>
+    [MaxLength(TenantDomainNames.MaxCountPerKind)]
+    public IReadOnlyList<string>? LoginEmailDomains { get; init; }
 }
 
 /// <summary>租户启停入参。</summary>

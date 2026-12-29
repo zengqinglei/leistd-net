@@ -211,7 +211,10 @@ internal sealed class WebhookDeliveryProcessor<TDbContext>(
             && localEventBus is not null)
         {
             await localEventBus.PublishAsync(
-                new WebhookSubscriptionChangedEvent(subscription.Id, subscription.Name, WebhookSubscriptionChangeKind.Disabled, disabledReason),
+                new WebhookSubscriptionChangedEvent(subscription.Id, subscription.Name, WebhookSubscriptionChangeKind.Disabled, disabledReason)
+                {
+                    Recipient = subscription.Recipient
+                },
                 cancellationToken);
         }
     }

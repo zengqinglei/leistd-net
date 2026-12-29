@@ -62,6 +62,38 @@ public sealed class OperationRecordQueryTests
         return (new OperationRecordQueryService(store, definitions, recorder, currentTenant, currentUser, clock, localizer), store);
     }
 
+    /// <summary>只问本人（标识与所属租户），只计入声明了对象类型、且读者看得到的动作。</summary>
+    [Fact]
+    public async Task Recent_targets_ask_only_for_the_readers_own_declared_actions()
+    {
+        var (service, store) = Create(hostReader: false, readerTenantId: TenantId);
+        var since = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        await service.GetRecentTargetsAsync(new GetRecentOperationTargetsInputDto { Limit = 4, StartTime = since });
+
+        var criteria = store.LastRecentTargets!;
+        Assert.Equal(("reader-1", TenantId, 4, since), (criteria.ActorId, criteria.ActorTenantId, criteria.Limit, criteria.StartTime));
+        Assert.Equal([new("user.created", "user")], criteria.TargetTypes);
+
+        var (host, hostStore) = Create(hostReader: true);
+        await host.GetRecentTargetsAsync(new GetRecentOperationTargetsInputDto());
+        Assert.Equal(["tenant.created", "user.created"], hostStore.LastRecentTargets!.TargetTypes.Keys.Order());
+    }
+
+    [Fact]
+    public async Task Recent_targets_are_empty_without_a_subject_and_reject_an_invalid_limit()
+    {
+        var (service, store) = Create(hostReader: false, subject: null);
+
+        Assert.Empty(await service.GetRecentTargetsAsync(new GetRecentOperationTargetsInputDto()));
+        Assert.Null(store.LastRecentTargets);
+        foreach (var limit in new[] { 0, GetRecentOperationTargetsInputDto.MaximumLimit + 1 })
+        {
+            await Assert.ThrowsAsync<System.ComponentModel.DataAnnotations.ValidationException>(
+                () => service.GetRecentTargetsAsync(new GetRecentOperationTargetsInputDto { Limit = limit }));
+        }
+    }
+
     private static OperationRecordInfo Record(
         string action = "user.created",
         string? actorId = "someone",
@@ -472,7 +504,8 @@ public sealed class OperationRecordQueryTests
                 category: pair.Key.StartsWith("user.", StringComparison.Ordinal) ? "account"
                     : pair.Key.StartsWith("tenant.", StringComparison.Ordinal) ? "tenant"
                     : pair.Key.StartsWith("auth.", StringComparison.Ordinal) ? "authentication" : "data",
-                targetIsActor: pair.Key == "auth.login.succeeded"))
+                targetIsActor: pair.Key == "auth.login.succeeded",
+                targetType: pair.Key.EndsWith(".created", StringComparison.Ordinal) ? pair.Key.Split('.')[0] : null))
         ];
 
         public IOperationActionDefinition? GetOrNull(string code) => _all.FirstOrDefault(d => d.Code == code);

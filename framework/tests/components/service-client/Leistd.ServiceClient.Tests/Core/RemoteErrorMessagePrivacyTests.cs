@@ -83,7 +83,20 @@ public class RemoteErrorMessagePrivacyTests
         var exception = await response.CreateRemoteErrorAsync();
 
         AssertNoSentinel(exception);
-        Assert.Contains("https://vendor.example/api/v1/search", exception.Message, StringComparison.Ordinal);
+        Assert.Equal("POST https://vendor.example/api/v1/search returned HTTP 404.", exception.Message);
+    }
+
+    [Fact]
+    public async Task A_manually_set_route_template_keeps_the_path_value_out_of_the_message()
+    {
+        using var response = Response(HttpStatusCode.NotFound, """{"status":404}""",
+            uri: $"https://vendor.example/api/v1/checks/{Sentinel}?name={Sentinel}");
+        response.RequestMessage!.Options.Set(ServiceClientRequestOptions.RouteTemplate, "/api/v1/checks/{id}");
+
+        var exception = await response.CreateRemoteErrorAsync();
+
+        AssertNoSentinel(exception);
+        Assert.Equal("POST https://vendor.example (route: /api/v1/checks/{id}) returned HTTP 404.", exception.Message);
     }
 
     [Fact]

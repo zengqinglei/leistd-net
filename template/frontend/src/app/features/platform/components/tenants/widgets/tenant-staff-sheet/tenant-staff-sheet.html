@@ -3,7 +3,13 @@
 <!--#else-->
 <ng-container>
 <!--#endif-->
-  <hlm-sheet side="right" [state]="tenantId() ? 'open' : 'closed'" (closed)="close()">
+  <!-- 开合由地址里的 staff 参数决定；上层弹窗有未保存修改时，后退要先等确认，抽屉不能先关 -->
+  <hlm-sheet
+    appKeepOpenOnHistory
+    side="right"
+    [state]="tenantId() ? 'open' : 'closed'"
+    (closed)="close()"
+  >
     <hlm-sheet-content
       *hlmSheetPortal
       class="data-[side=right]:w-full data-[side=right]:sm:max-w-2xl"
@@ -40,8 +46,15 @@
               />
             </hlm-input-group>
           </div>
-          <div class="ml-auto flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
-            <button hlmBtn class="flex-1 sm:flex-none" (click)="openGrant()">
+          <div class="ms-auto flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
+            <!-- 读取失败时角色等依赖为空，授权表单无法提交：读取失败时禁用 -->
+            <button
+              hlmBtn
+              class="flex-1 sm:flex-none"
+              data-testid="staff-grant"
+              [disabled]="!!error()"
+              (click)="openGrant()"
+            >
               <ng-icon name="lucidePlus" />{{ t('tenants.staff.grant') }}
             </button>
           </div>
@@ -53,7 +66,6 @@
           [columns]="table.getVisibleLeafColumns().length"
           [rowHeight]="53"
           [appTableFit]="viewport()"
-          [appTableFitContent]="filtered()"
           class="rounded-xl border border-border overflow-hidden"
         >
           <div hlmTableContainer [attr.aria-busy]="loading()">
@@ -61,7 +73,11 @@
               <thead hlmTHead class="bg-muted">
                 <tr hlmTr>
                   @for (column of table.getVisibleLeafColumns(); track column.id) {
-                    <th hlmTh [class]="column.columnDef.meta?.headClass ?? 'first:ps-4'">
+                    <th
+                      hlmTh
+                      [appColumn]="column"
+                      [class]="column.columnDef.meta?.headClass ?? 'first:ps-4'"
+                    >
                       @if (column.id === 'actions') {
                         <span class="sr-only">{{ t('tenants.staff.actions') }}</span>
                       } @else {
@@ -79,10 +95,14 @@
                   @for (row of table.getRowModel().rows; track row.id) {
                     <tr hlmTr class="group text-sm hover:bg-muted/50">
                       @for (cell of row.getVisibleCells(); track cell.id) {
-                        <td hlmTd [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'">
+                        <td
+                          hlmTd
+                          [appColumn]="cell.column"
+                          [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'"
+                        >
                           @switch (cell.column.id) {
                             @case ('person') {
-                              <div class="flex items-center gap-1" [class]="titleContentClass">
+                              <div class="flex items-center gap-1">
                                 @if (hasCollapsedColumns()) {
                                   <button
                                     hlmBtn
@@ -134,7 +154,7 @@
                                   hlmBtn
                                   variant="ghost"
                                   size="icon-sm"
-                                  class="hidden text-destructive sm:inline-flex"
+                                  class="hidden text-destructive hover:text-destructive sm:inline-flex"
                                   data-testid="staff-remove"
                                   [hlmTooltip]="t('tenants.staff.remove')"
                                   [attr.aria-label]="t('tenants.staff.remove') + ' - ' + person"
@@ -151,6 +171,7 @@
                                   data-testid="staff-menu"
                                   [hlmDropdownMenuTrigger]="rowMenu"
                                   [attr.aria-label]="t('tenants.staff.actions') + ' - ' + person"
+                                  [hlmTooltip]="t('tenants.staff.actions')"
                                 >
                                   <ng-icon name="lucideEllipsis" />
                                 </button>
@@ -225,49 +246,25 @@
                       <td
                         hlmTd
                         [attr.colspan]="table.getVisibleLeafColumns().length"
-                        class="!p-0 !border-0"
+                        class="h-(--table-placeholder-height) !p-0 !border-0"
                       >
-                        @if (error(); as message) {
-                          <div hlmEmpty class="min-h-64" data-testid="staff-error">
-                            <div hlmEmptyHeader>
-                              <div hlmEmptyMedia variant="icon">
-                                <ng-icon name="lucideCircleAlert" />
-                              </div>
-                              <p hlmEmptyTitle role="alert">{{ t('common.loadFailed') }}</p>
-                              <p hlmEmptyDescription>{{ message }}</p>
-                            </div>
-                            <div hlmEmptyContent>
-                              <button hlmBtn variant="outline" (click)="load()">
-                                {{ t('common.retry') }}
-                              </button>
-                            </div>
-                          </div>
-                        } @else if (rows().length > 0) {
-                          <div hlmEmpty data-testid="staff-no-match">
-                            <p hlmEmptyDescription>{{ t('tenants.staff.noMatch') }}</p>
-                          </div>
-                        } @else {
-                          <div hlmEmpty class="min-h-64" data-testid="staff-empty">
-                            <div hlmEmptyHeader>
-                              <div hlmEmptyMedia variant="icon">
-                                <ng-icon name="lucideUsers" />
-                              </div>
-                              <p hlmEmptyTitle>{{ t('tenants.staff.emptyTitle') }}</p>
-                              <p hlmEmptyDescription>
-                                {{
-                                  t('tenants.staff.emptyDescription', {
-                                    name: tenant()?.name ?? '',
-                                  })
-                                }}
-                              </p>
-                            </div>
-                            <div hlmEmptyContent>
-                              <button hlmBtn variant="outline" (click)="openGrant()">
-                                <ng-icon name="lucidePlus" />{{ t('tenants.staff.grant') }}
-                              </button>
-                            </div>
-                          </div>
-                        }
+                        <!-- 有人员但搜索无匹配时为筛选无匹配，清除只清本地搜索 -->
+                        <app-list-empty
+                          icon="lucideUsers"
+                          data-testid="staff-placeholder"
+                          [title]="t('tenants.staff.emptyTitle')"
+                          [description]="
+                            t('tenants.staff.emptyDescription', { name: tenant()?.name ?? '' })
+                          "
+                          [filtered]="rows().length > 0"
+                          [error]="error()"
+                          (retry)="load()"
+                          (clearFilters)="search.set('')"
+                        >
+                          <button hlmBtn type="button" variant="outline" (click)="openGrant()">
+                            <ng-icon name="lucidePlus" />{{ t('tenants.staff.grant') }}
+                          </button>
+                        </app-list-empty>
                       </td>
                     </tr>
                   }
@@ -315,9 +312,10 @@
                 </app-readonly-list-popover>
               }
               @case ('status') {
-                <span hlmBadge appStatusDot [variant]="staff.isActive ? 'success' : 'secondary'">{{
-                  t(staff.isActive ? 'tenants.staff.active' : 'tenants.staff.inactive')
-                }}</span>
+                <app-status-badge
+                  [label]="t(staff.isActive ? 'tenants.staff.active' : 'tenants.staff.inactive')"
+                  [tone]="staff.isActive ? 'neutral' : 'muted'"
+                />
               }
               @case ('creationTime') {
                 @if (mode === 'detail') {
@@ -347,6 +345,8 @@
     [roles]="roles()"
     [member]="editing()"
     [grantedIds]="grantedIds()"
+    [guard]="guarded"
     (saved)="onSaved()"
   />
+  <app-reauthenticate-dialog [reauth]="reauth" [description]="t('tenants.staff.reauth')" />
 </ng-container>

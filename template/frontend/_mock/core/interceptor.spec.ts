@@ -46,6 +46,7 @@ describe('mockInterceptor', () => {
                         'GET /api/items': [{ id: 'all' }],
                         'GET /api/channels/active': () => ({ id: 'c1', status: 'active' }),
                         'GET /api/problems/latest': () => ({ title: 'Bad request', status: 400 }),
+                        'POST /api/channels/ack': () => undefined,
                         'GET /api/channels/missing': () => new MockResponse({ status: 204 }),
                         'GET /api/channels/export': () =>
                             new MockResponse({ headers: new HttpHeaders({ 'X-Total': '3' }), body: 'csv' }),
@@ -97,6 +98,18 @@ describe('mockInterceptor', () => {
     });
   });
 
+  // 与后端一致：无返回对象的成功响应是 204，返回 DTO 的是 200
+  it('answers 204 with an empty body when the handler returns nothing', async () => {
+    const http = TestBed.inject(HttpClient);
+
+    const ack = await firstValueFrom(http.post('/api/channels/ack', {}, { observe: 'response' }));
+    expect(ack.status).toBe(204);
+    expect(ack.body).toBeNull();
+
+    const dto = await firstValueFrom(http.get('/api/channels/active', { observe: 'response' }));
+    expect(dto.status).toBe(200);
+  });
+
   it('answers with the status, headers and body of an explicit MockResponse', async () => {
     const http = TestBed.inject(HttpClient);
 
@@ -128,13 +141,13 @@ describe('mockInterceptor', () => {
     const input: CreateOpenApplicationInputDto = {
       clientId,
       displayName: 'Spec confidential client',
-      applicationType: 'service',
+      applicationType: 'web',
       clientType: 'confidential',
-      redirectUris: [],
+      redirectUris: ['https://app.example.test/callback'],
       postLogoutRedirectUris: [],
-      permissions: ['ept:token', 'gt:client_credentials'],
+      permissions: ['ept:token', 'gt:authorization_code'],
       requirements: [],
-      sessionBound: false,
+      sessionBound: true,
     };
     const http = TestBed.inject(HttpClient);
 
@@ -148,7 +161,7 @@ describe('mockInterceptor', () => {
       http.get<OpenApplicationOutputDto>(`/api/v1/open-applications/${clientId}`),
     );
     expect(stored.clientSecret).toBeUndefined();
-    expect(stored.sessionBound).toBe(false);
+    expect(stored.sessionBound).toBe(true);
   });
 
   it('rejects open applications without an explicit session binding choice', async () => {

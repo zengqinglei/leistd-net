@@ -7,22 +7,14 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Params, Router } from '@angular/router';
 //#if (IncludeLocalization)
 import { TranslocoDirective, TranslocoService, translateSignal } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideCircleAlert,
-  lucideInbox,
-  lucideRefreshCw,
-  lucideSearch,
-  lucideSend,
-  lucideX,
-} from '@ng-icons/lucide';
+import { lucideRadioTower, lucideRefreshCw, lucideSearch, lucideSend } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
-import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
 // 日期区间输入框自带日历按钮及其图标，本页不必登记 lucideCalendar。
@@ -30,24 +22,27 @@ import { HlmDateRangeInput, HlmDateRangePicker } from '@spartan-ng/helm/date-pic
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { HlmSelectImports } from '@spartan-ng/helm/select';
+import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { HlmTabsImports } from '@spartan-ng/helm/tabs';
-import { HlmToggleGroupImports } from '@spartan-ng/helm/toggle-group';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import {
   Observable,
   Subject,
   catchError,
   combineLatest,
+  distinctUntilChanged,
   finalize,
   forkJoin,
   interval,
+  merge,
   of,
   startWith,
   switchMap,
   tap,
 } from 'rxjs';
 
+import { PageHeader } from '../../../../core/components/page-header/page-header';
+import { PageTab, PageTabs } from '../../../../core/components/page-tabs/page-tabs';
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 import { AccountPreferencesService } from '../../../../core/services/account-preferences-service';
 //#if (!(TenantWorkspace))
@@ -59,12 +54,17 @@ import { LayoutService } from '../../../../core/services/layout-service';
 import { WorkspaceContextService } from '../../../../core/services/workspace-context-service';
 //#endif
 import { FacetedFilter } from '../../../../shared/components/faceted-filter/faceted-filter';
+import { ListFilterReset } from '../../../../shared/components/list-filter-reset/list-filter-reset';
 import { RelativeTimeLabel } from '../../../../shared/components/relative-time-label/relative-time-label';
+import { StatusBadge } from '../../../../shared/components/status-badge/status-badge';
+import {
+  StatusSegment,
+  StatusSegmentFilter,
+} from '../../../../shared/components/status-segment-filter/status-segment-filter';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
-import { StatusDot } from '../../../../shared/directives/status-dot';
+import { ToolbarFit } from '../../../../shared/directives/toolbar-fit';
 import { PagedResultDto } from '../../../../shared/dtos/paged-result.dto';
 import { formatAppDate } from '../../../../shared/pipes/app-date-pipe';
-import { AppNumber } from '../../../../shared/pipes/app-number-pipe';
 import {
   dateRangeFormatter,
   dateRangeFromQuery,
@@ -89,6 +89,7 @@ import {
   recoveryAction,
   reasonKey,
   stateLabelKey,
+  TRANSPORT_STATUS_TONES,
   //#if (!IncludeLocalization)
   ENGLISH,
   //#endif
@@ -117,22 +118,24 @@ const LIST_FILTER_KEYS = [
   selector: 'app-distributed-events',
   imports: [
     NgIcon,
-    HlmBadge,
     HlmButton,
+    ToolbarFit,
+    ListFilterReset,
     HlmCheckbox,
     HlmDateRangePicker,
     HlmDateRangeInput,
     ...HlmEmptyImports,
     ...HlmInputGroupImports,
     ...HlmSelectImports,
+    HlmSkeleton,
     HlmSpinner,
-    ...HlmTabsImports,
-    ...HlmToggleGroupImports,
+    PageHeader,
+    PageTabs,
+    StatusSegmentFilter,
     ...HlmTooltipImports,
     FacetedFilter,
     RelativeTimeLabel,
-    StatusDot,
-    AppNumber,
+    StatusBadge,
     DistributedEventStatistics,
     DistributedOutboxTable,
     DistributedInboxTable,
@@ -145,12 +148,10 @@ const LIST_FILTER_KEYS = [
   ],
   providers: [
     provideIcons({
-      lucideCircleAlert,
-      lucideInbox,
+      lucideRadioTower,
       lucideRefreshCw,
       lucideSearch,
       lucideSend,
-      lucideX,
     }),
   ],
   templateUrl: './distributed-events.html',
@@ -174,6 +175,7 @@ export class DistributedEvents {
   //#if (IncludeLocalization)
   private readonly transloco = inject(TranslocoService);
   private readonly title = translateSignal('distributedEvents.title');
+  private readonly hostTitle = translateSignal('layout.sidebar.platformDistributedEvents');
   protected readonly t = (key: string, params?: Record<string, unknown>) =>
     this.transloco.translate(key, params);
   //#else
@@ -209,7 +211,16 @@ export class DistributedEvents {
   readonly loadedCutoff = signal<string | null>(null);
   readonly rows = signal<EventRow[]>([]);
   readonly totalCount = signal(0);
+  /**
+   * 状态快照（页签计数、指标卡与传输行）与列表分开请求：只在首屏、切换视图、写操作后与手动刷新时取，
+   * 搜索、筛选与翻页不重取；刷新时保留旧值并淡化，没有快照时传输行与指标卡显示骨架、页签计数位显示小转圈；
+   * 失败清空，计数位显示 —，指标卡位置原位给重试。
+   */
   readonly status = signal<Dto.DistributedEventStatusOutputDto | null>(null);
+  readonly statusLoading = signal(false);
+  readonly statusFailed = signal(false);
+  protected readonly transportTones = TRANSPORT_STATUS_TONES;
+  private readonly statusRefresh = new Subject<void>();
   readonly catalog = signal<Dto.DistributedEventCatalogOutputDto[]>([]);
   readonly loading = signal(false);
   readonly loadError = signal<string | null>(null);
@@ -223,6 +234,13 @@ export class DistributedEvents {
   /** URL 里合法的时间范围；只有一端、格式错误或起止颠倒时为 null，控件、请求与按条件恢复都当作未筛选。 */
   readonly timeRange = computed(() =>
     validTimeRange(this.query()['startTime'], this.query()['endTime']),
+  );
+  /** 当前页签有生效的筛选或搜索：工具栏「清除筛选」与表格的筛选无匹配态共用。 */
+  readonly hasActiveFilters = computed(
+    () =>
+      LIST_FILTER_KEYS.some((key) => key !== 'status' && !!this.query()[key]) ||
+      this.statusFilter() !== null ||
+      this.timeRange() !== null,
   );
   readonly selectedRange = computed<[Date, Date] | undefined>(() =>
     dateRangeFromQuery(this.query()['startTime'], this.query()['endTime'], this.displayTimeZone()),
@@ -263,10 +281,8 @@ export class DistributedEvents {
       this.view() !== 'catalog' &&
       (this.selected().length > 0 || this.bulkAllowed() || this.bulkDiscardAllowed()),
   );
-  /** 状态快捷切换的当前值；URL 里不属于本视图的状态视为未选。 */
-  readonly statusFilter = computed(() =>
-    this.states().includes(this.query()['status']) ? (this.query()['status'] as string) : null,
-  );
+  /** 状态分段的当前值；URL 里不属于本视图的状态按「全部」处理，分段、请求与筛选激活判断共用。 */
+  readonly statusFilter = computed(() => this.validStatus(this.query()));
   readonly catalogDetail = computed(() =>
     this.view() === 'catalog'
       ? (this.catalog().find((item) => item.eventName === this.recordId()) ?? null)
@@ -277,7 +293,9 @@ export class DistributedEvents {
       ? ['pending', 'sent', 'deadLettered']
       : this.view() === 'inbox'
         ? ['pending', 'processed', 'failed']
-        : ['pending', 'redecoded', 'discarded', 'redecodePending'],
+        : this.view() === 'rejections'
+          ? ['pending', 'redecodePending', 'redecoded', 'discarded']
+          : [],
   );
   readonly facetKeys = computed(() =>
     this.view() === 'catalog'
@@ -292,15 +310,22 @@ export class DistributedEvents {
   constructor() {
     effect(() => {
       //#if (IncludeLocalization)
-      this.layout.title.set(this.title());
+      this.layout.title.set(this.layout.isHostScope() ? this.hostTitle() : this.title());
       //#else
-      this.layout.title.set(this.t('distributedEvents.title'));
+      this.layout.title.set(
+        this.layout.isHostScope()
+          ? 'Platform distributed events'
+          : this.t('distributedEvents.title'),
+      );
       //#endif
     });
     let renderedView = this.view();
-    // 上次成功加载的列表条件；刷新失败时只有条件未变才保留旧行
-    let loadedKey: string | null = null;
-    const query$ = this.route.queryParams;
+    // 开关详情（record）不算列表条件，不重查
+    const listParams = (query: Params) =>
+      JSON.stringify(Object.entries(query).filter(([key]) => key !== 'record'));
+    const query$ = this.route.queryParams.pipe(
+      distinctUntilChanged((a, b) => listParams(a) === listParams(b)),
+    );
     combineLatest([query$, this.refresh.pipe(startWith(undefined))])
       .pipe(
         switchMap(([query]) => {
@@ -310,7 +335,6 @@ export class DistributedEvents {
           const view = this.view();
           if (view !== renderedView) this.rows.set([]);
           renderedView = view;
-          const key = this.listKey(query);
           const input = this.listInput(query);
           const list$: Observable<PagedResultDto<EventRecord>> =
             this.view() === 'catalog'
@@ -323,15 +347,12 @@ export class DistributedEvents {
                       input as Dto.GetDistributedEventRejectionsInputDto,
                     );
           return forkJoin({
-            status: this.service.getStatus(),
             catalog: this.service.getCatalog(),
             list: list$,
           }).pipe(
             tap((result) => {
-              loadedKey = key;
               this.loadedCutoff.set(String(input['before']));
               this.now.set(Date.now());
-              this.status.set(result.status);
               this.catalog.set(result.catalog);
               if (this.view() === 'catalog') {
                 const catalog = result.catalog
@@ -369,20 +390,36 @@ export class DistributedEvents {
               }
             }),
             catchError((error: unknown) => {
-              // 同条件刷新失败保留表格并提示；条件变了（或首次加载）失败则清空并进入可重试的空态，
-              // 免得旧条件下的行与总数被当成新条件的结果，按条件恢复拿旧总数去确认新条件
-              if (this.rows().length && key === loadedKey) {
-                toast.error(applicationErrorMessage(error));
-              } else {
-                loadedKey = null;
-                this.loadedCutoff.set(null);
-                this.rows.set([]);
-                this.totalCount.set(0);
-                this.loadError.set(applicationErrorMessage(error));
-              }
+              // 失败一律清空并进入可重试的空态，免得旧行与总数被当成当前条件的结果（按条件恢复会用到总数）
+              this.loadedCutoff.set(null);
+              this.catalog.set([]);
+              this.rows.set([]);
+              this.totalCount.set(0);
+              this.loadError.set(applicationErrorMessage(error));
               return of(null);
             }),
             finalize(() => this.loading.set(false)),
+          );
+        }),
+        takeUntilDestroyed(this.owner),
+      )
+      .subscribe();
+    merge(toObservable(this.view), this.statusRefresh)
+      .pipe(
+        switchMap(() => {
+          this.statusLoading.set(true);
+          this.statusFailed.set(false);
+          return this.service.getStatus().pipe(
+            tap((status) => {
+              this.now.set(Date.now());
+              this.status.set(status);
+            }),
+            catchError(() => {
+              this.status.set(null);
+              this.statusFailed.set(true);
+              return of(null);
+            }),
+            finalize(() => this.statusLoading.set(false)),
           );
         }),
         takeUntilDestroyed(this.owner),
@@ -396,21 +433,14 @@ export class DistributedEvents {
       .subscribe(() => this.now.set(Date.now()));
   }
 
-  /** 决定列表结果的条件；打开详情（record）不算。视图、分页与时间范围取解析后的值。 */
-  private listKey(query: Params): string {
-    return JSON.stringify([
-      this.view(),
-      this.page(),
-      this.pageSize(),
-      validTimeRange(query['startTime'], query['endTime']),
-      ...LIST_FILTER_KEYS.map((key) => query[key] ?? null),
-    ]);
+  private validStatus(query: Params): string | null {
+    return this.states().includes(query['status']) ? (query['status'] as string) : null;
   }
 
   listInput(query: Params = this.query()): Record<string, unknown> {
     return {
       ...validTimeRange(query['startTime'], query['endTime']),
-      status: query['status'],
+      status: this.validStatus(query) ?? undefined,
       eventName: query['eventName'],
       keyword: query['keyword'],
       errorCode: query['errorCode'],
@@ -472,9 +502,14 @@ export class DistributedEvents {
     this.update(dateRangeToQuery(range, this.displayTimeZone()));
   }
 
+  reloadStatus(): void {
+    this.statusRefresh.next();
+  }
+
   reload(): void {
     this.cutoff.set(new Date().toISOString());
     this.refresh.next();
+    this.statusRefresh.next();
     this.detailVersion.update((version) => version + 1);
   }
   openRecord(id: string): void {
@@ -496,9 +531,6 @@ export class DistributedEvents {
   protected stateText(state: string): string {
     return this.t(stateLabelKey(this.view(), state));
   }
-  protected healthVariant(status: Dto.DistributedEventTransportStatus) {
-    return status === 'healthy' ? 'success' : status === 'unknown' ? 'secondary' : 'warning';
-  }
   private selectedFor(discard: boolean): string[] {
     const ids = new Set(this.selected());
     return this.rows()
@@ -509,6 +541,39 @@ export class DistributedEvents {
           (discard ? canDiscard(row.record) : canRecover(row.record)),
       )
       .map((row) => row.id);
+  }
+  /**
+   * 页签与待关注件数：件数一组都显示或都不显示。
+   * 与 {@link statusOptions}、{@link options} 一样由模板取词，不做成 computed，否则切换语言后不更新。
+   */
+  protected tabs(): PageTab[] {
+    const status = this.status();
+    const count = (value: number | null | undefined): PageTab['count'] => {
+      if (status) return value || 0;
+      return this.statusLoading() ? 'loading' : this.statusFailed() ? 'failed' : undefined;
+    };
+    const tab = (value: string, attention: number | null | undefined, hint: string): PageTab => ({
+      value,
+      label: this.t(`distributedEvents.view.${value}`),
+      count: count(attention),
+      hint: this.t(hint),
+    });
+    return [
+      tab('outbox', status?.deadLettered, 'distributedEvents.deadLettered'),
+      tab('inbox', status?.failedInbox, 'distributedEvents.failedInbox'),
+      ...(this.isHost()
+        ? [tab('rejections', status?.pendingRejections, 'distributedEvents.pendingRejections')]
+        : []),
+      { value: 'catalog', label: this.t('distributedEvents.view.catalog') },
+    ];
+  }
+  protected statusOptions(): StatusSegment[] {
+    return this.states().map((state) => ({
+      value: state,
+      label: this.stateText(state),
+      // 拒收处理完就很少再看
+      more: state === 'redecoded' || state === 'discarded',
+    }));
   }
   options(key: string) {
     const values =
@@ -587,7 +652,7 @@ export class DistributedEvents {
         : { ids };
     const count = mode === 'filter' ? this.totalCount() : ids.length;
     const criteria = ['status', 'eventName', 'keyword', 'errorCode', 'consumer', 'reason']
-      .filter((key) => this.query()[key])
+      .filter((key) => (key === 'status' ? this.statusFilter() : this.query()[key]))
       .map((key) => {
         const label =
           key === 'keyword'
@@ -595,7 +660,7 @@ export class DistributedEvents {
             : this.t(`distributedEvents.field.${key}`);
         const value =
           key === 'status'
-            ? this.stateText(this.query()[key])
+            ? this.stateText(this.statusFilter()!)
             : key === 'reason'
               ? this.reasonLabel(this.query()[key])
               : String(this.query()[key]);
@@ -646,6 +711,7 @@ export class DistributedEvents {
                 }),
               );
               this.refresh.next();
+              this.statusRefresh.next();
               this.detailVersion.update((version) => version + 1);
             }),
           );
@@ -663,7 +729,7 @@ export class DistributedEvents {
     const format = (instant: string) =>
       formatAppDate(instant, 'full', this.displayTimeZone(), this.displayLocale());
     return [
-      `${this.t('distributedEvents.field.timeRange')}: ${format(range.startTime)} ~ ${format(range.endTime)}`,
+      `${this.t('distributedEvents.field.timeRange')}: [${format(range.startTime)}, ${format(range.endTime)})`,
     ];
   }
 
@@ -679,6 +745,8 @@ export class DistributedEvents {
       .subscribe({
         next: (result) => {
           toast.success(this.t('distributedEvents.testSent', { id: result.eventId }));
+          // 从别的视图跳回发件箱时，视图切换本身会重取状态，这里不再多发一次
+          const switchesView = this.view() !== 'outbox';
           this.cutoff.set(new Date().toISOString());
           // 即使已在发件箱也清掉时间范围与其余筛选，保证刚创建的事件能被列出。
           this.update({
@@ -695,6 +763,9 @@ export class DistributedEvents {
             direction: null,
           });
           this.refresh.next();
+          if (!switchesView) {
+            this.statusRefresh.next();
+          }
         },
         error: (error: unknown) => toast.error(applicationErrorMessage(error)),
       });

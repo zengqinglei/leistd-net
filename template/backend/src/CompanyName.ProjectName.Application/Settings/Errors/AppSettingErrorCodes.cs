@@ -15,6 +15,9 @@ public static class AppSettingErrorCodes
 #if (IncludeNotifications)
     public const string NotificationRetentionOrder = "AppSetting:NotificationRetentionOrder";
 #endif
+#if (RemoteTokenAuth)
+    public const string ServiceConnectionAddressInvalid = "AppSetting:ServiceConnectionAddressInvalid";
+#endif
     public const string TelemetryEndpointInvalid = "AppSetting:TelemetryEndpointInvalid";
     // 运维分组"测试"导出的失败原因：界面按码给出本地文案，所以每种原因一个码
     public const string TelemetryExportAuthRejected = "AppSetting:TelemetryExportAuthRejected";

@@ -25,7 +25,7 @@ import { Dashboard } from './dashboard';
 
 /**
  * 仪表盘的区间、加载状态与权限：统计要 `App.Dashboard`，没有时不发请求；区间写在 URL 上，带实际生效的
- * 展示时区请求；首次失败给重试，已有数据时刷新失败保留原内容并按它自己的区间标注；只保留最后一次请求。
+ * 展示时区请求；重新加载期间淡化旧数据并按它自己的区间标注，任何一次失败都清空并原位给重试；只保留最后一次请求。
  */
 describe('Dashboard', () => {
   /** 2026-10-13 12:00 UTC；展示时区设为 UTC，今天就是 10-13。 */
@@ -72,7 +72,7 @@ describe('Dashboard', () => {
       failedLoginAlerts: { value: 2, previous: 4, series: series(1) },
       //#endif
       //#if (LocalIdentity)
-      attention: { lockedUsers: 1, adminsWithoutTwoFactor: 2, unconfirmedEmailUsers: 0 },
+      attention: { lockedUsers: 1, adminsWithoutTwoFactor: 2, unconfirmedEmailUsers: 3 },
       //#else
       attention: {},
       //#endif
@@ -87,7 +87,18 @@ describe('Dashboard', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         //#if (IncludeLocalization)
+        //#if (IncludeOperationRecords)
+        ...provideTranslocoTesting(['en'], {
+          getTranslation: (lang) =>
+            of(
+              lang.startsWith('operationRecords/')
+                ? { actions: { 'user.created': 'Created user {{target}}' } }
+                : {},
+            ),
+        }),
+        //#else
         ...provideTranslocoTesting(['en']),
+        //#endif
         //#endif
         { provide: PlatformStatisticsService, useValue: { getStatistics } },
         //#if (IncludeOperationRecords)
@@ -278,6 +289,63 @@ describe('Dashboard', () => {
     expect(dashboard.recentRecords()).toEqual([]);
   });
 
+  // 骨架、暂无与失败共用定高：三态切换时面板高度不变，失败保留 role="alert" 与重试
+  it('keeps the recent operations panel height across loading, failure and empty', async () => {
+    const pending = new Subject<never>();
+    getOperationRecords.mockReturnValueOnce(pending);
+    const dashboard = await setup([
+      PERMISSIONS.dashboard.default,
+      PERMISSIONS.operationRecords.default,
+    ]);
+    const panel = () => query('dashboard-recent')!;
+    const heights: number[] = [];
+    expect(panel().querySelector('[aria-busy="true"]')).not.toBeNull();
+    heights.push(panel().getBoundingClientRect().height);
+
+    pending.error(new Error('offline'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(panel().querySelector('app-list-empty [role="alert"]')).not.toBeNull();
+    heights.push(panel().getBoundingClientRect().height);
+
+    panel().querySelector<HTMLButtonElement>('[data-testid="list-retry"]')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(dashboard.recentRecords()).toEqual([]);
+    expect(panel().querySelector('ul > li > app-list-empty')).not.toBeNull();
+    heights.push(panel().getBoundingClientRect().height);
+
+    expect(new Set(heights).size).toBe(1);
+  });
+
+  it('shows the full target on hover for a shortened recent operation', async () => {
+    const targetId = '12345678-90ab-cdef-1234-567890abcdef';
+    getOperationRecords.mockReturnValue(
+      of({
+        items: [
+          {
+            id: 'r1',
+            action: 'user.created',
+            targetId,
+            outcome: 'succeeded',
+            creationTime: new Date(NOW - 60_000).toISOString(),
+          },
+        ],
+        totalCount: 1,
+      }),
+    );
+    await setup([PERMISSIONS.dashboard.default, PERMISSIONS.operationRecords.default]);
+    const sentence = query('dashboard-recent')!.querySelector<HTMLElement>(
+      '[data-testid="recent-action"]',
+    )!;
+    await expect.poll(() => sentence.textContent.trim()).toBe('Created user 12345678…');
+    expect(sentence.tabIndex).toBe(0);
+    await userEvent.hover(sentence);
+    await expect
+      .poll(() => document.querySelector('[role="tooltip"]')?.textContent?.trim())
+      .toBe(`Created user ${targetId}`);
+  });
+
   it('shows the target of a recent operation and opens one record detail at a time', async () => {
     const record = (id: string, targetName?: string) => ({
       id,
@@ -445,6 +513,24 @@ describe('Dashboard', () => {
     expect([dashboard.trendView(), dashboard.canChooseTrendView()]).toEqual(['hour', false]);
   });
 
+  it('shows both sign-in counts for the hovered period', async () => {
+    await setup([PERMISSIONS.dashboard.default]);
+    const chart = query('dashboard-trend')!.querySelector('tanstack-chart')!;
+    await expect.poll(() => chart.querySelector('svg path')).not.toBeNull();
+
+    await userEvent.hover(chart);
+
+    await expect
+      .poll(() => chart.querySelector('[role="status"]')?.getAttribute('aria-label'))
+      .toMatch(/succeeded: 5\n.*(?:failure alerts|failed): 1$/i);
+
+    const markers = Array.from(chart.querySelectorAll('svg circle')).filter(
+      (circle) => getComputedStyle(circle).visibility === 'visible',
+    );
+    expect(markers).toHaveLength(2);
+    expect(markers[0].getAttribute('cy')).not.toBe(markers[1].getAttribute('cy'));
+  });
+
   /** 实际渲染出来的横轴标签：最下面一行的文字，按从左到右的顺序。 */
   async function axisLabels(): Promise<SVGTextElement[]> {
     const chart = query('dashboard-trend')!;
@@ -476,6 +562,32 @@ describe('Dashboard', () => {
       expect(gap).toBeCloseTo(gaps[0], 1);
     }
   }
+
+  // 时段少、图又宽时，两点之间离哪个点都远；那里也要给出最近时段的数据，不能只在点附近才有提示
+  it('shows the nearest period between two distant points', async () => {
+    getStatistics.mockImplementation((statisticsQuery) => {
+      const result = statistics(statisticsQuery);
+      // 前几天贴着横轴，高峰在最后一天：前两天之间靠上的位置不压在线或面积上
+      result.succeededLogins.series = [0, 0, 0, 0, 0, 0, 10];
+      return of(result);
+    });
+    await setup([PERMISSIONS.dashboard.default]);
+    const chart = query('dashboard-trend')!.querySelector('tanstack-chart')!;
+    const [first, second] = (await axisLabels()).map((label) => {
+      const box = label.getBoundingClientRect();
+      return box.left + box.width / 2;
+    });
+    // 间距不足时指针仍在默认距离内，用例就证明不了什么
+    expect(second - first).toBeGreaterThan(110);
+
+    await userEvent.hover(chart, {
+      position: { x: (first + second) / 2 - chart.getBoundingClientRect().left, y: 24 },
+    });
+
+    await expect
+      .poll(() => chart.querySelector('[role="status"]')?.getAttribute('aria-label'))
+      .toMatch(/succeeded: 0\n.*(?:failure alerts|failed): 1$/i);
+  });
 
   // 横轴刻度等间隔、最近一个时段必有标签：类目轴把每天都当刻度候选，图表库的碰撞去重只防重叠、不保证等间隔
   it('spaces the trend axis labels evenly and labels the latest day', async () => {
@@ -510,12 +622,19 @@ describe('Dashboard', () => {
     ).toEqual([
       ['lockedUsers', 'destructive', 'handle', null],
       ['adminsWithoutTwoFactor', 'warning', 'review', null],
+      ['unconfirmedEmailUsers', 'warning', 'review', null],
     ]);
 
     fixture.destroy();
     TestBed.resetTestingModule();
     const withUsers = await setup([PERMISSIONS.dashboard.default, PERMISSIONS.users.default]);
     expect(withUsers.attention()[0].route).toBe('/platform/users');
+    // 件数含停用的人，跳转也要看全部
+    expect(withUsers.attention().map((item) => item.queryParams)).toEqual([
+      { isActive: 'all' },
+      { isActive: 'all' },
+      { isActive: 'all', isEmailVerified: 'false' },
+    ]);
   });
 
   it('keeps the count of an attention item visible apart from its name', async () => {
@@ -527,6 +646,7 @@ describe('Dashboard', () => {
     expect(rows.map((row) => row.querySelector('[hlmBadge]')?.textContent?.trim())).toEqual([
       '1',
       '2',
+      '3',
     ]);
   });
   //#endif
@@ -557,25 +677,39 @@ describe('Dashboard', () => {
     expect(query('dashboard-load-failed')).toBeNull();
   });
 
-  it('keeps the earlier data labelled with its own range when a refresh fails', async () => {
+  it('dims the earlier data while a new range loads and clears it when the request fails', async () => {
+    const pending = new Subject<PlatformStatisticsOutputDto>();
     const dashboard = await setup([PERMISSIONS.dashboard.default]);
-    getStatistics.mockReturnValueOnce(throwError(() => new Error('offline')));
+    getStatistics.mockReturnValueOnce(pending);
 
     dashboard.setPreset('30d');
     await fixture.whenStable();
     fixture.detectChanges();
 
+    // 在途时保留旧区间的数据并淡化
     expect(dashboard.statistics()?.range.startDate).toBe('2026-10-07');
-    expect(dashboard.statisticsDays()).toBe(7);
-    expect(query('dashboard-refresh-failed')).not.toBeNull();
+    expect(query('kpi-totalUsers')?.parentElement?.classList).toContain('opacity-50');
+
+    pending.error(new Error('offline'));
+    fixture.detectChanges();
+
+    // 失败清空，原位给重试；重试成功后恢复
+    expect(dashboard.statistics()).toBeNull();
+    expect(query('dashboard-load-failed')).not.toBeNull();
+    expect(query('kpi-totalUsers')).toBeNull();
+
+    dashboard.loadStatistics();
+    fixture.detectChanges();
+    expect(dashboard.statistics()?.range.startDate).toBe('2026-09-14');
+    expect(query('dashboard-load-failed')).toBeNull();
   });
 
   it('keeps comparing the same progress for kept data after the time zone moves past midnight', async () => {
     const dashboard = await setup([PERMISSIONS.dashboard.default]);
     expect(dashboard.includesToday()).toBe(true);
-    getStatistics.mockReturnValueOnce(throwError(() => new Error('offline')));
+    getStatistics.mockReturnValueOnce(new Subject<PlatformStatisticsOutputDto>());
 
-    // UTC 12:00 在 +14 时区已是 10-14：新区间请求失败，保留的仍是截到此刻的 10-07 – 10-13
+    // UTC 12:00 在 +14 时区已是 10-14：新区间请求在途，保留的仍是截到此刻的 10-07 – 10-13
     timeZone.set('Pacific/Kiritimati');
     await fixture.whenStable();
     fixture.detectChanges();

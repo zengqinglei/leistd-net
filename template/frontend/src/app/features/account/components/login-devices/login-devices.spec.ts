@@ -88,19 +88,38 @@ describe('LoginDevices', () => {
     expect(host.querySelector('[data-testid="session-row"]')).not.toBeNull();
   });
 
-  it.each([{ sessions: [] }, { sessions: [session({})] }])(
-    'retains a loaded snapshot and toasts on refresh failure',
-    async ({ sessions }) => {
-      const host = await render(sessions);
-      const before = host.textContent;
-      const notify = vi.spyOn(toast, 'error').mockImplementation(() => '');
-      account.getSessions.mockReturnValue(throwError(() => new Error('offline')));
-      fixture.componentInstance.reload();
-      fixture.detectChanges();
-      expect(host.textContent).toBe(before);
-      expect(notify).toHaveBeenCalledOnce();
-    },
-  );
+  it('dims while reloading, clears on failure and shows a skeleton while retrying', async () => {
+    const host = await render([session({})]);
+    const section = host.querySelector('[data-testid="security-sessions"]')!;
+    const notify = vi.spyOn(toast, 'error').mockImplementation(() => '');
+    const reloading = new Subject<UserSessionOutputDto[]>();
+    account.getSessions.mockReturnValue(reloading);
+    fixture.componentInstance.reload();
+    fixture.detectChanges();
+    // 有数据重载：保留并淡化、标忙
+    expect(host.querySelector('[data-testid="session-row"]')).not.toBeNull();
+    expect(section.classList).toContain('opacity-50');
+    expect(section.getAttribute('aria-busy')).toBe('true');
+
+    reloading.error(new Error('offline'));
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="session-row"]')).toBeNull();
+    expect(fixture.componentInstance['loadFailed']()).toBe(true);
+    expect(section.hasAttribute('aria-busy')).toBe(false);
+    expect(notify).not.toHaveBeenCalled();
+
+    // 失败后重试：无数据显示骨架
+    const retrying = new Subject<UserSessionOutputDto[]>();
+    account.getSessions.mockReturnValue(retrying);
+    fixture.componentInstance.reload();
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="initial-loading"]')).not.toBeNull();
+    expect(section.classList).not.toContain('opacity-50');
+    retrying.next([session({})]);
+    retrying.complete();
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="session-row"]')).not.toBeNull();
+  });
 
   it('marks the current device with no sign-out button; other devices can sign out', async () => {
     const host = await render([

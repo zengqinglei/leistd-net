@@ -20,7 +20,7 @@ CompanyName.ProjectName/
 <!--#if (Ci == "github")-->
 |-- .github/workflows/       # CI 薄壳，调用 scripts/verify.ps1，默认分支通过后发布镜像
 <!--#elseif (Ci == "gitlab")-->
-|-- .gitlab-ci.yml           # CI 薄壳，调用 scripts/verify.ps1，默认分支通过后发布镜像
+|-- .gitlab-ci.yml           # MR 按改动验证，默认分支按镜像输入变化发布
 <!--#endif-->
 `-- Dockerfile
 ```

@@ -67,23 +67,18 @@ internal sealed class PasskeyAppService(
 
     /// <inheritdoc />
     /// <remarks>
-    /// 先确认是本人：拿到会话的人不能给账号添一把自己手里的通行密钥。组织要求两步验证、本人还没有独立因子的受限会话也能登记，
-    /// 登记完即解除限制。部署没配依赖方时以 <see cref="AuthErrorCodes.PasskeyUnavailable"/> 拒绝。
+    /// 先判定近期验证：拿到会话的人不能给账号添一把自己手里的通行密钥。还没有独立因子时是登记第一个因子，
+    /// 认证时刻在有效期内即可（组织要求两步验证的受限会话也能登记，登记完即解除限制）；已有独立因子时要求近期多因素。
+    /// 部署没配依赖方时以 <see cref="AuthErrorCodes.PasskeyUnavailable"/> 拒绝。
     /// </remarks>
-    public async Task<PasskeyOptionsOutputDto> BeginRegistrationAsync(
-        BeginPasskeyRegistrationInputDto input,
-        CancellationToken cancellationToken = default)
+    public async Task<PasskeyOptionsOutputDto> BeginRegistrationAsync(CancellationToken cancellationToken = default)
     {
         EnsureAvailable();
+        await EnsureRecentForEnrollmentAsync(cancellationToken);
         var userId = currentUser.Id!.Value;
         await using var held = await distributedLock.LockAsync(UserCredentialLock.Key(userId), cancellationToken);
         using var lockScope = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, held.LockLost);
         cancellationToken = lockScope.Token;
-
-        await reauthenticationGuard.EnsureRecentAsync(
-            ReauthenticationProof.Of(input.Password, input.TwoFactorCode, input.Passkey),
-            OperationRecordActions.AuthTwoFactorPasskeyAdded,
-            cancellationToken);
 
         var user = await GetCurrentUserAsync(cancellationToken);
         var existing = await passkeyRepository.GetListAsync(p => p.UserId == user.Id, cancellationToken);
@@ -115,6 +110,7 @@ internal sealed class PasskeyAppService(
         CancellationToken cancellationToken = default)
     {
         EnsureAvailable();
+        await EnsureRecentForEnrollmentAsync(cancellationToken);
         var userId = currentUser.Id!.Value;
         await using var held = await distributedLock.LockAsync(UserCredentialLock.Key(userId), cancellationToken);
         using var lockScope = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, held.LockLost);
@@ -157,26 +153,6 @@ internal sealed class PasskeyAppService(
     }
 
     /// <inheritdoc />
-    /// <remarks>仪式按本人与会话保存，绑定此刻的安全版本；确认身份的守卫取出并校验，只认一次。</remarks>
-    public async Task<PasskeyOptionsOutputDto> BeginReauthenticationAsync(CancellationToken cancellationToken = default)
-    {
-        EnsureAvailable();
-        var user = await GetCurrentUserAsync(cancellationToken);
-        var passkeys = await passkeyRepository.GetListAsync(p => p.UserId == user.Id, cancellationToken);
-        if (!passkeys.Any())
-        {
-            throw new BusinessException(
-                AuthErrorCodes.ReauthenticationMethodUnavailable,
-                "This verification method isn't available for your account.");
-        }
-
-        var ceremony = passkeyProtocol.BeginAssertion(passkeys.Select(p => new PasskeyDescriptor(p.CredentialId, p.GetTransports())));
-        await ceremonies.SaveForSessionAsync(
-            PasskeyCeremonyPurpose.Reauthentication, user.Id, currentUser.GetSessionId(), ceremony.State, user.SecurityStamp, cancellationToken);
-        return OptionsOutput(ceremony.Options);
-    }
-
-    /// <inheritdoc />
     /// <remarks>只改显示用的名称，不增减方式：不要求确认身份、不换安全版本，照样留操作记录。</remarks>
     public async Task<PasskeyOutputDto> RenameAsync(Guid id, RenamePasskeyInputDto input, CancellationToken cancellationToken = default)
     {
@@ -199,25 +175,22 @@ internal sealed class PasskeyAppService(
 
     /// <inheritdoc />
     /// <remarks>
-    /// <para>先确认是本人：拆掉一道门同样要证明是本人。组织要求两步验证、它又是最后一个独立因子时以
+    /// <para>拆掉一道门要求近期多因素（不受开关影响）。组织要求两步验证、它又是最后一个独立因子时以
     /// <see cref="AuthErrorCodes.TwoFactorRequiredByPolicy"/> 拒绝。</para>
     /// <para>最后一个独立因子去掉时恢复码随之作废；本人的其他会话随之退出。</para>
     /// </remarks>
-    public async Task RemoveAsync(Guid id, RemovePasskeyInputDto input, CancellationToken cancellationToken = default)
+    public async Task RemoveAsync(Guid id, CancellationToken cancellationToken = default)
     {
+        // 先于近期验证拒绝：不存在的、或组织要求下删不得的，不必先去验证
+        var current = await GetCurrentUserAsync(cancellationToken);
+        await passkeyDomainService.GetOwnAsync(current, id, cancellationToken);
+        await EnsureRemovableAsync(current, cancellationToken);
+        await reauthenticationGuard.EnsureRecentAsync(cancellationToken);
+
         var userId = currentUser.Id!.Value;
         await using var held = await distributedLock.LockAsync(UserCredentialLock.Key(userId), cancellationToken);
         using var lockScope = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, held.LockLost);
         cancellationToken = lockScope.Token;
-
-        // 先于确认身份拒绝：不存在的、或组织要求下删不得的，不该白白用掉一次验证码
-        var current = await GetCurrentUserAsync(cancellationToken);
-        await passkeyDomainService.GetOwnAsync(current, id, cancellationToken);
-        await EnsureRemovableAsync(current, cancellationToken);
-        await reauthenticationGuard.EnsureRecentAsync(
-            ReauthenticationProof.Of(input.Password, input.TwoFactorCode, input.Passkey),
-            OperationRecordActions.AuthTwoFactorPasskeyRemoved,
-            cancellationToken);
 
         using var unit = unitOfWorkManager.Begin(requiresNew: true);
         var user = await GetCurrentUserAsync(cancellationToken);
@@ -248,6 +221,10 @@ internal sealed class PasskeyAppService(
                 "Two-factor authentication is required here and cannot be turned off.");
         }
     }
+
+    private async Task EnsureRecentForEnrollmentAsync(CancellationToken cancellationToken) =>
+        await TwoFactorAppService.EnsureRecentForEnrollmentAsync(
+            reauthenticationGuard, (await GetCurrentUserAsync(cancellationToken)).HasIndependentFactor, cancellationToken);
 
     private void EnsureAvailable()
     {

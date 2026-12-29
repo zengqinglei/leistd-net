@@ -77,7 +77,7 @@ public sealed partial class CredentialChangeTransactionTests(CredentialChangeTra
         Assert.Equal(0, await CountSucceededAsync(OperationRecordActions.AuthPasswordChanged, userId));
 
         using (var changed = await ChangePasswordAsync(current.Client, Password + "1"))
-            Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await other.Client.GetAsync("/api/v1/auth/me")).StatusCode);
         Assert.Equal([SecurityAlertKind.PasswordChanged], fixture.Alerts.For(userId));
@@ -152,7 +152,7 @@ public sealed partial class CredentialChangeTransactionTests(CredentialChangeTra
         // 失败的那次没有记下验证码所在的步，同一步的码仍可再用一次；换一步只为不依赖这一点
         fixture.Step();
         using (var disabled = await DisableTwoFactorAsync(current.Client, secret))
-            Assert.Equal(HttpStatusCode.OK, disabled.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, disabled.StatusCode);
 
         Assert.False(await IsTwoFactorEnabledAsync(current.Client));
         Assert.Equal([SecurityAlertKind.TwoFactorDisabled], fixture.Alerts.For(userId));
@@ -222,7 +222,7 @@ public sealed partial class CredentialChangeTransactionTests(CredentialChangeTra
 #endif
 
         using (var succeeded = await PerformAsync(admin.Client, operation, userId))
-            Assert.Equal(HttpStatusCode.OK, succeeded.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, succeeded.StatusCode);
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await target.Client.GetAsync("/api/v1/auth/me")).StatusCode);
         SecurityAlertKind[] expectedAlerts = alert is { } kind ? [kind] : [];
@@ -274,7 +274,7 @@ public sealed partial class CredentialChangeTransactionTests(CredentialChangeTra
         // 过了发送间隔：缓存与应用共用本类的假时钟
         fixture.Clock.Advance(TimeSpan.FromMinutes(1));
         using (var recovered = await RecoverPasswordAsync(email, Password + "N"))
-            Assert.Equal(HttpStatusCode.OK, recovered.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, recovered.StatusCode);
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await other.Client.GetAsync("/api/v1/auth/me")).StatusCode);
         Assert.Equal([SecurityAlertKind.PasswordRecovered], fixture.Alerts.For(userId));
@@ -298,7 +298,7 @@ public sealed partial class CredentialChangeTransactionTests(CredentialChangeTra
         try
         {
             using var recovered = await RecoverPasswordAsync($"{username}@example.test", Password + "N");
-            Assert.Equal(HttpStatusCode.OK, recovered.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, recovered.StatusCode);
         }
         finally
         {

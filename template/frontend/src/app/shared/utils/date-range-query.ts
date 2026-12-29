@@ -1,7 +1,7 @@
 import { formatAppDate, parseAppCalendarDate } from '../pipes/app-date-pipe';
-import { isoToZonedDate, zonedEndOfDayIso, zonedStartOfDayIso } from './zoned-time';
+import { isoToZonedDate, zonedStartOfDayIso, zonedStartOfNextDayIso } from './zoned-time';
 
-/** 写进 URL、发给后端的时间范围：UTC ISO 时刻，两端闭区间。 */
+/** 写进 URL、发给后端的时间范围：UTC ISO 时刻，左闭右开。 */
 export interface TimeRangeQuery {
   startTime: string | null;
   endTime: string | null;
@@ -90,10 +90,18 @@ export function dateRangeFromQuery(
 
   const from = isoToZonedDate(range.startTime, timeZone);
   const to = isoToZonedDate(range.endTime, timeZone);
-  return from && to ? [from, to] : undefined;
+  if (!from || !to) {
+    return undefined;
+  }
+
+  // 只把恰好落在零点的右开上界回退一天。统计链接可能带有毫秒以下的小数，不能截断后比较。
+  if (to > from && range.endTime.replace(/\.0+Z$/, '.000Z') === zonedStartOfDayIso(to, timeZone)) {
+    to.setDate(to.getDate() - 1);
+  }
+  return [from, to];
 }
 
-/** 日期区间 → UTC 起止：起始日 00:00、结束日 23:59:59.999（展示时区）；清空时两端都为 null。 */
+/** 日期区间 → UTC 起止：起始日 00:00、结束日的次日 00:00（展示时区）；清空时两端都为 null。 */
 export function dateRangeToQuery(range: [Date, Date] | null, timeZone?: string): TimeRangeQuery {
   if (!range?.[0] || !range[1]) {
     return { startTime: null, endTime: null };
@@ -101,7 +109,7 @@ export function dateRangeToQuery(range: [Date, Date] | null, timeZone?: string):
 
   return {
     startTime: zonedStartOfDayIso(range[0], timeZone),
-    endTime: zonedEndOfDayIso(range[1], timeZone),
+    endTime: zonedStartOfNextDayIso(range[1], timeZone),
   };
 }
 
@@ -119,6 +127,18 @@ export function dateRangeFormatter(locale?: string) {
 
     return `${day(from)} ~ ${day(to)}`.trim();
   };
+}
+
+/**
+ * 区间控件定宽用的样本：当年 12 个月各取 28 日。月份名长短因语言而异（如 May 与 Sept.），
+ * 逐月格式化才能找到当前语言的最长写法。
+ */
+export function dateRangeSamples(format: (dates: [Date, Date]) => string): string[] {
+  const year = new Date().getFullYear();
+  return Array.from({ length: 12 }, (_, month) => {
+    const day = new Date(year, month, 28);
+    return format([day, day]);
+  });
 }
 
 /** 解析手输区间（{@link dateRangeFormatter} 的写法或 `YYYY-MM-DD`）；解析不了返回 `null`。 */

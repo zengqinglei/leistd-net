@@ -25,9 +25,9 @@ import { applicationErrorMessage } from '../../../../core/errors/application-htt
 //#if (OpenIddictServer)
 import { FullPageNavigationService } from '../../../../core/routing/full-page-navigation-service';
 //#endif
+import { HomeRouteService } from '../../../../core/routing/home-route-service';
 import { ReturnUrlService } from '../../../../core/routing/return-url-service';
 import { AuthService } from '../../../../core/services/auth-service';
-import { AuthorizationService } from '../../../../core/services/authorization-service';
 import { SecurityConfigService } from '../../../../core/services/security-config-service';
 import { SessionContextService } from '../../../../core/services/session-context-service';
 import { passkeySupport } from '../../../../core/webauthn/webauthn';
@@ -42,7 +42,7 @@ import { TwoFactorSetup } from '../two-factor-setup/two-factor-setup';
 
 /**
  * 组织要求两步验证而本人尚未启用时的设置页：受限会话调不了设置之外的接口，因此不进主布局；
- * 启用后同一个会话即不再受限，重建会话上下文后回到原目标（`returnUrl`），没有可接续的目标时按权限进入应用。
+ * 启用后同一个会话即不再受限，重建会话上下文后回到原目标（`returnUrl`），没有可接续的目标时去默认去向。
  *
  * 部署配了通行密钥、浏览器也支持时，首选"创建通行密钥"（一步完成、抗钓鱼，满足组织要求），
  * 也可以改用身份验证器；否则只给身份验证器的设置。两条路都在第一个独立因子时发下恢复码，先展示再离开。
@@ -69,7 +69,7 @@ import { TwoFactorSetup } from '../two-factor-setup/two-factor-setup';
 })
 export class TwoFactorRequired {
   private readonly authService = inject(AuthService);
-  private readonly authorizationService = inject(AuthorizationService);
+  private readonly home = inject(HomeRouteService);
   private readonly sessionContext = inject(SessionContextService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
@@ -85,6 +85,11 @@ export class TwoFactorRequired {
   //#else
   protected readonly t = englishText(ENGLISH);
   //#endif
+
+  /** 组织强制的受限会话（守卫进入前已重新读过当前用户）；否则是授权请求要求多因素而送来登记。 */
+  protected readonly restricted = computed(
+    () => this.authService.currentUser()?.twoFactorSetupRequired === true,
+  );
 
   /** 启用成功后的恢复码；为 null 时还在设置那一步。 */
   protected readonly codes = signal<string[] | null>(null);
@@ -109,6 +114,14 @@ export class TwoFactorRequired {
         injector: this.injector,
       }),
   });
+
+  /**
+   * 登记途中只能重新登录时（跨过了有效期），登录后回到原目标而不是设置页本身：设置页地址会被回跳过滤掉，
+   * 内层目标（例如授权请求）随之丢失。没有可接续的目标时用默认（当前页面），登录后由守卫按需送回这里。
+   */
+  protected get signInAgainReturnUrl(): string | undefined {
+    return this.returnUrls.resolve(this.route.snapshot.queryParamMap.get('returnUrl')) ?? undefined;
+  }
 
   constructor() {
     // 取当前部署是否配了通行密钥；取不到时按没配处理，只给身份验证器
@@ -138,7 +151,7 @@ export class TwoFactorRequired {
     void this.continue();
   }
 
-  /** 恢复码已保存：回授权端点时直接整页离开；否则刷新当前用户、权限与设置，再回到原目标或按权限进入应用。 */
+  /** 恢复码已保存：回授权端点时直接整页离开；否则刷新当前用户、权限与设置，再回到原目标或默认去向。 */
   protected async continue(): Promise<void> {
     const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
     //#if (OpenIddictServer)
@@ -151,10 +164,8 @@ export class TwoFactorRequired {
     try {
       await lastValueFrom(this.authService.loadUser());
       await this.sessionContext.enter(() =>
-        this.returnUrls.navigate(returnUrl, () =>
-          this.router.navigate([
-            this.authorizationService.canAccessPlatform() ? '/platform' : '/workspace',
-          ]),
+        this.returnUrls.navigate(returnUrl, async () =>
+          this.router.navigateByUrl(await this.home.url()),
         ),
       );
     } catch (error) {
@@ -186,6 +197,8 @@ const ENGLISH: Record<string, string> = {
   'account.twoFactorRequired.title': 'Turn on two-factor authentication',
   'account.twoFactorRequired.description':
     'Your organization requires two-factor authentication. Set it up to continue.',
+  'account.twoFactorRequired.actionDescription':
+    'This action requires two-factor authentication. Turn on a verification method first.',
   'account.twoFactorRequired.signOut': 'Sign out',
   'account.twoFactorRequired.passkeyHint':
     'Use your fingerprint, face or screen lock. It takes one step and also signs you in without a password next time.',
@@ -194,8 +207,7 @@ const ENGLISH: Record<string, string> = {
     'Identity confirmed. Create the passkey on this device to finish.',
   'account.twoFactorRequired.useAuthenticator': 'Use an authenticator app instead',
   'account.twoFactorRequired.usePasskey': 'Create a passkey instead',
-  'account.twoFactorRequired.reauthDescription':
-    'Confirm it is you before adding a passkey to your account.',
+  'account.twoFactorRequired.reauthDescription': 'Adding a passkey adds a way to sign in.',
   'account.passkeys.currentDevice': 'This device',
   'account.passkeys.cancelled': 'The passkey request was cancelled.',
   'account.passkeys.alreadyRegistered': 'This device already has a passkey for your account.',

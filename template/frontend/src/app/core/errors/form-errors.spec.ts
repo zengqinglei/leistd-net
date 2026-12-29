@@ -1,10 +1,12 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { form } from '@angular/forms/signals';
+import { disabled, form, hidden, readonly, SchemaPath } from '@angular/forms/signals';
 
 import { ApplicationHttpError } from './application-http-error';
 import { mapFormErrors } from './form-errors';
+
+type Path = SchemaPath<string>;
 
 describe('mapFormErrors', () => {
   const fields = () =>
@@ -61,6 +63,30 @@ describe('mapFormErrors', () => {
     expect(result.errors).toEqual([]);
     expect(result.message).toBeTruthy();
   });
+
+  // 这些字段不显示错误：挂上去的拒绝原因没人看得到，要改在总提示里说
+  for (const [state, lock] of [
+    ['disabled', (path: Path, when: () => boolean) => disabled(path, { when })],
+    ['hidden', (path: Path, when: () => boolean) => hidden(path, { when })],
+    ['readonly', (path: Path, when: () => boolean) => readonly(path, { when })],
+  ] as const) {
+    it(`reports a rejected ${state} field in the general feedback`, () => {
+      const locked = signal(true);
+      const model = TestBed.runInInjectionContext(() =>
+        form(signal({ email: '', name: '' }), (path) => lock(path.email, () => locked())),
+      );
+      const error = failure([
+        { field: 'email', detail: 'Email cannot be changed' },
+        { field: 'name', detail: 'Name rejected' },
+      ]);
+      const result = mapFormErrors(error, model);
+      expect(result.message).toBe('Email cannot be changed');
+      expect(result.errors.map((item) => item.fieldTree)).toEqual([model.name]);
+
+      locked.set(false);
+      expect(mapFormErrors(error, model).message).toBeNull();
+    });
+  }
 
   it('preserves non-field request errors', () => {
     expect(mapFormErrors(new Error('Offline'), fields())).toEqual({

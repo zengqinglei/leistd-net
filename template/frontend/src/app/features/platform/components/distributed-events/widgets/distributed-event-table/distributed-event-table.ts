@@ -5,7 +5,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideEllipsis, lucidePanelRight, lucideRotateCw } from '@ng-icons/lucide';
+import { lucideEllipsis, lucideInbox, lucidePanelRight, lucideRotateCw } from '@ng-icons/lucide';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
@@ -16,13 +16,18 @@ import { ColumnDef } from '@tanstack/angular-table';
 import { interval } from 'rxjs';
 
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import { RelativeTimeLabel } from '../../../../../../shared/components/relative-time-label/relative-time-label';
-import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
+import {
+  StatusBadge,
+  StatusTone,
+} from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
   TableLoadingBody,
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
+import { TableColumnImports } from '../../../../../../shared/directives/table-column';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { TruncatedTooltip } from '../../../../../../shared/directives/truncated-tooltip';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
@@ -31,12 +36,15 @@ import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
 import {
-  ACTIONS_COLUMN_META,
-  TITLE_COLUMN_META,
-  TITLE_CONTENT_CLASS,
+  columnType,
   tableColumnVisibility,
 } from '../../../../../../shared/utils/table-column-meta';
-import { AppTableFeatures, injectAppTable } from '../../../../../../shared/utils/table-features';
+import {
+  AppTableFeatures,
+  injectAppTable,
+  type TableColumnPriority,
+  type TableColumnType,
+} from '../../../../../../shared/utils/table-features';
 import { tableViewportSignal } from '../../../../../../shared/utils/table-viewport';
 import { resolveDisplayTimeZone } from '../../../../../../shared/utils/zoned-time';
 import {
@@ -46,14 +54,13 @@ import {
   EventRecord,
   EventRow,
   EventView,
-  StateBadgeVariant,
   canRecover,
   canSelect,
   displayState,
   recoveryAction,
   reasonKey,
   stateLabelKey,
-  stateVariant,
+  stateTone,
 } from '../../distributed-event-display';
 
 export const EVENT_TABLE_IMPORTS = [
@@ -65,12 +72,14 @@ export const EVENT_TABLE_IMPORTS = [
   HlmButton,
   HlmCheckbox,
   ...HlmDropdownMenuImports,
+  ListEmpty,
   ...HlmTableImports,
   ...HlmTooltipImports,
   RelativeTimeLabel,
   StatusBadge,
   TablePaginator,
   TableFit,
+  ...TableColumnImports,
   TruncatedTooltip,
   AppDate,
   AppNumber,
@@ -78,7 +87,12 @@ export const EVENT_TABLE_IMPORTS = [
   TranslocoDirective,
   //#endif
 ];
-export const EVENT_TABLE_ICONS = provideIcons({ lucideEllipsis, lucidePanelRight, lucideRotateCw });
+export const EVENT_TABLE_ICONS = provideIcons({
+  lucideEllipsis,
+  lucideInbox,
+  lucidePanelRight,
+  lucideRotateCw,
+});
 
 /** 四张表共用的呈现与选择行为；视图由具体表固定，分页与 URL 由页面编排。 */
 @Directive()
@@ -94,7 +108,14 @@ export abstract class DistributedEventTable {
   readonly recordId = input<string | null>(null);
   readonly busy = input(false);
   readonly loading = input(false);
+  /** 首次加载或换条件后失败的原因；与空态一样放在表体占位格里，表头保持挂载。 */
+  readonly loadError = input<string | null>(null);
+  /** 当前页签有生效的筛选或搜索：与工具栏「清除筛选」同一判定。 */
+  readonly filtered = input(false);
+  /** 筛选无匹配时的「清除筛选」：由页面清空当前页签的全部筛选与搜索。 */
+  readonly clearFilters = output<void>();
   readonly open = output<string>();
+  readonly retry = output<void>();
   readonly recover = output<EventRecord>();
   readonly selectionChange = output<string[]>();
   readonly pageChange = output<number>();
@@ -112,7 +133,6 @@ export abstract class DistributedEventTable {
   //#endif
   protected readonly now = signal(Date.now());
   protected readonly rowHeight = computed(() => (this.view() === 'catalog' ? 85 : 53));
-  protected readonly titleClass = `${TITLE_CONTENT_CLASS} max-w-52`;
   protected readonly tableViewport = tableViewportSignal();
   protected readonly relativeTimeZone = computed(() =>
     resolveDisplayTimeZone(this.displayTimeZone()),
@@ -132,28 +152,34 @@ export abstract class DistributedEventTable {
   protected readonly columns = computed(() => this.columnsForView());
   protected dataColumn(
     id: string,
-    priority: 'primary' | 'secondary' | 'tertiary' = 'tertiary',
+    type: TableColumnType,
+    priority: TableColumnPriority = 'tertiary',
   ): ColumnDef<AppTableFeatures, EventRow> {
-    return { id, enableSorting: false, meta: { priority } };
+    return { id, enableSorting: false, ...columnType(type, { priority }) };
   }
   protected selectionColumns(): ColumnDef<AppTableFeatures, EventRow>[] {
     return this.canManage()
-      ? [{ id: 'select', enableSorting: false, meta: { priority: 'primary', locked: true } }]
+      ? [{ id: 'select', enableSorting: false, ...columnType('control') }]
       : [];
   }
   protected titleColumn(): ColumnDef<AppTableFeatures, EventRow> {
-    return { id: 'event', enableSorting: false, meta: TITLE_COLUMN_META };
+    return { id: 'event', enableSorting: false, ...columnType('title') };
   }
   protected statusColumn(): ColumnDef<AppTableFeatures, EventRow> {
     return {
       id: 'status',
       enableSorting: false,
       enableHiding: false,
-      meta: { priority: 'primary', locked: true },
+      ...columnType('status', { priority: 'primary', locked: true }),
     };
   }
   protected actionsColumn(): ColumnDef<AppTableFeatures, EventRow> {
-    return { id: 'actions', enableSorting: false, enableHiding: false, meta: ACTIONS_COLUMN_META };
+    return {
+      id: 'actions',
+      enableSorting: false,
+      enableHiding: false,
+      ...columnType('actions', { slots: 2 }),
+    };
   }
   readonly table = injectAppTable(() => ({
     data: this.rows(),
@@ -190,8 +216,8 @@ export abstract class DistributedEventTable {
   protected selectable(record: EventRecord | undefined): boolean {
     return !!record && canSelect(record);
   }
-  protected badge(row: EventRow): StateBadgeVariant {
-    return stateVariant(this.view(), displayState(this.view(), row.status, row.attempts));
+  protected tone(row: EventRow): StatusTone {
+    return stateTone(this.view(), displayState(this.view(), row.status, row.attempts));
   }
   protected statusLabel(row: EventRow): string {
     return stateLabelKey(this.view(), displayState(this.view(), row.status, row.attempts));

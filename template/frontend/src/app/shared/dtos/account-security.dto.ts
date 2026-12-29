@@ -68,7 +68,42 @@ export interface PasskeyOutputDto {
   /** 凭据当前已备份。 */
   isBackedUp: boolean;
 }
+
+/**
+ * 第二步的可用方式：登录第二步凭临时 Cookie 读取（刷新后据此继续），二次验证（`step-up`）按当前会话读取。
+ */
+export interface TwoFactorLoginOutputDto {
+  rememberDeviceDays?: number;
+  /** 能用的方式，按系统顺序，恢复码在最后。 */
+  twoFactorMethods: TwoFactorMethod[];
+  /** 直接给出的方式（本人首选，否则按系统顺序）。 */
+  defaultTwoFactorMethod: TwoFactorMethod;
+  /** 邮箱验证码能用时，收码地址的打码形式。 */
+  maskedEmail?: string | null;
+}
+
+/** 提交其中一种第二步方式的码；登录第二步的待完成登录由临时 Cookie 表明，二次验证按当前会话，都不在请求体里。 */
+export interface TwoFactorLoginInputDto {
+  rememberDevice?: boolean;
+  /** 身份验证器上的验证码。 */
+  code?: string;
+  //#if (Email)
+  /** 发到邮箱的验证码。 */
+  emailCode?: string;
+  //#endif
+  /** 通行密钥断言（先经对应入口的 `passkey-options` 取选项）。 */
+  passkey?: WebAuthnJson;
+  recoveryCode?: string;
+}
 //#if (Email)
+
+/** 第二步（登录或二次验证）的邮箱验证码已发出。 */
+export interface TwoFactorEmailCodeOutputDto {
+  /** 验证码的有效期（秒）。 */
+  expiresInSeconds: number;
+  /** 多少秒后才能重发。 */
+  retryAfterSeconds: number;
+}
 
 /** 邮箱验证码不能作为第二步的原因：组织未允许、邮箱未验证、部署暂时发不了验证码。 */
 export type TwoFactorEmailUnavailableReason =

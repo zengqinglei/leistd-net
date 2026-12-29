@@ -22,11 +22,11 @@ namespace CompanyName.ProjectName.Application.Settings.Provider;
 /// 本地化项目按 <c>Setting:{name}</c> 查词条翻译，查不到才回落到这里的文案——
 /// 键由名称推导，不必在定义里再抄一遍。</para>
 /// <para>设置页的面板顺序取接口里各分组首次出现的先后，接口按这里的定义顺序返回。显示（语言、时区、外观）在最前：
-/// 它同时是个人偏好的第一段，组内先放影响能否读懂的语言，再放影响数据解读的时区，最后是外观；系统设置其余各段按管理员的使用频率排：注册、登录与会话、外部登录、邮件发送，
+/// 它同时是个人偏好的第一段，组内先放影响能否读懂的语言，再放影响数据解读的时区，最后是外观；系统设置其余各段按管理员的使用频率排：注册、登录与会话、外部登录、邮件发送（资源服务是服务连接），
 /// 运维与数据保留在最后。</para>
 /// </remarks>
 /// <para>值域（布尔、整数区间、候选值）声明在定义上：设置组件在写入端据此校验，设置页据此渲染控件。
-/// 覆盖部署配置的宿主级设置（日志级别、审计、发信参数、外部登录）不写默认值——设置组件按绑定取部署基线
+/// 覆盖部署配置的宿主级设置（日志级别、审计、发信参数、外部登录、服务连接）不写默认值——设置组件按绑定取部署基线
 /// （见 Api 的 <c>HostSettingBindings</c>），清除覆盖值即回落到部署配置，而不是回落到一个写死的值。</para>
 #if (!RemoteTokenAuth)
 /// <param name="displayDefaults">界面语言与时区的部署基线：两项的代码默认值取自它，空为跟随设备。</param>
@@ -128,7 +128,7 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
             SettingConstant.Registration.CaptchaExpiryMinutes,
             defaultValue: registration.CaptchaExpiryMinutes.ToString(CultureInfo.InvariantCulture),
             scopes: SettingScopes.Tenant,
-            displayName: "Captcha lifetime (minutes)",
+            displayName: "Captcha lifetime",
             group: SettingConstant.Groups.Registration)
             .AsInteger(1, 60)
             .IsVisibleToClients = true;
@@ -138,7 +138,7 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
             SettingConstant.Registration.EmailCodeExpiryMinutes,
             defaultValue: registration.EmailCodeExpiryMinutes.ToString(CultureInfo.InvariantCulture),
             scopes: SettingScopes.Tenant,
-            displayName: "Email code lifetime (minutes)",
+            displayName: "Email code lifetime",
             group: SettingConstant.Groups.Registration)
             .AsInteger(1, 60)
             .IsVisibleToClients = true;
@@ -147,7 +147,7 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
             SettingConstant.Registration.EmailCodeSendIntervalSeconds,
             defaultValue: registration.EmailCodeSendIntervalSeconds.ToString(CultureInfo.InvariantCulture),
             scopes: SettingScopes.Tenant,
-            displayName: "Email code send interval (seconds)",
+            displayName: "Email code send interval",
             group: SettingConstant.Groups.Registration)
             .AsInteger(1, 3600)
             .IsVisibleToClients = true;
@@ -161,13 +161,24 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
             .AsInteger(1, 20)
             .IsVisibleToClients = true;
 #endif
+#if (ExternalLogin)
+
+        context.Add(
+            SettingConstant.Registration.ExternalEnabled,
+            defaultValue: registration.ExternalEnabled ? "true" : "false",
+            scopes: SettingScopes.Tenant,
+            displayName: "Create accounts on external sign-in",
+            group: SettingConstant.Groups.Registration)
+            .AsBoolean()
+            .IsVisibleToClients = true;
+#endif
 
         // 登录失败锁定按租户：对外开放注册的租户与只有内部员工的租户，能接受的门槛不同。
         context.Add(
             SettingConstant.Security.LockoutMaxFailedAttempts,
             defaultValue: SettingConstant.Security.DefaultLockoutMaxFailedAttempts.ToString(CultureInfo.InvariantCulture),
             scopes: SettingScopes.Tenant,
-            displayName: "Lock the account after this many failed sign-ins (0 = never)",
+            displayName: "Failed sign-ins before lockout",
             group: SettingConstant.Groups.Security)
             .AsInteger(0, 100)
             .IsVisibleToClients = true;
@@ -176,7 +187,7 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
             SettingConstant.Security.LockoutDurationMinutes,
             defaultValue: SettingConstant.Security.DefaultLockoutDurationMinutes.ToString(CultureInfo.InvariantCulture),
             scopes: SettingScopes.Tenant,
-            displayName: "Lockout duration (minutes)",
+            displayName: "Lockout duration",
             group: SettingConstant.Groups.Security)
             .AsInteger(1, 1440)
             .IsVisibleToClients = true;
@@ -232,16 +243,41 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
             .AsInteger(0, sessionOptions.Value.RememberDeviceMaxDays)
             .IsVisibleToClients = true;
 
+        // 敏感操作二次验证：开关只管「管理他人」的敏感操作，本人账户安全、机器客户端与这组设置本身始终要求。
+        // 只认多因素：会话带多因素标记且认证时刻在有效期内；本人没有第二因子时只看认证时刻。
+        // 两项随本人访问令牌签给资源服务（StepUpStateClaimTypes）：资源服务按同一份策略判定 [RequireStepUp]
+        var recentVerificationEnabled = context.Add(
+            SettingConstant.Security.RecentVerificationEnabled,
+            defaultValue: "true",
+            scopes: SettingScopes.Tenant,
+            displayName: "Step-up verification for sensitive actions",
+            group: SettingConstant.Groups.Security)
+            .AsBoolean();
+        recentVerificationEnabled.IsVisibleToClients = true;
+        var recentVerificationWindow = context.Add(
+            SettingConstant.Security.RecentVerificationWindowMinutes,
+            defaultValue: SettingConstant.Security.DefaultRecentVerificationWindowMinutes.ToString(CultureInfo.InvariantCulture),
+            scopes: SettingScopes.Tenant,
+            displayName: "Verification valid for (minutes)",
+            group: SettingConstant.Groups.Security)
+            .AsInteger(SettingConstant.Security.MinRecentVerificationWindowMinutes, SettingConstant.Security.MaxRecentVerificationWindowMinutes);
+        recentVerificationWindow.IsVisibleToClients = true;
+
 #if (ExternalLogin)
 
         // 外部登录也是进程级的：认证方案与回调地址整个部署共用。开关默认值取部署基线（模板基线为关闭）；
-        // 客户端密钥是机密设置，没有默认值，未设置时用配置里的密钥
+        // 客户端密钥是机密设置，没有默认值，未设置时用配置里的密钥。它由供应商生成、熵足够高，
+        // 设置页下发尾 4 位供管理员核对配的是哪一把
         AddExternalLogin(context, SettingConstant.ExternalLogin.GithubEnabled, "Enable GitHub sign-in").AsBoolean();
         AddExternalLogin(context, SettingConstant.ExternalLogin.GithubClientId, "GitHub client ID");
-        AddExternalLogin(context, SettingConstant.ExternalLogin.GithubClientSecret, "GitHub client secret").IsEncrypted = true;
+        AddExternalLogin(context, SettingConstant.ExternalLogin.GithubClientSecret, "GitHub client secret")
+            .WithSecretSuffix()
+            .IsEncrypted = true;
         AddExternalLogin(context, SettingConstant.ExternalLogin.GoogleEnabled, "Enable Google sign-in").AsBoolean();
         AddExternalLogin(context, SettingConstant.ExternalLogin.GoogleClientId, "Google client ID");
-        AddExternalLogin(context, SettingConstant.ExternalLogin.GoogleClientSecret, "Google client secret").IsEncrypted = true;
+        AddExternalLogin(context, SettingConstant.ExternalLogin.GoogleClientSecret, "Google client secret")
+            .WithSecretSuffix()
+            .IsEncrypted = true;
 #endif
 #if (Email)
 
@@ -250,11 +286,23 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
         AddEmail(context, SettingConstant.Email.SmtpPort, "SMTP port").AsInteger(1, 65535);
         AddEmail(context, SettingConstant.Email.SmtpEnableSsl, "Use TLS").AsBoolean();
         AddEmail(context, SettingConstant.Email.SmtpUsername, "SMTP username");
-        // 口令是机密设置：加密落库，界面只写不读；没有默认值，未设置时发信端用配置里的口令
+        // 口令是机密设置：加密落库，界面只写不读；没有默认值，未设置时发信端用配置里的口令。
+        // 人设口令不下发尾号：尾 4 位会缩小猜测空间
         AddEmail(context, SettingConstant.Email.SmtpPassword, "SMTP password").IsEncrypted = true;
         AddEmail(context, SettingConstant.Email.DefaultFromAddress, "Sender address");
         AddEmail(context, SettingConstant.Email.DefaultFromName, "Sender name");
 #endif
+#endif
+#if (RemoteTokenAuth)
+        // 服务连接是进程级的：一个进程只有一个工作负载身份。ClientId 与地址的默认值取部署基线；
+        // 密钥是机密设置，没有默认值，未设置时用部署配置里的密钥。地址的写法由 ServiceConnectionSettingValidator 把关
+        AddServiceConnection(context, SettingConstant.ServiceConnections.ClientId, "Machine client ID");
+        // 机器客户端密钥由 Identity 生成、熵足够高，设置页下发尾 4 位供管理员核对配的是哪一把
+        AddServiceConnection(context, SettingConstant.ServiceConnections.ClientSecret, "Machine client secret")
+            .WithSecretSuffix()
+            .IsEncrypted = true;
+        AddServiceConnection(context, SettingConstant.ServiceConnections.IdentityBaseAddress, "Identity address");
+
 #endif
         // 日志是**进程级**的：一个进程只有一套日志管道，按租户各存一份无从生效，
         // 因此用 Host 层——租户上下文的写入会被就地拒绝，而不是写进去不起作用。
@@ -299,7 +347,7 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
         context.Add(
             SettingConstant.Audit.RetentionDays,
             scopes: SettingScopes.Host,
-            displayName: "Operation record retention (days)",
+            displayName: "Operation record retention",
             group: SettingConstant.Groups.Retention)
             .AsInteger(30, 3650)
             .IsVisibleToClients = true;
@@ -319,7 +367,7 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
         context.Add(
             SettingConstant.NotificationRetention.ReadDays,
             scopes: SettingScopes.Host,
-            displayName: "Read notification retention (days)",
+            displayName: "Read notification retention",
             group: SettingConstant.Groups.Retention)
             .AsInteger(1, 3650)
             .IsVisibleToClients = true;
@@ -327,7 +375,7 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
         context.Add(
             SettingConstant.NotificationRetention.UnreadDays,
             scopes: SettingScopes.Host,
-            displayName: "Unread notification retention (days)",
+            displayName: "Unread notification retention",
             group: SettingConstant.Groups.Retention)
             .AsInteger(1, 3650)
             .IsVisibleToClients = true;
@@ -389,6 +437,20 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
             SettingScopes.Host,
             displayName,
             SettingConstant.Groups.ExternalLogin);
+        definition.IsVisibleToClients = true;
+        return definition;
+    }
+#endif
+#if (RemoteTokenAuth)
+
+    private static ISettingDefinition AddServiceConnection(ISettingDefinitionContext context, string name, string displayName)
+    {
+        var definition = context.Add(
+            name,
+            defaultValue: null,
+            SettingScopes.Host,
+            displayName,
+            SettingConstant.Groups.ServiceConnections);
         definition.IsVisibleToClients = true;
         return definition;
     }

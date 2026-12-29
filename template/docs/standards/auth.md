@@ -26,7 +26,10 @@
 - 实时连接（SignalR）不在撤销的即时范围内：握手时认证的主体沿用到连接结束，Hub 方法调用只按策略复评、不重新认证。会话被撤销或账号被停用后，已建立的连接仍收到服务端推送（通知、业务事件），直到断线重连（重连时认证失败）或页面关闭；`CloseOnAuthenticationExpiration` 只在认证票据到期时断开，不感知撤销。
 <!--#endif-->
 - 按请求切换认证主体须在认证处理器（自定义认证方案）中完成，不在中间件里替换 `HttpContext.User`：授权策略指定认证方案时，`PolicyEvaluator.AuthenticateAsync` 会重新认证并覆盖它。
-- 所有需要用户身份的接口必须校验认证状态。
+- 默认拒绝：未声明授权的端点按默认策略要求登录，匿名端点显式 `AllowAnonymous`。未登录请求未知路径或用错方法、媒体类型也答 401（官方设计），测试 404/405/415 须带登录态。
+<!--#if (SpaFrontend)-->
+  - 例外：找不到的前端构建产物匿名也答 404。
+<!--#endif-->
 - 认证失败统一返回 401，不暴露内部认证细节。
 - 不指定认证方案的策略（只写权限名的端点、组件端点）匿名被拒时由宿主默认挑战方案回应；调整认证方案时须保证它对无凭据请求仍回 401。
 <!--#if (OpenIddictServer || ResourceBrowserSession)-->
@@ -52,6 +55,19 @@
 <!--#elseif (IncludeNotifications)-->
 - 实时连接：通知 Hub 的握手按默认策略判定，禁用后重连被拒；它没有客户端可调用的方法，连接中途不复评，已建立的连接仍收到通知推送，直到断线重连或页面关闭。`CloseOnAuthenticationExpiration` 只在令牌到期时断开，不感知禁用。
 <!--#endif-->
+
+### 资源服务的二次验证
+
+高风险端点标注 `[RequireStepUp]`（Minimal API 用 `.RequireStepUp()`），要求近期完成过多因素认证；模板覆盖角色增删改与授权替换、成员启停、换角色与批量分配。判定在授权阶段、业务代码执行之前：访问令牌的 `acr` 等于框架默认 acr（`StepUpOptions.Acr`，即 `mfa`，签发方与资源服务都用默认值）且 `auth_time` 在有效期内即放行。
+
+- 不满足时由 `ApiAuthorizationResultHandler` 按调用方式回应：带 Authorization 头回 RFC 9470 的 401（`WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values=..., max_age=...`），否则回 403 ProblemDetails，`code` 为 `Security:StepUpRequired`，`maxAge` 为同值的有效期（秒）。同时缺权限、成员被拒或未登录时按原规则回应，不发二次验证挑战。
+- 无因子豁免与开关、有效期都读 Identity 签进访问令牌的声明（`StepUpStateClaimTypes`：`has_second_factor`、`step_up_enabled`、`step_up_max_age`），不回查 Identity，判定不依赖服务连接（它本身是要二次验证才能写的设置）。工作区令牌的策略取工作区租户、因子指宿主账号。绑定因子或改策略在本人下一枚令牌生效（访问令牌默认 10 分钟）；令牌没有这些声明时取严：不豁免、开启、5 分钟。acr 不做部署配置。
+- 默认 `RequireFactor = false`：本人没有第二因子、或开关关闭时放行。资金类操作用 `RequireFactor = true`，两者都不放行。
+- 写入或清除敏感设置（见[设置规范](./settings.md#2-定义与分组)）同样要求，由写入端点的过滤器按设置名判定、回应同上；日常设置不要求。与本地身份形态的差异：这里没有第二因子的本人直接放行、开关关闭时放行，本地形态始终要求且要求有效期内登录过。
+<!--#if (ResourceBrowserSession)-->
+- 浏览器：HTTP 错误拦截器把 `Security:StepUpRequired` 与 `maxAge` 交给 `StepUpService`，弹出「确认是你本人」；点「验证」在同一次点击里以命名新标签页打开 `GET /api/v1/auth/login?stepUp=true&maxAge=...&returnUrl=/auth/step-up-complete`（并发请求取最小的 `maxAge`），回调页经 `BroadcastChannel` 通知发起页后自行关闭（关不掉时提示本人关闭），原请求各自重发一次，页面与表单状态不丢。并发请求共用一次验证；重发仍被拒时错误交回调用方，取消时原错误照常抛出。新标签页被拦截时整页跳转，回到当前页，原操作由本人重做。
+- 登录入口要求已有资源会话，把原会话的用户与租户写进受保护的 OIDC state，挑战带 `max_age`（取 `maxAge`，缺失或不在 1–3600 秒时取 5 分钟）与多因素 `acr_values`；回调的用户或租户与原会话不同时不签入（落到 `/auth/sign-in-failed`），原会话不变，发起页不重发。
+<!--#endif-->
 <!--#endif-->
 
 <!--#if (TenantWorkspace)-->
@@ -59,10 +75,10 @@
 
 会话只认本人，工作区按请求选择。`Workspace` 认证方案先认证原 Cookie/Bearer 方案，再读取 `X-Workspace: <租户名>`；Hub 协商与连接读查询参数 `workspace`。默认策略、`App.CurrentUser` 与 Hub 自然人策略统一使用它，端点和应用服务不重复校验工作区。
 
-- 本人账户、认证与协议端点（`/api/v1/auth/**`、`/api/v1/external-auth/**`、`/connect/**`）忽略工作区；不带工作区保持本人主体。
+- 本人账户、认证与协议端点（`/api/v1/auth/**`、`/connect/**`）忽略工作区；不带工作区保持本人主体。
 - 租户用户只可选自己的租户，越界为 403 `Workspace:Forbidden`。宿主用户须有访问索引、启用的租户及关联账号，否则为 403 `Workspace:Unavailable`，本人会话保持有效。
 - 关联账号不持有口令、邮箱、外部登录或通行密钥；租户管理员可改角色与停用，宿主在租户管理中移除访问。再次授予恢复原关联账号及其历史。
-- Standalone/Identity 每次请求重建关联主体；Resource 浏览器会话用本人令牌交换工作区令牌，在节点按服务端票据键、本人主体与租户缓存。撤销在前者下一个请求、后者最迟 5 分钟生效。
+- Standalone/Identity 每次请求重建关联主体；Resource 浏览器会话用本人令牌交换工作区令牌，在节点按服务端票据键、本人主体、租户与本人访问令牌的摘要缓存（二次验证换发会话后首次请求即换新令牌）。撤销在前者下一个请求、后者最迟 5 分钟生效。
 - Resource 的工作负载客户端须获准交换自身资源的受众与 scope（例如 `aud:orders-api`、`scp:orders-api`），继续沿用 `Leistd:ServiceAuth` 的机密客户端身份。
 - 进入工作区交换不消耗下游委托的一跳，寿命不超过 5 分钟与输入令牌剩余寿命的较小值；访问令牌不含会话标识，结束本人会话阻止后续刷新，已签发令牌在到期前仍可交换。模板 Identity 的交换（工作负载以 client_secret 认证）只在本人凭据不再被接受时答 invalid_grant（Resource 据此答 401 `Authentication:Required`），调用方或目标配置不对答 unauthorized_client / invalid_target / invalid_scope / invalid_request。
 - `GET /api/v1/auth/me/workspaces` 始终返回本人可进入的工作区及其中的 `UserId`，供前端识别当前操作账号；Resource 以本人令牌回源 Identity。Resource 的令牌访问器经官方 `RequestAccessToken` PolicyScheme 将本人请求转给 `Smart`，业务请求转给 `Workspace`。
@@ -133,9 +149,9 @@
 
 **登录第二步的方式**：第一步（口令或外部登录）通过后，`session-login` 与外部登录完成端点（以及第二步页读的上下文接口）返回本人此刻能用的方式（`twoFactorMethods`，按系统顺序，恢复码在最后）与默认方式（`defaultTwoFactorMethod`）。默认方式取本人在个人设置里指定的首选（仍能用时），否则按系统顺序（通行密钥、身份验证器、邮箱验证码）取第一个；恢复码只在别无可用方式时作默认。界面直接给出默认方式、不先让本人选；只有一种备选时写明"改用…"，两种以上时收成"换一种验证方式"列表。判定集中在 `TwoFactorMethodResolver`，登录、发码、校验与个人设置同读这一处。
 
-**通行密钥（WebAuthn）**：服务端协议校验用 Fido2NetLib，经领域端口 `IPasskeyProtocol` 接入，依赖方取 `Passkeys` 配置（见部署配置）；没配依赖方时功能不可用（`security-config` 与两步验证状态的 `passkeysAvailable` 为假，各入口返回 `Auth:PasskeyUnavailable`），照常启动。注册与断言都要求用户验证（生物识别或 PIN），一次断言即具备"持有 + 本人"，因此它既是免口令登录（`passkey-login/options` → `passkey-login`，不再走第二步），也是登录第二步与确认身份的一种方式，并满足"要求两步验证"。仪式状态只存服务端分布式缓存、5 分钟有效、只认一次：登记与确认身份按本人 + 会话 + 安全版本，免口令登录按随机令牌 + 租户，第二步挂在挑战上。免口令登录、第二步、确认身份的通行密钥校验失败均不计入账号失败与锁定，保留失败记录与日志；第二步挑战仍最多 5 次。增删通行密钥都换安全版本、让本人其他会话退出，留操作记录并发安全提醒；组织要求两步验证时不能删掉最后一个独立因子（`Auth:TwoFactorRequiredByPolicy`）。凭据 ID 在租户内唯一，登记过的通行密钥绑定 RP ID。撤掉 `Passkeys` 配置后，仅有通行密钥这一个独立因子且恢复码用尽的账号，须由管理员重置两步验证。
+**通行密钥（WebAuthn）**：服务端协议校验用 Fido2NetLib，经领域端口 `IPasskeyProtocol` 接入，依赖方取 `Passkeys` 配置（见部署配置）；没配依赖方时功能不可用（`security-config` 与两步验证状态的 `passkeysAvailable` 为假，各入口返回 `Auth:PasskeyUnavailable`），照常启动。注册与断言都要求用户验证（生物识别或 PIN），一次断言即具备"持有 + 本人"，因此它既是免口令登录（`passkey-login/options` → `passkey-login`，不再走第二步），也是登录第二步与二次验证的一种方式，并满足"要求两步验证"。仪式状态只存服务端分布式缓存、5 分钟有效、只认一次：登记按本人 + 会话 + 安全版本，免口令登录按随机令牌 + 租户，第二步挂在挑战上。免口令登录、第二步、二次验证的通行密钥校验失败均不计入账号失败与锁定，保留失败记录与日志；第二步挑战仍最多 5 次。增删通行密钥都换安全版本、让本人其他会话退出，留操作记录并发安全提醒；组织要求两步验证时不能删掉最后一个独立因子（`Auth:TwoFactorRequiredByPolicy`）。凭据 ID 在租户内唯一，登记过的通行密钥绑定 RP ID。撤掉 `Passkeys` 配置后，仅有通行密钥这一个独立因子且恢复码用尽的账号，须由管理员重置两步验证。
 
-**恢复码是账号级的**：第一个独立因子（身份验证器或通行密钥）出现时发一组，最后一个独立因子去掉时随之清除；换绑身份验证器发新的一组。恢复码只能在登录第二步与换绑时用掉，不能确认身份。
+**恢复码是账号级的**：第一个独立因子（身份验证器或通行密钥）出现时发一组，最后一个独立因子去掉时随之清除；换绑身份验证器发新的一组。恢复码只能在登录第二步与二次验证里用掉。
 <!--#if (Email)-->
 
 邮箱验证码是可选的补充方式：本人在个人设置里开启（先确认是本人，再输入发到当前邮箱的确认码），要求邮箱已验证、所在组织打开 `Security.AllowEmailTwoFactor`（默认关闭）且部署能发码，任一项不满足时它就不是可用方式，只开了它的人回到单步登录、设置页写明原因。它不满足"要求两步验证"，只有独立因子（通行密钥、身份验证器）满足。第一步不发信：默认方式是邮箱或本人切换过来时，前端调 `POST /api/v1/auth/two-factor/email-code` 才发；码绑定这一次第二步与账号的安全版本，只认最近发出的一个，输错与身份验证器同样计入挑战次数与账号锁定，方式此刻不能用时返回 `Auth:TwoFactorMethodUnavailable`、不计数；没有仍有效的邮件挑战（没发过、已过期、次数用完）时返回 `Auth:EmailCodeExpired`、不计数。登录第二步的发送间隔单独计（找回口令、注册往同一地址发码不占用它）；间隔内再请求沿用仍有效的上一封，回报它的真实剩余有效期与剩余间隔，不延长任何期限；只有待完成登录还剩至少 N 分钟时才新发，每封新码都有完整的 N 分钟，不足时返回 `Auth:EmailCodeResendTooLate`、不计数，也不结束这次登录：已发出的码与其他方式照常可用到原期限，界面就地说明；成功用掉即释放间隔，次数用完或邮件过期则间隔内重新进入第二步仍会被拒为太频繁。邮件在后台投递，凭据锁内只签发挑战。
@@ -151,23 +167,18 @@
 收口之后一种方式都不剩、本人却开着第二步时拒绝登录（`Auth:TwoFactorIndependentFactorRequired`），发码能力缺失时同样拒绝（`Auth:EmailVerificationUnavailable`），不退回单步；组织关闭邮箱方式、邮箱被标为未验证是管理决定，仍回到单步登录。本人或管理员换邮箱即关闭邮箱验证码、清掉指向它的首选并换安全版本，该账号的其他会话退出（本人改保留当前会话），由本人在新地址上重新开启。登录第二步的入参恰好给验证码、邮箱码、恢复码、通行密钥断言中的一个，多给是字段错误。
 <!--#endif-->
 
-**自助注册**按租户开关（`Registration.Enabled`，基线 `UserRegistration:Enabled`）。关闭时注册与注册验证码以 `Auth:RegistrationDisabled`（403）拒绝，前端读匿名的 `GET /api/v1/auth/security-config` 隐藏注册入口、注册页只给说明；界面隐藏不代替后端拒绝。管理员建号与外部登录首次登录自动建号不受它限制。
+**自助注册**按租户开关（`Registration.Enabled`，基线 `UserRegistration:Enabled`）。关闭时注册与注册验证码以 `Auth:RegistrationDisabled`（403）拒绝，前端读匿名的 `GET /api/v1/auth/security-config` 隐藏注册入口、注册页只给说明；界面隐藏不代替后端拒绝。管理员建号与外部登录建号不受它限制。
+
+**账号邮箱不区分大小写**：`User` 写入时经 `EmailPolicy.Normalize` 去首尾空白、转小写，库里只有小写；按邮箱找账号、查重前先把输入同样归一，再做等值比较。已有数据由迁移 `NormalizeUserEmails` 转换，同一租户已有只差大小写或首尾空格的账号时迁移停止并列出用户标识，人工处理后重新执行。
 
 #### 敏感变更的近期认证
 
-改变“谁能登进这个账号”的操作假设会话可能被盗用，要确认是本人：会话的认证时间（`auth_time`）在 15 分钟内即放行；否则出示操作者自己的一种凭证——当前口令、身份验证器上的验证码或通行密钥断言，三选一（`Auth:ReauthenticationRequired`，给了多种是字段错误；通行密钥先调 `me/reauthentication/passkey-options` 取选项，断言放在 `passkey` 字段）。出示了凭证就只按它判定，不回落到会话时间或另一种凭证：口令与验证码错误共用登录失败计数和锁定，通行密钥失败只留记录与日志；账号没有这种方式（没有口令却给口令、没开两步验证却给验证码、没有可用的通行密钥却给断言）返回 `Auth:ReauthenticationMethodUnavailable`，不计数，客户端刷新当前用户（`hasPassword`、`isTwoFactorEnabled`、`hasPasskeys`）后换成可用的方式。既没有口令、也没有身份验证器和通行密钥的账号只能重新登录（`Auth:SignInAgainRequired`）。验证码同一步只认一次，与登录第二步共用（刚登录用过的码要等下一个），通过即用掉、不随之后的业务失败退回。确认只对当次操作有效，不改写会话的认证时间；模拟登录的会话不算刚认证（那是发起人的认证时间）。客户端先不带凭证提交，服务端要求时再请本人出示、带上重试。覆盖的入口（括号里是口令字段，验证码字段一律是 `twoFactorCode`）：
+敏感操作假设会话可能被盗用，要求近期验证（`IReauthenticationGuard`）：会话 Cookie 带 `amr=mfa` 且 `auth_time` 在有效期内即放行。有效期与开关是租户设置「敏感操作二次验证」（`Security.RecentVerification.Enabled`，默认开；`Security.RecentVerification.WindowMinutes`，默认 5、范围 1–60），改了下一次判定即生效。不满足时：本人有第二因子回 `Auth:RecentVerificationRequired`（403），界面经二次验证端点（见“多因素”）把会话就地升为多因素再重发原请求；组织要求两步验证而本人没有因子回 `Auth:TwoFactorSetupRequired`；没有因子的，有效期内放行，超出时有本地口令回 `Auth:ReauthenticationRequired`（`POST /api/v1/auth/me/reauthentication/password` 的 `password`，错误计入登录锁定，通过后刷新 `auth_time`、去掉残留的 `amr=mfa`），只有外部登录的回 `Auth:SignInAgainRequired`。工作区会话按 `home_sub` 的宿主账号判定因子与口令，策略取工作区租户的。模拟登录的会话不算近期验证过。请求体不再携带口令、验证码或通行密钥。
 
-- 本人换邮箱（`PUT /api/v1/auth/me` 的 `currentPassword`，只在邮箱变化时要求；用户名、显示名、电话不受此限）；
-<!--#if (ExternalLogin)-->
-- 本人绑定外部账号（`link/complete` 的 `password`）与解绑（`DELETE /api/v1/external-auth/links/{id}` 请求体的 `password`；不存在或不属于本人的绑定直接成功，不要求确认）；
-- 只经外部登录、没有口令的账号设置第一个口令（`POST /api/v1/auth/me/password`，只能出示验证码；已有口令时 `Security:PasswordAlreadySet`）；
-<!--#endif-->
-- 绑定、换绑两步验证（`setup` 的 `password`；换绑时现有验证器上的 `code` 同时算作确认，见后端 README）；
-- 登记、删除通行密钥（`me/two-factor/passkeys/options` 与 `me/two-factor/passkeys/{id}/remove` 的 `password`）。两者统一要求近期认证；停用身份验证器沿用口令加验证码的门槛，单独收紧删除不能保护同门槛的登记；增删均有安全提醒与操作记录；
-<!--#if (Email)-->
-- 开启、关闭邮箱验证码（`me/two-factor/email/setup` 与 `me/two-factor/email/disable` 的 `password`）；
-<!--#endif-->
-- 管理员改他人邮箱或把邮箱标为已验证（`PUT /api/v1/users/{id}` 的 `password`）、重置他人口令（`reset-password` 的 `currentPassword`）、重置他人两步验证（`password`）。出示的是管理员自己的凭证；经用户管理改自己同样要求。
+- 开关控制（管理他人）：角色增删改与角色授权替换；带 `roleIds` 新建用户、启停、换角色、批量启停与批量分配角色（整批判定一次）；改他人邮箱或标为已验证、重置他人口令与两步验证；租户人员访问的授予与移除。
+- 始终要求：本人换邮箱、改口令、两步验证与通行密钥的变更、外部账号绑定与解绑、设置第一个口令；在「用户」页改自己；机器客户端与服务 API 的写入；敏感设置的写入与清除（含这两项设置本身，设置写入端点的过滤器 `SensitiveSettingVerification`）。
+- 登记第一个因子（还没有独立因子时的身份验证器、通行密钥，没有任何因子时的邮箱验证码，含开始与确认）只要求 `auth_time` 在有效期内，超出回 `Auth:SignInAgainRequired`；已有因子后的换绑、增删与重发恢复码要求近期多因素。
+- 修改这两项后，有通知功能时向本组织其他持有安全设置权限的管理员发安全提醒。
 
 受限会话（组织要求两步验证而本人未设置）是端点限制，与认证时间无关：它调不到资料与绑定接口，服务端以 `Auth:TwoFactorSetupRequired` 拒绝；它自己的首次设置照常按自己的认证时间判定。受限与否不写进会话，由每个请求的会话 Cookie 校验得出：按会话所属租户（或宿主）读“要求两步验证”这一个开关，开着时再按主键读本人是否已启用，两者都不进会话有效性缓存。所以打开或关闭要求、本人完成设置，提交之后的下一个请求即生效，不必重新登录、不换发 Cookie，没有共享缓存的多实例同样成立；打开要求的管理员自己没启用的话也立即受限。`GET /api/v1/auth/me` 的 `twoFactorSetupRequired` 与服务端拦截是同一个判定。模拟登录的会话不受限。限制只作用于会话 Cookie（含实时连接 `/hubs/**` 的新握手；已建立的连接不中途断开），Bearer 请求不受此约束。
 
@@ -175,7 +186,7 @@
 
 #### 凭据并发
 
-口令、安全版本、邮箱与两步验证凭据的改写，以及凭它们登记会话的路径（口令登录、登录第二步、已有账号的外部登录），都在同一把用户级凭据锁（`UserCredentialLock`）内读取最新的用户行、决定并提交。撤销会话只撤得掉当时已有的会话；串行之后，改口令、重置口令、启用两步验证、解绑之后不会再冒出凭旧状态登记的会话，邮箱确认也只确认得了此刻账号上的地址。确认身份用掉验证码也在操作者自己的这把锁内独立提交：本人入口在同一把锁里先确认、再另开事务重读并改写；管理员入口与外部绑定的预检先在自己的锁里确认并释放，再取目标（或外部票据）的锁，同一把锁只先后获取、不嵌套，两位管理员互相操作时不交叉持锁。受限会话完成两步验证设置后沿用原会话：不换发 Cookie、不登记新会话，会话标识与认证时间都不变。
+口令、安全版本、邮箱与两步验证凭据的改写，以及凭它们登记会话的路径（口令登录、登录第二步、已有账号的外部登录），都在同一把用户级凭据锁（`UserCredentialLock`）内读取最新的用户行、决定并提交。撤销会话只撤得掉当时已有的会话；串行之后，改口令、重置口令、启用两步验证、解绑之后不会再冒出凭旧状态登记的会话，邮箱确认也只确认得了此刻账号上的地址。近期验证只读会话，不持锁、不写入。受限会话完成两步验证设置后沿用原会话：不换发 Cookie、不登记新会话，会话标识与认证时间都不变。
 
 #### 忘记口令
 
@@ -187,7 +198,7 @@
 - **提醒**：与本人改口令同一政策，只发 `PasswordRecovered` 安全提醒（启用通知时站内必达、邮件按本人偏好；未启用通知时不发），不另发强制邮件。
 - 部署缺验证码摘要密钥时（`emailVerificationAvailable` 为 false），找回页只说明请管理员重置。界面在域名定案租户之前不发码；`returnUrl` 在登录页与找回页之间原样转交，由登录完成时判定。
 <!--#else-->
-不含邮件时没有自助找回：登录页的「忘记密码？」进入说明页，口令由管理员在用户管理里重置。
+不含邮件时没有自助找回：登录页的「忘记密码？」进入说明页，口令由管理员在「用户」页重置。
 <!--#endif-->
 <!--#if (Email || IncludeNotifications)-->
 
@@ -217,6 +228,12 @@
 
 请求要求重新认证（`prompt=login`，或 `max_age` 已超过）时，跳转登录页的回跳地址带一份受保护的证明：绑定这一个 `request_uri`，只有证明签发之后才开始的会话或待完成登录（即一次新的口令或外部登录）能兑现它，签发前就已存在的都不行，更早的待完成登录连同临时 Cookie 作废。判据是会话开始时间与挑战签发时间（完整精度），不是只到秒的 `auth_time` 或 Cookie 签发时间。证明只抵消 `prompt=login` 与 `max_age=0` 的"每次都要认证"；正数 `max_age` 在回跳时仍按当前认证年龄判断。登录、第二步验证与外部登录都回到同一地址；没有新认证就回跳会再次要求登录，证明挪给别的请求无效。
 
+**多因素（`acr_values`）**：会话经过多因素认证时（完成登录第二步、通行密钥登录、二次验证通过、在设置页启用身份验证器或登记通行密钥；记住设备跳过第二步的不算），会话主体带 `amr=mfa`。上面的无会话与重新认证分支不变，之后对有效会话：请求的 `acr_values`（按空格分隔）含框架默认 acr（`StepUpOptions.Acr`，即 `mfa`，资源服务用同一个默认值）时，会话须是多因素且满足 `max_age` 才签发，否则按登录第二步的方式解析器分流——有因子的去 `/auth/step-up`，没有任何因子的去设置页 `/auth/two-factor-setup`，`returnUrl` 都是同一个缓存请求；静默请求回 `interaction_required`。这类请求的正数 `max_age` 超期只要第二因子，不要求重新登录。
+
+- 二次验证页复用登录第二步的组件，端点 `GET /api/v1/auth/step-up`（可用方式，开着第二步却一种都用不了时按登录的原因拒绝）、`POST .../step-up/passkey-options`、`POST .../step-up/email-code`、`POST /api/v1/auth/step-up`；只收第二因子，输错计入登录失败与锁定。通过后当前会话就地升为多因素、`auth_time` 取此刻（改写服务端票据，Cookie 与会话期限不变），整页回到授权请求。设置页的登记只把会话升为多因素，不改 `auth_time`。
+- 签发：授权码、刷新、令牌交换与工作区令牌统一按源凭据（会话或被换的令牌）写 `auth_time`（整数秒）、`amr`（字符串数组）与 `acr`（源带 `amr=mfa` 时为配置的多因素值），进访问令牌与 id_token；刷新与交换保留源凭据的认证时刻，不因换令牌而显得刚认证过（`AuthenticationContextClaims`）。
+- 令牌端点的换码、刷新与两种交换另按此刻重算二次验证状态，只进访问令牌（`StepUpStateClaims`）：因子口径同上（没有可用方式且没有拒绝原因才为 false），策略取令牌所属租户。
+
 退出时，`id_token_hint` 中的会话标识（`sid`）与当前 Identity 会话一致才直接退出并回到登记的退出回调；没有 hint、hint 属于别的会话时转到确认页 `/auth/logout-confirm`（RP-Initiated Logout 1.0 §2）。确认页的地址只有 `request_uri` 与受保护的确认凭据，后者绑定该退出请求与当前会话的用户、租户、会话标识，有效 10 分钟。页面经 `GET /api/v1/auth/logout-confirmation` 核对凭据并取得 antiforgery 令牌，确认时整页 POST 到 `/connect/logout`。提交时绑定不符须重新确认。重载页且凭据失效时显示退出失效页，只提供 Identity 首页。旧确认页无法结束新会话。取消会保留 Identity 会话，依赖方已清除的会话不会恢复。没有会话时直接回到退出回调。
 
 开放应用的"会话绑定"（`sessionBound`，创建与更新都必须显式给值，缺失或 null 返回 400）决定授权是否跟随签发时的 Identity 会话：
@@ -239,19 +256,21 @@ Google 使用微软官方 AddGoogle（UserInfo v3）；GitHub 使用 aspnet-cont
 <!--#if (Email)-->
 事后可经「忘记密码」用已验证邮箱设置口令，或靠别的仍可用的外部绑定、由管理员重置口令。
 <!--#else-->
-事后只能靠别的仍可用的外部绑定，或由管理员在用户管理里重置口令。
+事后只能靠别的仍可用的外部绑定，或由管理员在「用户」页重置口令。
 <!--#endif-->
 
 新增提供商除了上面的 scheme 登记，还要补设置定义、`HostSettingBindings` 绑定行、`ExternalAuthOptions` 节、同步器与状态端点里的提供商、前端入口与 Mock。
 
-0. 登录页匿名读取 `GET /api/v1/external-auth/providers`，只为可用的提供商显示入口；列表为空时登录页、注册页不显示入口与分隔文案，账户与安全不显示外部账号区块；读取失败时单独提示并可重试（5xx 附追踪 ID），不当作"未配置"。登录页只内置 GitHub、Google 两个入口，新增提供商时要同时补前端入口和 `getExternalLoginUrl` 的提供商类型。
-1. 浏览器导航至 `GET /api/v1/external-auth/{provider}/challenge`，可带站内 `returnUrl`（外站地址返回 400）。绑定使用 `GET /api/v1/external-auth/{provider}/link/challenge`，要求通过自然人策略的非受限会话。
-2. 提供商回调至 `/api/v1/external-auth/{provider}/signin`，官方处理器完成 code/state/correlation/PKCE 与 UserInfo，签发五分钟外部票据引用，然后重定向前端 `/auth/external-callback/{provider}?intent=...`。用户在提供商处取消或协议校验失败（state、correlation 等）时，不签发外部票据，重定向前端 `/auth/external-callback/{provider}?intent=...&error=cancelled|failed`：登录意图显示原因并提供返回登录入口（会话仍有效时直接回到应用，例如后退键重放旧回调），绑定意图回到安全设置页并提示。业务提示中的提供商名使用官方 scheme 的显示名（`ExternalUserInfo.ProviderDisplayName`）。
-3. 前端 `POST /api/v1/external-auth/{provider}/complete` 或受保护的 `POST /api/v1/external-auth/{provider}/link/complete`。登录的请求体为空对象；绑定在会话不够新时带上本人的当前口令或验证码（`{ "password": ... }` 或 `{ "twoFactorCode": ... }`），见“敏感变更的近期认证”。后端匹配受保护的提供商、意图、绑定发起者与租户，先一次消费外部票据，再执行账号政策；登录签发会话，或（还要第二步时）只写待完成登录的临时 Cookie 并返回可用方式，都附受保护的 `returnUrl`：前端前者直接接续该地址，后者带它去第二步页；绑定成功为空响应（HTTP 200），结果以绑定列表为准。登录与第二步的会话 Cookie 统一由 `backend/src/CompanyName.ProjectName.Api/Auth/Sessions/SessionCookieIssuer.cs` 签发：先结束当前会话与待完成登录再签发，要求第二步时只写临时 Cookie、不签发最终会话。
+0. 登录页匿名读取 `GET /api/v1/auth/external/providers`，只为可用的提供商显示入口；列表为空时登录页、注册页不显示入口与分隔文案，账户与安全不显示外部账号区块；读取失败时单独提示并可重试（5xx 附追踪 ID），不当作"未配置"。登录页只内置 GitHub、Google 两个入口，新增提供商时要同时补前端入口和 `getExternalLoginUrl` 的提供商类型。
+1. 浏览器导航至 `GET /api/v1/auth/external/{provider}/challenge`，可带站内 `returnUrl`（外站地址返回 400）。绑定使用 `GET /api/v1/auth/external/{provider}/link/challenge`，要求通过自然人策略的非受限会话。
+2. 提供商回调至 `/api/v1/auth/external/{provider}/signin`，官方处理器完成 code/state/correlation/PKCE 与 UserInfo，签发五分钟外部票据引用，然后重定向前端 `/auth/external-callback/{provider}?intent=...`。用户在提供商处取消或协议校验失败（state、correlation 等）时，不签发外部票据，重定向前端 `/auth/external-callback/{provider}?intent=...&error=cancelled|failed`：登录意图显示原因并提供返回登录入口（会话仍有效时直接回到应用，例如后退键重放旧回调），绑定意图回到安全设置页并提示。业务提示中的提供商名使用官方 scheme 的显示名（`ExternalUserInfo.ProviderDisplayName`）。
+3. 前端 `POST /api/v1/auth/external/{provider}/complete` 或受保护的 `POST /api/v1/auth/external/{provider}/link/complete`。请求体为空对象；绑定要求近期验证，见“敏感变更的近期认证”。后端匹配受保护的提供商、意图、绑定发起者与租户，先一次消费外部票据，再执行账号政策；登录签发会话，或（还要第二步时）只写待完成登录的临时 Cookie 并返回可用方式，都附受保护的 `returnUrl`：前端前者直接接续该地址，后者带它去第二步页；绑定成功为空响应（HTTP 200），结果以绑定列表为准。登录与第二步的会话 Cookie 统一由 `backend/src/CompanyName.ProjectName.Api/Auth/Sessions/SessionCookieIssuer.cs` 签发：先结束当前会话与待完成登录再签发，要求第二步时只写临时 Cookie、不签发最终会话。
 
-完成端点失败也不能重用票据，须重新 challenge；唯一的例外是绑定要求确认身份（`Auth:ReauthenticationRequired`、`Security:CurrentPasswordIncorrect`、`Auth:TwoFactorCodeInvalid`、`Auth:ReauthenticationMethodUnavailable`）：确认只在消费票据之前进行一次，带上凭证重试同一个请求即可；票据消费之后不再因认证时间拒绝。查询参数不能改变保护过的登录/绑定意图。提供商后台需分别登记上述完整 HTTPS signin 地址。Google v3 使用 `sub/email_verified`。邮箱接口失败或未验证邮箱不允许按邮箱关联账号。
+完成端点失败也不能重用票据，须重新 challenge；唯一的例外是绑定要求近期验证（`Auth:RecentVerificationRequired` 等）：判定在消费票据之前，验证后重试同一个请求即可；票据消费之后不再因认证时间拒绝。查询参数不能改变保护过的登录/绑定意图。提供商后台需分别登记上述完整 HTTPS signin 地址。Google v3 使用 `sub/email_verified`。邮箱接口失败或未验证邮箱不允许按邮箱关联账号。
 
-按邮箱自动关联是模板的产品政策：提供商确认邮箱已验证、且本地账号的邮箱也已确认时，首次用该外部账号登录直接关联到这个本地账号。它信任的是“受信提供商 + 双方已验证的同一邮箱”，不是通用的账号同一性证明；因此本地邮箱的变更要求近期认证，确认要求发到该地址的验证码，两者与自动关联的判定和写入共用同一把凭据锁（见“本地账号”下的“敏感变更的近期认证”“凭据并发”）。不接受这一政策的项目，改为邮箱命中已有账号时返回 `ExternalAuth:AccountExistsSignInToLink`，由本人登录后在账号设置里绑定。
+没有对应账号的人首次外部登录默认自动建号。只允许已有账号时，在「注册」设置按租户关闭「外部登录自动创建账号」（`ExternalRegistration.Enabled`，基线 `UserRegistration:ExternalEnabled`），以 `ExternalAuth:RegistrationDisabled`（403）拒绝；已绑定的与能按邮箱关联的不受影响。
+
+按邮箱自动关联是模板的产品政策：提供商确认邮箱已验证、且本地账号的邮箱也已确认时，首次用该外部账号登录直接关联到这个本地账号。它信任的是“受信提供商 + 双方已验证的同一邮箱”，不是通用的账号同一性证明；因此本地邮箱的变更要求近期认证，确认要求发到该地址的验证码，两者与自动关联的判定和写入共用同一把凭据锁（见“本地账号”下的“敏感变更的近期认证”“凭据并发”）。账号绑定过同一提供商（含已解绑）时不再自动关联，解绑因此不会被下一次外部登录撤销。自动关联与本人绑定、解绑一样记操作记录、发安全提醒。不接受这一政策的项目，改为邮箱命中已有账号时返回 `ExternalAuth:AccountExistsSignInToLink`，由本人登录后在账号设置里绑定。
 <!--#endif-->
 <!--#if (RemoteTokenAuth)-->
 ### Resource 依赖方
@@ -262,7 +281,7 @@ Google 使用微软官方 AddGoogle（UserInfo v3）；GitHub 使用 aspnet-cont
 
 登录入口 `GET /api/v1/auth/login?returnUrl=...` 仅接受站内路径。后台 401 等页签可见再登录，保留深链。挑战 302，授权码经查询串回到 `/api/v1/auth/signin`。两端登录时限及 nonce 均为 1 小时。回调失败到 `/auth/sign-in-failed`，由用户重试。`POST /api/v1/auth/logout` 先删本服务端票据（旧 Cookie 立即失效），再以表单携带 `id_token_hint` 发往 Identity，hint 不进地址栏；会话标识匹配时免确认退出，否则先确认。退出回调按官方默认回应用根 `/`，根路径须可匿名显示（模板为公开首页）。项目若把根设为受保护入口，应由守卫直接发起登录、不先渲染 `/auth/login`，或自行设置 `SignedOutRedirectUri`。`/auth/login` 仅作手动入口与 Mock 退出落点。退出表单依赖一段内联脚本自动提交（禁用脚本时显示提交按钮）；宿主若加内容安全策略，要放行这段脚本或接受手动提交。
 
-有 Authorization 头的请求只选官方 Bearer 验证，失败不回退到 Cookie；无头时选 Cookie。角色与租户取已验证访问令牌的声明，不能假定 ID token 具有资源声明：会话主体在登录（登录回调的 `OnTokenValidated`）与续期时都由同一处按访问令牌的验证结果构建：保留验证结果中的声明（签发方放进访问令牌的 `acr`、`amr`、`auth_time` 也在其中），只出现在 id_token 里的声明不进会话。这个 OIDC 处理器不做声明映射，默认 `ClaimActions` 已清空；不要往里加映射，需要额外声明时由签发方放进访问令牌。需要重新认证时，用官方 `OpenIdConnectChallengeProperties` 的 `MaxAge` 与 `Prompt` 发起挑战；它们只要求 Identity 重新验证身份，不是多因素或升级认证——那需要 Identity 把 `amr`/`acr` 签发进访问令牌，模板没有内置。`OnValidatePrincipal` 在过期前一分钟于服务端刷新，同一会话由分布式锁串行化，采用最新 refresh token。明确拒绝、坏响应、验签失败或主体不一致注销会话；认证中心不可达时可沿用当前主体至 `expires_at + SessionCookie:RefreshGracePeriod`（默认 1 小时），每会话 30 秒重试一次，远端续期整体超时 10 秒。截止只限制故障回落：正常签发方仍可接受有效 refresh token 续期，辅助节流记录丢失不能重开宽限。超限且不可达则注销；恢复后成功续期无需重新登录。请求取消与失锁照常传播，锁和票据存储失败不算认证中心不可达。宽限不会延长访问令牌，Token Exchange 可能失败而本地会话继续；分区时 Identity 撤销的生效受此窗口限制，本地成员停用仍即时生效。访问令牌保存在服务器，框架提供的 `IUserAccessTokenAccessor` 为下游 Token Exchange 提供经过验证的请求令牌。
+有 Authorization 头的请求只选官方 Bearer 验证，失败不回退到 Cookie；无头时选 Cookie。角色与租户取已验证访问令牌的声明，不能假定 ID token 具有资源声明：会话主体在登录（登录回调的 `OnTokenValidated`）与续期时都由同一处按访问令牌的验证结果构建：保留验证结果中的声明（签发方放进访问令牌的 `acr`、`amr`、`auth_time` 也在其中），只出现在 id_token 里的声明不进会话。这个 OIDC 处理器不做声明映射，默认 `ClaimActions` 已清空；不要往里加映射，需要额外声明时由签发方放进访问令牌。需要重新认证时，用官方 `OpenIdConnectChallengeProperties` 的 `MaxAge` 与 `Prompt` 发起挑战；它们只要求 Identity 重新验证身份。多因素升级走 `GET /api/v1/auth/login?stepUp=true`，挑战另带 `acr_values`，见[资源服务的二次验证](#资源服务的二次验证)。`OnValidatePrincipal` 在过期前一分钟于服务端刷新，同一会话由分布式锁串行化，采用最新 refresh token。明确拒绝、坏响应、验签失败或主体不一致注销会话；认证中心不可达时可沿用当前主体至 `expires_at + SessionCookie:RefreshGracePeriod`（默认 1 小时），每会话 30 秒重试一次，远端续期整体超时 10 秒。截止只限制故障回落：正常签发方仍可接受有效 refresh token 续期，辅助节流记录丢失不能重开宽限。超限且不可达则注销；恢复后成功续期无需重新登录。请求取消与失锁照常传播，锁和票据存储失败不算认证中心不可达。宽限不会延长访问令牌，Token Exchange 可能失败而本地会话继续；分区时 Identity 撤销的生效受此窗口限制，本地成员停用仍即时生效。访问令牌保存在服务器，框架提供的 `IUserAccessTokenAccessor` 为下游 Token Exchange 提供经过验证的请求令牌。
 
 访问令牌按只签名的 JWT 本地验签（issuer、audience、签名、有效期），本服务不持有解密凭据；签发方若改为加密令牌或 introspection，这里要同步配置。
 

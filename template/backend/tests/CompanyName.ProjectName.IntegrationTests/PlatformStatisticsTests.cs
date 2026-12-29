@@ -498,7 +498,7 @@ public sealed class PlatformStatisticsTests(ProjectWebApplicationFactory factory
 
         using (var tenantAdmin = Factory.CreateProjectClient())
         {
-            tenantAdmin.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenantId.ToString());
+            tenantAdmin.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenantId.ToString());
             var login = await tenantAdmin.PostAsJsonAsync(
                 "/api/v1/auth/session-login", new { UsernameOrEmail = "admin", Password = "Tenant@123456" });
             Assert.Equal(HttpStatusCode.OK, login.StatusCode);

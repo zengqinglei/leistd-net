@@ -34,6 +34,10 @@ using CompanyName.ProjectName.Domain.Users.Entities;
 using Leistd.Ddd.Application.AppServices;
 using Leistd.EventBus.Abstractions;
 using Leistd.Security.Users;
+using Leistd.Security.RequestContext;
+#if (TenantWorkspace)
+using CompanyName.ProjectName.Application.Shared;
+#endif
 using Microsoft.Extensions.Logging;
 
 using CompanyName.ProjectName.Domain.Users.ValueObjects;
@@ -89,7 +93,8 @@ internal sealed class AuthAppService(
     IDistributedLock distributedLock,
     IUnitOfWorkManager unitOfWorkManager,
     IAccountPreferenceStore preferenceStore,
-    ILogger<AuthAppService> logger) : BaseAppService(), IAuthAppService
+    ILogger<AuthAppService> logger,
+    IRequestClientInfo clientInfo) : BaseAppService(), IAuthAppService
 {
     public async Task<SessionLoginResult> AuthenticateSessionAsync(
         LoginInputDto input,
@@ -180,16 +185,34 @@ internal sealed class AuthAppService(
         return outcome;
     }
 
-    /// <summary>登录第二步：校验验证码或恢复码，通过后签发会话。</summary>
+    /// <summary>登录第二步：校验验证码或恢复码，通过后签发多因素会话。</summary>
+    public Task<(ClaimsPrincipal Principal, RememberedDevice? Device, int RememberDeviceDays)> CompleteTwoFactorLoginAsync(
+        string? challengeToken,
+        TwoFactorLoginInputDto input,
+        CancellationToken cancellationToken = default) =>
+        CompleteSecondStepAsync(challengeToken, input, async (user, challenge, usedMethod, token) =>
+        {
+            await RecordLoginSucceededAsync(user, token);
+            var principal = await sessionIssuer.SignInAsync(user, additionalClaims: [MultiFactorClaims.Create()],
+                cancellationToken: token, keepSignedIn: challenge.KeepSignedIn);
+            var days = input.RememberDevice && usedMethod is (TwoFactorMethod.Authenticator or TwoFactorMethod.Passkey)
+                ? (await loginSecurityPolicy.GetAsync(token)).RememberDeviceDays
+                : 0;
+            var device = days > 0 ? new RememberedDevice(user.Id, user.TenantId, user.SecurityStamp, clock.Now) : null;
+            return (principal, device, days);
+        }, cancellationToken);
+
+    /// <summary>校验第二步的一种凭证，通过后在凭据锁内执行 <paramref name="completed"/>：登录第二步与二次验证共用。</summary>
     /// <remarks>
     /// <para>锁定中的账号不校验验证码，与第一步同理：否则锁定期间照样能一个个试。</para>
     /// <para>输错计入账号的登录失败次数：第二步的 10⁶ 空间只靠单个挑战的尝试上限挡不住——
     /// 知道密码的人可以反复走第一步领新挑战。</para>
     /// </remarks>
-    public async Task<(ClaimsPrincipal Principal, RememberedDevice? Device, int RememberDeviceDays)> CompleteTwoFactorLoginAsync(
+    private async Task<T> CompleteSecondStepAsync<T>(
         string? challengeToken,
         TwoFactorLoginInputDto input,
-        CancellationToken cancellationToken = default)
+        Func<User, TwoFactorChallenge, TwoFactorMethod, CancellationToken, Task<T>> completed,
+        CancellationToken cancellationToken)
     {
         var token = challengeToken ?? throw TwoFactorChallengeExpired();
         var challenge = await twoFactorChallengeStore.GetAsync(token, cancellationToken);
@@ -308,14 +331,100 @@ internal sealed class AuthAppService(
                 cancellationToken);
         }
 
-        await RecordLoginSucceededAsync(user, cancellationToken);
-        var principal = await sessionIssuer.SignInAsync(user, cancellationToken: cancellationToken,
-            keepSignedIn: challenge.KeepSignedIn);
-        var days = input.RememberDevice && usedMethod is (TwoFactorMethod.Authenticator or TwoFactorMethod.Passkey)
-            ? (await loginSecurityPolicy.GetAsync(cancellationToken)).RememberDeviceDays
-            : 0;
-        var device = days > 0 ? new RememberedDevice(user.Id, user.TenantId, user.SecurityStamp, now) : null;
-        return (principal, device, days);
+        return await completed(user, challenge, usedMethod, cancellationToken);
+    }
+
+    /// <summary>二次验证：本人此刻能用的方式；同一会话没有仍有效的挑战时新建一个。</summary>
+    /// <remarks>
+    /// 方式与登录第二步一致（同一个解析器，不带"第一步经邮箱"的来路）；开着第二步却一种都用不了时按登录的原因拒绝，
+    /// 一种都没设置时以 <see cref="AuthErrorCodes.TwoFactorMethodUnavailable"/> 拒绝（授权端点会先送去登记）。
+    /// 已有挑战不重建：重新读取不清零输错次数。工作区会话验证的是宿主上的本人账号（<c>home_sub</c>）。
+    /// </remarks>
+    public async Task<TwoFactorLoginOutputDto> BeginStepUpAsync(CancellationToken cancellationToken = default)
+    {
+        var sessionId = currentUser.GetSessionId() ?? throw TwoFactorChallengeExpired();
+        using var ownerScope = EnterCredentialOwnerScope(out var ownerId);
+        var user = await GetUserEntityAsync(ownerId, cancellationToken);
+        SessionIssuer.EnsureAllowed(user, clock.Now);
+        var methods = await twoFactorMethods.ResolveForSignInAsync(user, false, cancellationToken);
+        sessionIssuer.ThrowIfRefused(user, methods);
+        if (methods.DefaultMethod is not { } defaultMethod)
+        {
+            throw TwoFactorMethodUnavailable();
+        }
+
+        var challenge = await twoFactorChallengeStore.GetAsync(TwoFactorChallengeStore.StepUpToken(sessionId), cancellationToken);
+        if (challenge is null || challenge.UserId != user.Id || !user.HasSecurityStamp(challenge.SecurityStamp))
+        {
+            await twoFactorChallengeStore.CreateStepUpAsync(sessionId, user.Id, user.TenantId, user.SecurityStamp, cancellationToken);
+        }
+
+        return new TwoFactorLoginOutputDto
+        {
+            TwoFactorMethods = methods.Methods,
+            DefaultTwoFactorMethod = defaultMethod,
+            MaskedEmail = methods.MaskedEmail
+        };
+    }
+
+    /// <summary>二次验证：取通行密钥断言选项。</summary>
+    public async Task<PasskeyOptionsOutputDto> BeginStepUpPasskeyAsync(CancellationToken cancellationToken = default)
+    {
+        using var ownerScope = EnterCredentialOwnerScope(out _);
+        return await BeginTwoFactorPasskeyAsync(CurrentStepUpToken(), cancellationToken);
+    }
+#if (Email)
+
+    /// <summary>二次验证：把验证码发到本人的邮箱。</summary>
+    public async Task<TwoFactorEmailCodeOutputDto> SendStepUpEmailCodeAsync(CancellationToken cancellationToken = default)
+    {
+        using var ownerScope = EnterCredentialOwnerScope(out _);
+        return await SendTwoFactorEmailCodeAsync(CurrentStepUpToken(), cancellationToken);
+    }
+#endif
+
+    /// <summary>二次验证：校验一种第二因子；失败与登录第二步一样计入锁定，通过与登录成功一样清零失败次数并记下这次认证。
+    /// 会话升为多因素由调用方负责。</summary>
+    public async Task CompleteStepUpAsync(TwoFactorLoginInputDto input, CancellationToken cancellationToken = default)
+    {
+        using var ownerScope = EnterCredentialOwnerScope(out _);
+        await CompleteSecondStepAsync(CurrentStepUpToken(), input, async (user, _, _, token) =>
+        {
+            user.RecordLoginSuccess(clock.Now, clientInfo.IpAddress);
+            await userRepository.UpdateAsync(user, token);
+            return true;
+        }, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task ReauthenticateWithPasswordAsync(ReauthenticatePasswordInputDto input, CancellationToken cancellationToken = default) =>
+        reauthenticationGuard.VerifyPasswordAsync(input.Password, cancellationToken);
+
+    /// <inheritdoc />
+    public Task EnsureRecentVerificationForOthersAsync(CancellationToken cancellationToken = default) =>
+        reauthenticationGuard.EnsureRecentForOthersAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public Task EnsureRecentVerificationAsync(CancellationToken cancellationToken = default) =>
+        reauthenticationGuard.EnsureRecentAsync(cancellationToken);
+
+    private string? CurrentStepUpToken() =>
+        currentUser.GetSessionId() is { } sessionId ? TwoFactorChallengeStore.StepUpToken(sessionId) : null;
+
+    // 二次验证校验的是会话背后的本人账号：工作区会话的主体是成员投影，本人是宿主上的 home_sub。
+    // 返回的作用域在调用方 using 内有效（同步方法里切换的租户上下文会留在调用方）
+    private IDisposable? EnterCredentialOwnerScope(out Guid ownerId)
+    {
+#if (TenantWorkspace)
+        if (Guid.TryParse(currentUser.FindClaim(WorkspaceClaimTypes.HomeUserId)?.Value, out var homeUserId))
+        {
+            ownerId = homeUserId;
+            return currentTenant.Change(null);
+        }
+
+#endif
+        ownerId = currentUser.Id!.Value;
+        return null;
     }
 
 #if (Email)
@@ -575,7 +684,9 @@ internal sealed class AuthAppService(
         user.ConfirmPasswordByIndependentFactor();
         await userRepository.UpdateAsync(user, cancellationToken);
         await RecordLoginSucceededAsync(user, cancellationToken);
-        var principal = await sessionIssuer.SignInAsync(user, cancellationToken: cancellationToken, keepSignedIn: input.KeepSignedIn);
+        // 通行密钥带用户验证，一次即是多因素
+        var principal = await sessionIssuer.SignInAsync(user, additionalClaims: [MultiFactorClaims.Create()],
+            cancellationToken: cancellationToken, keepSignedIn: input.KeepSignedIn);
         await unit.CompleteAsync(cancellationToken);
         return principal;
     }
@@ -769,8 +880,8 @@ internal sealed class AuthAppService(
         var defaultRoles = await roleRepository.GetDefaultRolesAsync(cancellationToken);
         user.AssignRoles(defaultRoles.Select(role => role.Id));
         await userRepository.UpdateAsync(user, cancellationToken);
-        // 用刚分配的角色名，不回查：成员关系在本工作单元内尚未落库
-        var roleNames = defaultRoles.Select(role => role.Name).ToList();
+        // 用刚分配的角色，不回查：成员关系在本工作单元内尚未落库
+        var roleNames = defaultRoles.Select(role => role.DisplayName).ToList();
 
         logger.LogInformation("User registered (ID: {Id})", user.Id);
 
@@ -800,10 +911,10 @@ internal sealed class AuthAppService(
 
     /// <summary>更新个人信息。</summary>
     /// <remarks>
-    /// <para>换邮箱要确认是本人（<see cref="IReauthenticationGuard.EnsureRecentAsync"/>）：会话刚认证过，或出示当前口令或验证码。
+    /// <para>换邮箱要近期验证（<see cref="IReauthenticationGuard.EnsureRecentAsync"/>，不受开关影响）。
     /// 邮箱是安全提醒的去处，确认之后还是按邮箱关联外部登录的依据。拿到一个旧会话的人换成自己的地址、验证、
     /// 再用同一邮箱的外部账号登录，就得到一个不依赖这个会话、改口令也撤不掉的登录方式。用户名、显示名与电话不受此限。</para>
-    /// <para>在本人的凭据锁内先确认身份（独立提交，验证码用掉不退回），再另开工作单元重读、改并提交：
+    /// <para>在本人的凭据锁内先判定近期验证，再另开工作单元重读、改并提交：
     /// 与邮箱确认串行，确认的只能是此刻账号上的那个地址。</para>
     /// <para>换了邮箱时提交之后提醒本人（<see cref="EmailChangedEvent"/>）：旧地址取自这次重读的行。</para>
     /// </remarks>
@@ -814,16 +925,13 @@ internal sealed class AuthAppService(
         using var lockScope = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, held.LockLost);
         cancellationToken = lockScope.Token;
 
-        // 锁内读到的地址在释放前不会再变；只为决定要不要确认身份，业务阶段另行重读
+        // 锁内读到的地址在释放前不会再变；只为决定要不要近期验证，业务阶段另行重读
         var current = await GetCurrentUserEntityAsync(cancellationToken);
-        // 与领域判定"换了邮箱"同一口径（大小写不敏感）
-        var emailChanged = !string.Equals(current.Email, input.Email, StringComparison.OrdinalIgnoreCase);
+        // 与领域判定"换了邮箱"同一口径：只差大小写或首尾空格不算换
+        var emailChanged = current.Email != EmailPolicy.Normalize(input.Email);
         if (emailChanged)
         {
-            await reauthenticationGuard.EnsureRecentAsync(
-                ReauthenticationProof.Of(input.CurrentPassword, input.TwoFactorCode, input.Passkey),
-                OperationRecordActions.AuthEmailChanged,
-                cancellationToken);
+            await reauthenticationGuard.EnsureRecentAsync(cancellationToken);
         }
 
         using var unit = unitOfWorkManager.Begin(requiresNew: true);
@@ -876,6 +984,8 @@ internal sealed class AuthAppService(
     /// </remarks>
     public async Task ChangePasswordAsync(ChangePasswordInputDto input, CancellationToken cancellationToken = default)
     {
+        // 本人账户安全始终要求近期验证；当前口令仍是改口令这个动作本身的输入
+        await reauthenticationGuard.EnsureRecentAsync(cancellationToken);
         var userId = currentUser.Id!.Value;
         await using var held = await distributedLock.LockAsync(UserCredentialLock.Key(userId), cancellationToken);
         using var lockScope = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, held.LockLost);
@@ -931,7 +1041,7 @@ internal sealed class AuthAppService(
     /// <summary>给没有本地口令的账号设置第一个口令，并撤销除当前以外的全部会话。</summary>
     /// <remarks>
     /// <para>与改口令同样的会话去留：发起设置的这台保留，其他会话随之失效；安全版本轮换，待完成的登录挑战作废。</para>
-    /// <para>已有口令时先于确认身份拒绝，不消耗验证码。确认身份在本人的凭据锁内独立提交（验证码用掉不退回），
+    /// <para>已有口令时先于近期验证拒绝。近期验证在本人的凭据锁内判定，
     /// 之后另开工作单元重读用户、设置并提交；提醒在提交之后发出，复用"口令已修改"。</para>
     /// </remarks>
     public async Task SetPasswordAsync(SetPasswordInputDto input, CancellationToken cancellationToken = default)
@@ -943,10 +1053,7 @@ internal sealed class AuthAppService(
 
         (await GetCurrentUserEntityAsync(cancellationToken)).EnsureLocalPasswordNotSet();
 
-        await reauthenticationGuard.EnsureRecentAsync(
-            ReauthenticationProof.Of(null, input.TwoFactorCode, input.Passkey),
-            OperationRecordActions.AuthPasswordSet,
-            cancellationToken);
+        await reauthenticationGuard.EnsureRecentAsync(cancellationToken);
 
         using var unit = unitOfWorkManager.Begin(requiresNew: true);
         var user = await GetCurrentUserEntityAsync(cancellationToken);
@@ -1032,9 +1139,11 @@ internal sealed class AuthAppService(
     }
 #endif
 
-    private async Task<User> GetCurrentUserEntityAsync(CancellationToken cancellationToken)
+    private Task<User> GetCurrentUserEntityAsync(CancellationToken cancellationToken) =>
+        GetUserEntityAsync(currentUser.Id!.Value, cancellationToken);
+
+    private async Task<User> GetUserEntityAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var userId = currentUser.Id!.Value;
         return await userRepository.GetByIdAsync(userId, cancellationToken)
             ?? throw new BusinessException(UserErrorCodes.NotFound, $"User {userId} not found.")
                 .WithData("Id", userId);
@@ -1045,12 +1154,11 @@ internal sealed class AuthAppService(
     /// </remarks>
     private async Task<UserOutputDto> ToOutputAsync(User user, CancellationToken cancellationToken)
     {
-        var roleNames = await userRepository.GetRoleNamesAsync(user.Id, cancellationToken);
-        return ToOutput(user, roleNames);
+        return ToOutput(user, await userRepository.GetRoleDisplayNamesAsync(user.Id, cancellationToken));
     }
 
     /// <remarks>
-    /// 角色名由调用方给出：写路径刚分配完角色、关联行尚未落库，映射配置里的实体连接查不到。
+    /// 角色显示名由调用方给出：写路径刚分配完角色、关联行尚未落库，映射配置里的实体连接查不到。
     /// 经 <see cref="UserMappings.RoleNamesKey"/> 传入，仍走已注册的 <c>User → UserOutputDto</c> 映射。
     /// </remarks>
     private UserOutputDto ToOutput(User user, List<string> roleNames)

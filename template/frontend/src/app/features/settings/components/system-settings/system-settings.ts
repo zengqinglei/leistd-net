@@ -13,6 +13,9 @@ import {
   lucideLogIn,
   //#endif
   lucideMail,
+  //#if (RemoteTokenAuth)
+  lucidePlug,
+  //#endif
   lucideSettings,
   lucideShieldCheck,
   lucideUserPlus,
@@ -21,6 +24,9 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { filter, map } from 'rxjs';
 
+//#if (LocalIdentity)
+import { ReauthenticateDialog } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
+//#endif
 import { LayoutService } from '../../../../core/services/layout-service';
 import {
   groupPath,
@@ -30,6 +36,12 @@ import {
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
+// prettier-ignore
+import { provideSettingWriteGuard,
+  //#if (LocalIdentity)
+  SETTING_REAUTHENTICATION,
+  //#endif
+} from '../../setting-write-guard';
 import { SettingsPageState } from '../../settings-page-state';
 import { SettingsPanelLink, SettingsShell } from '../../widgets/settings-shell/settings-shell';
 
@@ -49,6 +61,9 @@ const GROUP_ICONS: Readonly<Record<string, string>> = {
   //#if (IncludeOperationRecords || IncludeNotifications)
   Retention: 'lucideArchive',
   //#endif
+  //#if (RemoteTokenAuth)
+  ServiceConnections: 'lucidePlug',
+  //#endif
 };
 
 /**
@@ -59,6 +74,8 @@ const GROUP_ICONS: Readonly<Record<string, string>> = {
   selector: 'app-system-settings',
   providers: [
     SettingsPageState,
+    // 写入要求近期验证（敏感设置：安全策略、外部连接与机密值）时确认身份，验证后重发；本人取消即不写
+    ...provideSettingWriteGuard(),
     provideIcons({
       lucideActivity,
       lucideArchive,
@@ -67,6 +84,9 @@ const GROUP_ICONS: Readonly<Record<string, string>> = {
       lucideLogIn,
       //#endif
       lucideMail,
+      //#if (RemoteTokenAuth)
+      lucidePlug,
+      //#endif
       lucideSettings,
       lucideShieldCheck,
       lucideUserPlus,
@@ -76,6 +96,9 @@ const GROUP_ICONS: Readonly<Record<string, string>> = {
   imports: [
     ...HlmEmptyImports,
     HlmButton,
+    //#if (LocalIdentity)
+    ReauthenticateDialog,
+    //#endif
     SettingsShell,
     //#if (IncludeLocalization)
     TranslocoDirective,
@@ -86,9 +109,25 @@ const GROUP_ICONS: Readonly<Record<string, string>> = {
 })
 export class SystemSettings {
   private readonly layoutService = inject(LayoutService);
+  /** 页面标题；平台侧与菜单同名。 */
+  //#if (IncludeLocalization)
+  private readonly title = translateSignal('settings.system.title', {}, { scope: 'settings' });
+  private readonly hostTitle = translateSignal('layout.sidebar.platformSettings');
+  protected readonly heading = computed(() =>
+    this.layoutService.isHostScope() ? this.hostTitle() : this.title(),
+  );
+  //#else
+  protected readonly heading = computed(() =>
+    this.layoutService.isHostScope() ? 'Platform settings' : this.t('settings.system.title'),
+  );
+  //#endif
   private readonly pageState = inject(SettingsPageState);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  //#if (LocalIdentity)
+  /** 各面板的设置写入经此确认身份（见 {@link provideSettingWriteGuard}）。 */
+  protected readonly reauth = inject(SETTING_REAUTHENTICATION);
+  //#endif
   //#if (IncludeLocalization)
   /** 各分组的说明：整段取成对象，词条到达与语言切换时随之重算；未登记的分组没有说明。 */
   private readonly groupDescriptions = translateObjectSignal(
@@ -120,7 +159,12 @@ export class SystemSettings {
       const description = descriptions[group.key] ?? '';
       return {
         path: groupPath(group.key),
+        //#if (IncludeLocalization)
         label: group.label,
+        //#else
+        // 不含本地化时后端不翻译分组名，这里给英文标题；未登记的分组用原值
+        label: GROUP_LABELS[group.key] ?? group.label,
+        //#endif
         icon: GROUP_ICONS[group.key] ?? 'lucideSettings',
         //#if (IncludeMultiTenancy)
         // 生效范围接在说明后（句首标点由词条给出）；分组没有专属说明时单独成句
@@ -169,12 +213,7 @@ export class SystemSettings {
   }
 
   constructor() {
-    //#if (IncludeLocalization)
-    const title = translateSignal('settings.system.title', {}, { scope: 'settings' });
-    effect(() => this.layoutService.title.set(title()));
-    //#else
-    this.layoutService.title.set(this.t('settings.system.title'));
-    //#endif
+    effect(() => this.layoutService.title.set(this.heading()));
 
     // 没带面板（直接进 /platform/settings）或带了一个不存在的面板（旧链接、换了上下文）时，
     // 落到第一个面板。面板要等设置取回才知道，所以不能写成路由表里的静态重定向。
@@ -201,6 +240,20 @@ export class SystemSettings {
 }
 //#if (!IncludeLocalization)
 
+/** 不含本地化时各分组的标题，与后端 `en.json` 的 `SettingGroup:*` 同步。 */
+const GROUP_LABELS: Readonly<Record<string, string>> = {
+  Display: 'Display',
+  Registration: 'Registration',
+  Security: 'Sign-in & sessions',
+  ExternalLogin: 'External sign-in',
+  Email: 'Email',
+  Notifications: 'Notifications',
+  Retention: 'Data retention',
+  ServiceConnections: 'Service connections',
+  Operations: 'Operations',
+  Other: 'Other',
+};
+
 /** 不含本地化时各分组的说明，与 `en.json` 的 `groupDescriptions` 同步；未登记的分组没有说明。 */
 // prettier-ignore
 const GROUP_DESCRIPTIONS: Readonly<Record<string, string>> = {
@@ -209,12 +262,13 @@ const GROUP_DESCRIPTIONS: Readonly<Record<string, string>> = {
   //#if (LocalIdentity)
   //#if (ExternalLogin)
   Registration:
-    'Whether self sign-up is open (external sign-in can still create accounts), how new accounts are verified and how long codes stay valid',
+    'Whether self sign-up is open, whether external sign-in creates accounts, how new accounts are verified and how long codes stay valid',
   //#else
   Registration:
     'Whether self sign-up is open, how new accounts are verified and how long codes stay valid',
   //#endif
-  Security: 'Sign-in lockout, two-factor requirements and how long idle sessions last',
+  Security:
+    'Sign-in lockout, two-factor requirements, how long idle sessions last and step-up verification for sensitive actions',
   //#if (ExternalLogin)
   ExternalLogin:
     'Sign-in with GitHub, Google and other providers: a switch and client credentials for each',
@@ -225,6 +279,10 @@ const GROUP_DESCRIPTIONS: Readonly<Record<string, string>> = {
   //#endif
   //#if (IncludeOperationRecords || IncludeNotifications)
   Retention: 'How long expired data is kept before it is cleaned up',
+  //#endif
+  //#if (RemoteTokenAuth)
+  ServiceConnections:
+    'Machine credentials and address this service uses to call Identity. Leave blank to use the deployment values',
   //#endif
   Operations: 'Log detail, request logging and telemetry export',
 };

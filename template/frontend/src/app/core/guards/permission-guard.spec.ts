@@ -7,7 +7,6 @@ import {
   NavigationCancel,
   NavigationEnd,
   NavigationStart,
-  provideRouter,
   RedirectCommand,
   Router,
   RouterStateSnapshot,
@@ -18,6 +17,7 @@ import { PERMISSIONS } from '../../shared/constants/permission.constants';
 import { User } from '../../shared/models/user.model';
 import { ApplicationHttpError } from '../errors/application-http-error';
 import { EntryRouteService } from '../routing/entry-route-service';
+import { provideAppRouter } from '../routing/router-config';
 import { AuthService } from '../services/auth-service';
 import { AuthorizationService } from '../services/authorization-service';
 //#if (Impersonation)
@@ -63,7 +63,7 @@ describe('permissionGuard', () => {
   function configure(granted: string[]): void {
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([
+        provideAppRouter([
           {
             path: 'platform/roles',
             canActivate: [permissionGuard],

@@ -11,7 +11,7 @@ namespace Leistd.MultiTenancy.ServiceClient;
 /// <summary>远端租户连接存储的注册入口。</summary>
 public static class DependencyInjection
 {
-    /// <summary>注册 <see cref="ITenantConnectionConfigurationStore"/> 的远端实现：回源控制面经 <c>MapTenantConnections</c> 暴露的机器端点。</summary>
+    /// <summary>注册 <see cref="ITenantConnectionConfigurationStore"/> 的远端实现：回源控制面经 <c>MapTenantConnectionMachineReads</c> 暴露的机器端点。</summary>
     /// <remarks>
     /// <para>与控制库的 EF 实现二选一：连接配置只能有一个权威来源，已注册其它实现时抛出。
     /// 以相同参数重复调用不重复登记，返回同一命名客户端的构建器；换用另一 <paramref name="serviceName"/>
@@ -19,17 +19,18 @@ public static class DependencyInjection
     /// 解析、缓存与单飞另由 <c>AddRemoteTenantConnectionResolution()</c> 注册。</para>
     /// <para>同一客户端兼作 <see cref="ITenantDatabaseDirectory"/>：按连接名与 <c>activeOnly</c> 在进程内缓存
     /// <c>DatabaseDirectoryCacheLifetime</c>（默认 30 秒，大于 0、不超过 1 小时，越界启动失败），同键并发回源合并；不可达时按 <c>TenantRouteCacheOptions.MaxStaleness</c> 回落最后确认值并以 30 秒节流，明确拒绝作废旧值；
-    /// 为此注册 <c>IMemoryCache</c>。</para>
+    /// 为此注册 <c>IMemoryCache</c>。它也提供 <see cref="ITenantConnectionNameDirectory"/>，每次调用都回源。</para>
     /// <para>先绑定 <paramref name="configSectionPath"/>（默认 <c>Leistd:ServiceClients:{serviceName}</c>），再应用
-    /// <paramref name="configure"/>；<c>BaseAddress</c> 缺失或不是绝对地址时启动失败并报出实际键名。</para>
+    /// <paramref name="configure"/>；已填写的 <c>BaseAddress</c> 须为绝对地址，启动时校验；缺失时在首次回源时失败，都报出实际键名。
+    /// 地址可由启动后才推进的配置源提供，每次回源按当前值建立客户端。</para>
     /// <para>返回的构建器上由宿主决定鉴权方式（如 client credentials）与弹性策略；控制面按名字下发已解密的连接串，
     /// 本服务不持有控制面的密钥环。</para>
     /// </remarks>
     /// <example>
     /// <code>
     /// builder.Services.AddRemoteTenantConnectionResolution();
-    /// builder.Services.AddRemoteTenantConnectionStore("Identity")
-    ///     .AddClientCredentials()
+    /// builder.Services.AddRemoteTenantConnectionStore("IdentityTenantConnections", configSectionPath: "Leistd:ServiceClients:Identity")
+    ///     .AddClientCredentials(configSectionPath: "Leistd:ServiceClients:Identity")
     ///     .AddStandardResilienceHandler();
     /// </code>
     /// </example>
@@ -87,9 +88,10 @@ public static class DependencyInjection
         services.AddMemoryCache();
         services.TryAddSingleton<TenantRouteCache>();
         services.TryAddTransient<ITenantDatabaseDirectory, CachedTenantDatabaseDirectory>();
+        services.TryAddTransient(static provider =>
+            (ITenantConnectionNameDirectory)provider.GetRequiredService<ITenantConnectionConfigurationStore>());
 
         return builder;
     }
 
-    private sealed record RemoteStoreRegistration(string ServiceName, string ConfigSectionPath);
 }

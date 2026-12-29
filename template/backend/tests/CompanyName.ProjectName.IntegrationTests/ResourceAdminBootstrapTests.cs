@@ -491,7 +491,9 @@ public sealed class ResourceAdminBootstrapTests
             Claims = new Dictionary<string, object>
             {
                 ["sub"] = subject.ToString(), ["jti"] = Guid.NewGuid().ToString(),
-                ["preferred_username"] = username, ["email"] = email
+                ["preferred_username"] = username, ["email"] = email,
+                // Identity 签进本人令牌的二次验证状态：没有第二因子，管理操作按无因子豁免放行
+                ["has_second_factor"] = false
             },
             IssuedAt = DateTime.UtcNow, NotBefore = DateTime.UtcNow.AddSeconds(-5), Expires = DateTime.UtcNow.AddMinutes(5),
             SigningCredentials = new SigningCredentials(key, SecurityAlgorithms.RsaSha256)
@@ -678,6 +680,14 @@ public sealed class ResourceAdminBootstrapTests
         public async Task RecordSucceededAsync(string action, OperationTarget target, string authorizationBasis, CancellationToken cancellationToken = default)
         {
             await inner.RecordSucceededAsync(action, target, authorizationBasis, cancellationToken);
+            commit.Arm();
+            reached.TrySetResult();
+            await resume;
+        }
+
+        public async Task RecordSucceededAsync(string action, OperationTarget target, OperationActor actor, string authorizationBasis, CancellationToken cancellationToken = default)
+        {
+            await inner.RecordSucceededAsync(action, target, actor, authorizationBasis, cancellationToken);
             commit.Arm();
             reached.TrySetResult();
             await resume;

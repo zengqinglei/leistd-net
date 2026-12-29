@@ -90,6 +90,25 @@ internal sealed class SessionIssuer(
         EnsureAllowed(user, clock.Now);
 
         var methods = await twoFactorMethods.ResolveForSignInAsync(user, firstStep.ViaEmail, cancellationToken);
+        ThrowIfRefused(user, methods);
+
+        if (methods.DefaultMethod is { } defaultMethod &&
+            !await CanRememberedDeviceSignInAsync(user, firstStep, rememberedDevice, cancellationToken))
+        {
+            var (token, challenge) = await twoFactorChallengeStore.CreateAsync(
+                user.Id, user.TenantId, user.SecurityStamp, firstStep, keepSignedIn, cancellationToken);
+            return SessionLoginResult.TwoFactorRequired(new TwoFactorPrompt(
+                token, methods.Methods, defaultMethod, methods.MaskedEmail,
+                challenge.TenantId, challenge.IssuedAt, challenge.ExpiresAt));
+        }
+
+        return SessionLoginResult.SignedIn(
+            await SignInAsync(user, roleNames, cancellationToken: cancellationToken, keepSignedIn: keepSignedIn));
+    }
+
+    /// <summary>本人开着第二步、此刻一种方式都用不了时按原因拒绝：登录第一步与二次验证共用。</summary>
+    public void ThrowIfRefused(User user, TwoFactorMethodOptions methods)
+    {
         switch (methods.Refusal)
         {
             case TwoFactorSignInRefusal.IndependentFactorRequired:
@@ -111,19 +130,6 @@ internal sealed class SessionIssuer(
                     "Email verification is temporarily unavailable. Please contact your administrator.");
 #endif
         }
-
-        if (methods.DefaultMethod is { } defaultMethod &&
-            !await CanRememberedDeviceSignInAsync(user, firstStep, rememberedDevice, cancellationToken))
-        {
-            var (token, challenge) = await twoFactorChallengeStore.CreateAsync(
-                user.Id, user.TenantId, user.SecurityStamp, firstStep, keepSignedIn, cancellationToken);
-            return SessionLoginResult.TwoFactorRequired(new TwoFactorPrompt(
-                token, methods.Methods, defaultMethod, methods.MaskedEmail,
-                challenge.TenantId, challenge.IssuedAt, challenge.ExpiresAt));
-        }
-
-        return SessionLoginResult.SignedIn(
-            await SignInAsync(user, roleNames, cancellationToken: cancellationToken, keepSignedIn: keepSignedIn));
     }
 
     private async Task<bool> CanRememberedDeviceSignInAsync(

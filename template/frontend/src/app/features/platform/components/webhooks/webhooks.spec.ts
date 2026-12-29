@@ -17,6 +17,7 @@ import { StartupService } from '../../../../core/services/startup-service';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
 import { dateRangeToQuery } from '../../../../shared/utils/date-range-query';
 import {
+  WebhookDeliveryDetailOutputDto,
   WebhookDeliveryOutputDto,
   WebhookStatisticsOutputDto,
   WebhookSubscriptionOutputDto,
@@ -207,6 +208,32 @@ describe('Webhooks page', () => {
     await vi.advanceTimersByTimeAsync(300);
     expect(component.subscriptionOptionsError()).toBeNull();
     expect(component.subscriptionOptionsSource()).toEqual([]);
+  });
+
+  it('clears the subscriptions and offers a retry when a refresh fails', async () => {
+    await setup(manage);
+    service.getSubscriptions.mockReturnValue(of({ items: [subscription('sub-1')], totalCount: 1 }));
+    await router.navigate(['/platform/webhooks'], { queryParams: { keyword: 'a' } });
+    await fixture.whenStable();
+
+    service.getSubscriptions.mockReturnValue(throwError(() => new Error('offline')));
+    component.reload();
+    await fixture.whenStable();
+    expect(component.subscriptions()).toEqual([]);
+    expect(component.totalRecords()).toBe(0);
+    expect(component.loadError()).not.toBeNull();
+  });
+
+  it('goes back to the last page when the current one runs out of rows', async () => {
+    await setup(manage);
+    service.getSubscriptions.mockImplementation((query) =>
+      of({ items: query?.offset ? [] : [subscription('sub-1')], totalCount: 20 }),
+    );
+    await router.navigate(['/platform/webhooks'], { queryParams: { page: 2 } });
+    await fixture.whenStable();
+
+    expect(router.parseUrl(router.url).queryParams['page']).toBe('1');
+    expect(component.subscriptions()).toHaveLength(1);
   });
 
   it('drops the filters of the other view but keeps the range when switching views', async () => {
@@ -431,6 +458,25 @@ describe('Webhooks page', () => {
     expect(url['range']).toBe('30d');
   });
 
+  it('clears the statistics when a reload fails and retries in place', async () => {
+    await setup(manage);
+    const root = fixture.nativeElement as HTMLElement;
+    service.getStatistics.mockReturnValueOnce(throwError(() => new Error('offline')));
+    component.setPreset('30d');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(component.statistics()).toBeNull();
+    expect(root.querySelector('[data-testid="kpi-deliveries"]')).toBeNull();
+    const failed = root.querySelector<HTMLElement>('[data-testid="webhook-stats-failed"]')!;
+    expect(failed).not.toBeNull();
+    failed.querySelector<HTMLButtonElement>('button')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(component.statistics()).toEqual(STATISTICS);
+    expect(root.querySelector('[data-testid="webhook-stats-failed"]')).toBeNull();
+  });
+
   describe('time range and toolbar', () => {
     const root = () => fixture.nativeElement as HTMLElement;
     const actions = () =>
@@ -445,26 +491,47 @@ describe('Webhooks page', () => {
       await settle();
     }
 
-    it('orders the delivery log actions as time range then refresh', async () => {
+    beforeEach(() => {
+      // 测试词条回落到完整键名，给展开工具栏留足宽度。
+      const width = document.body.style.width;
+      document.body.style.width = '2400px';
+      onTestFinished(() => {
+        document.body.style.width = width;
+      });
+    });
+
+    it('orders the delivery log actions as time range, reset and refresh', async () => {
       await setup(manage);
       await openView({ view: 'deliveries' });
 
-      const children = [...actions().children].filter((child) => !child.matches('label'));
-      expect(children.map((child) => child.localName)).toEqual(['hlm-date-range-picker', 'button']);
-      expect(children[1]).toBe(refresh());
+      const controls = actions().querySelectorAll(
+        'hlm-date-range-picker, [data-testid="reset-filters"], [data-testid="webhook-refresh"]',
+      );
+      expect([...controls].map((child) => child.localName)).toEqual([
+        'hlm-date-range-picker',
+        'button',
+        'button',
+      ]);
+      expect(controls[1].getAttribute('variant')).toBe('secondary');
+      expect(controls[2]).toBe(refresh());
       const label = actions().querySelector('label')!;
       expect(label.classList).toContain('sr-only');
       expect(label.htmlFor).toBe('webhook-delivery-date-range');
       expect(actions().querySelector('#webhook-delivery-date-range')).not.toBeNull();
     });
 
-    it('shows no time range on subscriptions and keeps creating last', async () => {
+    it('shows no time range on subscriptions and creates from the page header', async () => {
       await setup(manage);
 
       expect(actions().querySelector('hlm-date-range-picker')).toBeNull();
       const buttons = [...actions().querySelectorAll('button')];
-      expect(buttons[0]).toBe(refresh());
-      expect(buttons.at(-1)!.querySelector('ng-icon[name="lucidePlus"]')).not.toBeNull();
+      expect(buttons[0].getAttribute('data-testid')).toBe('reset-filters');
+      expect(buttons[1]).toBe(refresh());
+      expect(buttons).toHaveLength(2);
+      const create = () => root().querySelector('app-page-header ng-icon[name="lucidePlus"]');
+      expect(create()).not.toBeNull();
+      await openView({ view: 'deliveries' });
+      expect(create()).toBeNull();
     });
 
     it('keeps the secondary refresh enabled and swaps its icon for a spinner while loading', async () => {
@@ -540,19 +607,19 @@ describe('Webhooks page', () => {
       await openView({
         view: 'deliveries',
         startTime: '2026-11-01T08:00:00+08:00',
-        endTime: '2026-11-08T07:59:59.999+08:00',
+        endTime: '2026-11-08T08:00:00.000+08:00',
       });
 
       expect(lastDeliveriesQuery()).toMatchObject({
         startTime: '2026-11-01T00:00:00.000Z',
-        endTime: '2026-11-07T23:59:59.999Z',
+        endTime: '2026-11-08T00:00:00.000Z',
       });
       expect(component.selectedRange()).toBeDefined();
     });
 
     it('clears the time range when switching views or jumping from a subscription', async () => {
       await setup(manage);
-      const range = { startTime: '2026-11-01T00:00:00.000Z', endTime: '2026-11-07T23:59:59.999Z' };
+      const range = { startTime: '2026-11-01T00:00:00.000Z', endTime: '2026-11-08T00:00:00.000Z' };
       await openView({ view: 'deliveries', ...range });
 
       component.setView('subscriptions');
@@ -575,52 +642,74 @@ describe('Webhooks page', () => {
     const items = () =>
       [
         ...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
-          '[data-testid="webhook-status-filter"] button',
+          '[data-testid="webhook-status-filter"] button[data-value]',
         ),
-      ].map((button) => ({ value: button.getAttribute('value'), button }));
+      ].map((button) => ({ value: button.dataset['value']!, button }));
     const status = () => router.parseUrl(router.url).queryParamMap.get('status');
 
-    it('toggles one delivery status and clears it on a second click', async () => {
+    const item = (value: string) => items().find((entry) => entry.value === value)!.button;
+    const selected = () =>
+      items()
+        .filter((entry) => entry.button.getAttribute('data-state') === 'on')
+        .map((entry) => entry.value);
+
+    // 首项「全部」；已选项再点不取消、不重复请求；点「全部」只清状态，保留其他筛选
+    it('selects a delivery status, keeps it on a second click and clears it with All', async () => {
       await setup(manage);
       await router.navigate(['/platform/webhooks'], {
-        queryParams: { view: 'deliveries', page: '2' },
+        queryParams: { view: 'deliveries', page: '2', eventType: 'order.created' },
       });
       await settle();
-      expect(items().map((item) => item.value)).toEqual(['succeeded', 'pending', 'failed']);
+      expect(items().map((entry) => entry.value)).toEqual([
+        'all',
+        'succeeded',
+        'pending',
+        'failed',
+      ]);
+      expect(selected()).toEqual(['all']);
 
-      items()
-        .find((item) => item.value === 'failed')!
-        .button.click();
+      item('failed').click();
       await settle();
       expect(status()).toBe('failed');
       expect(router.parseUrl(router.url).queryParamMap.get('page')).toBe('1');
       expect(vi.mocked(service.getDeliveries).mock.calls.at(-1)?.[0]?.status).toBe('failed');
-      expect(
-        items()
-          .find((item) => item.value === 'failed')!
-          .button.getAttribute('data-state'),
-      ).toBe('on');
+      expect(selected()).toEqual(['failed']);
 
-      items()
-        .find((item) => item.value === 'failed')!
-        .button.click();
+      const calls = vi.mocked(service.getDeliveries).mock.calls.length;
+      item('failed').click();
+      await settle();
+      expect(status()).toBe('failed');
+      expect(selected()).toEqual(['failed']);
+      expect(vi.mocked(service.getDeliveries).mock.calls.length).toBe(calls);
+
+      item('all').click();
       await settle();
       expect(status()).toBeNull();
+      expect(router.parseUrl(router.url).queryParamMap.get('eventType')).toBe('order.created');
       expect(vi.mocked(service.getDeliveries).mock.calls.at(-1)?.[0]?.status).toBeUndefined();
+      expect(vi.mocked(service.getDeliveries).mock.calls.at(-1)?.[0]?.eventType).toBe(
+        'order.created',
+      );
+      expect(selected()).toEqual(['all']);
     });
 
-    it('toggles the subscription status between enabled, disabled and all', async () => {
+    it('selects the subscription status from the URL and switches back to All', async () => {
       await setup(manage);
-      expect(items().map((item) => item.value)).toEqual(['enabled', 'disabled']);
-
-      items()[1].button.click();
+      await router.navigate(['/platform/webhooks'], { queryParams: { status: 'disabled' } });
       await settle();
-      expect(status()).toBe('disabled');
+      expect(items().map((entry) => entry.value)).toEqual(['all', 'enabled', 'disabled']);
+      expect(selected()).toEqual(['disabled']);
       expect(vi.mocked(service.getSubscriptions).mock.calls.at(-1)?.[0]?.isEnabled).toBe(false);
 
-      items()[1].button.click();
+      item('enabled').click();
+      await settle();
+      expect(status()).toBe('enabled');
+      expect(vi.mocked(service.getSubscriptions).mock.calls.at(-1)?.[0]?.isEnabled).toBe(true);
+
+      item('all').click();
       await settle();
       expect(status()).toBeNull();
+      expect(selected()).toEqual(['all']);
       expect(vi.mocked(service.getSubscriptions).mock.calls.at(-1)?.[0]?.isEnabled).toBeUndefined();
     });
   });
@@ -637,6 +726,35 @@ describe('Webhooks page', () => {
     expect(router.parseUrl(router.url).queryParams['delivery']).toBe('delivery-1');
     expect(service.getDelivery).toHaveBeenCalledWith('delivery-1');
     expect(vi.mocked(service.getDeliveries).mock.calls.length).toBe(listCalls);
+  });
+
+  it('clears the shown delivery when refetching it fails', async () => {
+    const detail: WebhookDeliveryDetailOutputDto = {
+      id: 'delivery-1',
+      eventId: 'event-1',
+      eventType: 'user.created',
+      subscriptionId: 'sub-1',
+      subscriptionName: 'ERP',
+      subscriptionUrl: 'https://erp.example.com/hooks',
+      status: 'succeeded',
+      attemptCount: 1,
+      creationTime: '2026-10-13T00:00:00Z',
+      payload: '{}',
+      attempts: [],
+    };
+    await setup(manage);
+    await router.navigate(['/platform/webhooks'], { queryParams: { view: 'deliveries' } });
+    await fixture.whenStable();
+    service.getDelivery.mockReturnValue(of(detail));
+    component.openDelivery('delivery-1');
+    await fixture.whenStable();
+    expect(component.delivery()).toEqual(detail);
+
+    service.getDelivery.mockReturnValueOnce(throwError(() => new Error('offline')));
+    component.reloadDelivery();
+    await fixture.whenStable();
+    expect(component.delivery()).toBeNull();
+    expect(component.deliveryError()).toBe('offline');
   });
 
   /**

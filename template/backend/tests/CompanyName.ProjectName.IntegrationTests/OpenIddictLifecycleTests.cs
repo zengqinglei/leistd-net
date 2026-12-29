@@ -1,17 +1,13 @@
 #if (OpenIddictServer)
-using Leistd.Security.AspNetCore.Cookies;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Buffers.Text;
 using System.Security.Claims;
 using System.Text.Json;
-using CompanyName.ProjectName.Application.Shared;
 using CompanyName.ProjectName.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.Extensions.Options;
 using System.Net.Http.Json;
 using CompanyName.ProjectName.Application.OpenApplications.Dtos;
 using CompanyName.ProjectName.Application.Auth.Options;
@@ -21,6 +17,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using OpenIddict.Abstractions;
 using Leistd.Security.OpenIddict.Server.Pruning;
@@ -146,25 +143,27 @@ public sealed class OpenIddictLifecycleTests(ProjectWebApplicationFactory factor
         var clientId = await CreatePublicClientAsync(admin.Client);
         var list = await admin.Client.GetFromJsonAsync<JsonElement>($"/api/v1/open-applications?keyword={clientId}");
         var id = list.GetProperty("items")[0].GetProperty("id").GetString();
+        // 机器授权只能经机器客户端接口登记：这里直接用管理器核对密钥，不走 client_credentials
         var input = new UpdateOpenApplicationInputDto
         {
             ApplicationType = "web", ClientType = "confidential", SessionBound = false,
-            Permissions = ["ept:token", "gt:client_credentials"]
+            Permissions = ["ept:token", "gt:authorization_code"], RedirectUris = [Callback]
         };
         var converted = await admin.Client.PutAsJsonAsync($"/api/v1/open-applications/{id}", input);
         Assert.True(converted.IsSuccessStatusCode, await converted.Content.ReadAsStringAsync());
         var output = (await converted.Content.ReadFromJsonAsync<OpenApplicationOutputDto>())!;
         Assert.False(string.IsNullOrWhiteSpace(output.ClientSecret));
-        using var client = Browser();
-        async Task<HttpResponseMessage> TokenAsync() => await client.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        async Task<bool> SecretWorksAsync()
         {
-            ["grant_type"] = "client_credentials", ["client_id"] = clientId, ["client_secret"] = output.ClientSecret!
-        }));
-        Assert.True((await TokenAsync()).IsSuccessStatusCode);
+            await using var scope = factory.Services.CreateAsyncScope();
+            var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+            return await applications.ValidateClientSecretAsync((await applications.FindByClientIdAsync(clientId))!, output.ClientSecret!);
+        }
+        Assert.True(await SecretWorksAsync());
         var unchanged = await admin.Client.PutAsJsonAsync($"/api/v1/open-applications/{id}", input);
         Assert.True(unchanged.IsSuccessStatusCode, await unchanged.Content.ReadAsStringAsync());
         Assert.Null((await unchanged.Content.ReadFromJsonAsync<OpenApplicationOutputDto>())!.ClientSecret);
-        Assert.True((await TokenAsync()).IsSuccessStatusCode);
+        Assert.True(await SecretWorksAsync());
         var detail = await admin.Client.GetFromJsonAsync<OpenApplicationOutputDto>($"/api/v1/open-applications/{id}");
         Assert.Null(detail!.ClientSecret);
         var madePublic = await admin.Client.PutAsJsonAsync($"/api/v1/open-applications/{id}", input with
@@ -174,7 +173,7 @@ public sealed class OpenIddictLifecycleTests(ProjectWebApplicationFactory factor
         });
         Assert.True(madePublic.IsSuccessStatusCode, await madePublic.Content.ReadAsStringAsync());
         Assert.False((await madePublic.Content.ReadFromJsonAsync<OpenApplicationOutputDto>())!.HasClientSecret);
-        Assert.Equal(HttpStatusCode.BadRequest, (await TokenAsync()).StatusCode);
+        Assert.False(await SecretWorksAsync());
     }
 
     [Fact]
@@ -461,26 +460,9 @@ public sealed class OpenIddictLifecycleTests(ProjectWebApplicationFactory factor
     private static string RequestUriOf(HttpClient browser, string url) =>
         QueryHelpers.ParseQuery(new Uri(browser.BaseAddress!, url).Query)["request_uri"].ToString();
 
-    private AuthenticationTicket ReadCookie(string cookie)
-    {
-        var cookieOptions = factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
-            .Get(AuthenticationSchemeNames.SessionCookie);
-        var value = cookie.Split(';')[0].Split('=', 2)[1];
-        var reference = cookieOptions.TicketDataFormat.Unprotect(value)!;
-        return cookieOptions.SessionStore!.RetrieveAsync(reference.Principal.FindFirst("Microsoft.AspNetCore.Authentication.Cookies-SessionId")!.Value).GetAwaiter().GetResult()!;
-    }
+    private AuthenticationTicket ReadCookie(string cookie) => SessionCookieTickets.Read(factory, cookie);
 
-    private string CookieOf(AuthenticationTicket ticket)
-    {
-        var cookieOptions = factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
-            .Get(AuthenticationSchemeNames.SessionCookie);
-        var key = ticket.Properties.Items[DistributedTicketStore.TicketKeyProperty]!;
-        cookieOptions.SessionStore!.RenewAsync(key, ticket).GetAwaiter().GetResult();
-        var reference = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim("Microsoft.AspNetCore.Authentication.Cookies-SessionId", key)], AuthenticationSchemeNames.SessionCookie)),
-            ticket.Properties, AuthenticationSchemeNames.SessionCookie);
-        return cookieOptions.Cookie.Name + "=" + cookieOptions.TicketDataFormat.Protect(reference);
-    }
+    private string CookieOf(AuthenticationTicket ticket) => SessionCookieTickets.Write(factory, ticket);
 
     [Theory]
     [InlineData(false)]

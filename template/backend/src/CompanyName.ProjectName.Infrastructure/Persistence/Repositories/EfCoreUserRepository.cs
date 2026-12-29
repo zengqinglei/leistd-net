@@ -18,16 +18,20 @@ public class EfCoreUserRepository(
     /// 成员关系与角色一次连接查询取回，两边各自带租户与软删除的全局过滤器。
     /// </remarks>
     public async Task<List<string>> GetRoleNamesAsync(Guid userId, CancellationToken cancellationToken = default)
+        => await (await RolesOfAsync(userId, cancellationToken)).Select(role => role.Name).ToListAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<List<string>> GetRoleDisplayNamesAsync(Guid userId, CancellationToken cancellationToken = default)
+        => await (await RolesOfAsync(userId, cancellationToken)).Select(role => role.DisplayName).ToListAsync(cancellationToken);
+
+    private async Task<IQueryable<Role>> RolesOfAsync(Guid userId, CancellationToken cancellationToken)
     {
         var dbContext = await GetDbContextAsync(cancellationToken);
-        var query =
-            from userRole in dbContext.Set<UserRole>()
-            join role in dbContext.Roles on userRole.RoleId equals role.Id
-            where userRole.UserId == userId
-            orderby role.Name
-            select role.Name;
-
-        return await query.ToListAsync(cancellationToken);
+        return from userRole in dbContext.Set<UserRole>()
+               join role in dbContext.Roles on userRole.RoleId equals role.Id
+               where userRole.UserId == userId
+               orderby role.Name
+               select role;
     }
 
     /// <inheritdoc />

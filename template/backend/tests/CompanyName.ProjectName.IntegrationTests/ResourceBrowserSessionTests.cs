@@ -35,7 +35,12 @@ using Microsoft.Extensions.Caching.Memory;
 using System.Text.RegularExpressions;
 
 #if (TenantWorkspace)
+using CompanyName.ProjectName.Application.Permissions.Provider;
 using CompanyName.ProjectName.Infrastructure.Users;
+using Leistd.Authorization.Constants;
+using Leistd.Authorization.Grants;
+using Leistd.MultiTenancy.Context;
+using Leistd.Security.Errors;
 using Leistd.ExceptionHandling;
 using Leistd.MultiTenancy.Stores;
 using Microsoft.Extensions.Http;
@@ -647,6 +652,51 @@ public sealed class ResourceBrowserSessionTests
         Assert.Equal("login", AuthorizationRequest(challenge)["prompt"]);
     }
 
+    /// <summary>
+    /// 退出后先在 Identity 重新登录、再回到本服务的人不用再登一次：挑战只要求认证晚于退出时刻。
+    /// 分不清先后时（刚退出、旧标记、解析不出或在将来的时刻）仍要求重新登录。
+    /// </summary>
+    [Theory]
+    [InlineData(3600, false)]
+    [InlineData(40, false)]
+    [InlineData(5, true)]
+    [InlineData(-600, true)]
+    [InlineData(null, true)]
+    public async Task A_sign_out_only_rejects_authentication_that_happened_before_it(int? secondsAgo, bool requiresLogin)
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = Host(factory, issuer);
+        var before = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        using var browser = Client(host, SignedOutCookieName + "=" + (secondsAgo is { } ago ? (before - ago).ToString() : "1"));
+
+        using var challenge = await browser.GetAsync("/api/v1/auth/login?returnUrl=/workspace");
+
+        var query = AuthorizationRequest(challenge);
+        Assert.Equal(requiresLogin, query.ContainsKey("prompt"));
+        Assert.Equal(!requiresLogin, query.ContainsKey("max_age"));
+        if (!requiresLogin)
+            Assert.InRange(long.Parse(query["max_age"]), secondsAgo!.Value, secondsAgo.Value + DateTimeOffset.UtcNow.ToUnixTimeSeconds() - before);
+    }
+
+    /// <summary>二次验证的挑战自带 max_age：与退出标记同时存在时取较小的，哪一边都不放宽。</summary>
+    [Theory]
+    [InlineData(3600, 120, 120)]
+    [InlineData(60, 300, 60)]
+    public async Task A_sign_out_marker_never_relaxes_the_step_up_window(int signedOutSecondsAgo, int stepUpMaxAge, int expected)
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = Host(factory, issuer);
+        var cookie = await LoginAsync(host, issuer);
+        var before = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        using var browser = Client(host, $"{cookie}; {SignedOutCookieName}={before - signedOutSecondsAgo}");
+
+        using var challenge = await browser.GetAsync($"/api/v1/auth/login?returnUrl=/workspace&stepUp=true&maxAge={stepUpMaxAge}");
+
+        Assert.InRange(long.Parse(AuthorizationRequest(challenge)["max_age"]), expected, expected + DateTimeOffset.UtcNow.ToUnixTimeSeconds() - before);
+    }
+
     /// <summary>会话自然过期等没有显式退出的自动登录，照常由 SSO 静默放行。</summary>
     [Fact]
     public async Task A_challenge_without_an_explicit_sign_out_does_not_force_login()
@@ -873,6 +923,170 @@ public sealed class ResourceBrowserSessionTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await stale.GetAsync("/api/v1/auth/me")).StatusCode);
     }
 
+    [Fact]
+    public async Task Step_up_login_requires_a_session_and_asks_for_multi_factor_within_the_policy_window()
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = Host(factory, issuer);
+        using (var anonymous = await Client(host).GetAsync("/api/v1/auth/login?stepUp=true"))
+            Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        var cookie = await LoginAsync(host, issuer);
+
+        // 有效期取被拒请求 403 里的 maxAge；缺失、非法或越界时取 5 分钟
+        using var challenge = await Client(host, cookie).GetAsync("/api/v1/auth/login?stepUp=true&maxAge=120&returnUrl=/auth/step-up-complete");
+        using var plain = await Client(host, cookie).GetAsync("/api/v1/auth/login");
+
+        var query = AuthorizationRequest(challenge);
+        Assert.Equal("mfa", query["acr_values"]);
+        Assert.Equal("120", query["max_age"]);
+        foreach (var maxAge in new[] { "", "&maxAge=abc", "&maxAge=0", "&maxAge=3601" })
+        {
+            using var fallback = await Client(host, cookie).GetAsync($"/api/v1/auth/login?stepUp=true{maxAge}&returnUrl=/auth/step-up-complete");
+            Assert.Equal("300", AuthorizationRequest(fallback)["max_age"]);
+        }
+        var plainQuery = AuthorizationRequest(plain);
+        Assert.False(plainQuery.ContainsKey("acr_values"));
+        Assert.False(plainQuery.ContainsKey("max_age"));
+    }
+
+    /// <summary>验证标签页里认证中心的当前用户换了人：回调不签入，原会话照旧是原来的人，也不落到通知发起页的完成页。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Step_up_signs_in_only_the_same_user(bool anotherUser)
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = Host(factory, issuer);
+        var cookie = await LoginAsync(host, issuer);
+        var original = issuer.Subject;
+        using var challenge = await Client(host, cookie).GetAsync("/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete");
+        var query = AuthorizationRequest(challenge);
+        issuer.Nonce = query["nonce"];
+        if (anotherUser) issuer.Subject = Guid.NewGuid().ToString();
+        using var request = new HttpRequestMessage(HttpMethod.Get, SignInCallback(query["state"]));
+        request.Headers.Add("Cookie", cookie + "; " + ExternalCookies(challenge));
+
+        using var callback = await Client(host).SendAsync(request);
+
+        string session;
+        if (anotherUser)
+        {
+            Assert.Equal("/auth/sign-in-failed?reason=error", callback.Headers.Location?.OriginalString);
+            Assert.False(callback.Headers.TryGetValues("Set-Cookie", out var issued) && issued.Any(value =>
+                value.StartsWith(ProjectWebApplicationFactory.SessionCookieName + "=", StringComparison.Ordinal)));
+            session = cookie;
+        }
+        else
+        {
+            Assert.Equal("/auth/step-up-complete", callback.Headers.Location?.OriginalString);
+            session = ProjectWebApplicationFactory.AssertSessionCookieContract(callback);
+        }
+        using var me = JsonDocument.Parse(await Client(host, session).GetStringAsync("/api/v1/auth/me"));
+        Assert.Equal(original, me.RootElement.GetProperty("id").GetString());
+    }
+#if (TenantWorkspace)
+
+    /// <summary>升阶后的会话换了本人访问令牌：已预热的工作区缓存不再命中，首次重发就交换出新令牌。</summary>
+    [Fact]
+    public async Task A_new_source_token_after_step_up_exchanges_a_fresh_workspace_token()
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        using var issuer = new Issuer();
+        using var host = WorkspaceHost(factory, issuer, TimeProvider.System);
+        using var browser = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true
+        });
+        async Task SignInAsync(string path)
+        {
+            using var challenge = await browser.GetAsync(path);
+            var query = AuthorizationRequest(challenge);
+            issuer.Nonce = query["nonce"];
+            using var callback = await browser.GetAsync(SignInCallback(query["state"]));
+            Assert.Equal(HttpStatusCode.Found, callback.StatusCode);
+        }
+        async Task<string> WorkspaceTokenAsync()
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, AccessTokenProbe.Path);
+            request.Headers.Add("X-Workspace", "acme");
+            using var response = await browser.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return await response.Content.ReadAsStringAsync();
+        }
+        await SignInAsync("/api/v1/auth/login?returnUrl=/workspace");
+        var first = await WorkspaceTokenAsync();
+        Assert.Equal(first, await WorkspaceTokenAsync());
+
+        await SignInAsync("/api/v1/auth/login?stepUp=true&returnUrl=/auth/step-up-complete");
+
+        Assert.NotEqual(first, await WorkspaceTokenAsync());
+        Assert.Equal(2, issuer.WorkspaceExchanges);
+    }
+
+    /// <summary>
+    /// 工作区里被拒的请求：403 的 <c>maxAge</c> 是工作区令牌里该工作区租户的有效期（不是会话所在的宿主），带给登录入口作 <c>max_age</c>；
+    /// 回调仍签入原本人会话，重发同一笔工作区写操作即通过（交换来的工作区令牌带上了新的 acr 与 auth_time）。
+    /// </summary>
+    [Fact]
+    public async Task Step_up_from_a_workspace_uses_that_workspace_window_and_keeps_the_home_session()
+    {
+        using var factory = new ProjectWebApplicationFactory { UseProductionAuthentication = true };
+        // 本人已有第二因子：不豁免，未完成多因素的工作区令牌一定被挑战；工作区有效期 3 分钟
+        using var issuer = new Issuer { WorkspaceStepUp = (true, 180) };
+        using var host = WorkspaceHost(factory, issuer, TimeProvider.System);
+        var memberId = Guid.Parse(issuer.WorkspaceMemberId);
+        await using (var scope = host.Services.CreateAsyncScope())
+        using (scope.ServiceProvider.GetRequiredService<ICurrentTenant>().Change(issuer.WorkspaceTenantId))
+            await scope.ServiceProvider.GetRequiredService<IPermissionGrantManager>()
+                .GrantAsync(PermissionConstant.Users.ManageRoles, PermissionGrantProviderNames.User, issuer.WorkspaceMemberId);
+        using var browser = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true
+        });
+        using (var login = await browser.GetAsync("/api/v1/auth/login?returnUrl=/workspace"))
+        {
+            var query = AuthorizationRequest(login);
+            issuer.Nonce = query["nonce"];
+            using var callback = await browser.GetAsync(SignInCallback(query["state"]));
+            Assert.Equal(HttpStatusCode.Found, callback.StatusCode);
+        }
+        async Task<HttpResponseMessage> ReplaceRolesInWorkspaceAsync()
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/users/{memberId}/roles")
+            {
+                Content = JsonContent.Create(new { roleIds = Array.Empty<Guid>() })
+            };
+            request.Headers.Add("X-Workspace", "acme");
+            return await browser.SendAsync(request);
+        }
+        long maxAge;
+        using (var rejected = await ReplaceRolesInWorkspaceAsync())
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
+            var problem = await rejected.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(SecurityErrorCodes.StepUpRequired, problem.GetProperty("code").GetString());
+            maxAge = problem.GetProperty("maxAge").GetInt64();
+        }
+        Assert.Equal(180, maxAge);
+
+        using var challenge = await browser.GetAsync($"/api/v1/auth/login?stepUp=true&maxAge={maxAge}&returnUrl=/auth/step-up-complete");
+        var stepUp = AuthorizationRequest(challenge);
+        Assert.Equal("180", stepUp["max_age"]);
+
+        // 模拟签发方完成多因素：之后签发的本人令牌带 acr=mfa 与新的 auth_time，工作区交换原样带过去
+        issuer.Nonce = stepUp["nonce"];
+        issuer.MultiFactorAt = DateTimeOffset.UtcNow;
+        using (var callback = await browser.GetAsync(SignInCallback(stepUp["state"])))
+            Assert.Equal("/auth/step-up-complete", callback.Headers.Location?.OriginalString);
+        using (var replayed = await ReplaceRolesInWorkspaceAsync())
+            Assert.True(replayed.IsSuccessStatusCode, await replayed.Content.ReadAsStringAsync());
+        using var me = JsonDocument.Parse(await browser.GetStringAsync("/api/v1/auth/me"));
+        Assert.Equal(issuer.Subject, me.RootElement.GetProperty("id").GetString());
+    }
+#endif
+
     private static string ExternalCookies(HttpResponseMessage response) =>
         string.Join("; ", response.Headers.GetValues("Set-Cookie").Select(value => value.Split(';')[0]));
 
@@ -1022,7 +1236,7 @@ public sealed class ResourceBrowserSessionTests
         public byte[]? Get(string key) => _inner.Get(key);
         public Task<byte[]?> GetAsync(string key, CancellationToken token = default)
         {
-            if (key.StartsWith("CompanyName.ProjectName:AuthTicket:", StringComparison.Ordinal)) Interlocked.Increment(ref _ticketReads);
+            if (key.StartsWith("auth-ticket:", StringComparison.Ordinal)) Interlocked.Increment(ref _ticketReads);
             return _inner.GetAsync(key, token);
         }
         public void Refresh(string key) => _inner.Refresh(key);
@@ -1059,6 +1273,10 @@ public sealed class ResourceBrowserSessionTests
         public string? WorkspaceExchangeError { get; set; }
         public string WorkspaceMemberId { get; set; } = Guid.NewGuid().ToString();
         public Guid WorkspaceTenantId { get; } = Guid.NewGuid();
+        /// <summary>模拟完成多因素的时刻：设置后签发的本人访问令牌带 <c>acr=mfa</c> 与这一刻的 <c>auth_time</c>。</summary>
+        public DateTimeOffset? MultiFactorAt { get; set; }
+        /// <summary>工作区令牌里的二次验证状态（本人有没有第二因子、工作区租户的有效期秒数）；不设时不带这些声明。</summary>
+        public (bool HasSecondFactor, long MaxAgeSeconds)? WorkspaceStepUp { get; set; }
 #endif
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -1081,7 +1299,21 @@ public sealed class ResourceBrowserSessionTests
                 if (!string.IsNullOrEmpty(workspace) && WorkspaceExchangeError is { } exchangeError)
                     return new(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new { error = exchangeError }) };
                 var claims = new Dictionary<string, object> { ["sub"] = string.IsNullOrEmpty(workspace) ? Subject : WorkspaceMemberId, ["jti"] = Guid.NewGuid().ToString() };
-                if (!string.IsNullOrEmpty(workspace)) { claims["home_sub"] = Subject; claims["tenant_id"] = WorkspaceTenantId.ToString(); }
+                if (!string.IsNullOrEmpty(workspace))
+                {
+                    claims["home_sub"] = Subject; claims["tenant_id"] = WorkspaceTenantId.ToString();
+                    // 与 Identity 一致：交换来的令牌沿用本人令牌的认证上下文（acr、auth_time）
+                    var subjectToken = new JsonWebToken(form["subject_token"].ToString());
+                    if (subjectToken.TryGetPayloadValue<string>("acr", out var subjectAcr)) claims["acr"] = subjectAcr;
+                    if (subjectToken.TryGetPayloadValue<long>("auth_time", out var authTime)) claims["auth_time"] = authTime;
+                    // 与 Identity 一致：二次验证状态按工作区租户重算，不沿用本人令牌
+                    if (WorkspaceStepUp is { } stepUp)
+                    {
+                        claims["has_second_factor"] = stepUp.HasSecondFactor;
+                        claims["step_up_enabled"] = true;
+                        claims["step_up_max_age"] = stepUp.MaxAgeSeconds;
+                    }
+                }
                 var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
                 {
                     Issuer = Address, Audience = form.TryGetValue("audience", out var requestedAudience) && requestedAudience.ToString() is { Length: > 0 } audience ? audience : "identity-api", Claims = claims, TokenType = "at+jwt",
@@ -1116,10 +1348,14 @@ public sealed class ResourceBrowserSessionTests
                 IssuedAt = TimeProvider.System.GetUtcNow().UtcDateTime, NotBefore = TimeProvider.System.GetUtcNow().AddSeconds(-5).UtcDateTime,
                 Expires = TimeProvider.System.GetUtcNow().AddMinutes(10).UtcDateTime, SigningCredentials = new(Key, SecurityAlgorithms.RsaSha256)
             });
+            var accessClaims = new Dictionary<string, object>
+            { ["sub"] = Subject, ["preferred_username"] = Username, ["email"] = Email, ["role"] = "operator", ["acr"] = AccessTokenAcr, ["jti"] = Guid.NewGuid().ToString() };
+#if (TenantWorkspace)
+            if (MultiFactorAt is { } verifiedAt) { accessClaims["acr"] = "mfa"; accessClaims["auth_time"] = verifiedAt.ToUnixTimeSeconds(); }
+#endif
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new
             {
-                access_token = Token("resource-api", "at+jwt", new()
-                { ["sub"] = Subject, ["preferred_username"] = Username, ["email"] = Email, ["role"] = "operator", ["acr"] = AccessTokenAcr, ["jti"] = Guid.NewGuid().ToString() }),
+                access_token = Token("resource-api", "at+jwt", accessClaims),
                 // id_token 带一个与访问令牌不同的 acr 和一个专属声明：会话里出现它们，就说明主体混入了 id_token
                 id_token = Token("resource-test", "JWT", new() { ["sub"] = Subject, ["nonce"] = Nonce, ["acr"] = "id-token-acr", ["id_token_only"] = "x" }),
                 refresh_token = refresh ? "refresh-2" : "refresh-1", token_type = "Bearer", expires_in = 600

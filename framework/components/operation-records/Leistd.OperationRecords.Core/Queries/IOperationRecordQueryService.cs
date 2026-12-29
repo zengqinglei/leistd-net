@@ -1,4 +1,5 @@
 using Leistd.Data.Paging;
+using Leistd.OperationRecords.Definitions;
 using Leistd.OperationRecords.Dtos;
 using Leistd.OperationRecords.Models;
 
@@ -21,6 +22,17 @@ public interface IOperationRecordQueryService
 
     /// <summary>当前读者可见的类别与动作，用于驱动筛选框。</summary>
     Task<OperationRecordFilterOptionsOutputDto> GetFilterOptionsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>当前主体本人在当前租户层最近成功处理过的对象，按最后一次操作时间倒序，同一对象只出现一次。</summary>
+    /// <remarks>
+    /// <para>只计入在动作定义上声明了 <see cref="IOperationActionDefinition.TargetType"/> 的动作；含已归档的记录。没有主体标识时返回空。</para>
+    /// <para>只含本人的记录，入口要求已登录即可，不需要操作记录的查看权限。</para>
+    /// </remarks>
+    /// <param name="input">条数与起始时刻。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    Task<IReadOnlyList<RecentOperationTarget>> GetRecentTargetsAsync(
+        GetRecentOperationTargetsInputDto input,
+        CancellationToken cancellationToken = default);
 
     /// <summary>导出当前读者可见的记录为 CSV，文件生成后记一条导出记录。</summary>
     /// <remarks>

@@ -383,7 +383,7 @@ GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA "e2e-resource" TO e2e_res
     do {
         if ($apiProcess.HasExited) { throw "Identity API exited with code $($apiProcess.ExitCode)." }
         try {
-            $health = Invoke-WebRequest -Uri "$baseUrl/api/health/live" -TimeoutSec 2
+            $health = Invoke-WebRequest -Uri "$baseUrl/healthz/live" -TimeoutSec 2
             if ($health.StatusCode -eq 200) { break }
         }
         catch { Start-Sleep -Milliseconds 500 }

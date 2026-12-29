@@ -1,3 +1,4 @@
+import { StatusTone } from '../../../../shared/components/status-badge/status-badge';
 import * as Dto from '../../dtos/distributed-event.dto';
 
 export type EventView = 'outbox' | 'inbox' | 'rejections' | 'catalog';
@@ -69,8 +70,6 @@ export function canSelect(record: EventRecord): boolean {
   return canRecover(record) || canDiscard(record);
 }
 
-export type StateBadgeVariant = 'warning' | 'success' | 'destructive' | 'secondary';
-
 /** 界面状态：发件箱、收件箱的 Pending 有过尝试即显示重试中；拒收的次数是重新解码次数，不参与。 */
 export function displayState(view: EventView, status: string, attempts: number): string {
   return status === 'pending' && attempts > 0 && view !== 'rejections' ? 'retrying' : status;
@@ -81,24 +80,32 @@ export function stateLabelKey(view: EventView, state: string): string {
   return `distributedEvents.state.${view === 'outbox' && state === 'pending' ? 'pendingSend' : state}`;
 }
 
-/** 徽章变体：进行中为 secondary；拒收的待处理需要人工处理，用 warning。 */
-export function stateVariant(view: EventView, state: string): StateBadgeVariant {
+/** 状态档位：进行中为 neutral；拒收的待处理需要人工处理，用 warning；未识别的状态兜底 muted。 */
+export function stateTone(view: EventView, state: string): StatusTone {
   return state === 'pending'
     ? view === 'rejections'
       ? 'warning'
-      : 'secondary'
-    : (STATE_VARIANTS[state] ?? 'secondary');
+      : 'neutral'
+    : (STATE_TONES[state] ?? 'muted');
 }
 
-const STATE_VARIANTS: Record<string, StateBadgeVariant> = {
+const STATE_TONES: Record<string, StatusTone> = {
   retrying: 'warning',
-  sent: 'success',
-  processed: 'success',
-  deadLettered: 'destructive',
-  failed: 'destructive',
-  redecoded: 'success',
-  discarded: 'secondary',
+  sent: 'neutral',
+  processed: 'neutral',
+  deadLettered: 'warning',
+  failed: 'warning',
+  redecoded: 'neutral',
+  discarded: 'muted',
   redecodePending: 'warning',
+};
+
+/** 传输健康的档位：降级需要关注，不健康是终局异常。 */
+export const TRANSPORT_STATUS_TONES: Record<Dto.DistributedEventTransportStatus, StatusTone> = {
+  healthy: 'neutral',
+  degraded: 'warning',
+  unhealthy: 'destructive',
+  unknown: 'muted',
 };
 
 /** 运维动作的显示名与记录类型保持一致。 */
@@ -121,7 +128,9 @@ export function reasonKey(reason: string): string | null {
 /** 不含本地化时的界面文案，与 en.json 同步。 */
 //#if (!IncludeLocalization)
 export const ENGLISH: Record<string, string> = {
+  'common.all': 'All',
   'common.retry': 'Retry',
+  'common.dateRangePlaceholder': 'Start date ~ End date',
   'distributedEvents.title': 'Distributed events',
   'distributedEvents.noTransport': 'No transport',
   'distributedEvents.transportChanged': 'Status changed',
@@ -129,6 +138,7 @@ export const ENGLISH: Record<string, string> = {
   'distributedEvents.last24Hours': 'Last 24h: {{sent}} sent · {{processed}} processed',
   'distributedEvents.refresh': 'Refresh',
   'distributedEvents.sendTest': 'Send test event',
+  'distributedEvents.statusLoadFailed': "Couldn't load the event status.",
   'distributedEvents.pendingOutbox': 'Pending send',
   'distributedEvents.deadLettered': 'Dead letters',
   'distributedEvents.failedInbox': 'Processing failed',
@@ -145,11 +155,9 @@ export const ENGLISH: Record<string, string> = {
   'distributedEvents.clear': 'Clear filters',
   'distributedEvents.noResults': 'No matching events',
   'distributedEvents.onlyAnomalies': 'Only anomalies',
-  'distributedEvents.retry': 'Retry',
-  'distributedEvents.loadFailed': "Couldn't load the list",
   'distributedEvents.loading': 'Loading events',
-  'distributedEvents.emptyHelp':
-    'Change the filters or send a test event to inspect the delivery path.',
+  'distributedEvents.emptyTitle': 'No events yet',
+  'distributedEvents.emptyHelp': 'Send a test event to inspect the delivery path.',
   'distributedEvents.selectPage': 'Select recoverable records on this page',
   'distributedEvents.selectRecord': 'Select record {{id}}',
   'distributedEvents.actions': 'Actions',

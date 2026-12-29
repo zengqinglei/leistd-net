@@ -21,24 +21,21 @@ import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { firstValueFrom } from 'rxjs';
-import { finalize } from 'rxjs/operators';
+import { finalize, map } from 'rxjs/operators';
 
-import {
-  ReauthenticateDialog,
-  ReauthenticationProof,
-} from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
+import { ReauthenticateDialog } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
 import { injectReauthentication } from '../../../../core/components/reauthenticate-dialog/reauthentication';
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 import { ConfirmService } from '../../../../core/feedback/confirm-service';
 import { injectFormSubmission } from '../../../../core/validation/form-submission';
 import { OtpCodeInput } from '../../../../shared/components/otp-code-input/otp-code-input';
-import { StatusDot } from '../../../../shared/directives/status-dot';
+import { StatusBadge } from '../../../../shared/components/status-badge/status-badge';
 import { TwoFactorStatusOutputDto } from '../../../../shared/dtos/account-security.dto';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
+import { resendCountdown } from '../../../../shared/utils/resend-countdown';
 import { AccountService } from '../../services/account-service';
-import { resendCountdown } from '../../utils/resend-countdown';
 import { canChooseDefault } from '../../utils/two-factor-methods';
 
 const CODE_INPUT_ID = 'two-factor-email-code';
@@ -62,7 +59,7 @@ const CODE_INPUT_ID = 'two-factor-email-code';
     HlmSkeleton,
     OtpCodeInput,
     ReauthenticateDialog,
-    StatusDot,
+    StatusBadge,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif
@@ -91,6 +88,9 @@ export class TwoFactorEmailSettings {
   protected readonly resend = resendCountdown();
   protected readonly status = signal<TwoFactorStatusOutputDto | null>(null);
   protected readonly loadFailed = signal(false);
+  /** 读取在途：无数据时显示骨架，有数据时淡化并标忙。 */
+  protected readonly loading = signal(false);
+  protected readonly reloading = computed(() => this.loading() && this.status() !== null);
   private readonly operationBusy = signal(false);
   protected readonly busy = computed(
     () => this.operationBusy() || this.verificationForm().submitting(),
@@ -115,37 +115,33 @@ export class TwoFactorEmailSettings {
   /** 重新读取状态；身份验证器那一节启用、停用后由面板调用。 */
   reload(): void {
     this.loadFailed.set(false);
-    this.accountService.getTwoFactorStatus().subscribe({
-      next: (status) => this.status.set(status),
-      error: (error) => {
-        if (this.status() === null) this.loadFailed.set(true);
-        else this.showError(error);
-      },
-    });
+    this.loading.set(true);
+    this.accountService
+      .getTwoFactorStatus()
+      .pipe(finalize(() => this.loading.set(false)))
+      .subscribe({
+        next: (status) => this.status.set(status),
+        // 失败一律清空，原位显示失败与重试
+        error: () => {
+          this.status.set(null);
+          this.loadFailed.set(true);
+        },
+      });
   }
 
-  /** 开始开启：确认是本人后发确认码。 */
-  protected begin(proof?: ReauthenticationProof): void {
+  /** 开始开启：会话不满足近期验证时先确认是本人，再发确认码；取消则不开启。 */
+  protected begin(): void {
     this.operationBusy.set(true);
-    this.accountService
-      .beginEmailTwoFactorSetup({
-        password: proof?.password,
-        twoFactorCode: proof?.twoFactorCode,
-        passkey: proof?.passkey,
-      })
+    this.reauth
+      .execute(() => this.accountService.beginEmailTwoFactorSetup())
       .pipe(finalize(() => this.operationBusy.set(false)))
       .subscribe({
         next: (challenge) => {
-          this.reauth.complete();
           this.code.set('');
           this.challengeId.set(challenge.challengeId);
           this.resend.start(challenge.retryAfterSeconds);
         },
-        error: (error) => {
-          if (!this.reauth.handleError(error, proof, (next) => this.begin(next))) {
-            this.showError(error);
-          }
-        },
+        error: (error) => this.showError(error),
       });
   }
 
@@ -159,9 +155,18 @@ export class TwoFactorEmailSettings {
           return;
         }
 
-        await firstValueFrom(
-          this.accountService.enableEmailTwoFactor({ challengeId, code: this.code().trim() }),
+        const code = this.code().trim();
+        // 收信期间可能跨过了有效期：服务端在确认时再判一次，确认身份（或重新登录）后重发
+        const enabled = await firstValueFrom(
+          this.reauth
+            .execute(() => this.accountService.enableEmailTwoFactor({ challengeId, code }))
+            .pipe(map(() => true)),
+          { defaultValue: false },
         );
+        // 本人关掉了确认身份的对话框：验证码留在框里，可以再提交
+        if (!enabled) {
+          return;
+        }
         this.cancel();
         this.reload();
         this.sessionsChanged.emit();
@@ -176,11 +181,6 @@ export class TwoFactorEmailSettings {
     this.resend.stop();
   }
 
-  protected onReauthenticationVisibleChange(visible: boolean): void {
-    const saving = this.reauth.saving();
-    this.reauth.setVisible(visible);
-    if (!visible && !saving) this.operationBusy.set(false);
-  }
   protected async turnOff(): Promise<void> {
     if (this.busy()) return;
     this.operationBusy.set(true);
@@ -225,31 +225,18 @@ export class TwoFactorEmailSettings {
       });
   }
 
-  private disable(proof?: ReauthenticationProof): void {
+  private disable(): void {
     this.operationBusy.set(true);
-    this.accountService
-      .disableEmailTwoFactor({
-        password: proof?.password,
-        twoFactorCode: proof?.twoFactorCode,
-        passkey: proof?.passkey,
-      })
-      .pipe(
-        finalize(() => {
-          if (!this.reauth.visible()) this.operationBusy.set(false);
-        }),
-      )
+    this.reauth
+      .execute(() => this.accountService.disableEmailTwoFactor())
+      .pipe(finalize(() => this.operationBusy.set(false)))
       .subscribe({
         next: () => {
-          this.reauth.complete();
           this.reload();
           this.sessionsChanged.emit();
           this.showSuccess('account.twoFactorEmail.disabledToast');
         },
-        error: (error) => {
-          if (!this.reauth.handleError(error, proof, (next) => this.disable(next))) {
-            this.showError(error);
-          }
-        },
+        error: (error) => this.showError(error),
       });
   }
 
@@ -308,6 +295,6 @@ const ENGLISH: Record<string, string> = {
   'account.twoFactor.default': 'Default',
   'account.twoFactor.setDefault': 'Set as default',
   'account.twoFactor.defaultToast': 'Saved. Sign-in will ask for this method first.',
-  'account.twoFactorEmail.reauthDescription': 'Confirm it is you before changing how you sign in.',
+  'account.twoFactorEmail.reauthDescription': 'Changing how you sign in affects your next sign-in.',
 };
 //#endif

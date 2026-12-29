@@ -12,7 +12,6 @@
       [columns]="table.getVisibleLeafColumns().length"
       [rowHeight]="53"
       [appTableFit]="tableViewport()"
-      [appTableFitContent]="users()"
     >
       @defer {
         <div hlmTableContainer class="w-full overflow-x-auto" [attr.aria-busy]="loading()">
@@ -23,6 +22,7 @@
                   @for (header of headerGroup.headers; track header.id) {
                     <th
                       hlmTh
+                      [appColumn]="header.column"
                       [class]="header.column.columnDef.meta?.headClass ?? 'first:ps-4'"
                       [attr.aria-sort]="sortAria(header.column.id)"
                     >
@@ -51,9 +51,13 @@
                               size="sm"
                               type="button"
                               class="-ms-[calc(--spacing(2.5)+1px)]"
+                              [hlmTooltip]="t(columnLabelKeys[header.column.id])"
+                              [appTruncatedTooltip]="label"
                               (click)="toggleSort(header.column.id)"
                             >
-                              {{ t(columnLabelKeys[header.column.id]) }}
+                              <span #label class="truncate">{{
+                                t(columnLabelKeys[header.column.id])
+                              }}</span>
                               <ng-icon [name]="sortIcon(header.column.id)" />
                             </button>
                           } @else {
@@ -80,7 +84,11 @@
                     [attr.data-state]="row.getIsSelected() ? 'selected' : null"
                   >
                     @for (cell of row.getVisibleCells(); track cell.id) {
-                      <td hlmTd [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'">
+                      <td
+                        hlmTd
+                        [appColumn]="cell.column"
+                        [class]="cell.column.columnDef.meta?.cellClass ?? 'first:ps-4'"
+                      >
                         @switch (cell.column.id) {
                           @case ('select') {
                             <hlm-checkbox
@@ -95,16 +103,13 @@
                             />
                           }
                           @case ('username') {
-                            <div
-                              class="flex min-w-0 items-center gap-3 whitespace-nowrap"
-                              [class]="titleContentClass"
-                            >
+                            <div class="flex min-w-0 items-center gap-3 whitespace-nowrap">
                               @if (hasCollapsedColumns()) {
                                 <button
                                   hlmBtn
                                   variant="ghost"
                                   size="icon-sm"
-                                  class="-ml-2 shrink-0"
+                                  class="-ms-2 shrink-0"
                                   [attr.aria-label]="t('common.details')"
                                   [attr.aria-expanded]="row.getIsExpanded()"
                                   (click)="row.toggleExpanded()"
@@ -116,56 +121,45 @@
                                   />
                                 </button>
                               }
-                              <!-- 头像是装饰：最窄一档让出宽度给姓名 -->
-                              <hlm-avatar class="in-data-[table-fit=mobile]:hidden">
-                                @if (row.original.avatar) {
-                                  <img
-                                    hlmAvatarImage
-                                    [src]="row.original.avatar"
-                                    [alt]="row.original.username"
-                                  />
-                                }
-                                <span hlmAvatarFallback>{{
-                                  row.original.username.slice(0, 1).toUpperCase()
-                                }}</span>
-                              </hlm-avatar>
-                              <div class="min-w-0 flex flex-col">
-                                <!--#if (TenantWorkspace)-->
-                                <div class="flex min-w-0 items-center gap-1.5">
+                              <!-- 不足 8.5rem（头像 2.75rem 加文字 5.75rem）时隐藏头像，宽度让给姓名 -->
+                              <div
+                                class="@container/identity flex min-w-0 flex-1 items-center gap-3"
+                              >
+                                <hlm-avatar class="@max-[8.5rem]/identity:hidden">
+                                  @if (row.original.avatar) {
+                                    <img
+                                      hlmAvatarImage
+                                      [src]="row.original.avatar"
+                                      [alt]="row.original.username"
+                                    />
+                                  }
+                                  <span hlmAvatarFallback>{{
+                                    row.original.username.slice(0, 1).toUpperCase()
+                                  }}</span>
+                                </hlm-avatar>
+                                <div class="min-w-0 flex flex-col">
                                   <span class="text-foreground text-sm font-medium truncate">{{
                                     row.original.displayName || row.original.username
                                   }}</span>
-                                  @if (row.original.homeUserId) {
-                                    <span hlmBadge variant="secondary" class="shrink-0">{{
-                                      t('users.platformBadge')
-                                    }}</span>
-                                  }
+                                  <span class="text-xs text-muted-foreground truncate">
+                                    <!--#if (TenantWorkspace)-->
+                                    @if (row.original.homeUserId) {
+                                      {{ t('users.platformStaff') }} ·
+                                    }
+                                    <!--#endif-->
+                                    {{ row.original.username }}
+                                  </span>
                                 </div>
-                                <!--#else-->
-                                <span class="text-foreground text-sm font-medium truncate">{{
-                                  row.original.displayName || row.original.username
-                                }}</span>
-                                <!--#endif-->
-                                <span class="text-xs text-muted-foreground truncate">{{
-                                  row.original.username
-                                }}</span>
                               </div>
                             </div>
                           }
                           @case ('actions') {
-                            <!-- 操作列（7 项 > 3）：桌面端显示 2 个高频操作 + … 溢出菜单；<sm 全部收进菜单省列宽。
+                            <!-- 操作列：桌面端平铺编辑与分配角色，其余进 … 菜单，重置凭据、停用与删除在分隔线之后；<sm 全部收进菜单。
                              规则见 docs/standards/frontend-lists.md §2。 -->
                             <div class="flex items-center justify-end gap-0.5">
                               <!-- 内置超管行（他人查看）：行内按钮置灰。禁用按钮收不到悬停与焦点，
-                               原因提示挂在外层（Spartan 官方做法），外层此时可聚焦供键盘查看；读屏经 aria-describedby 读到。 -->
-                              @if (isOtherSuperAdmin(row.original)) {
-                                <span
-                                  [id]="'user-super-admin-inline-' + row.original.id"
-                                  data-testid="user-super-admin-inline-reason"
-                                  class="sr-only"
-                                  >{{ t('users.tooltip.superAdminNoManage') }}</span
-                                >
-                              }
+                               原因提示挂在外层（Spartan 官方做法），外层此时可聚焦供键盘查看；读屏经并进按钮名称的原因读到
+                               （弹出提示的元素不挂自己的 aria-describedby：Brain Tooltip 收起时会删掉它）。 -->
                               <!--#if (LocalIdentity)-->
                               @if (canUpdate() && !isPlatformAccount(row.original)) {
                                 <span
@@ -180,11 +174,12 @@
                                     size="icon-sm"
                                     [disabled]="isOtherSuperAdmin(row.original)"
                                     [hlmTooltip]="t('common.edit')"
-                                    [attr.aria-label]="t('common.edit')"
-                                    [attr.aria-describedby]="
+                                    [attr.aria-label]="
                                       isOtherSuperAdmin(row.original)
-                                        ? 'user-super-admin-inline-' + row.original.id
-                                        : null
+                                        ? t('common.edit') +
+                                          ' ' +
+                                          t('users.tooltip.superAdminNoManage')
+                                        : t('common.edit')
                                     "
                                     (click)="edit.emit(row.original.id)"
                                   >
@@ -207,11 +202,12 @@
                                     size="icon-sm"
                                     [disabled]="isOtherSuperAdmin(row.original)"
                                     [hlmTooltip]="t('users.actions.manageRoles')"
-                                    [attr.aria-label]="t('users.actions.manageRoles')"
-                                    [attr.aria-describedby]="
+                                    [attr.aria-label]="
                                       isOtherSuperAdmin(row.original)
-                                        ? 'user-super-admin-inline-' + row.original.id
-                                        : null
+                                        ? t('users.actions.manageRoles') +
+                                          ' ' +
+                                          t('users.tooltip.superAdminNoManage')
+                                        : t('users.actions.manageRoles')
                                     "
                                     (click)="manageRoles.emit(row.original)"
                                   >
@@ -230,6 +226,7 @@
                                   class="sm:data-inline-only:hidden"
                                   [attr.data-inline-only]="hasMenuOnlyActions() ? null : ''"
                                   [attr.aria-label]="t('common.actions')"
+                                  [hlmTooltip]="t('common.actions')"
                                   [hlmDropdownMenuTrigger]="rowMenu"
                                 >
                                   @if (resettingTwoFactorId() === row.original.id) {
@@ -253,10 +250,13 @@
                                   }
                                   <hlm-dropdown-menu-group>
                                     <!--#if (LocalIdentity)-->
-                                    @if (canUpdate() && !isPlatformAccount(row.original)) {
+                                    @if (
+                                      !smViewport() &&
+                                      canUpdate() &&
+                                      !isPlatformAccount(row.original)
+                                    ) {
                                       <button
                                         hlmDropdownMenuItem
-                                        class="sm:hidden"
                                         [disabled]="isOtherSuperAdmin(row.original)"
                                         [attr.aria-describedby]="superAdminReasonId(row.original)"
                                         (click)="edit.emit(row.original.id)"
@@ -266,10 +266,9 @@
                                       </button>
                                     }
                                     <!--#endif-->
-                                    @if (canManageRoles()) {
+                                    @if (!smViewport() && canManageRoles()) {
                                       <button
                                         hlmDropdownMenuItem
-                                        class="sm:hidden"
                                         [disabled]="isOtherSuperAdmin(row.original)"
                                         [attr.aria-describedby]="superAdminReasonId(row.original)"
                                         (click)="manageRoles.emit(row.original)"
@@ -279,18 +278,6 @@
                                       </button>
                                     }
                                     <!--#if (LocalIdentity)-->
-                                    <!-- 重置密码走 Users.Update 策略，与编辑同权限裁剪，避免制造必然 403 的入口。 -->
-                                    @if (canUpdate() && !isPlatformAccount(row.original)) {
-                                      <button
-                                        hlmDropdownMenuItem
-                                        [disabled]="isOtherSuperAdmin(row.original)"
-                                        [attr.aria-describedby]="superAdminReasonId(row.original)"
-                                        (click)="resetPassword.emit(row.original.id)"
-                                      >
-                                        <ng-icon name="lucideKey" />
-                                        {{ t('users.tooltip.resetPassword') }}
-                                      </button>
-                                    }
                                     @if (
                                       canUpdate() &&
                                       !isPlatformAccount(row.original) &&
@@ -306,86 +293,108 @@
                                         {{ t('users.tooltip.unlock') }}
                                       </button>
                                     }
-                                    @if (
-                                      canUpdate() &&
-                                      !isPlatformAccount(row.original) &&
-                                      row.original.isTwoFactorEnabled
-                                    ) {
-                                      <!-- 本人行：会绕过个人设置里停用要的口令与验证码和组织的强制策略，服务端同样拒绝；置灰并就地说明 -->
-                                      <button
-                                        hlmDropdownMenuItem
-                                        data-testid="user-reset-two-factor"
-                                        [disabled]="
-                                          resettingTwoFactorId() !== null ||
-                                          isOtherSuperAdmin(row.original) ||
-                                          isSelf(row.original)
-                                        "
-                                        [attr.aria-describedby]="
-                                          isSelf(row.original)
-                                            ? 'user-self-reset-two-factor-' + row.original.id
-                                            : superAdminReasonId(row.original)
-                                        "
-                                        (click)="resetTwoFactor.emit(row.original)"
-                                      >
-                                        @if (resettingTwoFactorId() === row.original.id) {
-                                          <hlm-spinner class="text-base" data-icon="inline-start" />
-                                        } @else {
-                                          <ng-icon name="lucideShieldOff" />
-                                        }
-                                        {{ t('users.tooltip.resetTwoFactor') }}
-                                      </button>
-                                      @if (isSelf(row.original)) {
-                                        <p
-                                          [id]="'user-self-reset-two-factor-' + row.original.id"
-                                          data-testid="user-self-reset-two-factor-reason"
-                                          class="px-1.5 pb-1 text-xs text-muted-foreground"
-                                        >
-                                          {{ t('users.tooltip.selfNoResetTwoFactor') }}
-                                        </p>
-                                      }
-                                    }
                                     <!--#endif-->
-                                    @if (canUpdate()) {
-                                      <!-- 本人行：停用会当场作废自己的会话，服务端同样拒绝；置灰并就地说明原因，禁用项上的提示悬停不到。 -->
+                                    @if (canUpdate() && !row.original.isActive) {
                                       <button
                                         hlmDropdownMenuItem
-                                        [disabled]="
-                                          isSuperAdmin(row.original) || isSelf(row.original)
-                                        "
-                                        [attr.aria-describedby]="
-                                          isSelf(row.original)
-                                            ? 'user-self-disable-' + row.original.id
-                                            : superAdminReasonId(row.original)
-                                        "
+                                        [disabled]="isSuperAdmin(row.original)"
+                                        [attr.aria-describedby]="superAdminReasonId(row.original)"
                                         (click)="toggleActive.emit(row.original)"
                                       >
-                                        <ng-icon
-                                          [name]="
-                                            row.original.isActive
-                                              ? 'lucideBan'
-                                              : 'lucideCircleCheck'
-                                          "
-                                        />
-
-                                        {{
-                                          row.original.isActive
-                                            ? t('users.tooltip.disable')
-                                            : t('users.tooltip.enable')
-                                        }}
+                                        <ng-icon name="lucideCircleCheck" />
+                                        {{ t('users.tooltip.enable') }}
                                       </button>
-                                      @if (isSelf(row.original)) {
-                                        <p
-                                          [id]="'user-self-disable-' + row.original.id"
-                                          data-testid="user-self-disable-reason"
-                                          class="px-1.5 pb-1 text-xs text-muted-foreground"
-                                        >
-                                          {{ t('users.tooltip.selfNoDisable') }}
-                                        </p>
-                                      }
                                     }
                                   </hlm-dropdown-menu-group>
-                                  @if (canDelete() && !isPlatformAccount(row.original)) {
+                                  <!-- 破坏性项按后果认定：重置密码与两步验证使旧凭据失效，停用撤销访问，删除不可恢复 -->
+                                  @if (
+                                    hasDestructiveActions(row.original) && hasMenuLead(row.original)
+                                  ) {
                                     <hlm-dropdown-menu-separator />
+                                  }
+                                  <!--#if (LocalIdentity)-->
+                                  <!-- 重置密码走 Users.Update 策略，与编辑同权限裁剪，避免制造必然 403 的入口。 -->
+                                  @if (canUpdate() && !isPlatformAccount(row.original)) {
+                                    <button
+                                      hlmDropdownMenuItem
+                                      variant="destructive"
+                                      [disabled]="isOtherSuperAdmin(row.original)"
+                                      [attr.aria-describedby]="superAdminReasonId(row.original)"
+                                      (click)="resetPassword.emit(row.original.id)"
+                                    >
+                                      <ng-icon name="lucideKey" />
+                                      {{ t('users.tooltip.resetPassword') }}
+                                    </button>
+                                  }
+                                  @if (
+                                    canUpdate() &&
+                                    !isPlatformAccount(row.original) &&
+                                    row.original.isTwoFactorEnabled
+                                  ) {
+                                    <!-- 本人行：会绕过个人设置里停用要的口令与验证码和组织的强制策略，服务端同样拒绝；置灰并就地说明 -->
+                                    <button
+                                      hlmDropdownMenuItem
+                                      variant="destructive"
+                                      data-testid="user-reset-two-factor"
+                                      [disabled]="
+                                        resettingTwoFactorId() !== null ||
+                                        isOtherSuperAdmin(row.original) ||
+                                        isSelf(row.original)
+                                      "
+                                      [attr.aria-describedby]="
+                                        isSelf(row.original)
+                                          ? 'user-self-reset-two-factor-' + row.original.id
+                                          : superAdminReasonId(row.original)
+                                      "
+                                      (click)="resetTwoFactor.emit(row.original)"
+                                    >
+                                      @if (resettingTwoFactorId() === row.original.id) {
+                                        <hlm-spinner class="text-base" data-icon="inline-start" />
+                                      } @else {
+                                        <ng-icon name="lucideShieldOff" />
+                                      }
+                                      {{ t('users.tooltip.resetTwoFactor') }}
+                                    </button>
+                                    @if (isSelf(row.original)) {
+                                      <p
+                                        [id]="'user-self-reset-two-factor-' + row.original.id"
+                                        data-testid="user-self-reset-two-factor-reason"
+                                        class="px-1.5 pb-1 text-xs text-muted-foreground"
+                                      >
+                                        {{ t('users.tooltip.selfNoResetTwoFactor') }}
+                                      </p>
+                                    }
+                                  }
+                                  <!--#endif-->
+                                  @if (canUpdate() && row.original.isActive) {
+                                    <!-- 本人行：停用会当场作废自己的会话，服务端同样拒绝；置灰并就地说明原因，禁用项上的提示悬停不到。 -->
+                                    <button
+                                      hlmDropdownMenuItem
+                                      variant="destructive"
+                                      [disabled]="
+                                        isSuperAdmin(row.original) || isSelf(row.original)
+                                      "
+                                      [attr.aria-describedby]="
+                                        isSelf(row.original)
+                                          ? 'user-self-disable-' + row.original.id
+                                          : superAdminReasonId(row.original)
+                                      "
+                                      (click)="toggleActive.emit(row.original)"
+                                    >
+                                      <ng-icon name="lucideBan" />
+                                      {{ t('users.tooltip.disable') }}
+                                    </button>
+                                    @if (isSelf(row.original)) {
+                                      <p
+                                        [id]="'user-self-disable-' + row.original.id"
+                                        data-testid="user-self-disable-reason"
+                                        class="px-1.5 pb-1 text-xs text-muted-foreground"
+                                      >
+                                        {{ t('users.tooltip.selfNoDisable') }}
+                                      </p>
+                                    }
+                                  }
+                                  @if (canDelete() && !isPlatformAccount(row.original)) {
                                     <button
                                       hlmDropdownMenuItem
                                       variant="destructive"
@@ -466,40 +475,21 @@
                               />
                             </dd>
                           }
-                          <!-- 附加项：最窄一档（data-table-fit=mobile）主列截断姓名与用户名，这里给出全文；更宽时主列完整，不重复 -->
-                          @if (foldLevel() === 'mobile') {
-                            <dt class="text-muted-foreground">{{ t('users.table.colUser') }}</dt>
-                            <dd class="min-w-0" data-testid="user-detail-identity">
-                              <div class="flex min-w-0 items-center gap-1.5">
-                                <span class="font-medium wrap-anywhere">{{
-                                  row.original.displayName || row.original.username
-                                }}</span>
-                                <!--#if (TenantWorkspace)-->
-                                @if (row.original.homeUserId) {
-                                  <span hlmBadge variant="secondary" class="shrink-0">{{
-                                    t('users.platformBadge')
-                                  }}</span>
-                                }
-                                <!--#endif-->
-                              </div>
-                              <span class="text-muted-foreground block text-xs wrap-anywhere">{{
-                                row.original.username
-                              }}</span>
-                            </dd>
-                          }
-                          <!--#if (LocalIdentity)-->
-                          <!-- 附加项：窄容器里状态列不放"邮箱未验证"徽章（同一 @2xl 判定），在这里补上；宽容器主行已有，不重复 -->
-                          @if (!row.original.isEmailVerified) {
-                            <dt class="text-muted-foreground @2xl:hidden">
-                              {{ t('users.filter.emailLabel') }}
-                            </dt>
-                            <dd class="@2xl:hidden" data-testid="user-detail-email-status">
-                              <span hlmBadge appStatusDot variant="warning">{{
-                                t('users.status.emailUnverified')
-                              }}</span>
-                            </dd>
-                          }
-                          <!--#endif-->
+                          <!-- 附加项：收列时主列可能截断姓名与用户名，触屏又没有悬停提示，这里给出全文 -->
+                          <dt class="text-muted-foreground">{{ t('users.table.colUser') }}</dt>
+                          <dd class="min-w-0" data-testid="user-detail-identity">
+                            <span class="block font-medium wrap-anywhere">{{
+                              row.original.displayName || row.original.username
+                            }}</span>
+                            <span class="text-muted-foreground block text-xs wrap-anywhere">
+                              <!--#if (TenantWorkspace)-->
+                              @if (row.original.homeUserId) {
+                                {{ t('users.platformStaff') }} ·
+                              }
+                              <!--#endif-->
+                              {{ row.original.username }}
+                            </span>
+                          </dd>
                         </dl>
                       </td>
                     </tr>
@@ -509,53 +499,19 @@
                     <td
                       hlmTd
                       [attr.colspan]="table.getVisibleLeafColumns().length"
-                      class="!p-0 !border-0"
+                      class="h-(--table-placeholder-height) !p-0 !border-0"
                     >
-                      <div hlmEmpty class="min-h-64">
-                        <div hlmEmptyHeader>
-                          <!-- 加载失败与"暂无数据"分开表达：说出原因并给重试，不让人误以为确实没有数据。 -->
-                          @if (loadError(); as error) {
-                            <div hlmEmptyMedia variant="icon">
-                              <ng-icon name="lucideCircleAlert" />
-                            </div>
-                            <p hlmEmptyTitle role="alert">
-                              {{ t('common.loadFailed') }}
-                            </p>
-                            <p hlmEmptyDescription>{{ error }}</p>
-                          } @else {
-                            <div hlmEmptyMedia variant="icon">
-                              <ng-icon [name]="filtered() ? 'lucideSearchX' : 'lucideUsers'" />
-                            </div>
-                            @if (filtered()) {
-                              <p hlmEmptyTitle>
-                                {{ t('users.table.emptyFilteredTitle') }}
-                              </p>
-                              <p hlmEmptyDescription>
-                                {{ t('users.table.emptyFilteredHint') }}
-                              </p>
-                            } @else {
-                              <p hlmEmptyTitle>
-                                {{ t('users.table.emptyTitle') }}
-                              </p>
-                              <p hlmEmptyDescription>
-                                {{ t('users.table.emptyHint') }}
-                              </p>
-                            }
-                          }
-                        </div>
-                        @if (loadError()) {
-                          <div hlmEmptyContent>
-                            <button
-                              hlmBtn
-                              variant="outline"
-                              data-testid="table-retry"
-                              (click)="retry.emit()"
-                            >
-                              {{ t('common.retry') }}
-                            </button>
-                          </div>
-                        }
-                      </div>
+                      <app-list-empty
+                        icon="lucideUsers"
+                        [title]="t('users.table.emptyTitle')"
+                        [description]="t('users.table.emptyHint')"
+                        [filtered]="filtered()"
+                        [error]="loadError()"
+                        (retry)="retry.emit()"
+                        (clearFilters)="clearFilters.emit()"
+                        [searchAllLabel]="canSearchAll() ? t('users.table.searchAll') : undefined"
+                        (searchAll)="searchAll.emit()"
+                      />
                     </td>
                   </tr>
                 }
@@ -567,11 +523,19 @@
         <ng-template #columnValue [appColumnValue]="users()" let-user let-id="id" let-mode="mode">
           @switch (id) {
             @case ('email') {
-              <span
-                class="text-sm"
-                [class]="mode === 'detail' ? 'block wrap-anywhere' : 'whitespace-nowrap'"
-                >{{ user.email || '-' }}</span
-              >
+              <div class="flex min-w-0 flex-col">
+                <span class="text-sm" [class]="mode === 'detail' ? 'wrap-anywhere' : 'truncate'">{{
+                  user.email || '-'
+                }}</span>
+                <!--#if (LocalIdentity)-->
+                <!-- 只标例外：已验证是常态，不占地方 -->
+                @if (!user.isEmailVerified) {
+                  <span class="text-warning truncate text-xs" data-testid="user-email-unverified">{{
+                    t('users.status.emailUnverified')
+                  }}</span>
+                }
+                <!--#endif-->
+              </div>
             }
             @case ('roles') {
               @if (mode === 'detail') {
@@ -629,41 +593,35 @@
               }
             }
             @case ('status') {
-              <div class="flex items-center gap-1.5 whitespace-nowrap">
-                @if (user.isActive) {
-                  <span hlmBadge appStatusDot variant="success">{{
-                    t('users.status.active')
-                  }}</span>
-                } @else {
-                  <span hlmBadge appStatusDot variant="secondary">{{
-                    t('users.status.inactive')
-                  }}</span>
-                }
-                <!--#if (LocalIdentity)-->
-                @if (user.isLockedOut) {
-                  <app-status-badge
-                    data-testid="user-locked"
-                    variant="destructive"
-                    [label]="t('users.status.locked')"
-                    [reason]="
-                      user.lockoutEnd
-                        ? t('users.status.lockedUntil', {
-                            time:
-                              user.lockoutEnd
-                              | appDate: 'short' : displayTimeZone() : displayLocale(),
-                          })
-                        : t('users.status.lockedIndefinitely')
-                    "
-                  />
-                }
-                <!-- 邮箱只标例外：已验证是常态不占列宽，未验证才提醒；窄容器里状态列只留主状态 -->
-                @if (!user.isEmailVerified) {
-                  <span hlmBadge appStatusDot variant="warning" class="hidden @2xl:inline-flex">{{
-                    t('users.status.emailUnverified')
-                  }}</span>
-                }
-                <!--#endif-->
-              </div>
+              <!-- 只标最要紧的一枚：停用、锁定、启用依次取第一个成立的；邮箱未验证写在邮箱列 -->
+              @if (!user.isActive) {
+                <app-status-badge tone="muted" [label]="t('users.status.inactive')" />
+              }
+              <!--#if (LocalIdentity)-->
+              @if (user.isActive && user.isLockedOut) {
+                <app-status-badge
+                  data-testid="user-locked"
+                  tone="destructive"
+                  [label]="t('users.status.locked')"
+                  [reason]="
+                    user.lockoutEnd
+                      ? t('users.status.lockedUntil', {
+                          time:
+                            user.lockoutEnd
+                            | appDate: 'short' : displayTimeZone() : displayLocale(),
+                        })
+                      : t('users.status.lockedIndefinitely')
+                  "
+                />
+              }
+              @if (user.isActive && !user.isLockedOut) {
+                <app-status-badge [label]="t('users.status.active')" />
+              }
+              <!--#else-->
+              @if (user.isActive) {
+                <app-status-badge [label]="t('users.status.active')" />
+              }
+              <!--#endif-->
             }
             <!--#if (LocalIdentity)-->
             @case ('lastLoginTime') {
@@ -709,6 +667,8 @@
             }
           }
         </ng-template>
+      } @error {
+        <app-table-load-error />
       }
     </app-table-loading>
 

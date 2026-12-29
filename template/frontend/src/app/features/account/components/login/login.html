@@ -39,9 +39,16 @@
         <div class="flex min-h-8 items-center gap-2 text-sm" data-testid="tenant-row">
           <ng-icon name="lucideBuilding2" class="text-muted-foreground shrink-0" />
           <span class="text-muted-foreground">{{ t('account.login.tenant') }}</span>
-          <span class="min-w-0 truncate font-medium">{{
-            tenantContext.current()?.key ?? t('account.login.tenantHost')
-          }}</span>
+          <!-- 多个候选未选定时不显示先前的租户，避免与下方待选的选择框矛盾 -->
+          @if (tenantCandidates().length > 1 && !model().tenantChoice) {
+            <span class="text-muted-foreground min-w-0 truncate" data-testid="tenant-pending">{{
+              t('account.login.tenantChoicePlaceholder')
+            }}</span>
+          } @else {
+            <span class="min-w-0 truncate font-medium">{{
+              tenantContext.current()?.key ?? t('account.login.tenantHost')
+            }}</span>
+          }
           @if (!tenantSelectionBlocked()) {
             <button
               hlmBtn
@@ -95,6 +102,43 @@
       (submit)="$event.preventDefault(); onSubmit()"
       (input)="clearLoginError()"
     >
+      <!--#if (IncludeMultiTenancy)-->
+      @if (tenantCandidates().length > 1) {
+        <!-- 邮箱域名对应多个租户：紧接租户行列出候选，不预选，选定前不能登录 -->
+        <div hlmField #choiceField="hlmField" data-testid="tenant-choice">
+          <label hlmFieldLabel for="tenantChoice">{{ t('account.login.tenantChoice') }}</label>
+          <hlm-select
+            class="w-full"
+            [formField]="loginForm.tenantChoice"
+            (valueChange)="onTenantChosen($event)"
+          >
+            <hlm-select-trigger buttonId="tenantChoice" class="w-full">
+              <hlm-select-value [placeholder]="t('account.login.tenantChoicePlaceholder')" />
+            </hlm-select-trigger>
+            <hlm-select-content *hlmSelectPortal>
+              @for (candidate of tenantCandidates(); track candidate.name) {
+                <hlm-select-item [value]="candidate.name">
+                  {{ candidate.displayName || candidate.name }}
+                  @if (candidate.displayName) {
+                    <span class="text-muted-foreground font-mono text-xs">{{
+                      candidate.name
+                    }}</span>
+                  }
+                </hlm-select-item>
+              }
+            </hlm-select-content>
+          </hlm-select>
+          @if (!choiceField.spartanInvalid()) {
+            <p hlmFieldDescription>{{ t('account.login.tenantChoiceHint') }}</p>
+          }
+          @for (error of loginForm.tenantChoice().errors(); track error.kind) {
+            <hlm-field-error [validator]="error.kind">{{
+              error.message ?? t('validation.' + error.kind, error)
+            }}</hlm-field-error>
+          }
+        </div>
+      }
+      <!--#endif-->
       <div hlmField>
         <label hlmFieldLabel for="usernameOrEmail">{{ t('account.login.usernameOrEmail') }}</label>
         <input
@@ -106,6 +150,9 @@
           class="w-full"
           [formField]="loginForm.usernameOrEmail"
           [placeholder]="t('account.login.usernameOrEmailPlaceholder')"
+          <!--#if (IncludeMultiTenancy)-->
+          (blur)="lookupEmailDomain()"
+          <!--#endif-->
         />
         @for (error of loginForm.usernameOrEmail().errors(); track error.kind) {
           <hlm-field-error [validator]="error.kind">{{

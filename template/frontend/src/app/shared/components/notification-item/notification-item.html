@@ -84,7 +84,8 @@
       <div
         class="text-muted-foreground mt-1.5 flex min-h-5 items-center justify-between gap-4 text-xs"
       >
-        <span class="relative">
+        <!-- 触屏下时间是 44px 高的按钮，外边距抵消，行高不变 -->
+        <span class="relative pointer-coarse:-my-3">
           <ng-content select="[notificationTime]" />
         </span>
         @if (summary.overflowing() || expanded()) {

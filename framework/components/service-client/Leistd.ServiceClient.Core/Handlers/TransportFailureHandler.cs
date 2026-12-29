@@ -20,9 +20,12 @@ internal sealed class TransportFailureHandler : DelegatingHandler
             ex is not (ServiceClientException or BusinessException) &&
             !(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
-            throw new ServiceClientException(
-                $"{RequestDescription.Of(request)} invocation failed: {ex.Message}", ex,
-                ServiceClientFailureClassifier.Classify(ex));
+            var description = RequestDescription.Of(request, out var hasRouteTemplate);
+            // 内层传输异常的消息也可能带有展开后的地址。
+            var message = hasRouteTemplate
+                ? $"{description} invocation failed."
+                : $"{description} invocation failed: {ex.Message}";
+            throw new ServiceClientException(message, ex, ServiceClientFailureClassifier.Classify(ex));
         }
     }
 }

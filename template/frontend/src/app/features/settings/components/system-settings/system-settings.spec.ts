@@ -1,26 +1,61 @@
 //#if (TenantWorkspace)
 import { Location } from '@angular/common';
+//#if (LocalIdentity)
+import { HttpRequest, provideHttpClient, withInterceptors } from '@angular/common/http';
+//#else
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
+//#endif
+//#else
+//#if (LocalIdentity)
+import { HttpRequest, provideHttpClient } from '@angular/common/http';
 //#else
 import { provideHttpClient } from '@angular/common/http';
 //#endif
+//#endif
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+//#if (LocalIdentity)
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+//#else
 import { ChangeDetectionStrategy, Component } from '@angular/core';
+//#endif
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
+//#if (LocalIdentity)
+import { Router, withComponentInputBinding } from '@angular/router';
+//#else
+import { Router } from '@angular/router';
+//#endif
 import { RouterTestingHarness } from '@angular/router/testing';
-//#if (IncludeLocalization || (TenantWorkspace && (IncludeNotifications || IncludeRealTime)))
+//#if (IncludeLocalization || LocalIdentity || (TenantWorkspace && (IncludeNotifications || IncludeRealTime)))
 // prettier-ignore
 import {
+  //#if (LocalIdentity)
+  defer,
+  //#endif
   //#if (TenantWorkspace && (IncludeNotifications || IncludeRealTime))
   EMPTY,
   //#endif
-  //#if (IncludeLocalization)
+  //#if (LocalIdentity)
+  Observable,
+  //#endif
+  //#if (IncludeLocalization || LocalIdentity)
   of,
+  //#endif
+  //#if (LocalIdentity)
+  throwError,
   //#endif
 } from 'rxjs';
 //#endif
 
+//#if (LocalIdentity)
+import {
+  confirmWithCode,
+  reauthenticateCancelButton,
+  reauthenticateClosed,
+  reauthenticateForm,
+  reauthenticationAuthStub,
+  reauthenticationRequired,
+} from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog.testing';
+//#endif
 //#if (TenantWorkspace)
 import { authGuard } from '../../../../core/guards/auth-guard';
 import { workspaceGuard } from '../../../../core/guards/workspace-guard';
@@ -34,6 +69,7 @@ import { acceptLanguageInterceptor } from '../../../../core/interceptors/accept-
 //#if (TenantWorkspace)
 import { workspaceInterceptor } from '../../../../core/interceptors/workspace-interceptor';
 //#endif
+import { provideAppRouter } from '../../../../core/routing/router-config';
 import { AuthService } from '../../../../core/services/auth-service';
 //#if (TenantWorkspace && IncludeLocalization)
 import { LanguageService } from '../../../../core/services/language-service';
@@ -44,9 +80,17 @@ import { SignalRService } from '../../../../core/services/signalr-service';
 //#if (TenantWorkspace)
 import { StartupService } from '../../../../core/services/startup-service';
 //#endif
+//#if (LocalIdentity)
+import { SettingService } from '../../../../core/settings/setting-service';
+//#endif
 import { SettingOutputDto } from '../../../../core/settings/setting.dto';
+//#if (LocalIdentity)
+import { SETTING_WRITE_GUARD, SettingWriteGuard } from '../../settings-page-state';
+//#endif
 //#if (TenantWorkspace)
 import { PersonalSettings } from '../personal-settings/personal-settings';
+//#endif
+//#if (TenantWorkspace || LocalIdentity)
 import { SettingSection } from '../setting-section/setting-section';
 //#endif
 import { SystemSettings } from './system-settings';
@@ -92,14 +136,17 @@ describe('SystemSettings panels', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        provideRouter([
+        provideAppRouter([
           {
             path: 'settings',
             component: SystemSettings,
             children: [{ path: ':group', component: Panel }],
           },
         ]),
-        { provide: AuthService, useValue: { clearAuthData: () => undefined } },
+        {
+          provide: AuthService,
+          useValue: { clearAuthData: () => undefined, currentUser: () => null },
+        },
         //#if (IncludeLocalization)
         // 设置页的词条在 settings 作用域里；只给本用例要断言的那一条
         ...provideTranslocoTesting(['en'], {
@@ -141,6 +188,17 @@ describe('SystemSettings panels', () => {
     expect(panelDescription(host)).toBeNull();
   });
 
+  //#if (!IncludeLocalization)
+  // 不含本地化时后端不翻译分组名：已登记的分组给英文标题，不露出 PascalCase 键名
+  it('shows an English title for a known group without localization', async () => {
+    const host = await render([row('Audit.RetentionDays', 'Retention')]);
+
+    await vi.waitFor(() =>
+      expect(host.querySelector('h3')?.textContent?.trim()).toBe('Data retention'),
+    );
+  });
+
+  //#endif
   // 只有系统设置入口、没有任何分组的管理子权限：面板导航为空，给出说明而不是一片空白
   it('explains that nothing can be managed when no group is manageable', async () => {
     const host = await render([row('Security.RequireTwoFactor', 'Security', false)]);
@@ -191,6 +249,208 @@ describe('SystemSettings panels', () => {
     expect(host.querySelector('[data-testid="settings-panel-hint"]')).toBeNull();
   });
 });
+//#if (LocalIdentity)
+
+@Component({
+  selector: 'app-test-guarded-panel',
+  template: '',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class GuardedPanel {
+  static guard: SettingWriteGuard | null = null;
+
+  constructor() {
+    GuardedPanel.guard = inject(SETTING_WRITE_GUARD);
+  }
+}
+
+/**
+ * 系统设置的写入经确认身份：要求近期验证时弹出「确认是你本人」，验证后重发；本人取消时写入不发值就完成，
+ * 面板据此把控件拨回原值。
+ */
+describe('SystemSettings write guard', () => {
+  let auth: ReturnType<typeof reauthenticationAuthStub>;
+  let harness: RouterTestingHarness;
+
+  beforeEach(async () => {
+    auth = reauthenticationAuthStub();
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideAppRouter([
+          {
+            path: 'settings',
+            component: SystemSettings,
+            children: [{ path: ':group', component: GuardedPanel }],
+          },
+        ]),
+        {
+          provide: AuthService,
+          useValue: { ...auth, clearAuthData: () => undefined, currentUser: () => null },
+        },
+        //#if (IncludeLocalization)
+        ...provideTranslocoTesting(['en']),
+        //#endif
+      ],
+    });
+    harness = await RouterTestingHarness.create('/settings/security');
+    TestBed.inject(HttpTestingController)
+      .expectOne('/api/v1/settings')
+      .flush([row('Security.RecentVerification.Enabled', 'Security')]);
+    await harness.fixture.whenStable();
+  });
+
+  afterEach(async () => {
+    await reauthenticateClosed(harness.fixture);
+    TestBed.inject(HttpTestingController).verify();
+  });
+
+  function guardedWrite(): { send: () => Observable<void>; calls: () => number } {
+    let calls = 0;
+    return {
+      send: () =>
+        defer(() => (++calls === 1 ? throwError(() => reauthenticationRequired()) : of(undefined))),
+      calls: () => calls,
+    };
+  }
+
+  it('verifies and sends the write again', async () => {
+    const write = guardedWrite();
+    const sent = vi.fn();
+
+    GuardedPanel.guard!(write.send).subscribe(sent);
+    await vi.waitFor(() => expect(reauthenticateForm()).not.toBeNull());
+    await confirmWithCode(harness.fixture, '123456');
+
+    expect(auth.completeStepUp).toHaveBeenCalledExactlyOnceWith({ code: '123456' });
+    expect(write.calls()).toBe(2);
+    expect(sent).toHaveBeenCalledOnce();
+  });
+
+  it('completes without sending when cancelled', async () => {
+    const write = guardedWrite();
+    const sent = vi.fn();
+    const complete = vi.fn();
+
+    GuardedPanel.guard!(write.send).subscribe({ next: sent, complete });
+    await vi.waitFor(() => expect(reauthenticateForm()).not.toBeNull());
+    reauthenticateCancelButton()!.click();
+    await harness.fixture.whenStable();
+
+    expect(complete).toHaveBeenCalledOnce();
+    expect(sent).not.toHaveBeenCalled();
+    expect(write.calls()).toBe(1);
+  });
+});
+
+/**
+ * 真实面板的写入链：面板用 `firstValueFrom` 取写入结果，收到重发成功的第一个值就退订。
+ * 对话框必须在交出这个值之前收起，否则停在「验证中」，取消与 Esc 都不可用。
+ */
+describe('SystemSettings write guard on a settings panel', () => {
+  const name = 'Probe.Switch';
+  let auth: ReturnType<typeof reauthenticationAuthStub>;
+  let harness: RouterTestingHarness;
+  let http: HttpTestingController;
+
+  const probe = (tenantValue: string | null): SettingOutputDto => ({
+    ...row(name, 'Security'),
+    isBoolean: true,
+    defaultValue: 'false',
+    tenantValue,
+  });
+
+  beforeEach(async () => {
+    auth = reauthenticationAuthStub();
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideAppRouter(
+          [
+            {
+              path: 'settings',
+              component: SystemSettings,
+              children: [{ path: ':group', component: SettingSection, data: { scope: 'system' } }],
+            },
+          ],
+          withComponentInputBinding(),
+        ),
+        {
+          provide: AuthService,
+          useValue: { ...auth, clearAuthData: () => undefined, currentUser: () => null },
+        },
+        //#if (IncludeLocalization)
+        ...provideTranslocoTesting(['en']),
+        //#endif
+      ],
+    });
+    harness = await RouterTestingHarness.create('/settings/security');
+    http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/settings').flush([probe(null)]);
+    await harness.fixture.whenStable();
+  });
+
+  afterEach(async () => {
+    await reauthenticateClosed(harness.fixture);
+    http.verify();
+  });
+
+  it('closes the dialog after the replayed write and lets the next write through', async () => {
+    // 第一次写入要求近期验证；重发与之后的写入走真实请求，响应异步到达（同步完成的桩测不出提前退订）
+    const save = vi
+      .spyOn(TestBed.inject(SettingService), 'saveSetting')
+      .mockImplementationOnce(() => throwError(() => reauthenticationRequired()));
+    const host = harness.fixture.nativeElement as HTMLElement;
+    const control = () =>
+      host.querySelector<HTMLElement>(`[data-testid="setting-switch-${name}"] [role="switch"]`)!;
+    const write = (request: HttpRequest<unknown>) =>
+      request.method === 'PUT' && request.url.startsWith('/api/v1/settings/');
+
+    control().click();
+    await vi.waitFor(() => expect(reauthenticateForm()).not.toBeNull());
+    await confirmWithCode(harness.fixture, '123456');
+    await vi.waitFor(() => http.expectOne(write).flush(null));
+    await vi.waitFor(() => http.expectOne('/api/v1/settings').flush([probe('true')]));
+
+    expect(await reauthenticateClosed(harness.fixture)).toBe(true);
+
+    harness.fixture.detectChanges();
+    control().click();
+    await vi.waitFor(() => http.expectOne(write).flush(null));
+    await vi.waitFor(() => http.expectOne('/api/v1/settings').flush([probe('false')]));
+    await harness.fixture.whenStable();
+
+    expect(save).toHaveBeenCalledTimes(3);
+    expect(auth.completeStepUp).toHaveBeenCalledOnce();
+    expect(reauthenticateForm()).toBeNull();
+  });
+
+  // 外壳提供的包装把取消当作没写：开关拨回原值、不显示失败、不重发
+  it('treats a cancelled verification as no write and restores the switch', async () => {
+    const save = vi
+      .spyOn(TestBed.inject(SettingService), 'saveSetting')
+      .mockImplementationOnce(() => throwError(() => reauthenticationRequired()));
+    const host = harness.fixture.nativeElement as HTMLElement;
+    const control = () =>
+      host.querySelector<HTMLElement>(`[data-testid="setting-switch-${name}"] [role="switch"]`)!;
+
+    control().click();
+    // 等确认框或行上的结果，取消后等这一行退出「保存中」（含最短显示时长）再看结果
+    await expect
+      .poll(() => reauthenticateForm() ?? host.querySelector('hlm-field-error'))
+      .not.toBeNull();
+    reauthenticateCancelButton()?.click();
+    await expect.poll(() => host.querySelector('hlm-spinner')).toBeNull();
+    await harness.fixture.whenStable();
+
+    expect(host.querySelector('hlm-field-error')).toBeNull();
+    expect(save).toHaveBeenCalledOnce();
+    expect(control().getAttribute('aria-checked')).toBe('false');
+  });
+});
+//#endif
 //#if (TenantWorkspace)
 
 describe('SystemSettings startup reads', () => {
@@ -201,7 +461,7 @@ describe('SystemSettings startup reads', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([
+        provideAppRouter([
           {
             path: 'w/:workspace/platform/settings',
             component: SystemSettings,

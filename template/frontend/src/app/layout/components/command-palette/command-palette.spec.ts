@@ -21,7 +21,7 @@ describe('CommandPalette', () => {
     { label: 'Work', items: [{ label: 'Dashboard', icon: 'lucideGauge', route: '/platform' }] },
     {
       label: 'Identity & access',
-      items: [{ label: 'User management', icon: 'lucideUsers', route: '/platform/users' }],
+      items: [{ label: 'Users', icon: 'lucideUsers', route: '/platform/users' }],
     },
   ];
   const areas = [
@@ -81,7 +81,7 @@ describe('CommandPalette', () => {
     fixture.detectChanges();
     await fixture.whenStable();
 
-    expect(optionTexts()).toEqual(['Dashboard', 'User management', 'Workspace']);
+    expect(optionTexts()).toEqual(['Dashboard', 'Users', 'Workspace']);
   });
   //#if (OpenIddictServer || RemoteTokenAuth)
 
@@ -101,13 +101,7 @@ describe('CommandPalette', () => {
     palette.open();
     fixture.detectChanges();
     await fixture.whenStable();
-    expect(optionTexts()).toEqual([
-      'Dashboard',
-      'User management',
-      'Workspace',
-      'Identity',
-      'Orders',
-    ]);
+    expect(optionTexts()).toEqual(['Dashboard', 'Users', 'Workspace', 'Identity', 'Orders']);
     const orders = [...document.querySelectorAll<HTMLElement>('[data-slot="command-item"]')].find(
       (item) => item.textContent?.trim() === 'Orders',
     );
@@ -125,7 +119,7 @@ describe('CommandPalette', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     const users = [...document.querySelectorAll<HTMLElement>('[data-slot="command-item"]')].find(
-      (item) => item.textContent?.includes('User management'),
+      (item) => item.textContent?.includes('Users'),
     );
     users?.click();
     fixture.detectChanges();

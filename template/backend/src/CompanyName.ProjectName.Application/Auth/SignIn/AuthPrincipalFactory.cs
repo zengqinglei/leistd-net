@@ -20,12 +20,10 @@ using System.Collections.Immutable;
 using CompanyName.ProjectName.Application.Auth.OAuth;
 using CompanyName.ProjectName.Domain.Auth.Entities;
 using CompanyName.ProjectName.Application.Auth.Policies;
-using CompanyName.ProjectName.Application.Auth.Options;
 using CompanyName.ProjectName.Application.Settings.Preferences;
 using CompanyName.ProjectName.Domain.Users.Policies;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
-using System.Globalization;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 #endif
 
@@ -39,7 +37,7 @@ public class AuthPrincipalFactory(
 #endif
     IClock clock,
 #if (OpenIddictServer)
-    IOptions<OAuthResourceOptions> oauthOptions,
+    ServiceApiCatalog serviceApis,
 #endif
     IOptions<ClaimTypeOptions> claimTypes,
     ICurrentTenant currentTenant,
@@ -81,6 +79,7 @@ public class AuthPrincipalFactory(
             if (principal is null) return null;
             var identity = (ClaimsIdentity)principal.Identity!;
             identity.AddClaim(new Claim(WorkspaceClaimTypes.HomeUserId, homeUserId.ToString()));
+            // 工作区会话主体沿用本人会话的认证时刻与方式；签发令牌时另由协议端点按源凭据统一重写
             foreach (var claim in homePrincipal.Claims.Where(c => c.Type is "auth_time" or "amr"))
                 identity.AddClaim(claim.Clone());
 #if (OpenIddictServer)
@@ -120,8 +119,6 @@ public class AuthPrincipalFactory(
         {
             var principal = await CreateAsync(userId, scopes, cancellationToken);
             if (principal is null) return null;
-            if (tokenPrincipal.GetClaim(Claims.AuthenticationTime) is { } authenticationTime)
-                principal.SetClaim(Claims.AuthenticationTime, long.Parse(authenticationTime, CultureInfo.InvariantCulture));
 
             if (tokenPrincipal.GetClaim(CustomClaimTypes.SessionId) is { } sessionClaim)
             {
@@ -197,7 +194,7 @@ public class AuthPrincipalFactory(
         principal.SetScopes(scopes?.Where(scope => !string.IsNullOrWhiteSpace(scope)) ??
                             [Scopes.OpenId, Scopes.Profile, Scopes.Email, Scopes.Roles]);
         // 受众由授予的 scope 推出：申请了哪个 API 的 scope，令牌就只能调用那个 API
-        principal.SetResources(OAuthScopes.ResourcesOf(oauthOptions.Value, principal.GetScopes()));
+        principal.SetResources(await serviceApis.ResourcesOfAsync(principal.GetScopes(), cancellationToken));
         principal.SetDestinations(GetDestinations);
 
         return principal;
@@ -302,7 +299,6 @@ public class AuthPrincipalFactory(
                 Destinations.AccessToken,
                 Destinations.IdentityToken
             ],
-            Claims.AuthenticationTime => [Destinations.IdentityToken],
             // 会话标识只给依赖方的 id_token（退出时比对会话），不进访问令牌
             CustomClaimTypes.SessionId => [Destinations.IdentityToken],
             Claims.Name or Claims.PreferredUsername or Claims.Picture

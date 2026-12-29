@@ -12,8 +12,8 @@ using static OpenIddict.Client.OpenIddictClientModels;
 namespace Leistd.ServiceClient.OAuth.Handlers;
 
 internal sealed class TokenExchangeDelegatingHandler(string name, OpenIddictClientService client, TokenCache cache,
-    IOptions<ServiceAuthenticationOptions> identity, IOptionsMonitor<TokenExchangeOptions> options,
-    IUserAccessTokenAccessor accessor) : DelegatingHandler
+    IOptionsMonitor<ServiceAuthenticationOptions> identity, ServiceAuthenticationOptionsValidator validator,
+    IOptionsMonitor<TokenExchangeOptions> options, IUserAccessTokenAccessor accessor) : DelegatingHandler
 {
     // 用户交换令牌寿命较短，提前 10 秒留余量，避免沿用机器缓冲而过早放弃缓存。
     private static readonly TimeSpan ExpirationBuffer = TimeSpan.FromSeconds(10);
@@ -26,7 +26,9 @@ internal sealed class TokenExchangeDelegatingHandler(string name, OpenIddictClie
         if (string.IsNullOrWhiteSpace(subject))
             throw new ServiceClientException("Token Exchange requires an authenticated user access token.");
         var target = options.Get(name);
-        var key = TokenCache.Key(identity.Value.Authority, identity.Value.ClientId, name, target.Audience, target.Scope, subject);
+        var current = identity.CurrentValue;
+        validator.EnsureCredentials(current);
+        var key = TokenCache.Key(current.Authority, current.ClientId, name, target.Audience, target.Scope, subject);
         async ValueTask<TokenCache.Token> Fetch(CancellationToken ct)
         {
             var result = await client.AuthenticateWithTokenExchangeAsync(new TokenExchangeAuthenticationRequest

@@ -18,13 +18,7 @@ import {
 } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideBan,
-  lucideCircleCheck,
-  lucideDownload,
-  lucideRefreshCw,
-  lucideSearch,
-} from '@ng-icons/lucide';
+import { lucideDatabase, lucideDownload, lucideRefreshCw, lucideSearch } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
 import { HlmButton } from '@spartan-ng/helm/button';
 // 只引入范围选择器与其输入框形态（官方称 Input Picker），imports 面更干净；输入框自带清空与
@@ -38,12 +32,13 @@ import {
 } from '@spartan-ng/helm/input-group';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-// 导出与刷新按钮上的 hlmTooltip 指令要在作用域内，否则只是无效属性。
+// 刷新按钮上的 hlmTooltip 指令要在作用域内，否则只是无效属性。
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { PaginationState } from '@tanstack/angular-table';
 import { combineLatest, defer, EMPTY, Subject } from 'rxjs';
 import { catchError, debounceTime, finalize, startWith, switchMap } from 'rxjs/operators';
 
+import { PageHeader } from '../../../../core/components/page-header/page-header';
 import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
 //#if (IncludeLocalization)
 import { textAt } from '../../../../core/i18n/translation-text';
@@ -55,7 +50,10 @@ import {
   FacetedFilter,
   type FacetedFilterOption,
 } from '../../../../shared/components/faceted-filter/faceted-filter';
+import { ListFilterReset } from '../../../../shared/components/list-filter-reset/list-filter-reset';
+import { StatusSegmentFilter } from '../../../../shared/components/status-segment-filter/status-segment-filter';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
+import { ToolbarFit } from '../../../../shared/directives/toolbar-fit';
 import {
   dateRangeFormatter,
   dateRangeFromQuery,
@@ -68,6 +66,7 @@ import { englishText } from '../../../../shared/utils/english-text';
 //#endif
 import {
   keywordMatchesQuery,
+  listRequests,
   paginationFromQuery,
   tableStateToQuery,
 } from '../../../../shared/utils/table-query-state';
@@ -81,6 +80,15 @@ import {
 import { OperationRecordService } from '../../services/operation-record-service';
 import { OperationRecordTable } from './widgets/operation-record-table/operation-record-table';
 
+/** 结果的候选值，即后端查询串接受的 camelCase 名称。 */
+const OUTCOME_VALUES: readonly OperationRecordOutcome[] = ['succeeded', 'failed'];
+
+/** URL 里的结果按候选解析，其余值按「全部」处理：分段、列表、导出与筛选激活判断共用。 */
+function outcomeFromParams(params: ParamMap): OperationRecordOutcome | null {
+  const value = params.get('outcome') as OperationRecordOutcome | null;
+  return value && OUTCOME_VALUES.includes(value) ? value : null;
+}
+
 /**
  * 操作记录页。审计表只读，不提供新建、编辑与删除；后端契约不含排序，固定按时间倒序，
  * 因此也不提供排序入口。
@@ -92,12 +100,16 @@ import { OperationRecordTable } from './widgets/operation-record-table/operation
     HlmSpinner,
     NgIcon,
     HlmButton,
+    PageHeader,
+    ToolbarFit,
+    ListFilterReset,
     HlmInputGroup,
     HlmInputGroupInput,
     HlmInputGroupAddon,
     HlmDateRangePicker,
     HlmDateRangeInput,
     FacetedFilter,
+    StatusSegmentFilter,
     ...HlmTooltipImports,
     //#if (IncludeLocalization)
     TranslocoDirective,
@@ -107,8 +119,7 @@ import { OperationRecordTable } from './widgets/operation-record-table/operation
   providers: [
     // 图标漏登记不报错，只是不渲染。
     provideIcons({
-      lucideBan,
-      lucideCircleCheck,
+      lucideDatabase,
       lucideDownload,
       lucideRefreshCw,
       lucideSearch,
@@ -172,10 +183,10 @@ export class OperationRecords {
   /** 服务端下发的筛选项：类别与动作码都不在前端硬编码。 */
   readonly filterOptions = signal<OperationRecordFilterOptionsDto>({ categories: [], actions: [] });
 
-  /** 当前选中的类别、动作与结果，空串表示不筛。 */
+  /** 当前选中的类别与动作，空串表示不筛；结果为 null 表示全部。 */
   readonly selectedCategory = computed(() => this.queryParams().get('category') ?? '');
   readonly selectedAction = computed(() => this.queryParams().get('action') ?? '');
-  readonly selectedOutcome = computed(() => this.queryParams().get('outcome') ?? '');
+  readonly selectedOutcome = computed(() => outcomeFromParams(this.queryParams()));
 
   /** 动作候选随选中的类别裁剪，免得选出相交为空的矛盾条件。 */
   readonly actionOptions = computed(() => {
@@ -194,7 +205,7 @@ export class OperationRecords {
       this.selectedRange() !== undefined ||
       this.selectedCategory() !== '' ||
       this.selectedAction() !== '' ||
-      this.selectedOutcome() !== '',
+      this.selectedOutcome() !== null,
   );
 
   //#if (IncludeLocalization)
@@ -220,9 +231,12 @@ export class OperationRecords {
     return textAt(this.categoryTexts(), category) ?? category;
   }
 
-  /** 动作的展示名：复用列表的句子模板（`{{target}}` 已替换为空，去掉首尾空白），没有则退回裸码。 */
+  /**
+   * 动作的展示名：复用列表的句子模板，没有则退回裸码。筛选项没有具体目标，目标的位置写「…」；
+   * 整段取成对象时 Transloco 不代入参数，占位符原样保留，在这里替换。
+   */
   private actionText(code: string): string {
-    return textAt(this.actionTexts(), code)?.trim() ?? code;
+    return textAt(this.actionTexts(), code)?.replace('{{target}}', '…') ?? code;
   }
 
   private outcomeText(outcome: OperationRecordOutcome): string {
@@ -242,10 +256,7 @@ export class OperationRecords {
   }
   //#endif
 
-  /** 结果的候选值，即后端查询串接受的 camelCase 名称。 */
-  private readonly outcomeValues: readonly OperationRecordOutcome[] = ['succeeded', 'failed'];
-
-  /** 筛选器候选项交给 `app-faceted-filter`：动作与类别会随业务增长，需要它自带的搜索。 */
+  /** 类别与动作交给 `app-faceted-filter`：会随业务增长，需要它自带的搜索；结果用分段。 */
   readonly categoryFilterOptions = computed<FacetedFilterOption[]>(() => {
     return this.filterOptions().categories.map((category) => ({
       value: category,
@@ -260,13 +271,9 @@ export class OperationRecords {
     }));
   });
 
-  readonly outcomeFilterOptions = computed<FacetedFilterOption[]>(() => {
-    return this.outcomeValues.map((outcome) => ({
-      value: outcome,
-      label: this.outcomeText(outcome),
-      icon: outcome === 'succeeded' ? 'lucideCircleCheck' : 'lucideBan',
-    }));
-  });
+  readonly outcomeOptions = computed(() =>
+    OUTCOME_VALUES.map((outcome) => ({ value: outcome, label: this.outcomeText(outcome) })),
+  );
 
   readonly filtersLoading = signal(false);
   readonly filtersError = signal<string | null>(null);
@@ -301,21 +308,21 @@ export class OperationRecords {
     // 筛选项加载一次：动作定义是启动期事实。
     this.loadFilterOptions();
 
-    // URL 变化或显式刷新时重新拉取列表。
-    combineLatest([this.route.queryParamMap, this.refreshRequests.pipe(startWith(undefined))])
+    // URL 变化或显式刷新时重新拉取列表；失败一律清空行与总数，显示失败与重试。
+    combineLatest([
+      listRequests(this.route.queryParamMap, (params) => this.queryFromParams(params)),
+      this.refreshRequests.pipe(startWith(undefined)),
+    ])
       .pipe(
         // loading 在 switchMap 内置位：switchMap 先取消旧请求（其 finalize 置 false）再订阅新请求。
-        switchMap(([params]) =>
+        switchMap(([input]) =>
           defer(() => {
             this.loading.set(true);
-            return this.service.getOperationRecords(this.queryFromParams(params)).pipe(
+            return this.service.getOperationRecords(input).pipe(
               catchError((error: unknown) => {
-                // 已有行时刷新失败：保留旧行，只做提示
-                if (this.records().length > 0) {
-                  this.showRequestError(error);
-                } else {
-                  this.loadError.set(applicationErrorMessage(error));
-                }
+                this.records.set([]);
+                this.totalRecords.set(0);
+                this.loadError.set(applicationErrorMessage(error));
                 return EMPTY;
               }),
               finalize(() => this.loading.set(false)),
@@ -344,11 +351,33 @@ export class OperationRecords {
     });
 
     const title = translateSignal('operationRecords.page.title', {}, { scope: 'operationRecords' });
-    effect(() => this.layoutService.title.set(title()));
+    const hostTitle = translateSignal('layout.sidebar.platformOperationRecords');
+    effect(() =>
+      this.layoutService.title.set(this.layoutService.isHostScope() ? hostTitle() : title()),
+    );
     //#else
 
-    this.layoutService.title.set('Operation records');
+    effect(() =>
+      this.layoutService.title.set(
+        this.layoutService.isHostScope() ? 'Platform operation records' : 'Operation records',
+      ),
+    );
     //#endif
+  }
+
+  /** 空态「清除筛选」：一次导航清空筛选与搜索并回到第一页，保留排序与每页条数；待写回的搜索一并作废。 */
+  clearFilters(): void {
+    this.searchQuery.set('');
+    this.searchSubject.next('');
+    this.updateQuery({
+      keyword: null,
+      startTime: null,
+      endTime: null,
+      category: null,
+      action: null,
+      outcome: null,
+      page: 1,
+    });
   }
 
   onSearchQueryChange(value: string) {
@@ -377,12 +406,9 @@ export class OperationRecords {
     this.updateQuery({ action: next || null, page: 1 });
   }
 
-  onOutcomeChange(value: string | boolean | null): void {
-    const next = value == null ? '' : String(value);
-    if (next === this.selectedOutcome()) {
-      return;
-    }
-    this.updateQuery({ outcome: next || null, page: 1 });
+  /** 分段不可取消选中、重按已选项不发出；「全部」删去该参数。 */
+  onOutcomeChange(value: string | null): void {
+    this.updateQuery({ outcome: value, page: 1 });
   }
 
   onPaginationChange(pagination: PaginationState) {
@@ -395,7 +421,7 @@ export class OperationRecords {
 
   readonly parseRangeInput = computed(() => dateRangeParser(this.displayLocale()));
 
-  /** 时间范围按展示时区取整天再换算成 UTC 写回 URL（后端闭区间，终点取 23:59:59.999）。 */
+  /** 时间范围按展示时区取整天再换算成 UTC 写回 URL。 */
   onRangeChange(range: [Date, Date] | null): void {
     this.updateQuery({ ...dateRangeToQuery(range, this.displayTimeZone()), page: 1 });
   }
@@ -438,7 +464,7 @@ export class OperationRecords {
       // 服务端接收数组，界面一次只筛一个，包成单元素数组。
       categories: params.get('category') ? [params.get('category')!] : undefined,
       actions: params.get('action') ? [params.get('action')!] : undefined,
-      outcome: params.get('outcome') || undefined,
+      outcome: outcomeFromParams(params) ?? undefined,
     };
   }
 
@@ -469,22 +495,13 @@ export class OperationRecords {
     toast.error('Export failed', { description: applicationErrorMessage(error) });
     //#endif
   }
-
-  private showRequestError(error: unknown): void {
-    //#if (IncludeLocalization)
-    toast.error(this.transloco.translate('common.requestError'), {
-      description: applicationErrorMessage(error),
-    });
-    //#else
-    toast.error('Request failed', { description: applicationErrorMessage(error) });
-    //#endif
-  }
 }
 //#if (!IncludeLocalization)
 
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
   'app.startup.loading': 'Loading...',
+  'common.all': 'All',
   'common.retry': 'Retry',
   'operationRecords.filter.searchPlaceholder': 'Search action / target / operator...',
   'operationRecords.filter.category': 'Category',
@@ -493,6 +510,7 @@ const ENGLISH: Record<string, string> = {
   'operationRecords.filter.action': 'Action',
   'operationRecords.filter.outcome': 'Outcome',
   'operationRecords.filter.dateRange': 'Date range',
+  'common.dateRangePlaceholder': 'Start date ~ End date',
   'operationRecords.filter.export': 'Export',
   'common.refresh': 'Refresh',
 };

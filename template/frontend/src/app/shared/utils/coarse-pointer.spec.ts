@@ -174,6 +174,25 @@ class ScrollHost {}
 })
 class SpartanHost {}
 
+/** 标签总宽超过容器的页签条：平分后的宽度放不下最长的标签。 */
+@Component({
+  selector: 'app-narrow-tabs-host',
+  imports: [HlmTabsImports],
+  template: `
+    <div class="w-60">
+      <hlm-tabs tab="a">
+        <hlm-tabs-list class="w-full" aria-label="views">
+          <button hlmTabsTrigger="a">Applications</button>
+          <button hlmTabsTrigger="b">Machine clients</button>
+          <button hlmTabsTrigger="c">Service APIs</button>
+        </hlm-tabs-list>
+      </hlm-tabs>
+    </div>
+  `,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class NarrowTabsHost {}
+
 describe('small controls on coarse pointers', () => {
   afterEach(async () => {
     await setCoarsePointer(false);
@@ -282,6 +301,19 @@ describe('small controls on coarse pointers', () => {
     await userEvent.click(root.querySelector<HTMLElement>('[data-testid="menu-trigger"]')!);
     await expect.element(page.getByRole('menuitem', { name: 'Item' })).toBeVisible();
     expectTouchTarget(document.querySelector('[data-target="menu item"]')!);
+  });
+
+  // 显式最小宽度会取代 min-width: auto，平分宽度时标签溢出自己的按钮、压到邻项上
+  it('never squeezes a tab below its label', async () => {
+    await setCoarsePointer(true);
+    const fixture = TestBed.createComponent(NarrowTabsHost);
+    await fixture.whenStable();
+    const triggers = (fixture.nativeElement as HTMLElement).querySelectorAll('button');
+
+    expect(triggers).toHaveLength(3);
+    for (const trigger of triggers) {
+      expect(trigger.scrollWidth).toBeLessThanOrEqual(trigger.clientWidth);
+    }
   });
 
   // 滚动区紧贴首列时命中区左沿被裁：外层留白救不了，助手必须能查出来；在滚动区内部留起始内边距后通过

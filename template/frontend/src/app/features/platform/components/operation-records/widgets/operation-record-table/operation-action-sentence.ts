@@ -9,7 +9,10 @@ import { OperationRecordOutputDto } from '../../../../dtos/operation-record.dto'
 export interface ActionSentence {
   key: string | null;
   params: Record<string, string>;
+  fullParams?: Record<string, string>;
   text: string;
+  fullText?: string;
+  shortened?: boolean;
 }
 //#if (!IncludeLocalization)
 
@@ -44,6 +47,13 @@ const ACTION_SENTENCES: Record<string, (target: string) => string> = {
   'open-application.updated': (t) => `Updated open application ${t}`,
   'open-application.deleted': (t) => `Deleted open application ${t}`,
   'open-application.secret-reset': (t) => `Reset the secret of open application ${t}`,
+  'service-client.created': (t) => `Created machine client ${t}`,
+  'service-client.updated': (t) => `Updated machine client ${t}`,
+  'service-client.deleted': (t) => `Deleted machine client ${t}`,
+  'service-client.secret-reset': (t) => `Reset the secret of machine client ${t}`,
+  'service-api.created': (t) => `Created service API ${t}`,
+  'service-api.updated': (t) => `Updated service API ${t}`,
+  'service-access.imported': () => 'Imported the service access manifest',
   //#endif
   //#if (RemoteTokenAuth)
   'resource.admin-granted': (t) => `Added ${t} to the administrator role`,
@@ -133,6 +143,8 @@ const ACTION_SENTENCES_NO_TARGET: Record<string, string> = {
   'role.created': 'Created a role',
   //#if (OpenIddictServer)
   'open-application.created': 'Created an open application',
+  'service-client.created': 'Created a machine client',
+  'service-api.created': 'Created a service API',
   //#endif
   //#if (LocalIdentity && Email)
   'setting.test-email-sent': 'Sent a test email',
@@ -169,13 +181,18 @@ export function injectOperationActionSentence(): (
       return { key: `operationRecords.actionsNoTarget.${record.action}`, params: {}, text: '' };
     }
 
-    return textAt(actionTexts(), record.action) === undefined
-      ? { key: null, params: {}, text: record.action }
-      : {
-          key: `operationRecords.actions.${record.action}`,
-          params: { target: operationTargetDisplay(record) },
-          text: '',
-        };
+    if (textAt(actionTexts(), record.action) === undefined) {
+      return { key: null, params: {}, text: record.action };
+    }
+    const target = operationTargetDisplay(record);
+    const fullTarget = record.targetName || record.targetId;
+    return {
+      key: `operationRecords.actions.${record.action}`,
+      params: { target },
+      fullParams: { target: fullTarget },
+      shortened: target !== fullTarget,
+      text: '',
+    };
   };
   //#else
   return (record): ActionSentence => {
@@ -188,7 +205,8 @@ export function injectOperationActionSentence(): (
 
     const template = ACTION_SENTENCES[record.action];
     const text = template ? template(operationTargetDisplay(record)) : record.action;
-    return { key: null, params: {}, text };
+    const fullText = template ? template(record.targetName || record.targetId) : text;
+    return { key: null, params: {}, text, fullText, shortened: text !== fullText };
   };
   //#endif
 }

@@ -1,7 +1,7 @@
 // 刻意不 Mock 的端点：浏览器整页跳转或经 <img> 加载、不走 HttpClient 的入口。每项写成 `方法 路径`：
 // - `GET /api/v1/users/{id}/avatar`：头像图片经 <img> 加载。
 //#if (ExternalLogin)
-// - `GET /api/v1/external-auth/{provider}/challenge`、`GET /api/v1/external-auth/{provider}/link/challenge`：外部登录与绑定的整页跳转。
+// - `GET /api/v1/auth/external/{provider}/challenge`、`GET /api/v1/auth/external/{provider}/link/challenge`：外部登录与绑定的整页跳转。
 //#endif
 //#if (RemoteTokenAuth)
 // - `GET /api/v1/auth/login`：302 到身份服务。

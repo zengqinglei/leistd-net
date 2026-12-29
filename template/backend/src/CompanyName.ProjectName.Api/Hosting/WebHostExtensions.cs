@@ -1,4 +1,5 @@
 using System.Net;
+using CompanyName.ProjectName.Api.Filters;
 #if (RemoteTokenAuth)
 using CompanyName.ProjectName.Api.HealthChecks;
 #endif
@@ -55,7 +56,8 @@ public static class WebHostExtensions
 
         // HTTP 与 MVC 共用同一 JSON 配置，统一业务响应和 ProblemDetails。
         services.ConfigureHttpJsonOptions(options => WebApiJson.Configure(options.SerializerOptions));
-        services.AddControllers()
+        // 无返回对象的动作成功时答 204（NoContentConvention）
+        services.AddControllers(options => options.Conventions.Add(new NoContentConvention()))
             .AddJsonOptions(options => WebApiJson.Configure(options.JsonSerializerOptions))
 #if (IncludeLocalization)
             // DataAnnotations 使用 ApiResource 的 JSON 资源。

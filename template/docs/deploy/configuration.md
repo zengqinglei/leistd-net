@@ -31,6 +31,9 @@ Kubernetes：非机密放 ConfigMap，机密放 Secret，以 `Section__Key` 环�
 <!--#endif-->
 <!--#if (LocalIdentity)-->
 | `UserRegistration:Enabled`、`CaptchaExpiryMinutes` | 自助注册默认开放，图形验证码默认有效 5 分钟；注册开关可在「注册设置」覆盖 |
+<!--#if (ExternalLogin)-->
+| `UserRegistration:ExternalEnabled` | 外部登录默认自动创建账号；可在「注册设置」覆盖 |
+<!--#endif-->
 <!--#if (Email)-->
 | `UserRegistration:EnableEmailVerification`、`EmailCodeExpiryMinutes`、`EmailCodeSendIntervalSeconds`、`EmailCodeMaxAttempts` | 邮箱验证默认关闭；验证码有效期 5 分钟，发送间隔 60 秒（不应长于有效期），最多错误 5 次；验证开关在「注册设置」覆盖，开启前先提供摘要密钥（见下文） |
 <!--#endif-->
@@ -107,7 +110,7 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
 
 自建 Collector 建议仅集群内可达；托管端点按服务商要求配置认证与网络。进入 Prometheus 可经 Collector 转换或使用其 [OTLP 接收能力](https://prometheus.io/docs/guides/opentelemetry/)。本项目不暴露 `/metrics`；确需拉取时自行采用 [Prometheus ASP.NET Core 导出器](https://github.com/open-telemetry/opentelemetry-dotnet/blob/core-1.20.1/src/OpenTelemetry.Exporter.Prometheus.AspNetCore/README.md)，端点放单独内部端口，网关不转发，预发布包的维护由项目承担；Worker 不使用仅面向开发内循环的 HttpListener 导出器。
 
-健康端点 `/api/health/live`、`/api/health/ready` 不导出服务端 span，也不计入 `http.server.request.duration`；活动请求数与 Kestrel 连接指标不在排除范围内。业务采集命名与 Worker 接入见 [后端规范 §7](../standards/coding-backend.md#7-异常与日志)。
+健康端点 `/healthz/live`、`/healthz/ready` 不导出服务端 span，也不计入 `http.server.request.duration`；活动请求数与 Kestrel 连接指标不在排除范围内。业务采集命名与 Worker 接入见 [后端规范 §7](../standards/coding-backend.md#7-异常与日志)。
 
 ## 配置与机密的分层
 
@@ -136,6 +139,8 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
 
 ## 部署环境的必填项
 
+新版本必须能在旧部署配置上启动（只换镜像的发布不会同步部署配置）：只在宿主设置里提供的值不做启动期校验；新增或改名的必填部署键要么给代码默认值，要么在发布说明里写明需要先同步部署配置。启动测试覆盖「Production、只给 `.env.example` 必填键、不填任何设置」能通过启动校验。
+
 开发环境以外，下列只在单机上成立的回落缺配即启动失败：
 
 - Data Protection 密钥必须落在 Redis 或共享持久目录（`DataProtection:KeysPath`），并随数据一同备份。`KeysPath` 只替代密钥的存储位置，不替代 Redis 承载的分布式缓存与锁。存储位置应只允许本服务访问：Redis 不对外发布端口，跨主机或使用托管 Redis 时设口令并开启 TLS；目录用文件系统权限限制到运行身份。显式指定存储位置后框架不再自动加密密钥，需要静态加密时按官方 `ProtectKeysWith*` 在 `AddMyProjectDataProtection` 里追加。机密设置（如 OTLP 认证头）在所有形态下都用它加密。
@@ -152,7 +157,11 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
 <!--#else-->
 - 未配置 `ConnectionStrings:Redis` 不阻止单实例启动（此时须配 `DataProtection:KeysPath`），分布式锁回落到进程内并输出 Warning；纯 API 为机密设置注册 Data Protection，不注册浏览器会话。多副本必须配置 Redis。
 <!--#endif-->
-- TLS 在网关或 ingress 终结时，所有形态（含 Standalone）都须配置 `ForwardedHeaders:KnownProxies` / `KnownNetworks` 还原原始协议与主机。
+- Redis 只用默认库（集群模式不支持选库），应用之间靠 `Redis:KeyPrefix` 区分，默认取应用名、原样使用：缓存与认证票据在 `{前缀}` 下，锁 `{前缀}lock:`，实时背板 `{前缀}signalr:`，Data Protection 密钥 `{前缀}data-protection-keys`。共用一个 Redis 的服务前缀必须各不相同；同一服务的 API、Worker 与所有迁移、恢复作业必须同值；同一份代码起的不同宿主各自覆盖。环境之间用独立的 Redis 实例，前缀不带环境名。旧部署里的 `Leistd:Lock:Redis:KeyPrefix` 不再生效，可删除。
+- TLS 在网关、ingress 或负载均衡终结时，所有形态（含 Standalone）都须在 `ForwardedHeaders:KnownProxies` / `KnownNetworks` 登记 API 实际看到的紧邻一跳，否则转发头被忽略（默认只信环回）。优先登记代理的确切地址或代理专用网段（同机反向代理经环回转发不用配置；云负载均衡直连 Pod 时是它所在的子网，可能不在 RFC1918 内，不要按私网猜）。登记的网段里还有其他能直连 API 的实例时（Docker 子网、Pod 网段、与云主机共用的负载均衡子网），先用防火墙、安全组或 NetworkPolicy 把 API 入站限定给代理，否则这些实例都能自报协议、地址与主机。来源不确定时把 `Logging:LogLevel:Microsoft.AspNetCore.HttpOverrides` 调到 `Debug`，按 "Unknown proxy" 日志里的地址登记。
+  - 只信紧邻一跳（`KnownNetworks` 填 `0.0.0.0/0` 与 `::/0`）仅在以下都成立时使用：API 端口只有紧邻代理能访问；代理对 `X-Forwarded-For` 追加而不是透传；代理覆盖 `X-Forwarded-Proto` 与 `X-Forwarded-Host`。
+  - `X-Forwarded-Host` 决定请求主机（子域名解析与生成的绝对地址），API 的每条入站路径上都要有代理覆盖或剥离客户端自带的值。直接接收浏览器请求的 Nginx 写 `proxy_set_header X-Forwarded-Host $http_host`（保留外部端口，否则非默认端口下浏览器写请求的来源校验会失败）；不处理该头的负载均衡（如 AWS ALB）前面再加一层会覆盖它的代理，并限制负载均衡只接收这层代理的请求。
+  - 不要设置 `ASPNETCORE_FORWARDEDHEADERS_ENABLED`：它会在管道最前面另挂一个转发头中间件，并移除默认的环回信任项。
 <!--#if (SpaFrontend)-->
   浏览器写请求的 Origin 校验同样依赖这些转发头；来源拒绝返回 Problem Details，Warning 日志给出收到的 Origin 与计算出的本源。
 <!--#endif-->
@@ -165,19 +174,24 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
 - 在「系统设置 → 注册设置」开启邮箱验证前必须提供 `Leistd:Security:VerificationCodes:Key`（compose 的 `VERIFICATION_CODES_KEY`）：Base64、至少 32 字节，所有实例相同且跨重启不变，可用 `openssl rand -base64 32` 生成。缺失时界面开启被拒绝；非空无效密钥始终在启动时失败。若直接配置 `UserRegistration:EnableEmailVerification=true`，缺失密钥也会启动失败并报出键名。
 <!--#endif-->
 <!--#if (ExternalLogin)-->
-- 外部登录提供商（`ExternalAuth:Github`、`ExternalAuth:Google`）默认关闭，`Enabled`（compose 的 `GITHUB_LOGIN_ENABLED`、`GOOGLE_LOGIN_ENABLED`）打开且 `ClientId`、`ClientSecret` 都提供时才生效；缺一项不阻止启动，只是不提供该入口并记警告日志。宿主管理员也可在「系统设置 → 外部登录」运行期覆盖开关与凭据，清除覆盖值即回到这里的部署配置。从只填凭据的旧版本升级时，要显式打开开关才会继续提供入口。提供商后台登记的回调地址是 `https://<站点对外地址>/api/v1/external-auth/{github,google}/signin`，设置页的状态部件按当前请求地址显示。
+- 外部登录提供商（`ExternalAuth:Github`、`ExternalAuth:Google`）默认关闭，`Enabled`（compose 的 `GITHUB_LOGIN_ENABLED`、`GOOGLE_LOGIN_ENABLED`）打开且 `ClientId`、`ClientSecret` 都提供时才生效；缺一项不阻止启动，只是不提供该入口并记警告日志。宿主管理员也可在「系统设置 → 外部登录」运行期覆盖开关与凭据，清除覆盖值即回到这里的部署配置。从只填凭据的旧版本升级时，要显式打开开关才会继续提供入口。提供商后台登记的回调地址是 `https://<站点对外地址>/api/v1/auth/external/{github,google}/signin`，设置页的状态部件按当前请求地址显示。
 <!--#endif-->
 <!--#if (LocalIdentity)-->
 - 通行密钥的依赖方在 `Passkeys`：`RelyingPartyId` 是站点的可注册域名（不含协议与端口），`Origins` 列出浏览器页面的来源（协议 + 域名 + 端口，须落在 RP ID 之下，除环回地址外只收 https）；compose 的 `PASSKEY_RP_ID`、`PASSKEY_ORIGIN`。两项都不填时通行密钥不可用、照常启动；填了却不合法即启动失败并指出键名。登记过的通行密钥绑定 RP ID，部署后改它会让已登记的全部失效；多租户按子域名部署时 RP ID 取共同的父域；配置 `Leistd:MultiTenancy:DomainFormat` 后，每次仪式在静态 `Origins` 上加入当前租户的来源，协议与端口取各配置来源。仅当前租户的子域有效，不接受通配域；多项静态来源可用 `Passkeys__Origins__N` 配置。
+<!--#if (IncludeMultiTenancy)-->
+- 宿主给租户登记的站点域名不会自动加入通行密钥来源：浏览器只在 RP ID 之下的来源完成仪式，不相干的自定义域名用不了同一组通行密钥。经不在允许来源里的主机名访问时，登录页不显示通行密钥登录，口令之后的第二步也不列通行密钥；只用通行密钥作第二步的用户在该入口按"无可用第二步"处理。启用自定义站点域名前，让这些用户保留受支持的登录入口（`DomainFormat` 子域或配置的来源），或预置其他验证方式。
+<!--#endif-->
 <!--#endif-->
 
 ## 生产边界
 
 - 密钥和生产凭据由环境变量或密钥管理系统提供，不写入仓库。
+- 数据库连接默认以宿主应用名作为 `application_name`（API 与 DbMigrator 各用自己的程序集名），在 `pg_stat_activity` 里据此区分连接来自哪个服务或作业。要改名就给进程设环境变量 `PGAPPNAME`；连接串写了 `Application Name` 时以连接串为准。
 <!--#if (OpenIddictServer)-->
 - 浏览器整页进入授权端点，发现文档、JWKS、令牌与 UserInfo 由 Resource 后端访问，不要求为这些服务端协议通信开放浏览器 CORS。本机 Angular 开发代理将 `/api/**` 转到 API。
   生产 API 的 `Cors:AllowedOrigins` 默认为空；仅供显式需要的其他 API 集成使用，不负责浏览器认证导航。
-- 下游资源服务与各类客户端的登记（含 `OAuth:ApiResources`）见 [服务间调用](../standards/service-invocation.md#identity-与资源服务对接)。
+- 下游资源服务与各类客户端的登记见 [服务间调用](../standards/service-invocation.md#identity-与资源服务对接)。服务 API、机器客户端与授权以库为准，逐项在开放应用页维护，成批登记用下面的[服务访问清单](#服务访问清单)。
+- 发现文档的 `scopes_supported` 只公布标准 scope 与 `OAuth:Resource`；界面登记的服务 API 不公布，能否申请以登记与客户端授权为准。
 - 各类撤销在下游资源服务上生效的时间不同。资源服务只验签，不回本服务查状态；Access Token 有效期由 `OAuth:AccessTokenLifetime` 决定（默认 10 分钟）。
   调短它让下面的窗口收敛更快，代价是依赖方续期更频繁；它必须是整秒且长于 1 分钟——资源服务的浏览器会话在令牌剩余 1 分钟时续期，
   不长于这个窗口时每个请求都要续期，启动时拒绝并指出该键。测试与 CI 要观察真实到期时，用环境变量把它缩短（如 `OAuth__AccessTokenLifetime=00:01:30`），
@@ -190,10 +204,11 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
 <!--#endif-->
 <!--#if (RemoteTokenAuth)-->
 - Compose 只要求 `IDENTITY_ISSUER`；`IDENTITY_AUTHORITY`、`IDENTITY_BASE_ADDRESS` 留空时沿用它，仅内网地址不同时填写，API 与多租户 DbMigrator 一致。跨服务客户端、Audience 与机器身份配置见 [服务间调用](../standards/service-invocation.md#identity-与资源服务对接)。
+- 系统设置的「服务连接」分组可在运行期覆盖 API 的机器客户端 ID、密钥与 Identity 地址，保存后不必重启。首次部署仍须提供可用的 Identity 连接、`Authority` 与 scope：`Leistd:ServiceAuth` 节在 API 构建时决定是否装上机器认证。清除覆盖即回到部署值。DbMigrator 不读这些设置，仍用自己的凭据与地址。多个宿主共用设置库时，各自的凭据按宿主分设置名，做法见 `settings` 组件随包文档的宿主级设置一节。
 - 初始化新环境时，完成 Identity 与 Resource 的迁移后，Identity 内置管理员首次进入 Resource 即获得同一作用域的 Admin。自定义首位管理员及恢复命令见[后端说明](../../backend/README.md#资源管理员首次授予)。
 - `IDENTITY_API_RESOURCE` 填 Identity 的 `OAuth:Resource`。Compose 用它配置 Resource API 的机器 scope 和 Token Exchange 目标。启用多租户时，DbMigrator 的机器 scope 也使用该值。
 - readiness 是启动门禁：首次成功解析发现文档、精确比对 issuer 并取得非空 JWKS 后锁存成功。
-  冷实例在 Identity 不可达时 `/api/health/ready` 返回 503，`/api/health/live` 仍为 200；
+  冷实例在 Identity 不可达时 `/healthz/ready` 返回 503，`/healthz/live` 仍为 200；
   日志指出发现文档或签名密钥依赖（探针请求时健康检查与请求日志各记一条），Identity 恢复后自动重试并进入就绪。
   热实例保持就绪；只有 OpenIddict 验证器已缓存所需密钥时，才能在 Identity 停机期间继续本地验签。
   该探针不表示 Identity 持续可达，也不检查租户路由。
@@ -204,7 +219,7 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
 - 浏览器使用后端 OIDC 机密客户端与 Cookie 会话，服务端保存并刷新令牌；配置、回调、缓存/密钥与 CSRF 边界见 [浏览器认证](../standards/auth.md#浏览器认证)。
 <!--#endif-->
 - 本服务验证 Identity 签发的令牌，首次建成员时向 Identity 查询内置管理员资格。令牌撤销状态按下述窗口收敛。身份服务那边停用账号、撤销会话、停用或删除租户，已签发的 Access Token 在本服务仍然有效，直到过期（有效期由身份服务决定）。各类撤销的完整边界见身份服务的部署文档。改用令牌内省（OpenIddict 验证端的 `UseIntrospection()`）只能让身份服务**已撤销的令牌**即时失效，代价是每个请求多一次往返。
-- 本服务自己禁用成员（用户管理里的禁用）不依赖身份服务，下一个请求即答 403，边界见 [资源服务的成员启停](../standards/auth.md#资源服务的成员启停)。
+- 本服务自己禁用成员（「用户」页的禁用）不依赖身份服务，下一个请求即答 403，边界见 [资源服务的成员启停](../standards/auth.md#资源服务的成员启停)。
 <!--#endif-->
 <!--#if (IncludeNotifications && Email)-->
 - 通知邮件要附可点开的站内链接时配置 `Leistd:Notifications:Email:PublicBaseUrl`（站点对外地址；哈希路由以 `/#` 结尾），不配则不附。
@@ -215,7 +230,7 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
   配置里的开关与保留天数是基线，界面上的设置优先，归档任务每轮读取；执行时刻与批大小只在配置里。
   归档逐个进入宿主库与每个独立库，某个库失败只记错误、最迟在下一个调度时段重做（按截止时间扫描，积压会一并搬走）；
   多副本部署经分布式锁每轮只跑一份，要求配置 Redis，否则每个副本各跑一遍。
-- **多个服务共用一个 Redis 时，每个服务的 `Leistd:Lock:Redis:KeyPrefix` 必须互不相同**（默认取应用名，由代码给出；追加环境时由部署侧覆盖，同一服务的 API 与所有迁移、恢复作业必须同值）。
+- **多个服务共用一个 Redis 时，每个服务的 `Redis:KeyPrefix` 必须互不相同**（见上文部署环境的必填项）。
   周期任务的锁键是固定的作业名（如 `operation-records.archive`），前缀相同的两个服务会互相抢同一把锁——
   抢不到的那个当轮直接跳过自己的库，而两边日志各自都正常。
 - 「只增不减」由应用契约保证。需要数据库层也保证时，把 Runtime Secret 对 `OperationRecords` 表的权限收敛到 INSERT／SELECT；
@@ -223,7 +238,7 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
 - 操作记录表增长到按时间范围查询变慢时，再按时间分区（数据库层 DDL，由 `DbMigrator` 的 DDL 身份执行），不预先做。
 <!--#else-->
 - 安全行为写入 `Leistd.OperationRecords` 结构化日志。成功事件在真实事务提交后输出，失败事件立即输出；必须保留 Information 级别并配置生产日志采集与保留策略。提交后、输出前进程退出仍可能丢失记录，日志模式不提供数据库模式的同事务持久化保证。
-- 多个服务共用 Redis 时，各服务的 `Leistd:Lock:Redis:KeyPrefix` 必须互不相同，避免周期任务相互抢锁；默认取应用名，覆盖时同一服务的 API 与所有迁移、恢复作业必须同值。
+- 多个服务共用 Redis 时，各服务的 `Redis:KeyPrefix` 必须互不相同，避免周期任务相互抢锁（见上文部署环境的必填项）。
 <!--#endif-->
 <!--#if (LocalIdentity)-->
 - 原始 IP 保存在三处，各有各的期限，合规评估按这三处分别写明：
@@ -237,6 +252,44 @@ OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
 <!--#endif-->
 - 模板不内置限流。匿名认证端点（`captcha`、`passkey-login/options`、`session-login` 等）由网关按来源 IP 限流；应用内的失败计数按账号聚合，轮换账号的撞库不会触发它。
 
+<!--#if (OpenIddictServer)-->
+
+## 服务访问清单
+
+一份 JSON 声明服务 API 与内部服务客户端（不含内置 API、外部合作方与密钥），用于冷启动、在环境之间复制和评审「谁能调谁」。字段与界面同名，导出按名称排序：
+
+```json
+{
+  "version": 1,
+  "serviceApis": [
+    { "name": "orders.read", "audience": "orders-api", "displayName": "Orders", "ownerClientId": "orders-service",
+      "exchangeTarget": true, "external": false, "disabled": false }
+  ],
+  "serviceClients": [
+    { "clientId": "orders-service", "displayName": "Orders", "scopes": ["orders.read"],
+      "clientCredentials": true, "tokenExchange": true, "exchangeTargets": ["orders.read"] }
+  ]
+}
+```
+
+- 应用是声明的目标状态：缺的新建、不一致的对齐（API 按 `name`、客户端按 `clientId` 定位），当前环境多出来的项只列出、不删除。整份按「当前目录 + 清单」校验，任一项不过整份拒绝，错误码与界面编辑一致；受众登记后不可修改。已停用、不可作交换目标的 API 也能如实授予。
+- 新建的客户端当场生成密钥，只输出一次；已存在的客户端保持原密钥。`secret` 字段只在执行方的宿主是开发环境时接受（只用于新建），其他环境整份拒绝。
+- 界面：「开放应用 → 机器客户端」的导出与导入（选文件 → 预览新建、对齐、多出三类 → 确认）。导入要求近期验证，记操作记录 `service-access.imported`（不含密钥）。
+- DbMigrator：`--service-access <文件>` 只读预演（库还没迁移时按空目录加内置 API 计算）；加 `--apply` 依次执行 schema 迁移、对齐内置 API、在一个事务里应用清单（清单提到的旧镜像行在这个事务里接管，被拒绝时原样保留），新密钥打印到标准输出。控制库连接与 API 相同，不要设置 `ConnectionStrings:MigrationTarget`。
+- 内置 API 是 `OAuth:Resource`：DbMigrator 读自己的配置，默认值与 API 的 `appsettings.json` 相同。改过 API 的这个值时，执行清单的 Migrator 必须传同一个值（如 `-e OAuth__Resource=<值>`），否则预演与对齐按默认值计算，引用内置 API 的清单会被拒绝。
+
+主 Compose 用 `db-migrator` 镜像执行（`run` 的参数替换默认的 `--apply`）：
+
+```bash
+docker compose run --rm -v ./service-access.json:/manifest.json:ro db-migrator --service-access /manifest.json
+docker compose run --rm -v ./service-access.json:/manifest.json:ro db-migrator --service-access /manifest.json --apply
+# 改过 API 的 OAuth:Resource 时，两条命令都加：-e OAuth__Resource=<与 API 相同的值>
+```
+
+主 Compose 默认是 Production：把打印的密钥交给调用方（`Leistd__ServiceAuth__ClientSecret`）。本机联调想用清单里的固定 `secret` 时，给这条命令加 `-e DOTNET_ENVIRONMENT=Development`。全新部署可在 `up` 之前执行（`--apply` 自己先迁移），已有部署随时执行，改动立即生效。
+
+**从 `OAuth:ApiResources` 升级（破坏性变更）**：该配置项与启动时的初始登记已删除，删掉 compose、环境变量里的 `OAuth__ApiResources__*`。旧配置项与清单的映射是 `name = Scope ?? Name`、`audience = Name`、`ownerClientId = OwnerClientId ?? Name`。旧版本镜像出的 scope 行在新版 API 启动时按没配 `OwnerClientId` 的情况补齐：所属客户端取该行保存的受众（原 `Name`，不是行名）、可作交换目标，原有授权与交换照旧。显式配置过 `OwnerClientId` 的部署，在新版 API 首次启动前按上述映射写一份清单，用上面的命令先预演（旧行显示为「对齐」）再 `--apply`。
+<!--#endif-->
 <!--#if (IncludeDistributedEvents)-->
 
 ## 分布式事件

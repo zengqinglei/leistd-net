@@ -142,10 +142,10 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     });
     api.stdout?.pipe(log, { end: false });
     api.stderr?.pipe(log, { end: false });
-    await waitUntilHealthy(api, `${baseURL}/api/health/live`);
+    await waitUntilHealthy(api, `${baseURL}/healthz/live`);
     //#if (IncludeDistributedEvents)
     // 发送前以 readiness 确认消费者队列已建立。
-    await waitUntilHealthy(api, `${baseURL}/api/health/ready`);
+    await waitUntilHealthy(api, `${baseURL}/healthz/ready`);
     //#endif
 
     process.env['E2E_BASE_URL'] = baseURL;

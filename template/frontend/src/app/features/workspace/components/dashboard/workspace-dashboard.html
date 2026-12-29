@@ -40,7 +40,7 @@
         >
           <ng-icon name="lucideSearch" class="text-lg" />
           {{ t('workspace.dashboard.search') }}
-          <kbd hlmKbd class="ms-auto">⌘K</kbd>
+          <kbd hlmKbd class="ms-auto">{{ searchShortcut }}</kbd>
         </button>
         @if (quickActions().length) {
           <div class="flex flex-wrap gap-2 px-1">
@@ -140,14 +140,39 @@
             <h3 hlmCardTitle class="flex items-center gap-2">
               {{ t('workspace.dashboard.notifications.title') }}
               @if (notificationService.unreadCount(); as unread) {
-                <span hlmBadge variant="secondary" data-testid="workbench-unread-count">{{
-                  unread | appNumber: 'integer' : displayLocale()
-                }}</span>
+                <span
+                  hlmBadge
+                  variant="secondary"
+                  class="min-w-5 px-1 tabular-nums"
+                  data-testid="workbench-unread-count"
+                  >{{ unread | appNumber: 'integer' : displayLocale() }}</span
+                >
               }
             </h3>
           </div>
           <div hlmCardContent>
             @if (recentNotifications().length) {
+              <!-- 历史加载失败时推送到的通知照常列出（同铃铛面板），上方说明并给重试 -->
+              @if (notificationService.loadFailed()) {
+                <div
+                  class="text-muted-foreground mb-2 flex items-center justify-between gap-2 text-xs"
+                  role="status"
+                  data-testid="workbench-notifications-stale"
+                >
+                  <span>{{ t('layout.notifications.historyStale') }}</span>
+                  <button
+                    type="button"
+                    hlmBtn
+                    variant="link"
+                    size="sm"
+                    class="shrink-0"
+                    data-testid="workbench-notifications-retry"
+                    (click)="notificationService.loadNotifications()"
+                  >
+                    {{ t('common.retry') }}
+                  </button>
+                </div>
+              }
               <!-- 与铃铛面板共用一行的排版：工作台是最近几条的摘要，只看与展开（点开或展开即标已读）；
                    全部标为已读、删除与清空属于整理收件箱，统一在顶栏的铃铛面板 -->
               <ul class="-mx-3 flex flex-col gap-0.5">
@@ -172,32 +197,34 @@
                 }
               </ul>
             } @else if (notificationService.loadFailed()) {
-              <div hlmEmpty class="py-6" role="alert">
-                <div hlmEmptyHeader>
-                  <p hlmEmptyTitle>{{ t('common.loadFailed') }}</p>
-                </div>
-                <div hlmEmptyContent>
-                  <button
-                    hlmBtn
-                    variant="outline"
-                    size="sm"
-                    (click)="notificationService.loadNotifications()"
-                  >
-                    {{ t('common.retry') }}
-                  </button>
-                </div>
+              <div class="h-64">
+                <app-list-empty
+                  icon="lucideBell"
+                  [title]="t('workspace.dashboard.notifications.empty')"
+                  failed
+                  (retry)="notificationService.loadNotifications()"
+                />
               </div>
             } @else if (notificationService.loading()) {
-              <div class="flex flex-col gap-3" aria-busy="true">
+              <!-- 骨架、暂无与失败共用定高 h-64：三行通知骨架（图标、标题、正文、时间）正好占满，Empty 居中 -->
+              <div class="-mx-3 flex h-64 flex-col gap-0.5 overflow-hidden" aria-busy="true">
                 @for (placeholder of [1, 2, 3]; track placeholder) {
-                  <hlm-skeleton class="h-5 w-full" />
+                  <div class="flex items-start gap-4 px-3 py-3" aria-hidden="true">
+                    <div hlmSkeleton class="size-8 shrink-0 rounded-full"></div>
+                    <div class="flex min-w-0 flex-1 flex-col gap-2">
+                      <div hlmSkeleton class="h-4 w-3/5"></div>
+                      <div hlmSkeleton class="h-4 w-full"></div>
+                      <div hlmSkeleton class="h-3 w-16"></div>
+                    </div>
+                  </div>
                 }
               </div>
             } @else {
-              <div hlmEmpty class="py-6">
-                <div hlmEmptyHeader>
-                  <p hlmEmptyTitle>{{ t('workspace.dashboard.notifications.empty') }}</p>
-                </div>
+              <div class="h-64">
+                <app-list-empty
+                  icon="lucideBell"
+                  [title]="t('workspace.dashboard.notifications.empty')"
+                />
               </div>
             }
           </div>
@@ -213,13 +240,12 @@
             @if (twoFactor()) {
               <div hlmCardAction>
                 @if (securityPassed()) {
-                  <span hlmBadge appStatusDot variant="success">{{
-                    t('workspace.dashboard.security.passed')
-                  }}</span>
+                  <app-status-badge [label]="t('workspace.dashboard.security.passed')" />
                 } @else {
-                  <span hlmBadge appStatusDot variant="warning">{{
-                    t('workspace.dashboard.security.suggested')
-                  }}</span>
+                  <app-status-badge
+                    tone="warning"
+                    [label]="t('workspace.dashboard.security.suggested')"
+                  />
                 }
               </div>
             }
@@ -250,7 +276,7 @@
                   />
                 </svg>
                 <div class="flex flex-col gap-0.5">
-                  <span class="text-xl font-semibold tabular-nums"
+                  <span class="text-3xl font-semibold tabular-nums"
                     >{{ progress.done }} / {{ progress.total }}</span
                   >
                   <span class="text-muted-foreground text-xs">{{
@@ -356,9 +382,7 @@
                       />
                     </div>
                     @if (row.isCurrent) {
-                      <span hlmBadge appStatusDot variant="success">{{
-                        t('workspace.dashboard.devices.current')
-                      }}</span>
+                      <app-status-badge [label]="t('workspace.dashboard.devices.current')" />
                     }
                   </li>
                 }

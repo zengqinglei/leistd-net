@@ -167,9 +167,20 @@ public sealed class DefaultSettingProvider(
                 throw new HostScopeUnavailableException(definition.Name);
             }
 
+            if (definition.IsReadOnly)
+            {
+                return (definition.DefaultValue, false);
+            }
+
             return snapshot.HostValues.TryGetValue(definition.Name, out var hostValue)
                 ? (hostValue, true)
                 : (definition.DefaultValue, false);
+        }
+
+        // 只读设置忽略库中留存的旧覆盖值（例如设置改为只读之前写入的值）
+        if (definition.IsReadOnly)
+        {
+            return (definition.DefaultValue, false);
         }
 
         if (definition.Scopes.HasFlag(SettingScopes.User)

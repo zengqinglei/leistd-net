@@ -51,8 +51,8 @@ public sealed class MultiTenancyRegistrationTests
         Assert.Single(services, d => d.ServiceType == typeof(IPostConfigureOptions<TenantResolveOptions>));
         using var provider = services.BuildServiceProvider();
         var contributors = provider.GetRequiredService<IOptions<TenantResolveOptions>>().Value.Contributors;
-        Assert.Equal(4, contributors.Count);
-        Assert.Equal(contributors.Count, contributors.Select(c => c.GetType()).Distinct().Count());
+        // 主体定案在先；精确登记的站点域名先于子域名格式，二者都先于外部可控的请求头与查询串
+        Assert.Equal(["CurrentPrincipal", "SiteHost", "Domain", "Header", "QueryString"], contributors.Select(c => c.Name));
     }
 
     // 宿主替换上下文访问器时 Web 集成同样保留它

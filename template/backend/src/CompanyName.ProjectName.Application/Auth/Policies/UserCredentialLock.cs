@@ -17,6 +17,6 @@ namespace CompanyName.ProjectName.Application.Auth.Policies;
 /// </remarks>
 public static class UserCredentialLock
 {
-    public static string Key(Guid userId) => $"MyProject:2fa:lock:{userId:N}";
+    public static string Key(Guid userId) => $"auth:2fa:{userId:N}";
 }
 #endif

@@ -24,7 +24,7 @@ public static class DependencyInjection
     /// <code>
     /// builder.Services.AddRedisDistributedLock(
     ///     builder.Configuration.GetConnectionString("Redis")!,
-    ///     options =&gt; options.KeyPrefix = "acme-shop:prod:");   // 多应用共用 Redis 时必须设置
+    ///     options =&gt; options.KeyPrefix = "acme-shop:lock:");   // 多应用共用 Redis 时必须设置
     /// </code>
     /// </example>
     public static IServiceCollection AddRedisDistributedLock(

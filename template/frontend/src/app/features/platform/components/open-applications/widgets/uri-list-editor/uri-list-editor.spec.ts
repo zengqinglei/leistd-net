@@ -1,11 +1,9 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideErrorStateMatcher } from '@spartan-ng/brain/forms';
 
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
 //#endif
 import { renderSubmission } from '../../../../../../core/validation/form-submission.testing';
-import { SubmitErrorStateMatcher } from '../../../../../../core/validation/submit-error-state-matcher';
 import { UriListEditor } from './uri-list-editor';
 
 describe('UriListEditor', () => {
@@ -32,9 +30,7 @@ describe('UriListEditor', () => {
     TestBed.configureTestingModule({
       imports: [UriListEditor],
       //#if (IncludeLocalization)
-      providers: [provideErrorStateMatcher(SubmitErrorStateMatcher), ...provideTranslocoTesting()],
-      //#else
-      providers: [provideErrorStateMatcher(SubmitErrorStateMatcher)],
+      providers: [...provideTranslocoTesting()],
       //#endif
     }),
   );

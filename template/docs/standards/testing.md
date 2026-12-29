@@ -1,6 +1,6 @@
 # 测试规范
 
-> 测试命令、框架和门槛以当前解决方案、测试配置和 CI 为准。本文定义选择与执行原则；项目特有的测试规则写在 `docs/project/testing.md`（首次需要时创建），不改本文。
+> 测试命令、框架和门槛以当前解决方案、测试配置和 CI 为准。本文记录生成项目的测试分工、命令和流水线；项目特有的测试规则写在 `docs/project/testing.md`（首次需要时创建），不改本文。
 
 ## 1. 按风险选择测试
 
@@ -12,54 +12,54 @@
 | 缺陷修复 | 能在修复前失败、修复后通过的回归测试 |
 | 认证、授权、输入或敏感数据 | 正向与拒绝路径的安全验证 |
 
-改共享组件、公共契约或基础设施时扩大回归范围；局部低风险改动先跑最小相关测试。
+用单测或 E2E 覆盖文档与注释承诺的行为，尤其是跨导航、刷新或重试的结果。
 
-注释和文档里承诺的行为（如"刷新即重新判定"），尤其是跨导航、刷新或重试才会显现的，要有覆盖它的单测或 E2E；写下承诺时补测试，行为变了一起改。
-
-| 层 | 默认预算 | 何时跑、证明什么 |
+| 层 | 默认预算 | 范围 |
 | --- | --- | --- |
-| 编辑中 | ≤ 1 分钟 | 受影响用例证明当前改动 |
-| 推送前 | ≤ 3 分钟 | 相关静态检查、构建和目标回归确认可交付 |
-| 合并关卡 | 墙钟 ≤ 10 分钟 | CI 覆盖本次改动与适用的 E2E，含还原、构建和浏览器安装 |
+| 编辑中 | ≤ 1 分钟 | 受影响用例 |
+| 推送前 | ≤ 3 分钟 | 相关静态检查、构建和目标回归 |
+| 合并关卡 | 墙钟 ≤ 10 分钟 | CI 必过作业：还原、构建和适用的浏览器验证 |
 
-单元与集成测试只设耗时预算。超预算先收窄范围，避免靠重跑过关。E2E 可先按分组跑，完整档另设必过阶段，其预算写进 `docs/project/testing.md`。分片前确认节点已缓存依赖。
+各层何时执行、失败如何处理见项目 Skill 的交付路径与审查测试规则；本文只记录预算与范围。
+
+超预算先收窄范围。分组 E2E 与完整档的预算记入 `docs/project/testing.md`，分片前确认依赖缓存。
 
 ### 1.1 完整验证由谁承担
 
-`pwsh scripts/verify.ps1` 默认全量，需 Docker。MR/PR 按改动选步，纯文档只跑静态闸门。`-List` 查看步骤。JUnit 写入 `test-reports/`，各步耗时和慢用例见运行汇总，警告阈值见脚本的 `$slowTestThresholds`。单元测试目标 ≤ 100 ms。
+`pwsh scripts/verify.ps1` 默认全量，需 Docker。`-ChangedBase` 按差异选步，`-List` 列出步骤。JUnit 写入 `test-reports/`，耗时和慢用例见运行汇总。单元测试目标 ≤ 100 ms。
 
-`-Fast` 跑静态检查、后端还原、构建、风格和单元测试，无需 Docker。
+`-Fast` 跑静态检查、后端还原、构建、风格和单元测试，无需 Docker。`-Part Backend -Fast` 只验证后端及静态检查，也编译集成测试项目。
 <!--#if (SpaFrontend)-->
-`-Fast` 同时跑前端 lint，依赖缺失时先在 `frontend/` 跑 `npm ci`。
-CI 在锁文件变化、定时和手动运行时审计前端生产依赖。改依赖后在 `frontend/` 跑 `node scripts/audit-dependencies.mjs`。有修复版本的 high/critical 公告阻断，其余告警。
+`-Fast` 也跑前端 lint，缺依赖时先在 `frontend/` 跑 `npm ci`。`-Part Frontend` 跑前端安装、lint、单测和构建。
+锁文件变化、定时和手动运行触发前端生产依赖审计，阻断可修复的 high/critical 公告。改依赖后在 `frontend/` 跑 `node scripts/audit-dependencies.mjs`。
 <!--#endif-->
 后端包版本或项目文件变更、定时和手动时，CI 跑 `pwsh scripts/audit-backend-dependencies.ps1`，high/critical 须为 0；改后端依赖后本地同样运行。
-
-阶段完成默认跑受影响项目的单元与集成测试全集、相关 lint 和构建。数据库、事务、租户、HTTP 授权、协议或网络取消有变更时，尽早验证对应真实路径。项目在 `docs/project/testing.md` 登记必过 CI 的入口、范围和保护设置后，本地可用 `-Fast` 加目标集成测试。
 
 <!--#if (Ci == "github")-->
 `.github/workflows/ci.yml` 推荐要求分支保持最新或用 merge queue。默认分支完整验证通过后发布镜像。若所有变更经 merge queue，且 `merge_group` 的完整 `verify` 必过并验证发布树，默认分支可只构建和发布镜像。
 <!--#elseif (Ci == "gitlab")-->
-`.gitlab-ci.yml` 默认分支完整验证通过后发布镜像。所有变更均须快进合并、关闭服务端自动 rebase、启用 Pipelines must succeed，且发布树通过关卡（适用时含完整 E2E），才可省略合入后验证。缓存默认不在受保护与非受保护分支间共享。
+`.gitlab-ci.yml` 对默认分支的 MR 按改动跑轻量验证，纯文档保留静态检查。默认分支合入后按镜像输入变化发布。项目设置须使用 Fast-forward merge，关闭 squash 和自动 rebase，启用 Pipelines must succeed，保护默认分支并禁止直接推送。
+
+`verify:full` 跑集成与适用的 E2E，需支持特权 DinD 的 Runner。MR 中默认手动、允许失败；项目变量 `VERIFY_FULL_REQUIRED=1`（须对 MR 可见）使其自动必过。定时只审计，Schedule 设 `VERIFY_FULL_SCHEDULED=1` 才跑全量；网页启动也跑。远端缓存先实测存取耗时，依赖缓存净亏可删。
 <!--#endif-->
 
 ### 1.2 按开发场景选择范围
 
-| 场景 | 编辑中 | 阶段完成 / 提交前 | E2E |
-| --- | --- | --- | --- |
-| 小 bug 修复 | 目标回归测试证明修复前失败、修复后通过；必要的目标构建 | 按 §1.1 承担受影响测试项目回归 | 受影响分组 |
-| 新功能模块 | 领域/应用规则单测、相关接口或组件测试 | 模块成功/失败路径、需要认证的接口 401/403；新增注册验证生命周期与重复登记 | 受影响分组 |
-| 跨模块需求 | 修改规则及直接调用方测试 | 修改模块及依赖方集成测试，跨模块 API/事件契约；涉及事务或副作用时验证回滚或一致性 | 受影响分组 |
-| 数据库、迁移或租户路由 | 目标真实 PostgreSQL 集成测试 | 按变化验证迁移、模型快照、约束、查询和隔离；并发/独立事务变化补相应路径 | 完整 |
-| 认证、授权或协议 | 目标规则及拒绝路径 | 真实宿主、授权边界；涉及 Cookie、跳转、令牌、跨服务或退出时执行已有协议/浏览器闭环或真实运行验证 | 完整 |
+| 变化 | 目标验证 |
+| --- | --- |
+| 新功能模块 | 成功和失败路径。涉及权限时覆盖 401/403、权限登记与种子。涉及本地化时检查词条键。 |
+| 跨模块需求 | API 或事件契约和直接调用方。涉及事务或副作用时验证回滚或一致性。 |
+| 数据库、迁移或租户路由 | 用真实 PostgreSQL 验证受影响的迁移、快照、约束、查询和隔离。并发或独立事务有变化时覆盖相应路径。 |
+| 认证、授权或协议 | 用真实宿主验证授权边界。涉及 Cookie、跳转、令牌、跨服务或退出时，验证受影响的协议或浏览器路径。 |
 <!--#if (SpaFrontend)-->
-| 前端局部变更 | 目标 spec | 受影响测试、lint、构建；共享组件、状态或 API 契约变化扩大到调用方 | 受影响分组 |
+| 前端交互 | 运行受影响的 spec。共享组件、状态或 API 契约变化覆盖直接调用方。 |
+<!--#if (LocalIdentity)-->
+| 端到端路径 | 用已有 tag 选对应的 E2E 分组（见 §3）。 |
 <!--#endif-->
-| 文案、项目规范或可执行示例 | 引用、格式及对应静态检查 | 涉及可执行示例、生成或运行契约时检查实际交付内容，不仅按扩展名选择 | 不跑 |
+<!--#endif-->
+| 文档与可执行示例 | 检查链接、格式和静态规则。示例或生成契约有变化时验证实际产物。 |
 
-E2E 列三个取值依次对应项目 Skill 审查与测试流程中的低、中、高风险档；分组即用例的 tag。
-
-新模块涉及权限才验证权限登记与种子，涉及持久化模型才验证迁移与快照，涉及本地化才检查词条键。关键用户流程没有已配置的 E2E 入口时，写明启动条件、操作、预期结果并真实运行验证，不杜撰命令；引入 E2E 工具先获确认。
+关键用户路径没有现成自动化入口时，在真实客户端定向验证，记录启动条件、操作与预期结果，不杜撰命令。
 
 ## 2. 后端
 
@@ -101,7 +101,7 @@ backend/tests/
 
 ### 2.2 通用要求
 
-- 测试方法名用英文句子、首字母大写、单词以下划线分隔，写出行为与条件；不用中文标识符。名字装不下的前因写进 XML 注释。断言说明、失败消息和测试里抛出的异常（含种子、夹具）等开发者诊断消息用英文，由 `scripts/check-test-diagnostics.py` 检查；被断言的本地化内容、注释、测试数据与人工验收输出不受此限。
+- 测试方法名用英文句子、首字母大写、单词以下划线分隔，写出行为与条件；名字装不下的前因写进 XML 注释（`scripts/check-test-names.py` 检查）。断言说明、失败消息和测试里抛出的异常（含种子、夹具）等开发者诊断消息用英文，由 `scripts/check-test-diagnostics.py` 检查；被断言的本地化内容、注释、测试数据与人工验收输出不受此限。
 - 实体配置、唯一索引与全局查询过滤器在集成测试里验证，不用 EF InMemory 或 SQLite 代替（前者放过违反的约束与不可翻译的查询，后者锁死独立事务）。
 - 批量 `ExecuteUpdate` / `ExecuteDelete` 不经过变更跟踪器：断言结果时换一个作用域读，否则读到仍被跟踪的旧实体。
 - 外部服务用 fake、mock 或明确的测试环境；日志用 `FakeLogger`，不手写替身。
@@ -126,8 +126,8 @@ npm run lint
 npm run build
 ```
 
-单测由 Vitest 在 Playwright 驱动的真实 Chromium 里运行（无头）。新机器首次运行前安装一次浏览器：`npx playwright install chromium`。`angular.json` 的 test 目标开启 `isolate`（每个 spec 独立 iframe，避免全局桩串扰）并使用不做 Mock 替换的 `unit-test` 构建配置，不要关闭或改用开发配置。单测 setup 已预载全局网页字体，量宽不必再等；用例另外登记的字体须先加载。
-单测 setup 关闭 CSS 过渡与动画，调用 `getAnimations` 由 lint 拦截。用例直接断言终态，异步状态用 `expect.element` 或 `expect.poll` 等待，专测动画的用例可移除 `#test-disable-motion` 样式并在 `onTestFinished` 中恢复。
+单测由 Vitest 在 Playwright 驱动的真实 Chromium 里运行（无头）。新机器首次运行前安装一次浏览器：`npx playwright install chromium`。`angular.json` 的 test 目标开启 `isolate`（每个 spec 独立 iframe，避免全局桩串扰）并使用不做 Mock 替换的 `unit-test` 构建配置，不要关闭或改用开发配置。单测 setup 已预载全局网页字体；用例另外登记的字体须先加载。
+单测 setup 关闭 CSS 过渡与动画，调用 `getAnimations` 由 lint 拦截。用例直接断言终态，异步状态用 `expect.element` 或 `expect.poll` 等待；表单报错时机已统一登记（`frontend/src/form-validation.testing.ts`），用 `markFormSubmitted` 触发。专测动画的用例可移除 `#test-disable-motion` 样式并在 `onTestFinished` 中恢复。
 
 Linux 关闭触屏仿真不恢复 fine/hover，须分实例；见 `frontend/src/app/shared/utils/coarse-pointer.testing.ts`。
 
@@ -137,7 +137,7 @@ Linux 关闭触屏仿真不恢复 fine/hover，须分实例；见 `frontend/src/
 - 视口与语言：不做全组合。代表语言组与伪语言在最窄视口（390）复核；更宽的宽度只在组件有断点行为时，每个断点写一条。
 - 单测只做断言，不写截图等证据文件。
 
-保存状态最短时长与搜索防抖使用 Vitest 假计时器验证边界，不睡真实业务时长。先完成宿主／路由初始化，再伪造 Date、timeout 与 interval（RxJS 防抖使用 interval），保留原生 rAF、performance 和微任务；用 `vi.advanceTimersByTimeAsync` 推进，配合 fixture 稳定与 DOM 断言。边界期望独立于生产常量，teardown 清理业务计时器并恢复真实计时器；HTTP 验证与真实 Chromium 隔离保留。菜单、弹层、选择框与抽屉用 `vitest/browser` 的 `userEvent` 打开，先断言已打开（`aria-expanded="true"` 或浮层出现）再往下断言；合成 `click()` 只点不经指针模态的普通按钮。提示用真实计时器，出现与消失用 `expect.poll` 等待；"不出现"断言被测指令的判定（如提示被禁用），同一 spec 留一条真实交互的出现用例，不拿另一个提示出现当屏障（同组提示跳过延时，失焦会取消未触发的显示），依据见 §4 因果屏障。物理指针不会自动重置：需排除非本次操作的悬停时，渲染前调 `frontend/src/app/shared/utils/pointer.testing.ts` 的 `parkPointer()`；合成事件不能代替。
+保存状态最短时长与搜索防抖使用 Vitest 假计时器验证边界，不睡真实业务时长。先完成宿主／路由初始化，再伪造 Date、timeout 与 interval（RxJS 防抖使用 interval），保留原生 rAF、performance 和微任务；用 `vi.advanceTimersByTimeAsync` 推进，配合 fixture 稳定与 DOM 断言。边界期望独立于生产常量，teardown 清理业务计时器并恢复真实计时器；HTTP 验证与真实 Chromium 隔离保留。菜单、弹层、选择框与抽屉用 `vitest/browser` 的 `userEvent` 打开，先断言已打开（`aria-expanded="true"` 或浮层出现）；合成 `click()` 只点不经指针模态的普通按钮。提示用真实计时器，出现与消失用 `expect.poll` 等待；"不出现"断言被测指令的判定（如提示被禁用），同一 spec 留一条真实交互的出现用例，不拿另一个提示出现当屏障（同组提示跳过延时，失焦会取消未触发的显示），依据见 §4 因果屏障。物理指针仅在每份 spec 前归位：文件内要排除残留悬停，渲染前调 `frontend/src/app/shared/utils/pointer.testing.ts` 的 `parkPointer()`；合成事件代替不了。
 
 - `describe` 写被测对象；`it` 用英文句子，小写开头，写出行为与期望（如 `keeps the dialog open when saving fails`）；中文只出现在注释与测试数据里。名字装不下的前因后果写进上方注释。
 - service、pipe、复杂状态和共享组件覆盖输入、输出、空态与错误态。
@@ -167,10 +167,11 @@ E2E 默认按文件并发。串行或独占 worker 旁写明改动的全局状�
 
 ## 5. 静态闸门
 
-有些错漏不让任何断言变红，只让契约或界面悄悄不对；这类判据做成脚本，跟测试一起跑（Windows 上把 `python3` 换成 `py`）；每个脚本另带 `--self-test` 检查判据本身是否还成立，判据见各脚本文件头：
+静态闸门随测试运行，判据见脚本文件头。Windows 用 `py` 代替 `python3`。
 
 ```bash
 python3 scripts/check-error-codes.py                      # 错误码形态、归属与引用
+python3 scripts/check-test-names.py                       # 测试名用英文
 python3 scripts/check-test-diagnostics.py                 # 测试诊断消息不含中日韩字符
 <!--#if (IncludeLocalization)-->
 python3 scripts/check-i18n.py                             # 词条、引用与写死文案
@@ -191,7 +192,7 @@ python3 scripts/check-setting-group-icons.py              # 每个系统设置�
 
 后端代码风格（日志模板、命名空间、未使用的 using 等）由 `backend/.editorconfig` 在构建期检查，以 0 警告为准（IDE0001/IDE0002 由 `verify` 的 `backend-format` 核对），确需违反用 `[SuppressMessage]` 写明理由；控制器授权、路由前缀与实体租户归属由三个 `*ConventionTests` 检查，豁免写在测试白名单里并注明理由。
 
-新增这类闸门时一并写 `--self-test`：判据自己失效后，它给出的每次"通过"都是假的。脚本之间传递判定结果用退出码、结构化字段或稳定标识，不匹配展示文字；闸门自身的输出可随时改写。
+新增闸门须写 `--self-test`。脚本以退出码、结构化字段或稳定标识传递结果。
 
 ## 6. 数据与结果
 
@@ -200,12 +201,7 @@ python3 scripts/check-setting-group-icons.py              # 每个系统设置�
 
 ## 7. 测试环境验收
 
-按规格文档 §1 的验收标准（Given/When/Then）验收，没有规格时按 PR/MR 的预期行为：
-
-- 已由自动化测试覆盖的条目只做冒烟；
-- 标注"人工验收"的条目逐条取证；
-- 结论（环境、版本、结论、验收人）写进规格 §4 或 PR/MR，截图和日志放 MR 附件；
-- 测试账号和测试数据只写获取方式，不写凭据。
+项目可在 `docs/project/testing.md` 登记实际验收环境、入口、测试账号和测试数据获取方式。截图和日志附在 PR/MR，凭据通过项目约定提供。
 
 跑完一条关键业务流程后核对日志链路，任一条不满足即视为日志链路未就绪：
 

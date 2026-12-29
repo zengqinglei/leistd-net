@@ -19,8 +19,12 @@ const ENGLISH_VALIDATION: Record<string, string> = {
   'validation.server': 'The server rejected this value.',
   'validation.uri': 'Enter an absolute URI without a fragment or whitespace.',
   'validation.otpCode': 'Enter the complete 6-digit verification code.',
+  'validation.nonexistentTime': 'This time does not exist in the selected time zone.',
   'validation.required': 'This field is required.',
   'validation.email': 'Please enter a valid email address.',
+  'validation.parse': 'Enter a valid number.',
+  'validation.min': 'Must be at least {{min}}.',
+  'validation.max': 'Must not exceed {{max}}.',
   'validation.minLength': 'Must be at least {{minLength}} characters.',
   'validation.maxLength': 'Must not exceed {{maxLength}} characters.',
   'validation.usernamePattern': 'Must be 3–64 letters, digits, or underscores.',
@@ -36,4 +40,11 @@ const ENGLISH_VALIDATION: Record<string, string> = {
     'This connection name is already registered; change its connection string instead.',
   'validation.pkceRequired': 'Native/Public clients must enable PKCE.',
   'validation.credentialRejected': 'Not accepted. Check it and try again.',
+  'validation.clientIdPattern':
+    'Use 2–100 lowercase letters, digits, dots, underscores or hyphens, starting with a letter or digit.',
+  'validation.clientIdReserved': 'The -service suffix is reserved for internal services.',
+  'validation.slashNotAllowed': 'Must not contain a slash (/).',
+  'validation.tenantDomainPattern':
+    'Enter a domain such as example.com, without a port, path or wildcard.',
+  'validation.tenantChoiceRequired': 'Choose the tenant to sign in to.',
 };

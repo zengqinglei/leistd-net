@@ -8,6 +8,7 @@ using CompanyName.ProjectName.Domain.Auth.Entities;
 using CompanyName.ProjectName.Domain.Auth.ValueObjects;
 using CompanyName.ProjectName.Domain.Users.DomainServices;
 using CompanyName.ProjectName.Domain.Users.Entities;
+using CompanyName.ProjectName.Domain.Users.Policies;
 using Leistd.Auditing.Abstractions;
 using Leistd.Data.Filters;
 using Leistd.Ddd.Domain.Repositories;
@@ -29,8 +30,12 @@ public class ExternalAuthDomainService(
     ILogger<ExternalAuthDomainService> logger)
 {
     /// <summary>查找或创建外部登录用户。</summary>
+    /// <param name="provider">提供商标识。</param>
+    /// <param name="externalUserInfo">提供商返回的外部身份。</param>
+    /// <param name="allowCreate">没有对应账号时是否新建；否则以 <see cref="ExternalAuthErrorCodes.RegistrationDisabled"/> 拒绝。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>
-    /// 用户、这次登录经过的外部连接，以及本次是否新建了用户。新建的用户还没有任何角色：默认角色属于入口相关的分配，由应用层完成。
+    /// 用户、这次登录经过的外部连接、本次是否新建了用户，以及本次是否按邮箱关联了已有用户。新建的用户还没有任何角色：默认角色属于入口相关的分配，由应用层完成。
     /// 按邮箱关联已有用户时新建的连接带 <see cref="ExternalLoginConnection.LinkedByEmail"/>。
     /// </returns>
     /// <remarks>
@@ -38,12 +43,14 @@ public class ExternalAuthDomainService(
     /// 按邮箱关联已有用户要求两边都已验证：提供商确认邮箱属于这个外部账号，且本地账号的邮箱也已确认。
     /// 否则任何人在提供商那里填上别人的邮箱（或抢先用别人的邮箱在本地注册）就能接管对方账号。
     /// 不满足时邮箱已被占用则拒绝，由用户先登录原账号、再在账号设置里绑定。
+    /// 账号绑定过同一提供商（含已解绑）时同样拒绝：本人解绑过的不会被下一次外部登录悄悄绑回来，已绑着另一个的也不再添一个。
     /// 新建账号只采用已验证的邮箱（并记为已确认），未验证的换成占位地址。
     /// </para>
     /// </remarks>
-    public async Task<(User User, ExternalLoginConnection Connection, bool Created)> FindOrCreateUserAsync(
+    public async Task<(User User, ExternalLoginConnection Connection, bool Created, bool Linked)> FindOrCreateUserAsync(
         string provider,
         ExternalUserInfo externalUserInfo,
+        bool allowCreate,
         CancellationToken cancellationToken = default)
     {
         // 先按外部连接查找，再用邮箱关联已有用户（两边都已验证才关联）。
@@ -59,7 +66,7 @@ public class ExternalAuthDomainService(
             }
 
             logger.LogInformation("User {Username} signed in via {Provider}", existingUser.Username, provider);
-            return (existingUser, connection, false);
+            return (existingUser, connection, false, false);
         }
 
         var created = false;
@@ -67,6 +74,14 @@ public class ExternalAuthDomainService(
 
         if (user == null)
         {
+            if (!allowCreate)
+            {
+                throw new BusinessException(
+                        ExternalAuthErrorCodes.RegistrationDisabled,
+                        $"No account matches this {ProviderName(provider, externalUserInfo)} sign-in. Ask an administrator for an account.")
+                    .WithData("Provider", ProviderName(provider, externalUserInfo));
+            }
+
             // 未验证的邮箱不写进账号：写进去就占用了别人的地址，本人随后注册、登录都会被挡，
             // 找回时接手的还是挂着对方外部绑定的账号。原始邮箱只留在外部连接上
             var emailVerified = externalUserInfo.EmailVerified && !string.IsNullOrEmpty(externalUserInfo.Email);
@@ -99,7 +114,7 @@ public class ExternalAuthDomainService(
 
         logger.LogInformation("Linked user {Username} to a {Provider} login connection", user.Username, provider);
 
-        return (user, newConnection, created);
+        return (user, newConnection, created, !created);
     }
 
     /// <summary>只读地找出这次外部登录对应的已有用户：已绑定的连接，或两边都已验证的同一邮箱；都没有时返回 null。</summary>
@@ -125,7 +140,7 @@ public class ExternalAuthDomainService(
             q => q.OrderBy(c => c.Id),
             cancellationToken);
 
-    // 按邮箱找可以自动关联的已有用户：被删用户与未双方验证时拒绝，没有同邮箱用户时返回 null
+    // 按邮箱找可以自动关联的已有用户：被删用户、未双方验证、绑定过同一提供商时拒绝，没有同邮箱用户时返回 null
     private async Task<User?> FindByVerifiedEmailAsync(
         string provider, ExternalUserInfo externalUserInfo, CancellationToken cancellationToken)
     {
@@ -133,14 +148,22 @@ public class ExternalAuthDomainService(
             return null;
 
         User? user;
+        var linkedBefore = false;
+        var email = EmailPolicy.Normalize(externalUserInfo.Email);
         // 查找要看见被软删除的行：Email 的唯一索引没有排除 IsDeleted，被删用户仍然占着地址。
         // 只按未删除的行查，这里会判定"没人用过"，随后带着同一个地址建号，落库撞唯一索引返回 500
         using (dataFilter.Disable<ISoftDelete>())
         {
             user = await userRepository.GetFirstAsync(
-                u => u.Email == externalUserInfo.Email,
+                u => u.Email == email,
                 q => q.OrderBy(u => u.Id),
                 cancellationToken);
+            // 解绑是软删除，同在过滤器关闭时查
+            if (user is not null)
+            {
+                linkedBefore = await externalLoginConnectionRepository.AnyAsync(
+                    c => c.UserId == user.Id && c.Provider == provider, cancellationToken);
+            }
         }
 
         // 被删用户不参与自动关联：登不进去的账号接不了这个外部身份，
@@ -155,7 +178,7 @@ public class ExternalAuthDomainService(
                 .WithData("Provider", ProviderName(provider, externalUserInfo));
         }
 
-        if (user != null && !(externalUserInfo.EmailVerified && user.EmailConfirmed))
+        if (user != null && (linkedBefore || !externalUserInfo.EmailVerified || !user.EmailConfirmed))
         {
             throw new BusinessException(
                     ExternalAuthErrorCodes.AccountExistsSignInToLink,

@@ -5,7 +5,7 @@ import { inject } from '@angular/core';
 import { TenantContextService } from '../services/tenant-context-service';
 import { TENANT_HEADER } from '../tenancy/tenant-protocol';
 
-const TENANT_PROBE_PATHS = ['/api/v1/tenants/by-host'] as const;
+const TENANT_PROBE_PATHS = ['/api/v1/tenants/by-host', '/api/v1/tenants/by-email-domain'] as const;
 
 /**
  * 已选租户时为所有 /api/ 请求附加租户提示头（TENANT_HEADER）。
@@ -18,7 +18,7 @@ export const tenantInterceptor: HttpInterceptorFn = (req, next) => {
     return next(req);
   }
 
-  // 租户探测端点是宿主级匿名查询，一律不附租户头：本地记着的租户失效后，带着它的探测会先被租户解析
+  // 租户探测端点（按主机名、按邮箱域名）是宿主级匿名查询，一律不附租户头：本地记着的租户失效后，带着它的探测会先被租户解析
   // 拒掉，而登录页在探测失败时锁住租户区，重试仍带同一个头，形成死锁。
   if (TENANT_PROBE_PATHS.some((path) => req.url.startsWith(path))) {
     return next(req);

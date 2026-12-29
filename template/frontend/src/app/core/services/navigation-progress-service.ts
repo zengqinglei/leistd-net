@@ -69,6 +69,17 @@ export class NavigationProgressService {
     };
   }
 
+  /** 导航在等用户决定（如离开确认）而不是在加载：让出占用；返回的函数在决定之后恢复占用，重新计时。 */
+  pauseNavigation(): () => void {
+    this.releaseRoute?.();
+    return () => {
+      if (this.releaseRoute) {
+        this.releaseRoute();
+        this.releaseRoute = this.begin();
+      }
+    };
+  }
+
   /** 登记一处内容区宿主，返回注销函数。 */
   attachContentHost(): () => void {
     this.contentHosts.update((count) => count + 1);

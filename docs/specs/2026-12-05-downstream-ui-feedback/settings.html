@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>设置页分节与机密设置 · 效果图</title>
+<style>
+  :root {
+    --background: #fff; --foreground: #0a0a0a; --muted: #f5f5f5; --muted-foreground: #737373;
+    --border: #e5e5e5; --input: #d4d4d4; --primary: #171717; --primary-foreground: #fafafa;
+    --accent: #f5f5f5; --destructive: #dc2626; --success: #16a34a; --brand: #2563eb; --ctl: 36px;
+  }
+  .dark {
+    --background: #0a0a0a; --foreground: #fafafa; --muted: #262626; --muted-foreground: #a3a3a3;
+    --border: #262626; --input: #404040; --primary: #fafafa; --primary-foreground: #171717;
+    --accent: #262626; --destructive: #f87171; --success: #4ade80; --brand: #60a5fa;
+  }
+  body.ctl-32 { --ctl: 32px; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 ui-sans-serif, system-ui, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+    background: var(--background); color: var(--foreground); }
+  button, input, select { font: inherit; color: inherit; }
+  svg { width: 16px; height: 16px; flex: none; }
+  .bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
+    padding: 10px 24px; border-bottom: 1px solid var(--border); background: var(--background); }
+  .bar strong { font-weight: 600; margin-right: 8px; }
+  .seg { display: inline-flex; border: 1px solid var(--input); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; background: none; padding: 4px 10px; cursor: pointer; font-size: 12px; }
+  .seg button[aria-pressed="true"] { background: var(--muted); font-weight: 500; }
+  .seg-label { font-size: 12px; color: var(--muted-foreground); }
+  .layout { display: flex; gap: 32px; max-width: 1100px; margin: 0 auto; padding: 24px; }
+  nav.groups { width: 200px; flex: none; display: flex; flex-direction: column; gap: 2px; }
+  nav.groups button { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border: 0;
+    border-radius: 6px; background: none; cursor: pointer; text-align: left; }
+  nav.groups button[aria-current="page"] { background: var(--muted); font-weight: 500; }
+  main { flex: 1; min-width: 0; max-width: 768px; }
+  .panel { display: none; }
+  .panel.on { display: block; }
+  .panel-head { border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 24px; }
+  .panel-head h2 { margin: 0; font-size: 16px; font-weight: 500; display: flex; align-items: center; gap: 6px; }
+  .panel-head p { margin: 4px 0 0; color: var(--muted-foreground); font-size: 14px; }
+  .sections { display: flex; flex-direction: column; gap: 40px; }
+  .sec-head { display: flex; align-items: center; gap: 8px; min-height: 44px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  body.line-dashed .sec-head { border-bottom: 1px dashed var(--input); }
+  .sec-title { display: flex; align-items: baseline; gap: 8px; flex: 1; min-width: 0; }
+  .sec-title h3 { margin: 0; font-size: 14px; font-weight: 600; }
+  .sec-title .cat { font-size: 12px; color: var(--muted-foreground); }
+  .sec-rows { display: flex; flex-direction: column; gap: 20px; padding-top: 16px; }
+  .sec-rows.empty { display: none; }
+  .row { display: flex; align-items: center; gap: 16px; }
+  .lab { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: var(--ctl); }
+  .lab .name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* 说明：方案用信息图标（悬停/聚焦显示，点按固定显示）；对比模式写在名称下方 */
+  .desc { display: none; font-size: 12px; color: var(--muted-foreground); }
+  body.desc-inline .lab { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; }
+  body.desc-inline .desc { display: block; }
+  body.desc-inline .hint { display: none; }
+  .ctl { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+  .field { width: 256px; }
+  .child { padding-left: 16px; display: flex; flex-direction: column; gap: 20px; }
+  .input, .igroup, .select { height: var(--ctl); width: 100%; border: 1px solid var(--input); border-radius: 6px; background: transparent; padding: 0 10px; }
+  .igroup { display: flex; align-items: stretch; padding: 0; overflow: hidden; }
+  .igroup input { flex: 1; min-width: 0; border: 0; background: none; padding: 0 10px; outline: none; }
+  .addon { width: 112px; flex: none; display: flex; align-items: center; padding: 0 10px; font-size: 12px; line-height: 1.2;
+    color: var(--muted-foreground); background: var(--muted); border-left: 1px solid var(--input); }
+  .readonly { background: var(--muted); }
+  .readonly .val { flex: 1; min-width: 0; display: flex; align-items: center; padding: 0 10px; white-space: nowrap; overflow: hidden; }
+  .readonly .val span { overflow: hidden; text-overflow: ellipsis; }
+  .readonly .val.mono { font-family: ui-monospace, monospace; font-size: 13px; }
+  .readonly .val.placeholder { color: var(--muted-foreground); }
+  .readonly .btns { display: flex; align-items: center; gap: 2px; padding-right: 4px; flex: none; }
+  .ibtn { width: var(--ctl); height: var(--ctl); display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid transparent; border-radius: 6px; background: none; cursor: pointer; position: relative; }
+  .ibtn:hover { background: var(--accent); }
+  .ibtn.outline { border-color: var(--input); }
+  .ibtn.primary { color: var(--brand); }
+  .ibtn.danger { color: var(--destructive); }
+  .ibtn.xs { width: 26px; height: 26px; }
+  .ibtn.hint, .ibtn.history { width: 20px; height: 20px; color: var(--muted-foreground); border-radius: 4px; flex: none; }
+  .ibtn.hint svg, .ibtn.history svg { width: 14px; height: 14px; }
+  [data-tip]:hover::after, [data-tip]:focus-visible::after, [data-tip].pinned::after {
+    content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+    width: max-content; max-width: 280px; white-space: normal; text-align: left; background: var(--primary); color: var(--primary-foreground);
+    font-size: 12px; font-weight: 400; line-height: 1.5; padding: 6px 10px; border-radius: 6px; z-index: 10; pointer-events: none; }
+  .ibtn.hint.pinned { background: var(--accent); color: var(--foreground); }
+  .switch { width: 36px; height: 20px; border-radius: 999px; background: var(--input); border: 0; position: relative; cursor: pointer; flex: none; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 999px; background: #fff; transition: left .15s; }
+  .switch[aria-checked="true"] { background: var(--primary); }
+  .dark .switch[aria-checked="true"]::after { background: #171717; }
+  .switch[aria-checked="true"]::after { left: 18px; }
+  .restore { border: 0; background: none; padding: 0; font-size: 12px; color: var(--brand); cursor: pointer; white-space: nowrap; }
+  .restore:hover { text-decoration: underline; }
+  .badge { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 1px 8px; border-radius: 999px; }
+  .badge.success { color: var(--success); background: color-mix(in srgb, var(--success) 12%, transparent); }
+  .badge.secondary { color: var(--muted-foreground); background: var(--muted); }
+  .dot { width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
+  .note { margin: 24px auto 0; max-width: 1100px; padding: 0 24px 48px; color: var(--muted-foreground); font-size: 12px; }
+  .note ol { margin: 6px 0 0; padding-left: 18px; }
+  .spin { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  dialog { border: 1px solid var(--border); border-radius: 12px; padding: 24px; width: min(440px, 92vw); background: var(--background); color: var(--foreground); }
+  dialog::backdrop { background: rgb(0 0 0 / .5); }
+  dialog h4 { margin: 0 0 6px; font-size: 16px; font-weight: 500; }
+  dialog p { margin: 0 0 16px; color: var(--muted-foreground); }
+  .dlg-body label { display: block; font-weight: 500; margin-bottom: 6px; }
+  .dlg-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }
+  .btn { height: 36px; padding: 0 16px; border-radius: 6px; border: 1px solid var(--input); background: none; cursor: pointer; }
+  .btn.solid { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
+  .btn.destructive { background: var(--destructive); color: #fff; border-color: transparent; }
+  .toast { position: fixed; right: 24px; bottom: 24px; border: 1px solid var(--border); background: var(--background);
+    border-radius: 8px; padding: 12px 16px; box-shadow: 0 6px 20px rgb(0 0 0 / .12); display: none; max-width: 360px; }
+  .toast.on { display: block; }
+  .toast b { font-weight: 500; display: block; }
+  @media (max-width: 720px) {
+    .layout { flex-direction: column; padding: 16px; gap: 16px; }
+    nav.groups { width: auto; flex-direction: row; overflow-x: auto; }
+    .row:not(.sw-row) { flex-direction: column; align-items: stretch; gap: 6px; }
+    .ctl { flex-direction: row-reverse; justify-content: space-between; }
+    .field { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-plug" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m13 2-2 2.5h3L12 7"/><path d="M10 14v-3"/><path d="M14 14v-3"/><path d="M11 19c-1.7 0-3-1.3-3-3v-2h8v2c0 1.7-1.3 3-3 3Z"/><path d="M12 22v-3"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 21.7a.5.5 0 0 0 .9 0L22 2.7a.5.5 0 0 0-.7-.6l-19 6.5a.5.5 0 0 0 0 .9l7.9 3.2a2 2 0 0 1 1.1 1.1z"/><path d="m21.9 2.1-11 11"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.2 6.8a1 1 0 0 0-4-4L3.8 16.2a2 2 0 0 0-.5.8l-1.3 4.4a.5.5 0 0 0 .6.6l4.4-1.3a2 2 0 0 0 .8-.5z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+  <symbol id="i-loader" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></symbol>
+  <symbol id="i-login" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" x2="3" y1="12" y2="12"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></symbol>
+</svg>
+
+<div class="bar">
+  <strong>设置页分节与机密设置 · 效果图</strong>
+  <span class="seg-label">节标题线</span>
+  <span class="seg" data-toggle="line"><button aria-pressed="true" data-v="">实线（方案）</button><button aria-pressed="false" data-v="line-dashed">虚线（对比）</button></span>
+  <span class="seg-label">配置说明</span>
+  <span class="seg" data-toggle="desc"><button aria-pressed="true" data-v="">信息图标（方案）</button><button aria-pressed="false" data-v="desc-inline">常驻（对比）</button></span>
+  <span class="seg-label">控件高</span>
+  <span class="seg" data-toggle="ctl"><button aria-pressed="true" data-v="">36px（方案）</button><button aria-pressed="false" data-v="ctl-32">32px（对比）</button></span>
+  <span class="seg-label">主题</span>
+  <span class="seg" data-toggle="theme"><button aria-pressed="true" data-v="">亮</button><button aria-pressed="false" data-v="dark">暗</button></span>
+</div>
+
+<div class="layout">
+  <nav class="groups" aria-label="系统设置分组">
+    <button aria-current="page" data-panel="security"><svg><use href="#i-shield"/></svg>安全</button>
+    <button data-panel="external"><svg><use href="#i-login"/></svg>外部登录</button>
+    <button data-panel="email"><svg><use href="#i-mail"/></svg>邮件</button>
+    <button data-panel="ops"><svg><use href="#i-activity"/></svg>运维</button>
+  </nav>
+
+  <main>
+    <!-- 安全：没有总开关的节列成员；零散单项归入「其他」 -->
+    <section class="panel on" id="security">
+      <div class="panel-head"><h2>安全</h2><p>登录锁定、两步验证与会话。</p></div>
+      <div class="sections">
+        <div class="section">
+          <div class="sec-head"><div class="sec-title"><h3>登录锁定</h3></div></div>
+          <div class="sec-rows">
+            <div class="row">
+              <div class="lab"><span class="name"><label for="lock-max">连续失败次数上限</label></span>
+                <button class="ibtn hint" data-tip="连续输错达到次数后锁定账户；0 表示不锁定。" aria-label="说明：连续失败次数上限"><svg><use href="#i-info"/></svg></button>
+                <span class="desc">连续输错达到次数后锁定账户；0 表示不锁定。</span></div>
+              <div class="ctl"><button class="restore" data-for="lock-max" hidden>恢复默认（5）</button>
+                <div class="field"><div class="igroup"><input id="lock-max" value="8" data-default="5" inputmode="numeric" /><span class="addon">次（0 = 不锁定）</span></div></div></div>
+            </div>
+            <div class="row">
+              <div class="lab"><span class="name"><label for="lock-min">锁定时长</label></span></div>
+              <div class="ctl"><button class="restore" data-for="lock-min" hidden>恢复默认（15）</button>
+                <div class="field"><div class="igroup"><input id="lock-min" value="15" data-default="15" inputmode="numeric" /><span class="addon">分钟</span></div></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="sec-head">
+            <div class="sec-title"><h3 id="sec-2fa">强制两步验证</h3></div>
+            <button class="switch" role="switch" aria-checked="true" aria-labelledby="sec-2fa" data-confirm="dlg-critical"></button>
+          </div>
+          <div class="sec-rows">
+            <div class="row">
+              <div class="lab"><span class="name"><label for="rd">记住设备</label></span>
+                <button class="ibtn hint" data-tip="在本设备上验证后，多少天内不再询问验证码；0 表示每次都问。" aria-label="说明：记住设备"><svg><use href="#i-info"/></svg></button>
+                <span class="desc">在本设备上验证后，多少天内不再询问验证码；0 表示每次都问。</span></div>
+              <div class="ctl"><button class="restore" data-for="rd" hidden>恢复默认（30）</button>
+                <div class="field"><div class="igroup"><input id="rd" value="0" data-default="30" inputmode="numeric" /><span class="addon">天（0 = 不记住）</span></div></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="sec-head"><div class="sec-title"><h3>其他</h3></div></div>
+          <div class="sec-rows">
+            <div class="row">
+              <div class="lab"><span class="name"><label for="idle">会话闲置超时</label></span></div>
+              <div class="ctl"><button class="restore" data-for="idle" hidden>恢复默认（14）</button>
+                <div class="field"><div class="igroup"><input id="idle" value="14" data-default="14" inputmode="numeric" /><span class="addon">天</span></div></div></div>
+            </div>
+            <div class="row sw-row">
+              <div class="lab"><span class="name" id="ev">注册需验证邮箱</span></div>
+              <div class="ctl"><button class="switch" role="switch" aria-checked="true" aria-labelledby="ev"></button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 外部登录：每个渠道一节，一级开关在标题行；生效徽章保留（开关 + 凭据的综合结果） -->
+    <section class="panel" id="external">
+      <div class="panel-head"><h2>外部登录</h2><p>启用后在登录页显示对应按钮。</p></div>
+      <div class="sections">
+        <div class="section">
+          <div class="sec-head">
+            <div class="sec-title"><h3 id="sec-gh">GitHub</h3><span class="badge success"><span class="dot"></span>已生效</span></div>
+            <button class="switch" role="switch" aria-checked="true" aria-labelledby="sec-gh" data-confirm="dlg-critical"></button>
+          </div>
+          <div class="sec-rows">
+            <div class="row">
+              <div class="lab"><span class="name"><label for="gh-id">Client ID</label></span></div>
+              <div class="ctl"><div class="field"><input class="input" id="gh-id" value="Iv23liA0b9cK7xYzQ1" /></div></div>
+            </div>
+            <div class="row">
+              <div class="lab"><span class="name" id="gh-secret-l">Client secret</span></div>
+              <div class="ctl"><div class="field"><div class="igroup readonly" role="group" aria-labelledby="gh-secret-l">
+                <span class="val mono"><span>••••••••4f2a</span></span>
+                <span class="btns">
+                  <button class="ibtn xs" data-tip="替换 Client secret" aria-label="替换 Client secret" data-open="dlg-replace"><svg><use href="#i-pencil"/></svg></button>
+                  <button class="ibtn xs danger" data-tip="清除 Client secret" aria-label="清除 Client secret" data-open="dlg-clear"><svg><use href="#i-trash"/></svg></button>
+                </span></div></div></div>
+            </div>
+            <div class="row">
+              <div class="lab"><span class="name" id="gh-cb-l">回调地址</span>
+                <button class="ibtn hint" data-tip="在 GitHub OAuth App 的 Authorization callback URL 里登记这个地址。" aria-label="说明：回调地址"><svg><use href="#i-info"/></svg></button>
+                <span class="desc">在 GitHub OAuth App 的 Authorization callback URL 里登记这个地址。</span></div>
+              <div class="ctl"><div class="field"><div class="igroup readonly" role="group" aria-labelledby="gh-cb-l" title="https://app.example.com/signin-github">
+                <span class="val mono"><span>https://app.example.com/signin-github</span></span>
+                <span class="btns"><button class="ibtn xs" data-tip="复制回调地址" aria-label="复制回调地址" data-copy="https://app.example.com/signin-github"><svg><use href="#i-copy"/></svg></button></span>
+              </div></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="section">
+          <div class="sec-head">
+            <div class="sec-title"><h3 id="sec-gg">Google</h3><span class="badge secondary">未启用</span></div>
+            <button class="switch" role="switch" aria-checked="false" aria-labelledby="sec-gg"></button>
+          </div>
+          <div class="sec-rows empty"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 邮件：没有总开关，测试按钮在节标题行；需要收件人的测试点击后弹窗 -->
+    <section class="panel" id="email">
+      <div class="panel-head"><h2>邮件</h2><p>发信服务器与发件人。</p></div>
+      <div class="sections">
+        <div class="section">
+          <div class="sec-head">
+            <div class="sec-title"><h3>SMTP 发信</h3></div>
+            <button class="ibtn outline primary" data-tip="发送测试邮件" aria-label="发送测试邮件" data-open="dlg-email"><svg><use href="#i-send"/></svg></button>
+          </div>
+          <div class="sec-rows">
+            <div class="row"><div class="lab"><span class="name"><label for="host">主机</label></span></div>
+              <div class="ctl"><div class="field"><input class="input" id="host" value="smtp.example.com" /></div></div></div>
+            <div class="row"><div class="lab"><span class="name"><label for="port">端口</label></span></div>
+              <div class="ctl"><button class="restore" data-for="port" hidden>恢复默认（25）</button>
+                <div class="field"><input class="input" id="port" value="587" data-default="25" inputmode="numeric" /></div></div></div>
+            <div class="row sw-row"><div class="lab"><span class="name" id="tls">使用 TLS</span></div>
+              <div class="ctl"><button class="switch" role="switch" aria-checked="true" aria-labelledby="tls"></button></div></div>
+            <div class="row"><div class="lab"><span class="name"><label for="user">用户名</label></span></div>
+              <div class="ctl"><div class="field"><input class="input" id="user" value="noreply@example.com" /></div></div></div>
+            <div class="row">
+              <div class="lab"><span class="name" id="pwd-l">口令</span></div>
+              <div class="ctl"><div class="field"><div class="igroup readonly" role="group" aria-labelledby="pwd-l">
+                <span class="val placeholder"><span>已设置</span></span>
+                <span class="btns">
+                  <button class="ibtn xs" data-tip="替换 口令" aria-label="替换 口令" data-open="dlg-replace"><svg><use href="#i-pencil"/></svg></button>
+                  <button class="ibtn xs danger" data-tip="清除 口令" aria-label="清除 口令" data-open="dlg-clear"><svg><use href="#i-trash"/></svg></button>
+                </span></div></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 运维：日志级别的说明随取值变化；遥测导出一级开关 + 连接测试 -->
+    <section class="panel" id="ops">
+      <div class="panel-head"><h2>运维 <button class="ibtn hint" data-tip="整组为进程级设置：保存后 30 秒内在所有服务器生效。" aria-label="说明：生效范围"><svg><use href="#i-info"/></svg></button></h2><p>日志与遥测导出。</p></div>
+      <div class="sections">
+        <div class="section">
+          <div class="sec-head"><div class="sec-title"><h3>日志</h3></div></div>
+          <div class="sec-rows">
+            <div class="row">
+              <div class="lab"><span class="name"><label for="lv">最低日志级别</label></span>
+                <button class="ibtn hint" id="lv-hint" data-tip="" aria-label="说明：最低日志级别"><svg><use href="#i-info"/></svg></button>
+                <span class="desc" id="lv-desc"></span></div>
+              <div class="ctl"><button class="restore" data-for="lv" hidden>恢复默认（Information）</button>
+                <div class="field"><select class="select" id="lv" data-default="Information"><option>Debug</option><option>Information</option><option>Warning</option></select></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="section">
+          <div class="sec-head">
+            <div class="sec-title"><h3 id="sec-otlp">遥测导出</h3><span class="cat">OTLP</span></div>
+            <button class="ibtn outline primary" id="otlp-test" data-tip="测试遥测导出连接" aria-label="测试遥测导出连接"><svg><use href="#i-plug"/></svg></button>
+            <button class="switch" role="switch" aria-checked="true" aria-labelledby="sec-otlp" data-confirm="dlg-critical"></button>
+          </div>
+          <div class="sec-rows">
+            <div class="row"><div class="lab"><span class="name"><label for="ep">导出地址</label></span>
+              <button class="ibtn hint" data-tip="OTLP/HTTP 端点，如 https://otel.example.com:4318。" aria-label="说明：导出地址"><svg><use href="#i-info"/></svg></button>
+              <span class="desc">OTLP/HTTP 端点，如 https://otel.example.com:4318。</span></div>
+              <div class="ctl"><div class="field"><input class="input" id="ep" value="https://otel.example.com:4318" /></div></div></div>
+            <div class="row"><div class="lab"><span class="name" id="hd-l">认证头</span>
+              <button class="ibtn hint" data-tip="格式 名称=值，多个用逗号分隔。" aria-label="说明：认证头"><svg><use href="#i-info"/></svg></button>
+              <span class="desc">格式 名称=值，多个用逗号分隔。</span></div>
+              <div class="ctl"><div class="field"><div class="igroup readonly" role="group" aria-labelledby="hd-l">
+                <span class="val placeholder"><span>未设置</span></span>
+                <span class="btns"><button class="ibtn xs" data-tip="设置 认证头" aria-label="设置 认证头" data-open="dlg-replace"><svg><use href="#i-pencil"/></svg></button></span>
+              </div></div></div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="note">
+  <b>效果图约定（与规格 §2.4 对应）</b>
+  <ol>
+    <li>节由前端声明表给出：有一级开关或模式的节，控件放在标题行，节内只留它的下级；关闭时只剩标题行，值保留。没有总开关的节列出成员，零散单项归入「其他」。个人设置页不分节。</li>
+    <li>测试是节标题行右侧的描边图标按钮（主色图标，Tooltip 与 aria-label 写明测什么）。进行中换成转圈，结果只用 toast；需要填测试对象的先弹窗。</li>
+    <li>只读值用只读输入组：机密有尾号时显示 ••••••••尾号，口令类只写「已设置」，未设置写「未设置」；回调地址单行省略，悬停看全文。替换、清除、复制都放在框内右侧。尾号由服务端读取时解密截取，只对声明了尾号的机密下发；不显示更新时间与更新人，修改记录看操作记录。</li>
+    <li>单位与零值含义做成输入框尾部的附加块，宽度统一。「恢复默认（回落值）」只在本层值偏离回落值时出现，位于输入框左侧，不改变输入框的位置。可以在「连续失败次数上限」「端口」等行改值试试。</li>
+    <li>说明放在名称后的信息图标里：鼠标悬停或键盘聚焦时显示，点按（含触屏）固定显示，再点一次、点别处或按 Esc 收起；同一段文字也作为隐藏说明关联到控件，读屏不用打开就能读到。名称单行，放不下时省略。</li>
+    <li>关闭一级开关、切换模式，以及声明为关键的项，都先确认。</li>
+  </ol>
+</div>
+
+<dialog id="dlg-replace">
+  <h4>替换 Client secret</h4>
+  <p>新值保存后立即生效，原值不可找回。</p>
+  <div class="dlg-body"><label for="nv">新值</label><input class="input" id="nv" type="password" autocomplete="new-password" /></div>
+  <div class="dlg-foot"><button class="btn" data-close>取消</button><button class="btn solid" data-close>保存</button></div>
+</dialog>
+<dialog id="dlg-clear">
+  <h4>清除 Client secret？</h4>
+  <p>清除后 GitHub 登录将不可用，直到重新设置。</p>
+  <div class="dlg-foot"><button class="btn" data-close>取消</button><button class="btn destructive" data-close>清除</button></div>
+</dialog>
+<dialog id="dlg-critical">
+  <h4>关闭这项设置？</h4>
+  <p>关闭后对应能力立即停用，已保存的下级配置保留，重新开启即可恢复。</p>
+  <div class="dlg-foot"><button class="btn" data-close>取消</button><button class="btn solid" data-close data-apply>关闭</button></div>
+</dialog>
+<dialog id="dlg-email">
+  <h4>发送测试邮件</h4>
+  <p>使用已保存的发信设置发送一封测试邮件。</p>
+  <div class="dlg-body"><label for="to">收件人</label><input class="input" id="to" type="email" value="admin@example.com" /></div>
+  <div class="dlg-foot"><button class="btn" data-close>取消</button><button class="btn solid" data-close data-toast="测试邮件已发送|已发到 admin@example.com，请查收">发送</button></div>
+</dialog>
+<div class="toast" role="status"><b></b><span></span></div>
+
+<script>
+  const body = document.body;
+  document.querySelectorAll('[data-toggle]').forEach((group) => group.addEventListener('click', (e) => {
+    const btn = e.target.closest('button'); if (!btn) return;
+    group.querySelectorAll('button').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b === btn));
+      if (b.dataset.v && b.dataset.v !== 'dark') body.classList.remove(b.dataset.v);
+    });
+    if (group.dataset.toggle === 'theme') document.documentElement.classList.toggle('dark', btn.dataset.v === 'dark');
+    else if (btn.dataset.v) body.classList.add(btn.dataset.v);
+  }));
+  document.querySelectorAll('nav.groups button').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('nav.groups button').forEach((x) => x.removeAttribute('aria-current'));
+    b.setAttribute('aria-current', 'page');
+    document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('on', p.id === b.dataset.panel));
+  }));
+
+  // 恢复默认：只在偏离回落值时出现
+  function syncRestore(control) {
+    const link = document.querySelector(`.restore[data-for="${control.id}"]`);
+    if (link) link.hidden = control.value === control.dataset.default;
+  }
+  document.querySelectorAll('[data-default]').forEach((c) => {
+    syncRestore(c);
+    c.addEventListener('input', () => syncRestore(c));
+    c.addEventListener('change', () => { syncRestore(c); if (c.id === 'lv') syncLevel(); });
+  });
+  document.querySelectorAll('.restore').forEach((link) => link.addEventListener('click', () => {
+    const c = document.getElementById(link.dataset.for);
+    c.value = c.dataset.default; syncRestore(c); if (c.id === 'lv') syncLevel();
+    toast('已恢复默认', `${link.textContent.replace(/^恢复默认（|）$/g, '')}`);
+  }));
+
+  // 日志级别：说明随取值变化
+  const levelHints = {
+    Debug: '输出全部调试日志，日志量约为 Information 的 5–10 倍，排障后请改回。',
+    Information: '记录请求与关键业务事件，日常运行推荐。',
+    Warning: '只记录警告与错误，排障信息会不足。',
+  };
+  function syncLevel() {
+    const v = document.getElementById('lv').value;
+    document.getElementById('lv-hint').dataset.tip = levelHints[v];
+    document.getElementById('lv-desc').textContent = levelHints[v];
+  }
+  syncLevel();
+
+  // 信息图标：悬停/聚焦显示（CSS），点按固定显示，点别处或 Esc 收起
+  document.addEventListener('click', (e) => {
+    const hint = e.target.closest('.ibtn.hint');
+    document.querySelectorAll('.ibtn.hint.pinned').forEach((h) => { if (h !== hint) h.classList.remove('pinned'); });
+    if (hint) hint.classList.toggle('pinned');
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('.pinned').forEach((h) => h.classList.remove('pinned')); });
+
+  let pendingSwitch = null;
+  document.querySelectorAll('.switch').forEach((s) => s.addEventListener('click', () => {
+    const on = s.getAttribute('aria-checked') === 'true';
+    if (on && s.dataset.confirm) { pendingSwitch = s; document.getElementById(s.dataset.confirm).showModal(); return; }
+    flip(s);
+  }));
+  function flip(s) {
+    const on = s.getAttribute('aria-checked') !== 'true';
+    s.setAttribute('aria-checked', String(on));
+    const rows = s.closest('.section')?.querySelector('.sec-rows');
+    if (rows && s.closest('.sec-head')) rows.classList.toggle('empty', !on || rows.children.length === 0);
+  }
+  document.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => document.getElementById(b.dataset.open).showModal()));
+  document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => toast('已复制', b.dataset.copy)));
+  document.querySelectorAll('dialog [data-close]').forEach((b) => b.addEventListener('click', () => {
+    b.closest('dialog').close();
+    if (b.hasAttribute('data-apply') && pendingSwitch) flip(pendingSwitch);
+    if (b.dataset.toast) toast(...b.dataset.toast.split('|'));
+    pendingSwitch = null;
+  }));
+  const toastEl = document.querySelector('.toast');
+  function toast(title, text) {
+    toastEl.querySelector('b').textContent = title; toastEl.querySelector('span').textContent = text;
+    toastEl.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => toastEl.classList.remove('on'), 4000);
+  }
+  document.getElementById('otlp-test').addEventListener('click', (e) => {
+    const b = e.currentTarget; const use = b.querySelector('use');
+    use.setAttribute('href', '#i-loader'); b.querySelector('svg').classList.add('spin');
+    setTimeout(() => { use.setAttribute('href', '#i-plug'); b.querySelector('svg').classList.remove('spin');
+      toast('遥测导出连接正常', '已向 https://otel.example.com:4318 发送一次空导出'); }, 1200);
+  });
+</script>
+</body>
+</html>

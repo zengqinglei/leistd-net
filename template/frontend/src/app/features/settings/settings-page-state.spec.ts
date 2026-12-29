@@ -23,6 +23,7 @@ import {
   //#if (TenantWorkspace)
   SETTINGS_HOME_SCOPE,
   //#endif
+  sectionRows,
   SettingRowNode,
   SettingsPageState,
   shownChildren,
@@ -400,5 +401,69 @@ describe('buildSettingTree', () => {
     expect(shape(tree)).toEqual([{ 'Guard.Enabled': [{ 'Guard.Mode': ['Guard.Window'] }] }]);
     expect(shownChildren(tree[0].children[0], 'strict')).toHaveLength(1);
     expect(shownChildren(tree[0].children[0], 'off')).toEqual([]);
+  });
+});
+
+/** 系统设置分组按声明分节（A2）：剩下的顶层设置在最后的「其他」节，没有声明的节时不分节。 */
+describe('sectionRows', () => {
+  const setting = (name: string, isBoolean = false): SettingOutputDto =>
+    ({ name, isBoolean }) as SettingOutputDto;
+  const tree = buildSettingTree(
+    [
+      setting('Guard.Enabled', true),
+      setting('Guard.Window'),
+      setting('Lockout.Attempts'),
+      setting('Lockout.Minutes'),
+      setting('Loose.Probe'),
+    ],
+    {},
+  );
+  const shape = (sections: ReturnType<typeof sectionRows>) =>
+    sections?.map(({ key, lead, rows, category }) => ({
+      key,
+      lead: lead?.setting.name,
+      rows: rows.map((node) => node.setting.name),
+      category,
+    }));
+
+  it('follows the declared order and puts the leftover top-level settings in a last Other section', () => {
+    expect(
+      shape(
+        sectionRows(tree, [
+          { key: 'lockout', members: ['Lockout.Minutes', 'Lockout.Attempts'] },
+          { key: 'guard', lead: 'Guard.Enabled', category: true },
+        ]),
+      ),
+    ).toEqual([
+      // 成员按下发顺序
+      {
+        key: 'lockout',
+        lead: undefined,
+        rows: ['Lockout.Attempts', 'Lockout.Minutes'],
+        category: false,
+      },
+      // 一级设置的下级随它显示，不另列
+      { key: 'guard', lead: 'Guard.Enabled', rows: [], category: true },
+      { key: 'other', lead: undefined, rows: ['Loose.Probe'], category: false },
+    ]);
+  });
+
+  it('skips declared sections whose settings are not on the page and leaves no Other when nothing is left', () => {
+    expect(
+      shape(
+        sectionRows(tree, [
+          { key: 'absent', lead: 'Absent.Enabled' },
+          {
+            key: 'all',
+            members: ['Guard.Enabled', 'Lockout.Attempts', 'Lockout.Minutes', 'Loose.Probe'],
+          },
+        ]),
+      )?.map((section) => section.key),
+    ).toEqual(['all']);
+  });
+
+  // 只有零散设置的分组不出节标题
+  it('does not section a group without any declared section on the page', () => {
+    expect(sectionRows(tree, [{ key: 'absent', members: ['Absent.Probe'] }])).toBeNull();
   });
 });

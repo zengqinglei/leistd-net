@@ -6,7 +6,7 @@ namespace Leistd.MultiTenancy.ConnectionStrings;
 /// <list type="bullet">
 /// <item>自己持有控制库的服务用 EF 实现（<c>AddMultiTenancyEfCore</c>），直接读库并解密连接串；</item>
 /// <item>资源服务用远端实现（<c>Leistd.MultiTenancy.ServiceClient</c> 的 <c>AddRemoteTenantConnectionStore</c>），
-/// 回源控制面经 <c>MapTenantConnections</c> 暴露的机器端点。端点与客户端共用 Core 里的线上 DTO，
+/// 回源控制面经 <c>MapTenantConnectionMachineReads</c> 暴露的机器端点。端点与客户端共用 Core 里的线上 DTO，
 /// 鉴权方式与弹性策略由宿主在返回的 <c>IHttpClientBuilder</c> 上决定。
 /// 控制面下发已解密的连接串，本服务不持有控制面的密钥环。</item>
 /// </list>

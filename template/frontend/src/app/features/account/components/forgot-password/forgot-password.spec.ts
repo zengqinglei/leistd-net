@@ -288,6 +288,74 @@ describe('ForgotPassword', () => {
     expect(component.isLoading()).toBe(false);
   });
 
+  // 服务端要求恰好 6 位数字：不合格的码在本地拦下，不发请求
+  it.each(['12345', '1234567', '12a456', 'abcdef'])(
+    'does not send a reset with an invalid code %s',
+    async (code) => {
+      await setUp();
+      await sendCode();
+      component.resetForm.code().value.set(code);
+      component.resetForm.newPassword().value.set('ForgotSpec!Pw1');
+
+      await component.reset();
+
+      expect(account.resetPassword).not.toHaveBeenCalled();
+      const kinds = component.resetForm
+        .code()
+        .errors()
+        .map((error) => error.kind);
+      expect(kinds).toContain('otpCode');
+    },
+  );
+
+  it.each([
+    ['012345', '012345'],
+    [' 012345 ', '012345'],
+  ])('keeps leading zeros and trims surrounding whitespace in %j', async (code, sent) => {
+    await setUp();
+    await sendCode();
+    component.resetForm.code().value.set(code);
+    component.resetForm.newPassword().value.set('ForgotSpec!Pw1');
+
+    await component.reset();
+
+    expect(account.resetPassword.mock.calls[0][0].code).toBe(sent);
+  });
+
+  // 与其他验证码输入同一控件：一次性验证码自动填充，粘贴带分隔的码只留数字
+  it('uses the shared one-time code input and keeps only digits from a paste', async () => {
+    await setUp();
+    await sendCode();
+    const input = host.querySelector<HTMLInputElement>('#code')!;
+
+    expect(input.getAttribute('autocomplete')).toBe('one-time-code');
+    expect(input.getAttribute('inputmode')).toBe('numeric');
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', ' 012 345 ');
+    input.dispatchEvent(new ClipboardEvent('paste', { clipboardData }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(component.resetForm.code().value()).toBe('012345');
+  });
+
+  // 多一位的粘贴不能截成另一组 6 位码去提交
+  it('rejects a pasted code with too many digits instead of truncating it', async () => {
+    await setUp();
+    await sendCode();
+    const input = host.querySelector<HTMLInputElement>('#code')!;
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', '1234567');
+    input.dispatchEvent(new ClipboardEvent('paste', { clipboardData }));
+    await fixture.whenStable();
+    component.resetForm.newPassword().value.set('ValidPassword!2026');
+
+    await component.reset();
+
+    expect(component.resetForm.code().value()).toBe('');
+    expect(account.resetPassword).not.toHaveBeenCalled();
+  });
+
   it('does not submit a new password shorter than the policy', async () => {
     await setUp();
     await sendCode();

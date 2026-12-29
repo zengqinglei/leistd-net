@@ -18,9 +18,11 @@ export default {
     'at-rule-no-unknown': [
       true,
       {
-        ignoreAtRules: ['plugin', 'custom-variant', 'theme', 'apply', 'layer'],
+        ignoreAtRules: ['plugin', 'source', 'utility', 'custom-variant', 'theme', 'apply', 'layer'],
       },
     ],
+    // `@utility` 自身就是嵌套选择器的作用域
+    'nesting-selector-no-missing-scoping-root': [true, { ignoreAtRules: ['utility'] }],
     'import-notation': 'string',
     // 该规则按 CSS 语法定义校验 at-rule 前奏，两类前奏它判不了：
     // 1. Tailwind v4 的 at-rule（与 at-rule-no-unknown 同一份清单）根本没有 CSS 语法定义；
@@ -29,7 +31,15 @@ export default {
     'at-rule-prelude-no-invalid': [
       true,
       {
-        ignoreAtRules: ['plugin', 'custom-variant', 'theme', 'apply', 'import'],
+        ignoreAtRules: [
+          'plugin',
+          'source',
+          'utility',
+          'custom-variant',
+          'theme',
+          'apply',
+          'import',
+        ],
       },
     ],
     // Spartan UI 主题变量用 oklch 小数记法（ui-theme 生成器的官方输出），

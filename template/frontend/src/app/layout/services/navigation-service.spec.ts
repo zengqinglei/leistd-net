@@ -1,6 +1,6 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { Router } from '@angular/router';
 //#if (IncludeLocalization)
 import { TranslocoService } from '@jsverse/transloco';
 //#endif
@@ -9,9 +9,10 @@ import { TranslocoService } from '@jsverse/transloco';
 import en from '../../../../public/i18n/en.json';
 import { provideTranslocoTesting } from '../../core/i18n/transloco.testing';
 //#endif
+import { provideAppRouter } from '../../core/routing/router-config';
 import { AuthService } from '../../core/services/auth-service';
 import { AuthorizationService } from '../../core/services/authorization-service';
-import { NavigationService } from './navigation-service';
+import { MenuItem, NavigationService } from './navigation-service';
 
 const user = signal<{ tenantId: string | null }>({ tenantId: null });
 
@@ -20,7 +21,7 @@ describe('NavigationService scope names', () => {
     user.set({ tenantId });
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([{ path: 'platform', children: [] }]),
+        provideAppRouter([{ path: 'platform', children: [] }]),
         { provide: AuthService, useValue: { currentUser: user } },
         {
           provide: AuthorizationService,
@@ -60,7 +61,7 @@ describe('NavigationService scope names', () => {
   it('uses original names and administration inside a tenant, with no host-only menus', async () => {
     const navigation = await setup('acme-id');
     const items = navigation.menuGroups().flatMap((group) => group.items);
-    expect(items.find((item) => item.route === '/platform/users')?.label).toBe('User management');
+    expect(items.find((item) => item.route === '/platform/users')?.label).toBe('Users');
     expect(items.some((item) => item.side === 'host')).toBe(false);
     expect(items.map((item) => item.label).join(' ')).not.toMatch(/platform|tenant/i);
     expect(navigation.currentAreaLabel()).toBe('Administration');
@@ -72,7 +73,7 @@ describe('NavigationService scope names', () => {
     const labels = navigation
       .menuGroups()
       .flatMap((group) => group.items.map((item) => item.label));
-    expect(labels).toContain('User management');
+    expect(labels).toContain('Users');
     expect(labels.join(' ')).not.toMatch(/platform|tenant/i);
     expect(navigation.currentAreaLabel()).toBe('Administration');
   });
@@ -90,12 +91,12 @@ describe('NavigationService current item', () => {
   let service: NavigationService;
   let router: Router;
 
-  const item = (route: string) => ({ label: route, icon: 'lucideGauge', route });
+  const item = (route: string): MenuItem => ({ label: route, icon: 'lucideGauge', route });
 
   beforeEach(() => {
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([
+        provideAppRouter([
           {
             path: 'platform',
             children: [

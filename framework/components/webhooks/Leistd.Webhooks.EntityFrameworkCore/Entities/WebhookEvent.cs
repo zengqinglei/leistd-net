@@ -12,6 +12,9 @@ public class WebhookEvent : IMultiTenant
     /// <inheritdoc />
     public Guid? TenantId { get; set; }
 
+    /// <summary>发布时的接收方标识；<see langword="null"/> 为平台事件。</summary>
+    public string? Recipient { get; init; }
+
     /// <summary>事件类型名。</summary>
     public string Type { get; set; } = default!;
 

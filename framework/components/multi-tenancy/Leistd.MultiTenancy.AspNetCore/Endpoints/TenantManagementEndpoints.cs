@@ -1,7 +1,10 @@
 using Leistd.Data.Paging;
 using Leistd.MultiTenancy.Context;
 using Leistd.MultiTenancy.Management;
+using Leistd.MultiTenancy.AspNetCore.Middlewares;
 using Leistd.MultiTenancy.Resolution;
+using Leistd.MultiTenancy.Stores;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -17,13 +20,11 @@ public static class TenantManagementEndpoints
 
     /// <summary>
     /// 映射租户管理：<c>GET /</c>、<c>GET /{id}</c>、<c>POST /</c>、<c>PUT /{id}</c>、<c>PUT /{id}/activation</c>、
-    /// <c>DELETE /{id}</c>，以及匿名的 <c>GET /by-host</c>。
+    /// <c>DELETE /{id}</c>；全部需要授权，匿名的租户发现端点由 <see cref="MapTenantDiscovery"/> 另行映射。
     /// </summary>
     /// <remarks>
-    /// <para>创建请求体按 <typeparamref name="TCreateInput"/> 绑定：宿主派生 <see cref="CreateTenantInputDto"/>
-    /// 携带开通需要的更多信息，开通器从上下文里取回。</para>
-    /// <para>匿名端点只有 <c>by-host</c>：按宿主配置的解析链回答“这个请求会落在哪个租户”，只回租户名；
-    /// 不提供按名称或账号查租户的匿名端点，避免暴露租户存在性、启用状态与账号归属。登录页拿租户名直接发登录请求即可。</para>
+    /// 创建请求体按 <typeparamref name="TCreateInput"/> 绑定：宿主派生 <see cref="CreateTenantInputDto"/>
+    /// 携带开通需要的更多信息，开通器从上下文里取回。
     /// </remarks>
     /// <example>
     /// <code>
@@ -101,10 +102,51 @@ public static class TenantManagementEndpoints
             .WithName(NamePrefix + "DeleteTenant")
             .RequireAuthorization(options.DeletePolicy);
 
-        group.MapGet("by-host", async (ITenantResolver resolver, ICurrentTenant currentTenant) =>
+        return group;
+    }
+
+    /// <summary>用 <see cref="CreateTenantInputDto"/> 作为创建请求体映射租户管理，见 <see cref="MapTenantManagement{TCreateInput}"/>。</summary>
+    /// <param name="endpoints">路由构建器（通常是宿主的路由组）。</param>
+    /// <param name="configure">授权口径。</param>
+    /// <returns>承载这组端点的路由组。</returns>
+    public static RouteGroupBuilder MapTenantManagement(
+        this IEndpointRouteBuilder endpoints,
+        Action<TenantManagementEndpointOptions> configure)
+        => endpoints.MapTenantManagement<CreateTenantInputDto>(configure);
+
+    /// <summary>映射匿名的租户发现端点：<c>GET /by-host</c> 与 <c>POST /by-email-domain</c>。</summary>
+    /// <remarks>
+    /// <para>与管理端点分开映射，宿主可以把它们挂在匿名接口的统一前缀下。</para>
+    /// <para><c>by-host</c> 复用中间件对本请求的解析结论，回答“这个请求会落在哪个租户”，只回租户名。
+    /// <c>by-email-domain</c> 按请求体里的邮箱域名段返回登记了它的启用租户（名称与显示名，按名称排序）；域名不合法或未登记一律返回空列表，
+    /// 不查用户表，可用 <see cref="TenantDiscoveryEndpointOptions.MapEmailDomainDiscovery"/> 关闭。
+    /// 不提供按租户名或账号查租户的匿名端点，避免暴露启用状态与账号归属。</para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// app.MapGroup("/api/v1/tenants").MapTenantDiscovery();
+    /// </code>
+    /// </example>
+    /// <param name="endpoints">路由构建器（通常是宿主的租户资源路由组）。</param>
+    /// <param name="configure">可选配置。</param>
+    /// <returns>承载这组端点的路由组。</returns>
+    public static RouteGroupBuilder MapTenantDiscovery(
+        this IEndpointRouteBuilder endpoints,
+        Action<TenantDiscoveryEndpointOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+
+        var options = new TenantDiscoveryEndpointOptions();
+        configure?.Invoke(options);
+
+        var group = endpoints.MapGroup(string.Empty);
+
+        group.MapGet("by-host", async (HttpContext httpContext, ITenantResolver resolver, ICurrentTenant currentTenant) =>
             {
-                // 跑宿主配置的解析链而不是另起域名贡献者：宿主定制解析方式时，探测与真实请求必须给出同一个答案。
-                var resolved = await resolver.ResolveAsync();
+                // 取中间件本请求的结论而不是另起域名贡献者：宿主定制解析方式时，探测与真实请求必须给出同一个答案。
+                // 未挂中间件时才自己跑一次链。
+                var resolved = httpContext.Items[MultiTenancyMiddleware.ResolveResultKey] as TenantResolveResult
+                               ?? await resolver.ResolveAsync();
 
                 if (resolved.TenantIdOrName is { Length: > 0 } tenantIdOrName)
                 {
@@ -125,38 +167,43 @@ public static class TenantManagementEndpoints
             .WithName(NamePrefix + "FindTenantByHost")
             .AllowAnonymous();
 
+        if (options.MapEmailDomainDiscovery)
+        {
+            // POST：域名是用户输入，不进 URL 与访问日志
+            group.MapPost("by-email-domain", async (
+                    TenantsByEmailDomainInputDto input,
+                    IServiceProvider services,
+                    CancellationToken cancellationToken) =>
+                {
+                    var store = services.GetService<ITenantDomainStore>();
+                    var tenants = store is not null && TenantDomainNames.Normalize(input.Domain) is { } domain
+                        ? await store.FindTenantsByLoginEmailDomainAsync(domain, cancellationToken)
+                        : [];
+
+                    return new TenantsByEmailDomainOutputDto
+                    {
+                        Tenants = [.. tenants.Select(tenant => new DiscoveredTenantOutputDto { Name = tenant.Name, DisplayName = tenant.DisplayName })]
+                    };
+                })
+                .WithName(NamePrefix + "FindTenantsByEmailDomain")
+                .AllowAnonymous();
+        }
+
         return group;
     }
 
-    /// <summary>用 <see cref="CreateTenantInputDto"/> 作为创建请求体映射租户管理，见 <see cref="MapTenantManagement{TCreateInput}"/>。</summary>
-    /// <param name="endpoints">路由构建器（通常是宿主的路由组）。</param>
-    /// <param name="configure">授权口径。</param>
-    /// <returns>承载这组端点的路由组。</returns>
-    public static RouteGroupBuilder MapTenantManagement(
-        this IEndpointRouteBuilder endpoints,
-        Action<TenantManagementEndpointOptions> configure)
-        => endpoints.MapTenantManagement<CreateTenantInputDto>(configure);
-
     /// <summary>
-    /// 映射租户连接：<c>GET /{tenantId}</c>、<c>PUT /{tenantId}/{name}</c>、<c>DELETE /{tenantId}/{name}?expectedVersion=</c>，
-    /// 以及配置了策略时的机器端点 <c>GET /runtime/{tenantId}?name=</c>、<c>GET /databases?name=&amp;activeOnly=</c>
-    /// （前两者同属 <c>RuntimeReadPolicy</c>）与 <c>GET /migration?name=</c>（<c>MigrationReadPolicy</c>）。
+    /// 映射租户连接的管理端点：<c>GET /{tenantId}</c>、<c>PUT /{tenantId}/{name}</c>、<c>DELETE /{tenantId}/{name}?expectedVersion=</c>。
     /// </summary>
     /// <remarks>
-    /// <para>管理面只回名字与版本。<c>/runtime</c> 与 <c>/migration</c> 下发明文连接串，一次只回被问到的那个连接名；
-    /// <c>/databases</c> 不下发连接串，只回指纹与租户归属，因此与 <c>/runtime</c> 同属读路由权限。
-    /// 远端连接存储（<c>Leistd.MultiTenancy.ServiceClient</c>）按这三条路由回源。</para>
+    /// <para>管理面只回名字与版本；下发连接串的机器读端点由 <see cref="MapTenantConnectionMachineReads"/> 另行映射，
+    /// 宿主可以把它挂在内部路由前缀下，边缘按前缀统一拦截。</para>
     /// <para>每个端点只挂自己的命名策略，路由组上不叠宿主的默认策略（默认策略通常要求自然人，会拒绝机器令牌）。
     /// 连接名不合法返回带码的 400；启用中的租户改变数据落点返回 409。</para>
     /// </remarks>
     /// <example>
     /// <code>
-    /// app.MapGroup("/api/v1/tenant-connections").MapTenantConnections(options =&gt;
-    /// {
-    ///     options.ManagePolicy = "App.Tenants.Update";
-    ///     options.RuntimeReadPolicy = "TenantConnection.RuntimeRead";
-    ///     options.MigrationReadPolicy = "TenantConnection.MigrationRead";
-    /// });
+    /// app.MapGroup("/api/v1/tenant-connections").MapTenantConnections(options =&gt; options.ManagePolicy = "App.Tenants.Update");
     /// </code>
     /// </example>
     /// <param name="endpoints">路由构建器（通常是宿主的路由组）。</param>
@@ -205,6 +252,41 @@ public static class TenantManagementEndpoints
             .WithName(NamePrefix + "RemoveTenantConnection")
             .RequireAuthorization(options.ManagePolicy);
 
+        return group;
+    }
+
+    /// <summary>映射租户连接的机器读端点：运行时连接、连接名、库目录与迁移目标。</summary>
+    /// <remarks>
+    /// <para><c>/runtime</c> 与 <c>/migration</c> 下发明文连接串，一次只回被问到的那个连接名；
+    /// <c>/databases</c> 只回指纹与租户归属，<c>/names</c> 只回以必填前缀开头的连接名，都不下发连接串，因此与 <c>/runtime</c> 同属读路由权限。
+    /// 远端连接存储（<c>Leistd.MultiTenancy.ServiceClient</c>）按这四条路由回源，默认前缀见
+    /// <c>RemoteTenantConnectionClientOptions.DefaultRoutePrefix</c>。</para>
+    /// <para>策略为空的端点不映射：不签发机器令牌的部署不必调用本方法。</para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// app.MapGroup("/internal/v1/tenant-connections").MapTenantConnectionMachineReads(options =&gt;
+    /// {
+    ///     options.RuntimeReadPolicy = "TenantConnection.RuntimeRead";
+    ///     options.MigrationReadPolicy = "TenantConnection.MigrationRead";
+    /// });
+    /// </code>
+    /// </example>
+    /// <param name="endpoints">路由构建器（通常是宿主的内部路由组）。</param>
+    /// <param name="configure">授权口径。</param>
+    /// <returns>承载这组端点的路由组。</returns>
+    public static RouteGroupBuilder MapTenantConnectionMachineReads(
+        this IEndpointRouteBuilder endpoints,
+        Action<TenantConnectionMachineReadEndpointOptions> configure)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+        ArgumentNullException.ThrowIfNull(configure);
+
+        var options = new TenantConnectionMachineReadEndpointOptions();
+        configure(options);
+
+        var group = endpoints.MapGroup(string.Empty);
+
         if (!string.IsNullOrWhiteSpace(options.RuntimeReadPolicy))
         {
             group.MapGet("runtime/{tenantId:guid}", (
@@ -214,6 +296,15 @@ public static class TenantManagementEndpoints
                     CancellationToken cancellationToken)
                     => service.GetRuntimeAsync(tenantId, name ?? string.Empty, cancellationToken))
                 .WithName(NamePrefix + "GetRuntimeTenantConnection")
+                .RequireAuthorization(options.RuntimeReadPolicy);
+
+            group.MapGet("names/{tenantId:guid}", (
+                    Guid tenantId,
+                    string? prefix,
+                    ITenantConnectionManagementService service,
+                    CancellationToken cancellationToken)
+                    => service.GetNameListAsync(tenantId, prefix ?? string.Empty, cancellationToken))
+                .WithName(NamePrefix + "GetTenantConnectionNames")
                 .RequireAuthorization(options.RuntimeReadPolicy);
         }
 

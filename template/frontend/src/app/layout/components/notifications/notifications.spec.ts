@@ -396,6 +396,55 @@ describe('Notifications', () => {
     fixture.destroy();
   });
 
+  // 骨架、暂无与首次失败共用定高：三态切换时面板高度不变；已有通知时历史加载失败只给提示，不切到失败态
+  it('keeps the panel height across loading, failure and empty and keeps loaded notifications on failure', async () => {
+    const loading = service.loading as WritableSignal<boolean>;
+    const failed = service.loadFailed as WritableSignal<boolean>;
+    loading.set(true);
+    const fixture = TestBed.createComponent(Notifications);
+    const retry = vi.spyOn(fixture.componentInstance, 'retryLoad').mockReturnValue(undefined);
+    fixture.detectChanges();
+    fixture.componentInstance.notificationOpen.set('open');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const panel = () => document.querySelector<HTMLElement>('hlm-popover-content')!;
+    const heights = [panel().getBoundingClientRect().height];
+
+    loading.set(false);
+    failed.set(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(panel().querySelector('app-list-empty [role="alert"]')).not.toBeNull();
+    heights.push(panel().getBoundingClientRect().height);
+    panel().querySelector<HTMLButtonElement>('[data-testid="list-retry"]')!.click();
+    expect(retry).toHaveBeenCalledOnce();
+
+    failed.set(false);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(panel().querySelector('app-list-empty [role="alert"]')).toBeNull();
+    heights.push(panel().getBoundingClientRect().height);
+    expect(new Set(heights).size).toBe(1);
+
+    service.getIcon.mockReturnValue('lucideBell');
+    (service.notifications as WritableSignal<NotificationOutputDto[]>).set([
+      {
+        id: 'n-1',
+        title: 'Kept',
+        type: 'System',
+        isRead: true,
+        creationTime: new Date().toISOString(),
+      },
+    ]);
+    failed.set(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(panel().querySelector('app-list-empty')).toBeNull();
+    expect(panel().textContent).toContain('Kept');
+    expect(panel().querySelector('[data-testid="notifications-retry"]')).not.toBeNull();
+    fixture.destroy();
+  });
+
   it('registers the type icons it shows', async () => {
     service.getIcon.mockImplementation((type: string) =>
       NotificationService.prototype.getIcon.call(service, type),

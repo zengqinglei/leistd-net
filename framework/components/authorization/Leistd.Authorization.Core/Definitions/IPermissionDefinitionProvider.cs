@@ -10,7 +10,7 @@ namespace Leistd.Authorization.Definitions;
 ///     public void Define(IPermissionDefinitionContext context)
 ///     {
 ///         var group = context.GetOrAddGroup("Orders");
-///         var orders = group.AddPermission("Orders.Read", MultiTenancySides.Both);
+///         var orders = group.AddPermission("Orders", MultiTenancySides.Both);   // 资源权限即查看
 ///         orders.AddChild("Orders.Update");   // 授予子权限时祖先自动补齐
 ///     }
 /// }

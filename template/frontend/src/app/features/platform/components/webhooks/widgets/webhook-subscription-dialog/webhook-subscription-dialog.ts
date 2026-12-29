@@ -25,6 +25,7 @@ import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSeparator } from '@spartan-ng/helm/separator';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTextarea } from '@spartan-ng/helm/textarea';
+import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { firstValueFrom, Observable } from 'rxjs';
 
 import { DialogClose } from '../../../../../../core/components/dialog-close/dialog-close';
@@ -34,6 +35,7 @@ import { DialogLoading } from '../../../../../../shared/components/dialog-loadin
 import { ListLoading } from '../../../../../../shared/components/list-loading/list-loading';
 import { DialogFocus } from '../../../../../../shared/directives/dialog-focus';
 import { ImeGuard } from '../../../../../../shared/directives/ime-guard';
+import { KeepOpenOnHistory } from '../../../../../../shared/directives/keep-open-on-history';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
@@ -85,6 +87,7 @@ function isAbsoluteHttpUrl(value: string): boolean {
   imports: [
     DialogFocus,
     ImeGuard,
+    KeepOpenOnHistory,
     DialogClose,
     DialogLoading,
     ListLoading,
@@ -98,6 +101,7 @@ function isAbsoluteHttpUrl(value: string): boolean {
     HlmTextarea,
     ...HlmDialogImports,
     ...HlmFieldImports,
+    ...HlmTooltipImports,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif

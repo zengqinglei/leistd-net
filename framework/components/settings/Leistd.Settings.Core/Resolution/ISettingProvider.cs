@@ -7,6 +7,7 @@ namespace Leistd.Settings.Resolution;
 /// 写入后缓存作废，其他请求写入的变更在下一请求可见。同一实例不支持并行调用。</para>
 /// <para>进程级设置（<c>SettingScopes.Host</c>）不走回落链：宿主上下文下读宿主那一行，没有值才用代码默认值；
 /// 租户上下文下不可达，单项读取抛 <see cref="Exceptions.HostScopeUnavailableException"/>，不返回代码默认值。</para>
+/// <para>只读设置（<see cref="Definitions.ISettingDefinition.IsReadOnly"/>）忽略各层的存储值，生效值恒为代码默认值；进程级只读设置在租户上下文下同样不可达。</para>
 /// </remarks>
 public interface ISettingProvider
 {

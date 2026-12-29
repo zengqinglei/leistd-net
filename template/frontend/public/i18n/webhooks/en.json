@@ -32,7 +32,7 @@
       "disabledSubscriptions": "Subscriptions disabled right now, manually or automatically. Not affected by the range."
     },
     "infoLabel": "How {{metric}} is calculated",
-    "refreshFailed": "Couldn't refresh the statistics. Showing the last loaded data.",
+    "loadFailed": "Couldn't load the statistics.",
     "showFailed": "Show failed deliveries",
     "attention": "Needs attention",
     "currentCount": "Current count",
@@ -105,9 +105,7 @@
     "headers": "Headers",
     "description": "Description",
     "emptyTitle": "No subscriptions yet",
-    "emptyHint": "Create a subscription to push events to another system",
-    "emptyFilteredTitle": "No matching subscriptions",
-    "emptyFilteredHint": "Adjust the search or filters"
+    "emptyHint": "Create a subscription to push events to another system"
   },
   "deliveries": {
     "colEvent": "Event",
@@ -120,9 +118,7 @@
     "noResponse": "No response",
     "httpFailure": "The endpoint returned HTTP {{statusCode}}",
     "emptyTitle": "No deliveries yet",
-    "emptyHint": "Deliveries appear here once events are published",
-    "emptyFilteredTitle": "No matching deliveries",
-    "emptyFilteredHint": "Adjust the search or filters"
+    "emptyHint": "Deliveries appear here once events are published"
   },
   "table": {
     "currentPageReport": "{{total}} total"

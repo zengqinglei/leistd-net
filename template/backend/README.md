@@ -106,8 +106,8 @@ dotnet run --project src/CompanyName.ProjectName.Api
 启动后检查：
 
 ```text
-GET http://localhost:5240/api/health/live
-GET http://localhost:5240/api/health/ready
+GET http://localhost:5240/healthz/live
+GET http://localhost:5240/healthz/ready
 ```
 
 测试命令与分工见 [测试规范](../docs/standards/testing.md#2-后端)。
@@ -179,13 +179,13 @@ dotnet user-secrets set "DefaultAdmin:Password" "<至少 12 个字符的口令>"
 角色、权限和超级管理员属于不同授权维度；业务接口应同时覆盖允许、拒绝和超级管理员旁路场景。
 <!--#if (OpenIddictServer)-->
 
-OpenIddict 的 issuer、证书和 HTTPS 要求通过 `OAuth` 配置，部署要求见 [配置参考](../docs/deploy/configuration.md)，证书轮换见 [令牌证书轮换](../docs/operations/runbooks/token-certificate-rotation.md)。`OAuth:Resource`、`OAuth:ApiResources` 与各类客户端的登记见 [服务间调用](../docs/standards/service-invocation.md#identity-与资源服务对接)。
+OpenIddict 的 issuer、证书和 HTTPS 要求通过 `OAuth` 配置，部署要求见 [配置参考](../docs/deploy/configuration.md)，证书轮换见 [令牌证书轮换](../docs/operations/runbooks/token-certificate-rotation.md)。`OAuth:Resource`、服务访问清单与各类客户端的登记见 [服务间调用](../docs/standards/service-invocation.md#identity-与资源服务对接)。
 <!--#endif-->
 <!--#if (ExternalLogin)-->
 
 外部登录凭据通过 `ExternalAuth` 配置或密钥系统提供，不写入仓库，宿主管理员也可在系统设置里运行期覆盖。
 每个提供商（`Github` / `Google`）配置 `Enabled`、`ClientId`、`ClientSecret`：开关默认关闭，打开且凭据齐全才可用，凭据不全只记警告、不阻止启动。
-提供商后台登记后端 HTTPS 回调 `/api/v1/external-auth/{github,google}/signin`，由官方处理器在后端验证 code/state。
+提供商后台登记后端 HTTPS 回调 `/api/v1/auth/external/{github,google}/signin`，由官方处理器在后端验证 code/state。
 组合根直接使用 AddGoogle、AddGitHub 与短时服务端外部票据；Application 接收规范化 ExternalUserInfo 与可用提供商名称，不读取适配器凭据。
 完整流程、Cookie 与部署规则见 [浏览器认证](../docs/standards/auth.md#浏览器认证)。
 <!--#endif-->
@@ -260,7 +260,7 @@ dotnet run --project src/CompanyName.ProjectName.DbMigrator -- --restore-tenant-
 
 - **这是共享角色的恢复**：补授落在 Admin 角色上，该租户所有持有 Admin 的人都随之得到这些权限；补授之外，此前对 Admin 做过的其他授予原样保留。
 - 口令与两步验证不重置，已作废的会话不复活：恢复后用原口令重新登录；口令也遗失时，登录后由本人或其他管理员按正常流程重置。
-- `admin` 账号已改名或被永久清除时命令直接失败、不改任何数据：它只恢复原记录，从不替人新建账号。这时由该租户其他管理员在用户管理里建管理员并分配 Admin 角色。
+- `admin` 账号已改名或被永久清除时命令直接失败、不改任何数据：它只恢复原记录，从不替人新建账号。这时由该租户其他管理员在「用户」页建管理员并分配 Admin 角色。
 <!--#if (IncludeOperationRecords)-->
 - 记录的操作人是部署身份（`deployment:<用户>@<主机>`），授权依据为 `DeploymentBootstrap`，与恢复在同一事务内写进该租户的库，租户管理员在本租户的操作记录里看得到。
 <!--#else-->
@@ -282,7 +282,7 @@ dotnet run --project src/CompanyName.ProjectName.DbMigrator -- --restore-tenant-
 - **管理员重置**：不能重置自己（`User:SelfTwoFactorResetForbidden`）——本人走个人设置的换绑或停用；重置他人前管理员要刚认证过，或出示自己的口令或验证码（校验与用掉的步都落在管理员自己的账号上）。重置清掉全部第二步方式（身份验证器、通行密钥、恢复码、邮箱验证码）与首选，部署级重置同样如此。只重置第二步，不动口令：当前口令（含邮件找回设下的）仍有效，重置后可单步登录；怀疑口令或邮箱不在本人手里时，同时重置口令。
 - **并发**：启用、换绑、停用、重发、登录第二步、管理员重置，连同改口令、设置与重置口令、改邮箱与确认、外部绑定与解绑、口令登录与外部登录登记会话，都先取同一把用户级凭据锁（`UserCredentialLock`），在锁内读、写并提交，互相不会覆盖，撤销之后也不会冒出凭旧状态登记的会话（见 `../docs/standards/auth.md`“凭据并发”）。确认身份在操作者自己的锁内独立提交：本人入口在同一把锁里先确认、再另开事务重读并改写；管理员入口与外部绑定的预检先在自己的锁里确认并释放，再取目标（或外部票据）的锁，不嵌套、两位管理员互相操作时也不交叉持锁。
 <!--#if (ExternalLogin)-->
-- **没有口令的账号丢了验证器**：会话开久了时，恢复码不能用来确认身份，对话框提供"重新登录"：重新走外部登录、第二步用掉一个恢复码得到新会话，回到换绑再用掉另一个恢复码完成换绑，一共两个。只剩最后一个恢复码时，登录后已无可出示的第二因素，换绑被拒，由管理员在用户管理里重置两步验证；内置超级管理员或在线没人能重置时用下面的部署级重置。不提供免验证的停用入口。
+- **没有口令的账号丢了验证器**：会话开久了时，恢复码不能用来确认身份，对话框提供"重新登录"：重新走外部登录、第二步用掉一个恢复码得到新会话，回到换绑再用掉另一个恢复码完成换绑，一共两个。只剩最后一个恢复码时，登录后已无可出示的第二因素，换绑被拒，由管理员在「用户」页重置两步验证；内置超级管理员或在线没人能重置时用下面的部署级重置。不提供免验证的停用入口。
 <!--#endif-->
 
 验证器与通行密钥都丢了、恢复码也用尽、在线又没人能替他重置时（典型是内置超级管理员——只能由本人操作），由部署方执行：

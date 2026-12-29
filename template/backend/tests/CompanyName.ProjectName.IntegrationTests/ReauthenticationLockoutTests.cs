@@ -132,7 +132,7 @@ public sealed class ReauthenticationLockoutTests(ProjectWebApplicationFactory fa
         using var changed = await session.Client.PostAsJsonAsync(
             "/api/v1/auth/change-password",
             new { CurrentPassword = Password, NewPassword, ConfirmPassword = NewPassword });
-        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
 
         using var signedIn = await ProjectWebApplicationFactory.LoginAsync(factory, username, NewPassword);
         Assert.Equal(HttpStatusCode.OK, (await signedIn.Client.GetAsync("/api/v1/auth/me")).StatusCode);

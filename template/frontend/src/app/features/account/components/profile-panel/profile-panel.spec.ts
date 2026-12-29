@@ -1,6 +1,9 @@
+import { Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import { toast } from '@spartan-ng/brain/sonner';
 import { of, throwError } from 'rxjs';
 
@@ -13,12 +16,17 @@ import {
   reauthenticateErrorText,
   reauthenticateForm,
   reauthenticateMethod,
+  reauthenticationAuthStub,
 } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog.testing';
 import { ApplicationHttpError } from '../../../../core/errors/application-http-error';
+import { ConfirmService } from '../../../../core/feedback/confirm-service';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../core/i18n/transloco.testing';
 //#endif
+import { provideAppRouter } from '../../../../core/routing/router-config';
+import { unsavedChangesGuard } from '../../../../core/routing/unsaved-changes-service';
 import { AuthService } from '../../../../core/services/auth-service';
+import { NavigationProgressService } from '../../../../core/services/navigation-progress-service';
 //#if (Email)
 import { SecurityConfigService } from '../../../../core/services/security-config-service';
 //#endif
@@ -50,6 +58,7 @@ describe('ProfilePanel', () => {
   let currentUser: WritableSignal<unknown>;
   let setCurrentUser: Mock;
   let loadUser: Mock;
+  let auth: ReturnType<typeof reauthenticationAuthStub>;
   let account: {
     updateCurrentUser: Mock;
     setAvatar: Mock;
@@ -63,6 +72,7 @@ describe('ProfilePanel', () => {
     currentUser = signal<unknown>(initialUser);
     setCurrentUser = vi.fn((user: unknown) => currentUser.set(user));
     loadUser = vi.fn(() => of(currentUser()));
+    auth = reauthenticationAuthStub();
     account = {
       updateCurrentUser: vi.fn(),
       setAvatar: vi.fn(),
@@ -79,12 +89,22 @@ describe('ProfilePanel', () => {
     TestBed.configureTestingModule({
       imports: [ProfilePanel],
       providers: [
+        provideAppRouter([
+          { path: 'home', children: [] },
+          {
+            path: 'settings',
+            children: [
+              { path: 'profile', component: ProfilePanel, canDeactivate: [unsavedChangesGuard] },
+              { path: 'security', children: [] },
+            ],
+          },
+        ]),
         //#if (IncludeLocalization)
         ...provideTranslocoTesting(['en']),
         //#endif
         {
           provide: AuthService,
-          useValue: { currentUser, setCurrentUser, loadUser, signInAgain: vi.fn() },
+          useValue: { ...auth, currentUser, setCurrentUser, loadUser },
         },
         { provide: AccountService, useValue: account },
         //#if (Email)
@@ -112,6 +132,91 @@ describe('ProfilePanel', () => {
     );
   }
 
+  function blockedUnload(): boolean {
+    return !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  }
+
+  it('guards only changed profile values and drops the draft on confirmed panel exit', async () => {
+    const confirm = vi.spyOn(TestBed.inject(ConfirmService), 'open').mockResolvedValue(false);
+    const harness = await RouterTestingHarness.create();
+    const router = TestBed.inject(Router);
+    const profile = '/settings/profile';
+    const security = '/settings/security';
+    const panel = await harness.navigateByUrl(profile, ProfilePanel);
+    expect(blockedUnload()).toBe(false);
+    expect(await router.navigateByUrl(security)).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
+    const next = await harness.navigateByUrl(profile, ProfilePanel);
+    expect(next).not.toBe(panel);
+    next.profileForm.displayName().value.set('Draft');
+    await harness.fixture.whenStable();
+    expect(blockedUnload()).toBe(true);
+    expect(await router.navigateByUrl(security)).toBe(false);
+    expect(router.url).toBe(profile);
+    expect(
+      harness.routeNativeElement!.querySelector<HTMLInputElement>('#profile-display-name')!.value,
+    ).toBe('Draft');
+    next.profileForm.displayName().value.set('Alice');
+    await harness.fixture.whenStable();
+    expect(blockedUnload()).toBe(false);
+    next.profileForm.displayName().value.set('Draft');
+    confirm.mockResolvedValue(true);
+    expect(await router.navigateByUrl(security)).toBe(true);
+    await harness.fixture.whenStable();
+    expect(blockedUnload()).toBe(false);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    const reopened = await harness.navigateByUrl(profile, ProfilePanel);
+    expect(reopened.profileForm.displayName().value()).toBe('Alice');
+  });
+
+  it('hides the navigation progress while waiting for the leave confirmation', async () => {
+    let decide!: (leave: boolean) => void;
+    vi.spyOn(TestBed.inject(ConfirmService), 'open').mockReturnValue(
+      new Promise((resolve) => (decide = resolve)),
+    );
+    const progress = TestBed.inject(NavigationProgressService);
+    const pause = vi.spyOn(progress, 'pauseNavigation');
+    const harness = await RouterTestingHarness.create();
+    const panel = await harness.navigateByUrl('/settings/profile', ProfilePanel);
+    panel.profileForm.displayName().value.set('Draft');
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => void vi.useRealTimers());
+    const leaving = TestBed.inject(Router).navigateByUrl('/settings/security');
+    await vi.waitFor(() => expect(pause).toHaveBeenCalledOnce());
+    vi.advanceTimersByTime(1000);
+    expect(progress.visible()).toBe(false);
+
+    decide(false);
+    expect(await leaving).toBe(false);
+    vi.advanceTimersByTime(1000);
+    expect(progress.visible()).toBe(false);
+  });
+
+  it('restores the history position after refusing Back and reaches the same entry on a second Back', async () => {
+    const confirm = vi.spyOn(TestBed.inject(ConfirmService), 'open').mockResolvedValue(false);
+    const router = TestBed.inject(Router);
+    const location = TestBed.inject(Location);
+    const home = '/home?page=2#list';
+    const profile = '/settings/profile';
+    location.replaceState(home);
+    const harness = await RouterTestingHarness.create();
+    router.initialNavigation();
+    await vi.waitFor(() => expect(router.url).toBe(home));
+    const panel = await harness.navigateByUrl(profile, ProfilePanel);
+    panel.profileForm.displayName().value.set('Draft');
+    location.back();
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(location.path(true)).toBe(profile));
+    expect(router.url).toBe(profile);
+    expect(panel.profileForm.displayName().value()).toBe('Draft');
+    confirm.mockResolvedValue(true);
+    location.back();
+    await vi.waitFor(() => expect(router.url).toBe(home));
+    expect(location.path(true)).toBe(home);
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
   it('writes the saved profile back to the current user and refills the form from it', async () => {
     const saved = { ...initialUser, displayName: 'Alice Smith' };
     account.updateCurrentUser.mockReturnValue(of(saved));
@@ -130,6 +235,7 @@ describe('ProfilePanel', () => {
     expect(setCurrentUser).toHaveBeenCalledExactlyOnceWith(saved);
     expect(panel.profileForm.displayName().value()).toBe('Alice Smith');
     expect(panel.saving()).toBe(false);
+    expect(blockedUnload()).toBe(false);
   });
 
   function rejection(code: string, detail = code) {
@@ -138,11 +244,11 @@ describe('ProfilePanel', () => {
     );
   }
 
-  // 换邮箱而会话不够新：先不带凭证提交，服务端要求时才弹出确认身份，带上验证码重试同一次保存
-  it('asks to confirm identity only when required and retries the save with the code', async () => {
+  // 换邮箱而会话不满足近期验证：服务端要求时才弹出确认身份，第二因子验证通过后原样重发同一次保存，请求体不带凭证
+  it('asks to confirm identity only when required and replays the save after verifying', async () => {
     const saved = { ...initialUser, email: 'alice@new.example.com' };
     account.updateCurrentUser
-      .mockReturnValueOnce(rejection('Auth:ReauthenticationRequired'))
+      .mockReturnValueOnce(rejection('Auth:RecentVerificationRequired'))
       .mockReturnValueOnce(of(saved));
     const panel = fixture.componentInstance;
     panel.profileForm.email().value.set('alice@new.example.com');
@@ -151,99 +257,51 @@ describe('ProfilePanel', () => {
     panel.onSubmit();
     await fixture.whenStable();
 
-    expect(account.updateCurrentUser.mock.calls[0][0].currentPassword).toBeUndefined();
-    expect(account.updateCurrentUser.mock.calls[0][0].twoFactorCode).toBeUndefined();
     expect(reauthenticateForm()).not.toBeNull();
+    expect(reauthenticateMethod()).toBe('authenticator');
     expect(setCurrentUser).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
 
     await confirmWithCode(fixture, '123456');
 
+    expect(auth.completeStepUp).toHaveBeenCalledExactlyOnceWith({ code: '123456' });
     expect(account.updateCurrentUser).toHaveBeenCalledTimes(2);
-    const retried = account.updateCurrentUser.mock.calls[1][0];
-    expect(retried).toMatchObject({ email: 'alice@new.example.com', twoFactorCode: '123456' });
-    expect(retried.currentPassword).toBeUndefined();
+    expect(account.updateCurrentUser.mock.calls[1][0]).toEqual(
+      account.updateCurrentUser.mock.calls[0][0],
+    );
+    expect(account.updateCurrentUser.mock.calls[1][0]).toEqual({
+      username: 'alice',
+      email: 'alice@new.example.com',
+      displayName: 'Alice',
+      phoneNumber: undefined,
+    });
     expect(setCurrentUser).toHaveBeenCalledExactlyOnceWith(saved);
     expect(await reauthenticateClosed(fixture)).toBe(true);
   });
 
-  it('keeps a wrong password inside the dialog and retries with the next one', async () => {
+  // 没有第二因子的账号超出有效期：对话框只给口令，口令确认后重发
+  it('confirms with the password when the account has no second factor', async () => {
     const saved = { ...initialUser, email: 'alice@new.example.com' };
     account.updateCurrentUser
       .mockReturnValueOnce(rejection('Auth:ReauthenticationRequired'))
-      .mockReturnValueOnce(
-        rejection('Security:CurrentPasswordIncorrect', 'The current password is incorrect.'),
-      )
       .mockReturnValueOnce(of(saved));
     const panel = fixture.componentInstance;
     panel.profileForm.email().value.set('alice@new.example.com');
     panel.onSubmit();
     await fixture.whenStable();
 
-    await confirmWithPassword(fixture, 'wrong-password');
-
-    expect(account.updateCurrentUser.mock.calls[1][0]).toMatchObject({
-      currentPassword: 'wrong-password',
-    });
-    expect(reauthenticateErrorText()).toBe('The current password is incorrect.');
-    expect(toast.error).not.toHaveBeenCalled();
-
-    await confirmWithPassword(fixture, 'current-password');
-
-    expect(account.updateCurrentUser.mock.calls[2][0]).toMatchObject({
-      currentPassword: 'current-password',
-    });
-    expect(account.updateCurrentUser.mock.calls[2][0].twoFactorCode).toBeUndefined();
-    expect(setCurrentUser).toHaveBeenCalledExactlyOnceWith(saved);
-  });
-
-  // 验证码确认时得知两步验证已在别处停用：刷新当前用户只换掉可选的方式，重试的仍是第一次提交的那份资料
-  it('retries the submitted profile after refreshing the current user for another method', async () => {
-    const refreshed = { ...initialUser, isTwoFactorEnabled: false };
-    loadUser.mockImplementation(() => {
-      currentUser.set(refreshed);
-      return of(refreshed);
-    });
-    const saved = { ...refreshed, email: 'alice@new.example.com' };
-    account.updateCurrentUser
-      .mockReturnValueOnce(rejection('Auth:ReauthenticationRequired'))
-      .mockReturnValueOnce(rejection('Auth:ReauthenticationMethodUnavailable'))
-      .mockReturnValueOnce(of(saved));
-    const panel = fixture.componentInstance;
-    panel.profileForm.email().value.set('alice@new.example.com');
-    panel.profileForm.displayName().value.set('Alice Smith');
-    panel.profileForm.phoneNumber().value.set('+81 3 1234 5678');
-    panel.onSubmit();
-    await fixture.whenStable();
-
-    await confirmWithCode(fixture, '123456');
-
-    expect(loadUser).toHaveBeenCalledOnce();
-    expect(currentUser()).toBe(refreshed);
     expect(reauthenticateMethod()).toBe('password');
-    // 刷新的是账号状态，资料没变：未保存的修改留在表单里
-    expect(panel.profileForm.email().value()).toBe('alice@new.example.com');
-    expect(panel.profileForm.displayName().value()).toBe('Alice Smith');
-
     await confirmWithPassword(fixture, 'current-password');
 
-    expect(account.updateCurrentUser).toHaveBeenCalledTimes(3);
-    expect(account.updateCurrentUser.mock.calls[2][0]).toEqual({
-      username: 'alice',
-      email: 'alice@new.example.com',
-      displayName: 'Alice Smith',
-      phoneNumber: '+81 3 1234 5678',
-      currentPassword: 'current-password',
-      twoFactorCode: undefined,
-    });
+    expect(auth.verifyPassword).toHaveBeenCalledExactlyOnceWith('current-password');
+    expect(account.updateCurrentUser).toHaveBeenCalledTimes(2);
     expect(setCurrentUser).toHaveBeenCalledExactlyOnceWith(saved);
-    expect(await reauthenticateClosed(fixture)).toBe(true);
   });
 
-  // 等确认期间资料被别处改动、表单随之重填：重试仍发第一次提交的资料，不改发重填后的值
-  it('retries the submitted profile even when the form was refilled meanwhile', async () => {
+  // 等确认期间资料被别处改动、表单随之重填：重发仍是第一次提交的资料，不改发重填后的值
+  it('replays the submitted profile even when the form was refilled meanwhile', async () => {
     account.updateCurrentUser
-      .mockReturnValueOnce(rejection('Auth:ReauthenticationRequired'))
+      .mockReturnValueOnce(rejection('Auth:RecentVerificationRequired'))
       .mockReturnValueOnce(of({ ...initialUser, email: 'alice@new.example.com' }));
     const panel = fixture.componentInstance;
     panel.profileForm.email().value.set('alice@new.example.com');
@@ -254,22 +312,20 @@ describe('ProfilePanel', () => {
     await fixture.whenStable();
     expect(panel.profileForm.email().value()).toBe('alice@example.com');
 
-    await confirmWithPassword(fixture, 'current-password');
+    await confirmWithCode(fixture, '123456');
 
     expect(account.updateCurrentUser.mock.calls[1][0]).toMatchObject({
       email: 'alice@new.example.com',
       displayName: 'Alice',
-      currentPassword: 'current-password',
     });
   });
 
-  // 刚在登录时用过的码不能马上再用：错误下方提示等待新码，同一个错误码，不放宽重放
-  it('suggests waiting for a new code when the confirmation code is rejected', async () => {
-    account.updateCurrentUser
-      .mockReturnValueOnce(rejection('Auth:ReauthenticationRequired'))
-      .mockReturnValueOnce(
-        rejection('Auth:TwoFactorCodeInvalid', 'The verification code is incorrect.'),
-      );
+  // 刚在登录时用过的码不能马上再用：错误留在对话框里并提示等待新码，原请求不重发
+  it('keeps a rejected code inside the dialog without replaying the save', async () => {
+    account.updateCurrentUser.mockReturnValueOnce(rejection('Auth:RecentVerificationRequired'));
+    auth.completeStepUp.mockReturnValueOnce(
+      rejection('Auth:TwoFactorCodeInvalid', 'The verification code is incorrect.') as never,
+    );
     const panel = fixture.componentInstance;
     panel.profileForm.email().value.set('alice@new.example.com');
     panel.onSubmit();
@@ -279,10 +335,12 @@ describe('ProfilePanel', () => {
 
     expect(reauthenticateErrorText()).toBe('The verification code is incorrect.');
     expect(reauthenticateCodeReuseHint()).not.toBe('');
+    expect(account.updateCurrentUser).toHaveBeenCalledOnce();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it('does not save when the confirmation is cancelled', async () => {
-    account.updateCurrentUser.mockReturnValueOnce(rejection('Auth:ReauthenticationRequired'));
+    account.updateCurrentUser.mockReturnValueOnce(rejection('Auth:RecentVerificationRequired'));
     const panel = fixture.componentInstance;
     panel.profileForm.email().value.set('alice@new.example.com');
     panel.onSubmit();

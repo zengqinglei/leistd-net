@@ -25,10 +25,11 @@ public sealed class OpenApplicationController(IOpenApplicationAppService openApp
         return await openApplicationAppService.GetPagedListAsync(input, cancellationToken);
     }
 
-    /// <summary>可授予开放应用的 scope。</summary>
+    /// <summary>可授予交互应用的 scope：标准 scope 加未停用的服务 API。</summary>
     [HttpGet("scopes")]
     [Authorize(Policy = PermissionConstant.OpenApplications.Default)]
-    public IReadOnlyList<OpenApplicationScopeOutputDto> GetScopes() => openApplicationAppService.GetScopes();
+    public Task<IReadOnlyList<OpenApplicationScopeOutputDto>> GetScopesAsync(CancellationToken cancellationToken) =>
+        openApplicationAppService.GetScopesAsync(cancellationToken);
 
     /// <summary>获取开放应用详情。</summary>
     [HttpGet("{id}")]

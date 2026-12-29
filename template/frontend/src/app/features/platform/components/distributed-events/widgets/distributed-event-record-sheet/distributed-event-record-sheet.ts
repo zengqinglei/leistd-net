@@ -34,8 +34,12 @@ import { Observable, catchError, finalize, of, switchMap, tap } from 'rxjs';
 
 import { applicationErrorMessage } from '../../../../../../core/errors/application-http-error';
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import { CopyableId } from '../../../../../../shared/components/copyable-id/copyable-id';
 import { DialogLoading } from '../../../../../../shared/components/dialog-loading/dialog-loading';
-import { StatusDot } from '../../../../../../shared/directives/status-dot';
+import {
+  StatusBadge,
+  StatusTone,
+} from '../../../../../../shared/components/status-badge/status-badge';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 import { injectCopyToClipboard } from '../../../../../../shared/utils/clipboard';
 //#if (!IncludeLocalization)
@@ -50,14 +54,13 @@ import {
   EventDetail,
   EventRecord,
   EventView,
-  StateBadgeVariant,
   canRecover,
   canDiscard,
   displayState,
   recoveryAction,
   reasonKey,
   stateLabelKey,
-  stateVariant,
+  stateTone,
 } from '../../distributed-event-display';
 
 /** 需要人工处理的记录在正文顶部给出原因与下一步。 */
@@ -92,8 +95,9 @@ const CATALOG_LINK_FIELDS = ['pendingOutbox', 'pendingInbox', 'deadLettered', 'f
     ...HlmSheetImports,
     HlmSpinner,
     ...HlmTooltipImports,
+    CopyableId,
     DialogLoading,
-    StatusDot,
+    StatusBadge,
     AppDate,
     //#if (IncludeLocalization)
     TranslocoDirective,
@@ -120,6 +124,10 @@ export class DistributedEventRecordSheet {
   readonly busy = input(false);
   readonly refreshVersion = input(0);
   readonly catalogDetail = input<Dto.DistributedEventCatalogOutputDto | null>(null);
+  /** 目录详情取自页面的目录请求：沿用它的加载、失败与重试。 */
+  readonly catalogLoading = input(false);
+  readonly catalogError = input<string | null>(null);
+  readonly catalogRetry = output<void>();
   readonly closed = output<void>();
   readonly recover = output<{ record: EventRecord; discard: boolean }>();
   private readonly service = inject(DistributedEventService);
@@ -127,8 +135,7 @@ export class DistributedEventRecordSheet {
   private readonly preferences = inject(AccountPreferencesService);
   protected readonly displayTimeZone = this.preferences.timeZone;
   protected readonly displayLocale = this.preferences.displayLocale;
-  /** 事件 ID、载荷与记录 ID 各用一份复制状态，"已复制"反馈互不串到别的按钮上。 */
-  protected readonly clipboard = injectCopyToClipboard();
+  /** 载荷与记录 ID 各用一份复制状态（事件 ID 由 app-copyable-id 自带），"已复制"反馈互不串到别的按钮上。 */
   protected readonly payloadClipboard = injectCopyToClipboard();
   private readonly recordClipboard = injectCopyToClipboard();
   //#if (IncludeLocalization)
@@ -146,7 +153,8 @@ export class DistributedEventRecordSheet {
   /** 详情加载失败后就地重试：只重发当前记录的详情请求。 */
   private readonly retryVersion = signal(0);
   protected retryDetail(): void {
-    this.retryVersion.update((version) => version + 1);
+    if (this.view() === 'catalog') this.catalogRetry.emit();
+    else this.retryVersion.update((version) => version + 1);
   }
   readonly payload = signal<string | null>(null);
   protected readonly payloadError = signal<string | null>(null);
@@ -269,6 +277,7 @@ export class DistributedEventRecordSheet {
           return request.pipe(
             tap((detail) => this.detail.set(detail)),
             catchError((error: unknown) => {
+              this.detail.set(null);
               this.detailError.set(applicationErrorMessage(error));
               return of(null);
             }),
@@ -309,8 +318,8 @@ export class DistributedEventRecordSheet {
   protected action(): string {
     return recoveryAction(this.view());
   }
-  protected badge(record: EventRecord): StateBadgeVariant {
-    return stateVariant(this.view(), this.state(record));
+  protected tone(record: EventRecord): StatusTone {
+    return stateTone(this.view(), this.state(record));
   }
   private state(record: EventRecord): string {
     return displayState(

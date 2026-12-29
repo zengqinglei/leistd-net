@@ -22,9 +22,8 @@ import {
   ApplicationHttpError,
   applicationErrorMessage,
 } from './core/errors/application-http-error';
-//#if (IncludeLocalization)
-import { TranslationScopeRecovery } from './core/i18n/translation-scopes';
-//#endif
+import { FirstNavigationRecovery } from './core/routing/first-navigation-recovery';
+import { HomeRouteService } from './core/routing/home-route-service';
 import { LayoutService } from './core/services/layout-service';
 import { StartupService } from './core/services/startup-service';
 import { ThemeService } from './core/services/theme-service';
@@ -51,8 +50,12 @@ const APP_NAME = 'Template Project';
     <!-- 全局 toast 宿主。标题与说明保留换行：多个字段的校验错误、批量操作的失败项各占一行。
          按类型只给图标上色（底色保持中性）：颜色用语义令牌，暗色自动跟随；
          不用 sonner 的 richColors——那会连底色一起换成它自带的调色板，且暗色一档只在
-         data-theme="dark" 下生效，与本项目的令牌体系两张皮。 -->
+         data-theme="dark" 下生效，与本项目的令牌体系两张皮。
+         顶部居中：底部是抽屉与弹窗的操作按钮，悬停又会暂停计时，盖住就一直点不到。
+         96px 让开页头与骑在其下沿的实时连接胶囊；用类而不用 offset，后者在 ≤600px 被组件写死的 20px 盖掉。 -->
     <hlm-toaster
+      position="top-center"
+      class="top-24!"
       [toastOptions]="{
         classes: {
           title: 'whitespace-pre-line',
@@ -106,9 +109,10 @@ export class App {
   protected readonly startupService = inject(StartupService);
   // 注入即让主题在启动时生效（ThemeService 构造时注册 effect）。
   protected readonly themeService = inject(ThemeService);
+  // 首次导航失败（词条 scope、懒加载分块）时复用启动失败卡片，重试回到原目标
+  private readonly navigationRecovery = inject(FirstNavigationRecovery);
   //#if (IncludeLocalization)
   private readonly transloco = inject(TranslocoService);
-  private readonly scopeRecovery = inject(TranslationScopeRecovery);
   // 根组件不用 *transloco 结构指令，也不用 translateSignal：前者要等词条到位才渲染内容，
   // 后者在词条加载失败时读取即抛错，而启动失败页恰恰要在词条缺失时照样显示出来。
   protected readonly loadingLabel = this.startupText({
@@ -122,7 +126,7 @@ export class App {
   protected readonly retryLabel = this.startupText({ key: 'common.retry', english: 'Retry' });
   private readonly appName = this.startupText({ key: 'app.name', english: APP_NAME });
   private readonly errorText = computed(() =>
-    this.scopeRecovery.failedUrl()
+    this.navigationRecovery.failedUrl()
       ? {
           key: 'app.startup.unknownError',
           english: 'An unknown error occurred. Please try again later.',
@@ -138,32 +142,29 @@ export class App {
   protected readonly failedHeader = () => 'Application failed to load';
   protected readonly retryLabel = () => 'Retry';
   private readonly appName = () => APP_NAME;
-  protected readonly errorMessage = computed(
-    () => startupErrorText(this.startupService.error()).english,
+  protected readonly errorMessage = computed(() =>
+    this.navigationRecovery.failedUrl()
+      ? 'An unknown error occurred. Please try again later.'
+      : startupErrorText(this.startupService.error()).english,
   );
   //#endif
 
   protected readonly status = computed(() => {
-    //#if (IncludeLocalization)
-    if (this.startupService.status() === 'success' && this.scopeRecovery.failedUrl()) {
+    if (this.startupService.status() === 'success' && this.navigationRecovery.failedUrl()) {
       return 'failed';
     }
-    //#endif
     return this.startupService.status();
   });
-  protected readonly hasFailure = computed(() => {
-    //#if (IncludeLocalization)
-    if (this.scopeRecovery.failedUrl()) {
-      return true;
-    }
-    //#endif
-    return !!this.startupService.error();
-  });
+  protected readonly hasFailure = computed(
+    () => !!this.navigationRecovery.failedUrl() || !!this.startupService.error(),
+  );
 
   private _isRetrying = signal(false);
   public readonly isRetrying = this._isRetrying.asReadonly();
 
   constructor() {
+    // 创建即开始记录停留的区，供下次登录的默认去向使用
+    inject(HomeRouteService);
     // 浏览器标签页标题只在这里设：页面标题取自各页已经在设的布局标题（随语言切换已是新语言），
     // 没有页面标题的页（登录、注册等认证页，落地页）只显示应用名
     const layoutService = inject(LayoutService);
@@ -177,15 +178,11 @@ export class App {
   async onRetryClick(): Promise<void> {
     this._isRetrying.set(true);
     try {
-      //#if (IncludeLocalization)
-      if (this.scopeRecovery.failedUrl()) {
-        await this.scopeRecovery.retry();
+      if (this.navigationRecovery.failedUrl()) {
+        await this.navigationRecovery.retry();
       } else {
         await this.startupService.retry();
       }
-      //#else
-      await this.startupService.retry();
-      //#endif
     } finally {
       this._isRetrying.set(false);
     }

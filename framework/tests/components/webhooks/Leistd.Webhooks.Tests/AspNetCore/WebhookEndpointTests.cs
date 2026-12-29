@@ -65,7 +65,7 @@ public sealed class WebhookEndpointTests : IAsyncLifetime
                     app.UseRouting();
                     app.UseAuthentication();
                     app.UseAuthorization();
-                    app.UseEndpoints(endpoints => endpoints.MapGroup("/api/v1/webhooks").MapWebhooks(options =>
+                    app.UseEndpoints(endpoints => endpoints.MapGroup("/api/v1/outbound-webhooks").MapWebhooks(options =>
                     {
                         options.ReadPolicy = ReadPolicy;
                         options.ManagePolicy = ManagePolicy;
@@ -224,7 +224,7 @@ public sealed class WebhookEndpointTests : IAsyncLifetime
 
     /// <summary>投递列表的时间参数接受带 Z 或显式偏移的时刻，绑定后换算为 UTC 再筛选（宿主时钟起点 2026-11-03T00:00Z）。</summary>
     [Theory]
-    [InlineData("startTime=2026-11-03T00:00:00Z&endTime=2026-11-03T00:00:00Z", 1)]
+    [InlineData("startTime=2026-11-03T00:00:00Z&endTime=2026-11-03T00:00:00Z", 0)]
     [InlineData("startTime=2026-11-03T08:00:00%2B08:00", 1)]
     [InlineData("startTime=2026-11-03T08:00:01%2B08:00", 0)]
     public async Task Delivery_time_range_accepts_explicit_zones_and_filters_in_utc(string query, int expected)
@@ -280,7 +280,7 @@ public sealed class WebhookEndpointTests : IAsyncLifetime
 
     private Task<HttpResponseMessage> SendAsync(string method, string route, string? permission, string? body = null)
     {
-        var request = new HttpRequestMessage(new HttpMethod(method), "/api/v1/webhooks/" + route);
+        var request = new HttpRequestMessage(new HttpMethod(method), "/api/v1/outbound-webhooks/" + route);
         if (permission is not null)
         {
             request.Headers.Add("X-Permission", permission);

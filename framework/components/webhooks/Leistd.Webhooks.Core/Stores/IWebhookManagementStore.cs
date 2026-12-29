@@ -6,7 +6,7 @@ using Leistd.Webhooks.Management;
 namespace Leistd.Webhooks.Stores;
 
 // 管理用例的存储契约：只含管理操作实际要的读写，校验、启停判定、密钥生成、重发判定、变更事件与输出组装都在用例里。
-// 租户隔离由实现按当前租户上下文与数据过滤器承担，本契约不带租户参数；找不到（含别的租户的）返回 null。
+// 实现按当前租户和管理接收方限定范围；按 ID 查找时，范围外与不存在均返回 null。
 // 写入方法只改当前工作单元里的数据，由用例保存与提交。不公开：发布、投递与保留期都绑在同一个存储实现上，
 // 单换这一层不构成可替换的存储。
 internal interface IWebhookManagementStore
@@ -16,13 +16,13 @@ internal interface IWebhookManagementStore
 
     Task<WebhookSubscriptionEntry?> FindSubscriptionAsync(Guid id, CancellationToken cancellationToken);
 
-    // 这些订阅各自的最近一次投递，及 since 之后创建的投递里当前成功、失败的条数；没有投递的订阅不在结果里。
+    // 对已在管理范围内查得的订阅，取最近一次投递与 since 之后的成功、失败数；没有投递的订阅不在结果里。
     Task<IReadOnlyDictionary<Guid, WebhookDeliverySummary>> GetDeliverySummariesAsync(
         IReadOnlyCollection<Guid> subscriptionIds,
         DateTime since,
         CancellationToken cancellationToken);
 
-    // 写入当前租户的新订阅，启用状态。
+    // 写入当前租户和接收方的新订阅，启用状态。
     Task<WebhookSubscriptionEntry> AddSubscriptionAsync(
         WebhookSubscriptionFields fields,
         string protectedSecret,
@@ -86,6 +86,8 @@ internal sealed record WebhookSubscriptionEntry
     public required Guid Id { get; init; }
 
     public Guid? TenantId { get; init; }
+
+    public string? Recipient { get; init; }
 
     public required string Name { get; init; }
 

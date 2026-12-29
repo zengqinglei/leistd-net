@@ -21,7 +21,7 @@ public class TransportFailureHandlerTests
         var exception = await Assert.ThrowsAsync<ServiceClientException>(() =>
             invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "http://demo/api"), CancellationToken.None));
 
-        Assert.Contains("connection refused", exception.Message);
+        Assert.Equal("GET http://demo/api invocation failed: connection refused", exception.Message);
         Assert.IsType<HttpRequestException>(exception.InnerException);
         Assert.Equal(ServiceClientFailureKind.Unavailable, exception.FailureKind);
     }

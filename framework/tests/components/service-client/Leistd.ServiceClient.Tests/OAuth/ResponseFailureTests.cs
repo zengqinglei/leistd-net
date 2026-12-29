@@ -114,18 +114,20 @@ public sealed class ResponseFailureTests : IAsyncLifetime
         Assert.DoesNotContain(logs.GetSnapshot(), record => record.Level >= LogLevel.Error);
     }
 
-    // 调用方令牌有效时的传输故障（含超时，也是 OperationCanceledException）仍是远端故障：与官方一样记 6182 并以同样详情拒绝
-    public static TheoryData<string, Func<Exception>> TransportFailures => new()
+    // 调用方令牌有效时的传输故障（含超时，也是 OperationCanceledException）仍是远端故障：记 6182 并以同样详情拒绝；
+    // 不可达与超时会自行恢复，记 Warning
+    public static TheoryData<string, Func<Exception>, LogLevel> TransportFailures => new()
     {
-        { "connection-refused", () => new HttpRequestException("Connection refused") },
-        { "timeout", () => new TaskCanceledException("The request timed out.", new TimeoutException()) },
+        { "connection-refused", () => new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused"), LogLevel.Warning },
+        { "timeout", () => new TaskCanceledException("The request timed out.", new TimeoutException()), LogLevel.Warning },
         // 官方 IsFatal 不把 InsufficientMemoryException 算作致命
-        { "insufficient-memory", () => new HttpRequestException("Allocation failed", new InsufficientMemoryException()) }
+        { "insufficient-memory", () => new HttpRequestException("Allocation failed", new InsufficientMemoryException()), LogLevel.Error }
     };
 
     [Theory]
     [MemberData(nameof(TransportFailures))]
-    public async Task Transport_failures_with_a_live_caller_token_are_still_rejected_and_logged(string scenario, Func<Exception> failure)
+    public async Task Transport_failures_with_a_live_caller_token_are_still_rejected_and_logged(string scenario, Func<Exception> failure,
+        LogLevel level)
     {
         var (provider, logs) = Caller(() => new FailTokenRequest(failure));
         await using var _ = provider;
@@ -133,7 +135,7 @@ public sealed class ResponseFailureTests : IAsyncLifetime
         var exception = await Assert.ThrowsAnyAsync<Exception>(() => RequestAsync(provider));
 
         Assert.True(exception is HttpRequestException or OperationCanceledException, $"{scenario}: got {exception.GetType().Name}");
-        Assert.Contains(logs.GetSnapshot(), record => record.Level == LogLevel.Error && record.Id.Id == 6182 && record.Exception is not null);
+        Assert.Contains(logs.GetSnapshot(), record => record.Level == level && record.Id.Id == 6182 && record.Exception is not null);
     }
 
     // 内层是内存耗尽时与官方一样不转写成协议失败，照常向外抛
@@ -192,8 +194,36 @@ public sealed class ResponseFailureTests : IAsyncLifetime
         Assert.True(exception.FailureKind == (status >= 400 ? ServiceClientFailureKind.RemoteFailure : ServiceClientFailureKind.InvalidResponse), scenario);
         if (exception is RemoteServiceException remote) Assert.Equal(status, remote.RemoteStatusCode);
         AssertNoSentinel(logs, exception);
-        Assert.Contains(logs.GetSnapshot(), record => record.Level == LogLevel.Error &&
+        // 网关的 5xx 错误页是暂时故障，记 Warning
+        Assert.Contains(logs.GetSnapshot(), record => record.Level == (status >= 500 ? LogLevel.Warning : LogLevel.Error) &&
             record.Message.Contains(status.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal));
+    }
+
+    // 只重试官方暂时故障（连接失败、超时、408、429、5xx），404 等 4xx 只发一次；
+    // 日志按最终结果分级：OAuth 错误优先于状态码，暂时故障记 Warning
+    [Theory]
+    [InlineData(404, null, 1, LogLevel.Error)]
+    [InlineData(400, "server_error", 1, LogLevel.Warning)]
+    [InlineData(408, null, 4, LogLevel.Warning)]
+    [InlineData(429, null, 4, LogLevel.Warning)]
+    [InlineData(503, "invalid_client", 4, LogLevel.Error)]
+    public async Task Only_transient_token_failures_are_retried_and_the_final_failure_is_logged_by_its_kind(
+        int status, string? error, int requests, LogLevel level)
+    {
+        var count = 0;
+        token = _ =>
+        {
+            Interlocked.Increment(ref count);
+            return Results.Json(new { error }, statusCode: status);
+        };
+        var (provider, logs) = Caller();
+        await using var _ = provider;
+
+        await Assert.ThrowsAsync<RemoteServiceException>(() => RequestAsync(provider));
+
+        Assert.Equal(requests, count);
+        Assert.Contains(logs.GetSnapshot(), record => record.Level == level &&
+            record.Message.Contains($"HTTP {status}", StringComparison.Ordinal));
     }
 
     // 发现文档与 JWKS 走同一套前置处理：它们的失败响应同样不得原文落盘（用不触发官方重试退避的状态码，用例不必等待）

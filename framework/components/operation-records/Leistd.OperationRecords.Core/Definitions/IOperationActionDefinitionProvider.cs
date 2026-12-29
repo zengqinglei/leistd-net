@@ -41,15 +41,20 @@ public interface IOperationActionDefinitionContext
     /// </param>
     /// <param name="severity">严重度，默认 <see cref="OperationSeverity.Info"/>。</param>
     /// <param name="targetIsActor">
-    /// 目标即操作人：用于主体在动作完成时才被证实的自证类动作（登录成功、注册、改密）。
-    /// 只标经过凭据验证的动作；失败登录的用户名这类未经验证的标识不能标。
+    /// 目标即操作人：用于主体在动作完成时才被证实的自证类动作（登录成功、注册、改密）。有目标且成功、且调用方未显式指定操作人时，记录器以目标为操作人，
+    /// 不取请求里残留的其他会话。只标经过凭据验证的动作；失败登录的用户名这类未经验证的标识不能标。
+    /// </param>
+    /// <param name="targetType">
+    /// 目标的对象类型（如 <c>"order"</c>），由业务定义。声明了的动作计入「本人最近处理过的对象」，类型用于去重与决定跳转到哪里；
+    /// 登录退出、修改自己的偏好这类不算处理对象的动作不声明。
     /// </param>
     IOperationActionDefinition Add(
         string code,
         string category,
         OperationVisibility visibility,
         OperationSeverity severity = OperationSeverity.Info,
-        bool targetIsActor = false);
+        bool targetIsActor = false,
+        string? targetType = null);
 
     /// <summary>按动作码查找定义；不存在时返回 <see langword="null"/>。</summary>
     IOperationActionDefinition? GetOrNull(string code);
@@ -72,6 +77,9 @@ public interface IOperationActionDefinition
 
     /// <summary>目标即操作人（自证类动作）。</summary>
     bool TargetIsActor { get; }
+
+    /// <summary>目标的对象类型；<see langword="null"/> 表示不计入「本人最近处理过的对象」。</summary>
+    string? TargetType { get; }
 }
 
 /// <summary>提供操作动作定义的只读索引。</summary>

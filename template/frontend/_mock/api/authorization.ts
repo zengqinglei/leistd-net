@@ -14,7 +14,11 @@ import {
   grantKey,
 } from '../data/authorization';
 import { USERS } from '../data/user';
+//#if (LocalIdentity)
+import { ensureMockRecentVerification, getCurrentUser } from '../utils/current-user';
+//#else
 import { getCurrentUser } from '../utils/current-user';
+//#endif
 
 /**
  * 角色与权限 Mock。
@@ -22,6 +26,21 @@ import { getCurrentUser } from '../utils/current-user';
  * 只复刻端点形状、401/403 和每个演示账号的固定权限集；多来源并集、写时祖先归一化
  * 与定义树遍历以后端集成测试为唯一事实来源，这里不重复实现。
  */
+
+/**
+ * 管理他人的敏感操作（角色、授权、用户启停与换角色、租户人员访问）要求操作者本人近期验证过，受设置开关控制；
+ * `always` 用于不受开关影响的入口（如管理员改自己的邮箱）。资源服务的二次验证在认证中心完成，Mock 不复刻。
+ */
+export function ensureOperatorRecentlyVerified(always = false): void {
+  //#if (LocalIdentity)
+  const operator = getCurrentUser();
+  if (operator) {
+    ensureMockRecentVerification(operator, always);
+  }
+  //#else
+  void always;
+  //#endif
+}
 
 function requireUser() {
   const user = getCurrentUser();
@@ -198,6 +217,7 @@ export function createRole(body: Record<string, unknown>) {
     sort: Number(body['sort'] ?? 0),
     creationTime: new Date().toISOString(),
   };
+  ensureOperatorRecentlyVerified();
   ROLES.push(role);
   PERMISSION_GRANTS[grantKey('Role', role.id)] = { version: 0, permissionNames: [] };
 
@@ -211,6 +231,7 @@ export function updateRole(id: string, body: Record<string, unknown>) {
   if (!role) {
     throw new MockException(404, { code: 'Role:NotFound', message: 'Role does not exist' });
   }
+  ensureOperatorRecentlyVerified();
 
   role.displayName = String(body['displayName'] ?? role.displayName);
   role.description = (body['description'] as string) || undefined;
@@ -250,6 +271,7 @@ export function deleteRole(id: string) {
     });
   }
 
+  ensureOperatorRecentlyVerified();
   ROLES.splice(index, 1);
   delete PERMISSION_GRANTS[grantKey('Role', role.id)];
 }
@@ -298,6 +320,7 @@ export function replaceRoleGrants(roleId: string, body: Record<string, unknown>)
     });
   }
 
+  ensureOperatorRecentlyVerified();
   PERMISSION_GRANTS[key] = { version: entry.version + 1, permissionNames: [...permissionNames] };
   return buildGrantsResponse('Role', roleId);
 }
@@ -336,6 +359,7 @@ export function replaceUserRoles(userId: string, body: Record<string, unknown>) 
   }
   ensureRolesCanBeManaged(user);
 
+  ensureOperatorRecentlyVerified();
   const roleIds = (body['roleIds'] as string[]) ?? [];
   user.roles = ROLES.filter((role) => roleIds.includes(role.id)).map((role) => role.name);
 

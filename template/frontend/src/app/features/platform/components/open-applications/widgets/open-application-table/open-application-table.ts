@@ -15,12 +15,10 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideArrowUpDown,
   lucideChevronRight,
-  lucideCircleAlert,
   lucideEllipsis,
   lucideInbox,
   lucidePencil,
   lucideRefreshCw,
-  lucideSearchX,
   lucideShield,
   lucideSortAsc,
   lucideSortDesc,
@@ -29,13 +27,14 @@ import {
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef, PaginationState, SortingState } from '@tanstack/angular-table';
 
+import { TableLoadError } from '../../../../../../core/components/table-load-error/table-load-error';
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
+import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import {
   type ReadonlyListItem,
   ReadonlyListPopover,
@@ -46,6 +45,7 @@ import {
 } from '../../../../../../shared/components/table-loading/table-loading';
 import { TablePaginator } from '../../../../../../shared/components/table-paginator/table-paginator';
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
+import { TableColumnImports } from '../../../../../../shared/directives/table-column';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { TruncatedTooltip } from '../../../../../../shared/directives/truncated-tooltip';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
@@ -54,11 +54,9 @@ import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
 import {
-  ACTIONS_COLUMN_META,
+  columnType,
   hiddenDetailColumns,
   tableColumnVisibility,
-  TITLE_COLUMN_META,
-  TITLE_CONTENT_CLASS,
 } from '../../../../../../shared/utils/table-column-meta';
 import {
   injectAppTable,
@@ -80,7 +78,6 @@ import {
 const APPLICATION_TYPE_KEYS: Record<OpenApplicationType, string> = {
   web: 'openApp.appType.web',
   native: 'openApp.appType.native',
-  service: 'openApp.appType.service',
 };
 
 type BadgeVariant = 'secondary' | 'outline';
@@ -88,11 +85,13 @@ type BadgeVariant = 'secondary' | 'outline';
 @Component({
   selector: 'app-open-application-table',
   imports: [
-    ...HlmEmptyImports,
+    ListEmpty,
     NgTemplateOutlet,
     ColumnValue,
     ReadonlyListPopover,
     TableFit,
+    ...TableColumnImports,
+    TableLoadError,
     TableLoading,
     TableLoadingBody,
     TruncatedTooltip,
@@ -114,12 +113,10 @@ type BadgeVariant = 'secondary' | 'outline';
     provideIcons({
       lucideArrowUpDown,
       lucideChevronRight,
-      lucideCircleAlert,
       lucideEllipsis,
       lucideInbox,
       lucidePencil,
       lucideRefreshCw,
-      lucideSearchX,
       lucideShield,
       lucideSortAsc,
       lucideSortDesc,
@@ -144,6 +141,8 @@ export class OpenApplicationTable {
   readonly sorting = input<SortingState>([]);
   readonly loading = input(false);
   readonly filtered = input(false);
+  /** 筛选无匹配时的「清除筛选」：由所属页面或面板清空本列表的全部筛选与搜索。 */
+  readonly clearFilters = output<void>();
   /** 加载失败的原因：有值且没有行时显示错误态与重试，与"暂无数据"区分。 */
   readonly loadError = input<string | null>(null);
   readonly retry = output<void>();
@@ -168,8 +167,6 @@ export class OpenApplicationTable {
   readonly resetSecret = output<string>();
 
   protected readonly tableViewport = tableViewportSignal();
-  /** 主列内容外层：最窄一档下长名称截断，不撑宽表格（见 TITLE_COLUMN_META）。 */
-  protected readonly titleContentClass = TITLE_CONTENT_CLASS;
   private readonly tableFit = viewChild(TableFit);
   /** 实际折叠档位：视口给上限，容器放不下再降一档（见 TableFit，与容器上的 data-table-fit 同值）。 */
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
@@ -179,43 +176,43 @@ export class OpenApplicationTable {
       accessorKey: 'clientId',
       id: 'clientId',
       enableHiding: false,
-      meta: TITLE_COLUMN_META,
+      ...columnType('title'),
     },
     {
       accessorKey: 'applicationType',
       id: 'type',
       enableSorting: false,
       enableHiding: false,
-      meta: { priority: 'primary', locked: true },
+      ...columnType('text', { priority: 'primary', locked: true }),
     },
     {
       accessorKey: 'permissions',
       id: 'permissions',
       enableSorting: false,
-      meta: { priority: 'secondary', detail: true },
+      ...columnType('summary', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'redirectUris',
       id: 'redirectUris',
       enableSorting: false,
-      meta: { priority: 'tertiary', detail: true },
+      ...columnType('text', { priority: 'tertiary', detail: true }),
     },
     {
       accessorKey: 'requirements',
       id: 'security',
       enableSorting: false,
-      meta: { priority: 'secondary', detail: true },
+      ...columnType('text', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'creationTime',
       id: 'creationTime',
-      meta: { priority: 'tertiary', detail: true },
+      ...columnType('datetime', { priority: 'tertiary', detail: true }),
     },
     {
       id: 'actions',
       enableSorting: false,
       enableHiding: false,
-      meta: ACTIONS_COLUMN_META,
+      ...columnType('actions', { slots: 3 }),
     },
   ];
 
@@ -319,8 +316,6 @@ export class OpenApplicationTable {
 
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
-  'common.loadFailed': "Couldn't load the list",
-  'common.retry': 'Retry',
   'openApp.table.colApp': 'Application',
   'openApp.table.colType': 'Type',
   'openApp.table.colPermissions': 'Capabilities',
@@ -337,8 +332,6 @@ const ENGLISH: Record<string, string> = {
   'common.edit': 'Edit',
   'openApp.action.resetSecret': 'Reset secret',
   'common.delete': 'Delete',
-  'openApp.table.emptyFilteredTitle': 'No matching open applications',
-  'openApp.table.emptyFilteredHint': 'Adjust the search or filters',
   'openApp.table.emptyTitle': 'No open applications yet',
   'openApp.table.emptyHint': 'Create a new open application',
   'openApp.table.currentPageReport': '{{total}} total',
@@ -350,7 +343,6 @@ const ENGLISH: Record<string, string> = {
   'common.pagination.last': 'Last page',
   'openApp.appType.web': 'Web',
   'openApp.appType.native': 'Desktop/Native',
-  'openApp.appType.service': 'Service',
   'openApp.popover.permissionsTrigger':
     'View all authorization capabilities of {{name}} ({{count}})',
   'openApp.popover.redirectUrisTrigger': 'View all redirect URIs of {{name}} ({{count}})',

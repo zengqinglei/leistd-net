@@ -48,7 +48,7 @@ import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmToggleGroupImports } from '@spartan-ng/helm/toggle-group';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 //#if (IncludeOperationRecords && LocalIdentity)
-import { areaY, defineChart, lineY } from '@tanstack/charts';
+import { areaY, defineChart, dot, lineY, whenFocused } from '@tanstack/charts';
 //#endif
 //#if (IncludeOperationRecords && LocalIdentity)
 import { scaleLinear } from '@tanstack/charts/scales/linear';
@@ -63,12 +63,16 @@ import { AuthService } from '../../../../core/services/auth-service';
 import { AuthorizationService } from '../../../../core/services/authorization-service';
 import { LayoutService } from '../../../../core/services/layout-service';
 //#if (IncludeOperationRecords)
+import { ListEmpty } from '../../../../shared/components/list-empty/list-empty';
 import { RelativeTimeLabel } from '../../../../shared/components/relative-time-label/relative-time-label';
 //#endif
 import { StatPanel } from '../../../../shared/components/stat-panel/stat-panel';
+//#if (IncludeOperationRecords)
+import { StatusBadge } from '../../../../shared/components/status-badge/status-badge';
+//#endif
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
 //#if (IncludeOperationRecords)
-import { StatusDot } from '../../../../shared/directives/status-dot';
+import { TruncatedTooltip } from '../../../../shared/directives/truncated-tooltip';
 //#endif
 import { formatAppDate } from '../../../../shared/pipes/app-date-pipe';
 import { AppNumber, formatAppNumber } from '../../../../shared/pipes/app-number-pipe';
@@ -232,9 +236,11 @@ const AVATAR_CLASSES = [
     AppNumber,
     //#if (IncludeOperationRecords)
     ...HlmAvatarImports,
+    ListEmpty,
     OperationRecordDetail,
+    TruncatedTooltip,
     RelativeTimeLabel,
-    StatusDot,
+    StatusBadge,
     //#endif
     //#if (IncludeLocalization)
     TranslocoDirective,
@@ -309,7 +315,7 @@ export class Dashboard {
   });
 
   readonly statistics = signal<PlatformStatisticsOutputDto | null>(null);
-  /** 当前请求在途：首次加载显示骨架，已有数据时保留原内容。 */
+  /** 当前请求在途：首次加载显示骨架，已有数据时淡化原内容。 */
   readonly loading = signal(false);
   readonly loadFailed = signal(false);
   private readonly statisticsRequests = new Subject<StatisticsQuery>();
@@ -370,14 +376,14 @@ export class Dashboard {
     },
   };
 
-  /** 统计结果对应的区间天数；刷新失败时页面仍按旧数据自己的区间标注。 */
+  /** 统计结果对应的区间天数；重新加载期间页面仍按旧数据自己的区间标注。 */
   readonly statisticsDays = computed(() => {
     const range = this.statistics()?.range;
     return range ? rangeDays(range) : 0;
   });
   /**
    * 区间含今天时比较的是「相同进度」，已经结束的区间比较整段。按响应自己判断：截到此刻的区间，终点仍落在
-   * 响应时区的结束日内；完整区间终点是次日起点。不用当前的今天——刷新失败时保留的旧数据可能属于另一个时区或昨天。
+   * 响应时区的结束日内；完整区间终点是次日起点。不用当前的今天——重新加载期间保留的旧数据可能属于另一个时区或昨天。
    */
   readonly includesToday = computed(() => {
     const range = this.statistics()?.range;
@@ -437,6 +443,7 @@ export class Dashboard {
     }
 
     const items: (AttentionView & { route: string; permission: string })[] = [
+      // 件数含停用的人，用户列表默认只看启用的：跳转写明 isActive=all，点进去的人数才对得上
       {
         id: 'lockedUsers',
         count: counts.lockedUsers,
@@ -444,6 +451,7 @@ export class Dashboard {
         severity: 'destructive',
         action: 'handle',
         route: '/platform/users',
+        queryParams: { isActive: 'all' },
         permission: PERMISSIONS.users.default,
       },
       {
@@ -453,6 +461,7 @@ export class Dashboard {
         severity: 'warning',
         action: 'review',
         route: '/platform/users',
+        queryParams: { isActive: 'all' },
         permission: PERMISSIONS.users.default,
       },
       {
@@ -462,7 +471,7 @@ export class Dashboard {
         severity: 'warning',
         action: 'review',
         route: '/platform/users',
-        queryParams: { isEmailVerified: 'false' },
+        queryParams: { isActive: 'all', isEmailVerified: 'false' },
         permission: PERMISSIONS.users.default,
       },
       //#if (IncludeMultiTenancy)
@@ -582,6 +591,21 @@ export class Dashboard {
     }));
     const succeededText = this.succeededLabel();
     const failedText = this.failedLabel();
+    // 默认焦点环只跟随主点。用同组的两个标记分别指明两条线在该时段的值。
+    const trendLine = (rows: TrendRow[], stroke: string) => [
+      lineY(rows, { x: 'key', y: 'count', z: 'series', stroke, strokeWidth: 2 }),
+      whenFocused(
+        dot(rows, {
+          x: 'key',
+          y: 'count',
+          r: 5,
+          fill: 'var(--ts-chart-focus-fill)',
+          stroke,
+          strokeWidth: 2.5,
+        }),
+        { match: 'group' },
+      ),
+    ];
 
     return {
       // 响应式定义：横轴刻度要按图表实际宽度决定步长
@@ -607,20 +631,8 @@ export class Dashboard {
               y2: 'count',
               fill: 'url(#dashboard-trend-fill)',
             }),
-            lineY(succeededRows, {
-              x: 'key',
-              y: 'count',
-              z: 'series',
-              stroke: 'var(--chart-1)',
-              strokeWidth: 2,
-            }),
-            lineY(failedRows, {
-              x: 'key',
-              y: 'count',
-              z: 'series',
-              stroke: 'var(--chart-3)',
-              strokeWidth: 2,
-            }),
+            ...trendLine(succeededRows, 'var(--chart-1)'),
+            ...trendLine(failedRows, 'var(--chart-3)'),
           ],
           scales: {
             x: {
@@ -649,6 +661,10 @@ export class Dashboard {
           },
           theme: HLM_CHART_THEME,
         }),
+        focus: 'group-x',
+        // 默认只认 48px 内的点；时段少时两点之间会没有提示
+        maxFocusDistance: Number.POSITIVE_INFINITY,
+        focusRing: false,
         tooltip: hlmChartTooltip<TrendRow, string, number>({
           content: (points) => {
             const key = points[0]?.datum.key ?? '';
@@ -728,7 +744,7 @@ export class Dashboard {
 
   /**
    * 页头副标题的各段：区间说明 · 成功登录次数 · 需要处理的项数。只给出数据，由模板翻译，
-   * 词条加载与语言切换时随之更新；区间按统计结果自己的区间说明，刷新失败时也不错位。
+   * 词条加载与语言切换时随之更新；区间按统计结果自己的区间说明，重新加载期间也不错位。
    */
   readonly summary = computed(() => {
     const statistics = this.statistics();
@@ -753,14 +769,15 @@ export class Dashboard {
     };
   });
 
-  /** 快捷入口按权限出现，与侧栏菜单同一口径；仪表盘自己不列。 */
+  /** 快捷入口按权限出现，名称与侧栏菜单一致；仪表盘自己不列。 */
   readonly quickLinks = computed<QuickLinkView[]>(() => {
+    const host = this.layoutService.isHostScope();
     const links: (QuickLinkView & { permission: string })[] = [
       {
         //#if (IncludeLocalization)
-        label: 'layout.sidebar.users',
+        label: host ? 'layout.sidebar.platformUsers' : 'layout.sidebar.users',
         //#else
-        label: 'User management',
+        label: host ? 'Platform accounts' : 'Users',
         //#endif
         icon: 'lucideUsers',
         route: '/platform/users',
@@ -768,9 +785,9 @@ export class Dashboard {
       },
       {
         //#if (IncludeLocalization)
-        label: 'layout.sidebar.roles',
+        label: host ? 'layout.sidebar.platformRoles' : 'layout.sidebar.roles',
         //#else
-        label: 'Role management',
+        label: host ? 'Platform roles' : 'Roles',
         //#endif
         icon: 'lucideShieldCheck',
         route: '/platform/roles',
@@ -781,7 +798,7 @@ export class Dashboard {
         //#if (IncludeLocalization)
         label: 'layout.sidebar.tenants',
         //#else
-        label: 'Tenant management',
+        label: 'Tenants',
         //#endif
         icon: 'lucideBuilding2',
         route: '/platform/tenants',
@@ -803,9 +820,9 @@ export class Dashboard {
       //#if (IncludeOperationRecords)
       {
         //#if (IncludeLocalization)
-        label: 'layout.sidebar.operationRecords',
+        label: host ? 'layout.sidebar.platformOperationRecords' : 'layout.sidebar.operationRecords',
         //#else
-        label: 'Operation records',
+        label: host ? 'Platform operation records' : 'Operation records',
         //#endif
         icon: 'lucideDatabase',
         route: '/platform/operation-records',
@@ -814,9 +831,9 @@ export class Dashboard {
       //#endif
       {
         //#if (IncludeLocalization)
-        label: 'layout.sidebar.systemSettings',
+        label: host ? 'layout.sidebar.platformSettings' : 'layout.sidebar.systemSettings',
         //#else
-        label: 'System settings',
+        label: host ? 'Platform settings' : 'System settings',
         //#endif
         icon: 'lucideSettings',
         route: '/platform/settings',
@@ -841,16 +858,23 @@ export class Dashboard {
   constructor() {
     //#if (IncludeLocalization)
     const title = translateSignal('platform.dashboard.title', {}, { scope: 'platform' });
-    effect(() => this.layoutService.title.set(title()));
+    const hostTitle = translateSignal('layout.sidebar.platformHome');
+    effect(() =>
+      this.layoutService.title.set(this.layoutService.isHostScope() ? hostTitle() : title()),
+    );
     //#else
-    this.layoutService.title.set('Dashboard');
+    effect(() =>
+      this.layoutService.title.set(
+        this.layoutService.isHostScope() ? 'Platform home' : 'Dashboard',
+      ),
+    );
     //#endif
 
     interval(60_000)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.now.set(Date.now()));
 
-    // 只保留最后一次请求；失败时保留已有数据，由模板提示刷新失败（旧数据按它自己的区间标注）
+    // 只保留最后一次请求；失败时清空，原位显示失败与重试
     this.statisticsRequests
       .pipe(
         switchMap((query) =>
@@ -860,11 +884,8 @@ export class Dashboard {
       )
       .subscribe((statistics) => {
         this.loading.set(false);
-        if (statistics) {
-          this.statistics.set(statistics);
-        } else {
-          this.loadFailed.set(true);
-        }
+        this.statistics.set(statistics);
+        this.loadFailed.set(!statistics);
       });
 
     // 权限到达后（含刷新页面时权限晚于组件）、区间或时区变化时取统计；没有权限不发请求
@@ -994,7 +1015,6 @@ const ENGLISH: Record<string, string> = {
   //#endif
   'platform.dashboard.summary.attention': '{{count}} items need attention',
   'platform.dashboard.loadFailed': "Couldn't load statistics.",
-  'platform.dashboard.refreshFailed': "Couldn't refresh. Showing earlier data.",
   'platform.dashboard.kpi.totalUsers': 'Total users',
   'platform.dashboard.kpi.newUsers': 'New sign-ups',
   'platform.dashboard.kpi.activeUsers': 'Active users',
@@ -1053,7 +1073,6 @@ const ENGLISH: Record<string, string> = {
   'platform.dashboard.recent.impersonatedBy': 'Done by {{name}} on their behalf',
   'platform.dashboard.quick.title': 'Quick links',
   'common.details': 'View details',
-  'common.loadFailed': "Couldn't load the list",
   'common.retry': 'Retry',
 };
 //#endif

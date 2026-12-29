@@ -160,6 +160,19 @@ public sealed class HostSettingsRegistrationTests
         Assert.Equal(["Demo:Level", "Demo:Level:Default"], binding.ConfigurationKeys);
     }
 
+    // 两个设置写同一个配置键时后应用的会静默覆盖前者（多宿主共库时按宿主各定义设置名，各自绑定）
+    [Fact]
+    public void Different_settings_bound_to_the_same_configuration_key_are_rejected_at_registration()
+    {
+        var services = Base().AddHostSettings(bindings => bindings.Bind("Platform.ClientId", ["Leistd:ServiceAuth:ClientId"]));
+
+        var error = Assert.Throws<InvalidOperationException>(
+            () => services.AddHostSettings(bindings => bindings.Bind("Portal.ClientId", ["leistd:serviceauth:clientid"])));
+
+        Assert.Contains("'Portal.ClientId'", error.Message, StringComparison.Ordinal);
+        Assert.Contains("'Platform.ClientId'", error.Message, StringComparison.Ordinal);
+    }
+
     // 键与兜底值相同、只是一处按选项类型绑定：后者应用时要整组校验，两者不能当成同一登记
     [Fact]
     public void A_binding_that_differs_only_in_options_type_is_rejected_at_registration()

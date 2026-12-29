@@ -1,4 +1,5 @@
 using Leistd.ServiceClient.Options;
+using Leistd.ServiceClient.Refit.Handlers;
 using Microsoft.Extensions.DependencyInjection;
 using Refit;
 using Leistd.ServiceClient.Refit.Options;
@@ -54,5 +55,6 @@ public static class DependencyInjection
             implementationType: null,
             configure,
             configSectionPath,
-            () => services.AddRefitClient<TApi>(settings ?? ServiceClientRefitSettings.Create(), httpClientName: serviceName));
+            () => services.AddRefitClient<TApi>(settings ?? ServiceClientRefitSettings.Create(), httpClientName: serviceName)
+                .AddHttpMessageHandler(() => new RefitRouteTemplateHandler()));
 }

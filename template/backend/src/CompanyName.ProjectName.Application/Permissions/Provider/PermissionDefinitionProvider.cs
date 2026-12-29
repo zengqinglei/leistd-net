@@ -40,7 +40,7 @@ public class PermissionDefinitionProvider : IPermissionDefinitionProvider
         var usersPermission = identityGroup.AddPermission(
             PermissionConstant.Users.Default,
             MultiTenancySides.Both,
-            displayName: "User management"
+            displayName: "Users"
         );
 #if (LocalIdentity)
         usersPermission.AddChild(PermissionConstant.Users.Create, displayName: CreateText);
@@ -57,7 +57,7 @@ public class PermissionDefinitionProvider : IPermissionDefinitionProvider
         var rolesPermission = identityGroup.AddPermission(
             PermissionConstant.Roles.Default,
             MultiTenancySides.Both,
-            displayName: "Role management"
+            displayName: "Roles"
         );
         rolesPermission.AddChild(PermissionConstant.Roles.Create, displayName: CreateText);
         rolesPermission.AddChild(PermissionConstant.Roles.Update, displayName: EditText);
@@ -69,7 +69,7 @@ public class PermissionDefinitionProvider : IPermissionDefinitionProvider
         var tenantsPermission = identityGroup.AddPermission(
             PermissionConstant.Tenants.Default,
             MultiTenancySides.Host,
-            displayName: "Tenant management"
+            displayName: "Tenants"
         );
         tenantsPermission.AddChild(PermissionConstant.Tenants.Create, displayName: CreateText);
         tenantsPermission.AddChild(PermissionConstant.Tenants.Update, displayName: EditText);
@@ -99,6 +99,7 @@ public class PermissionDefinitionProvider : IPermissionDefinitionProvider
         openApplicationsPermission.AddChild(PermissionConstant.OpenApplications.Update, displayName: EditText);
         openApplicationsPermission.AddChild(PermissionConstant.OpenApplications.Delete, displayName: DeleteText);
         openApplicationsPermission.AddChild(PermissionConstant.OpenApplications.ResetSecret, displayName: "Reset client secret");
+        openApplicationsPermission.AddChild(PermissionConstant.OpenApplications.ServiceAccess, displayName: "Machine clients and service APIs");
 
 #endif
 #if (IncludeDistributedEvents)
@@ -150,6 +151,9 @@ public class PermissionDefinitionProvider : IPermissionDefinitionProvider
         settingsPermission.AddChild(PermissionConstant.Settings.Operations, displayName: "Operations", side: MultiTenancySides.Host);
 #if (IncludeOperationRecords || IncludeNotifications)
         settingsPermission.AddChild(PermissionConstant.Settings.Retention, displayName: "Data retention", side: MultiTenancySides.Host);
+#endif
+#if (RemoteTokenAuth)
+        settingsPermission.AddChild(PermissionConstant.Settings.ServiceConnections, displayName: "Service connections", side: MultiTenancySides.Host);
 #endif
     }
 }

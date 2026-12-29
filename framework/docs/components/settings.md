@@ -12,9 +12,9 @@
 | 需要持久化设置值 | 引用 `Leistd.Settings.EntityFrameworkCore` |
 | 设置页：分层读写、值域校验、机密只写 | `Leistd.Settings.AspNetCore` 的 `MapSettings()` |
 | 管理员在运行期改部署配置（日志级别、发信参数、第三方登录的客户端凭据），消费方照常读 `IOptionsMonitor<T>` | `Leistd.Settings.Hosting` 的 `AddHostSettings()` |
-| 一个服务管理、其他服务只读的租户设置（安全策略开关、组织启用的语言） | 提供方定义上 `IsShared = true` 并 `MapSharedSettings()`；使用方 `Leistd.Settings.ServiceClient` 的 `AddSharedSettingsClient` 与 `ISharedSettingReader` |
+| 一个服务管理、其他服务只读的租户级或进程级设置（安全策略开关、组织启用的语言） | 提供方定义上 `IsShared = true` 并 `MapSharedSettings()`；使用方 `Leistd.Settings.ServiceClient` 的 `AddSharedSettingsClient` 与 `ISharedSettingReader` |
 
-连接与签名凭据、信任边界、协议参数和事务隔离级别属于部署配置，不应进入运行期设置。唯一的例外是管理员在运行期维护的第三方集成客户端凭据，见[注意事项](#注意事项)。
+签名密钥、信任边界、协议参数和事务隔离级别属于部署配置，不应进入运行期设置。组件按 `IOptionsMonitor` 读取的配置（如服务客户端的凭据与地址）放在哪个配置源由宿主决定，见[注意事项](#注意事项)。
 
 ## 安装
 
@@ -80,12 +80,28 @@ app.MapGroup("/api/v1/settings").MapSettings(options =>
 builder.Services.AddHostSettings(bindings => bindings
     .Bind("Logging.MinimumLevel", ["Logging:LogLevel:Default"], fallback: "Information")
     .BindOption<ExportOptions>("Export.Endpoint", ExportOptions.SectionName, nameof(ExportOptions.Endpoint)));
+builder.Services.AddHealthChecks().AddHostSettings(tags: ["ready"]);   // 就绪检查 host-settings，见下
 
 var app = builder.Build();
 app.UseHostSettings();   // 构建之后挂配置源，漏了启动失败
 ```
 
-组合根拆分时可多次调用 `AddHostSettings`：同一设置的绑定以设置名、按顺序的配置键、兜底值与选项类型判定是否相同，相同即不重复生效，不同则在调用 `AddHostSettings` 时抛出 `InvalidOperationException` 并列出两处登记。
+启动时的那次推进在所有托管服务的 `StartAsync` 之前完成（`IHostedLifecycleService.StartingAsync`），与登记先后无关。读取失败（如全新部署库尚未迁移）不阻断启动，
+进程先用部署配置运行；上面登记的就绪检查让探针挡住这段时间的流量，直到周期刷新或写入后的那次推进成功。标签要被宿主实际的就绪端点选中（如按 `ready` 过滤的健康检查端点）。
+
+组合根拆分时可多次调用 `AddHostSettings`：同一设置的绑定以设置名、按顺序的配置键、兜底值与选项类型判定是否相同，相同即不重复生效，不同则在调用 `AddHostSettings` 时抛出 `InvalidOperationException` 并列出两处登记。不同设置名绑定到同一配置键（不分大小写）同样在登记时抛出。
+
+多个宿主共用一个设置库时，宿主级设置按设置名区分（存储只有一个宿主层）：各宿主各自的值（如各自的工作负载凭据）按宿主各定义一个设置名，
+定义在共享的提供者里、各宿主都注册，每个宿主只绑定自己那一个；共用的值（如共同调用的下游地址）用一个设置名，各宿主都绑定。机密设置要能被各宿主解开，须共用同一个数据保护应用名与密钥环。
+
+不调用 `StartAsync` 的一次性宿主（如迁移程序）在设置表可读之后调用 `await host.ApplyHostSettingsAsync()` 推进一次，之后首次读取的选项即是设置值：
+
+```csharp
+var host = builder.Build().UseHostSettings();
+// 先迁移宿主库，设置表可读
+await host.ApplyHostSettingsAsync();   // 读取失败照常抛出；选项校验不过时整组不生效、记 4202
+// 再按推进后的设置迁移租户库
+```
 
 ## 使用
 
@@ -206,12 +222,13 @@ public class StepUpSettingDefinitionProvider : ISettingDefinitionProvider
     {
         context.Add("Security.StepUp.Enabled", "true").AsBoolean().IsShared = true;
         context.Add("Security.StepUp.WindowMinutes", "15").AsInteger(1, 60).IsShared = true;
+        context.Add("Security.ClientIpHeader", "X-Forwarded-For", SettingScopes.Host).IsShared = true;
     }
 }
 ```
 
 ```csharp
-app.MapGroup("/api/v1/internal/shared-settings")
+app.MapGroup("/internal/v1/shared-settings")
     .MapSharedSettings(options => options.Policy = "App.SharedSettings.Read");
 ```
 
@@ -225,13 +242,14 @@ var identity = builder.Services.AddSharedSettingsClient<IdentitySharedSettingsOp
     "IdentitySharedSettings",
     shared => shared
         .Add("Security.StepUp.Enabled", fallback: "true")
-        .Add("Security.StepUp.WindowMinutes", fallback: "15"),
+        .Add("Security.StepUp.WindowMinutes", fallback: "15")
+        .AddHost("Security.ClientIpHeader", fallback: "X-Forwarded-For"),
     configSectionPath: "Leistd:ServiceClients:Identity");
 identity.AddStandardResilienceHandler();
 // 随后挂机器认证，配置节同上
 ```
 
-按当前租户读取；需要知道值是否可信时看来源：
+`Add` 声明的设置按当前租户读取；`AddHost` 声明的是提供方的进程级设置，全部署一份，在哪个租户下读都一样。需要知道值是否可信时看来源：
 
 <!-- no-compile: reader 为注入的 ISharedSettingReader -->
 ```csharp
@@ -249,6 +267,8 @@ if (window.Source == SharedSettingSource.Fallback) { /* 读不到，用的是兜
 | `ISettingDefinitionContext.Add(name, defaultValue?, scopes?, displayName?)` | 添加定义；名称全局唯一 |
 | `ISettingDefinition` | `Name`、`DisplayName`、`DefaultValue`、`Scopes`、`Group`、`IsVisibleToClients`、`IsEncrypted`，值元数据 `ValueType`、`Minimum`、`Maximum`、`AllowedValues`；`DisplayName` 与 `Group` 都原样返回不翻译 |
 | `AsBoolean()` / `AsInteger(min, max)` / `WithAllowedValues(...)` | 声明值元数据的链式写法 |
+| `WithSecretSuffix()` | 设置页下发机密值的尾 4 位（`ISettingDefinition.IsSecretSuffixVisible`）；只能用于 `IsEncrypted` 且不允许用户层的设置，否则首次访问定义时抛 `InvalidOperationException` |
+| `AsReadOnly()` | 只读设置（`ISettingDefinition.IsReadOnly`）：任何层级的写入与清除都返回 `Setting:ReadOnly`（先于层级与取值校验），读取器、设置页与共享端点忽略库中旧覆盖值，生效值恒为代码默认值；不能加密、默认值不能为空，否则首次访问定义时抛 `InvalidOperationException` |
 | `ISettingValueValidator.ValidateAsync(context, ct)` | 业务取值校验，写入前调用；清除时以清除后会生效的值调用 |
 | `SettingChangedEvent` | 写入或清除后发布：`Name`、`Scope`、`UserId`、`IsCleared`，不带值 |
 | `SettingScopes` | `Tenant`、`User`、`All`、`Host`、`None`；代码默认值不在其中 |
@@ -270,13 +290,14 @@ if (window.Source == SharedSettingSource.Fallback) { /* 读不到，用的是兜
 | `AddSettingsEfCore<TDbContext>(services)` | 注册 EF Core 存储；内部调用 `AddSettingsCore()` |
 | `ConfigureSettings(modelBuilder)` | 映射 `SettingRecord` 实体 |
 | `MapSettings(configure)` | AspNetCore 包：`GET /`、`PUT /current-user`、`PUT /current-tenant`；`AccessPolicy` 与 `TenantWritePolicy` 均必填（组件不套宿主默认策略），`GroupPolicies` 可选（分组 → 策略名），端点名前缀 `SettingEndpoints.NamePrefix` |
-| `ISettingDefinition.IsShared` | 共享给其他服务只读；只允许非机密、允许租户层、非进程级的设置，否则首次访问定义时抛 `InvalidOperationException` |
-| `MapSharedSettings(configure)` | AspNetCore 包：`GET /{tenant}`（`host` 或租户 Id）返回 `SharedSettingsDto` 与强 ETag；`Policy` 必填，端点名 `SharedSettingEndpoints.GetName` |
+| `ISettingDefinition.IsShared` | 共享给其他服务只读；只允许非机密、允许租户层或进程级的设置，否则首次访问定义时抛 `InvalidOperationException` |
+| `MapSharedSettings(configure)` | AspNetCore 包：`GET /{tenant}`（`host` 或租户 Id）返回 `SharedSettingsDto` 与强 ETag；进程级设置只在 `host` 的响应里；`Policy` 必填，端点名 `SharedSettingEndpoints.GetName` |
 | `SharedSettingsDto` | 共享端点的响应：`Values`（设置名 → 生效值）；两端按 `JsonSerializerDefaults.Web` 序列化 |
-| `AddSharedSettingsClient<TOptions>(provider, declare, configure?, configSectionPath?)` | ServiceClient 包：登记提供方与每项兜底值，返回该提供方的 `IHttpClientBuilder`；同一提供方只能登记一次 |
-| `ISharedSettingReader.GetAsync(provider, name, ct)` / `GetAsync<T>` | Scoped，按调用方作用域的当前租户读取（缓存进程内共享），返回 `SharedSettingValue(Value, Source)`；`Source` 为 `Current`、`Stale` 或 `Fallback`。未登记的提供方或未声明的设置名抛 `InvalidOperationException` |
+| `AddSharedSettingsClient<TOptions>(provider, declare, configure?, configSectionPath?)` | ServiceClient 包：以 `Add`（按当前租户）或 `AddHost`（进程级，恒读宿主那一份）登记每项设置与兜底值，返回该提供方的 `IHttpClientBuilder`；同一提供方只能登记一次 |
+| `ISharedSettingReader.GetAsync(provider, name, ct)` / `GetAsync<T>` | Scoped，按调用方作用域的当前租户读取，`AddHost` 声明的项恒读宿主那一份（缓存进程内共享），返回 `SharedSettingValue(Value, Source)`；`Source` 为 `Current`、`Stale` 或 `Fallback`。未登记的提供方或未声明的设置名抛 `InvalidOperationException` |
 | `SharedSettingsClientOptions` | `Path`、`FreshFor`、`MaxStaleness`，另有服务客户端的 `BaseAddress` 等；每个提供方派生一个具体类型 |
 | `AddHostSettings(bind, configSectionPath?)` / `UseHostSettings()` | Hosting 包：声明绑定并注册应用与刷新，刷新周期绑定 `configSectionPath`（默认 `Leistd:Settings:Hosting`），重复调用时不同设置的绑定累加、完全相同的绑定不重复生效，同一设置名绑定不同（含只换兜底值或键的顺序）或换用另一配置节时在该次调用抛出；构建后挂配置源 |
+| `IHealthChecksBuilder.AddHostSettings(name?, tags?)` | Hosting 包：登记就绪检查（默认名 `host-settings`），本进程接受过一组宿主设置之前为 Unhealthy；须先调用 `AddHostSettings` |
 | `HostSettingBindingBuilder.Bind(name, keys, fallback?)` / `BindOption<TOptions>(name, section, property)` | 设置 → 配置键；后者兜底值取选项类型上的属性默认值，并参与整组校验 |
 
 ## 配置项（Leistd:Settings:Hosting）
@@ -292,7 +313,7 @@ if (window.Source == SharedSettingSource.Fallback) { /* 读不到，用的是兜
 | 键 | 类型 | 默认 | 说明 |
 | --- | --- | --- | --- |
 | `BaseAddress` | `string` | — | 提供方基址，同服务客户端 |
-| `Path` | `string` | `api/v1/internal/shared-settings` | 提供方 `MapSharedSettings` 路由组的相对路径 |
+| `Path` | `string` | `internal/v1/shared-settings` | 提供方 `MapSharedSettings` 路由组的相对路径 |
 | `FreshFor` | `TimeSpan` | `00:01:00` | 新鲜期，期内不回源；须大于 0 |
 | `MaxStaleness` | `TimeSpan` | `01:00:00` | 新鲜期结束后、提供方暂不可达时还能用旧值的时长；0 表示不用旧值 |
 
@@ -320,17 +341,22 @@ if (window.Source == SharedSettingSource.Fallback) { /* 读不到，用的是兜
   不代表写入被回滚，也不重试。没有事件总线时，宿主级设置写入后要等下一轮周期刷新才在本进程生效。
 - 设置页用例按层给出原始覆盖值，不给回落后的生效值。只处理 `IsVisibleToClients` 的设置（不可见的读不到、写入 404）；租户上下文不下发进程级设置，
   写入它返回 403（`Setting:HostOnly`）；进程级设置的值放在 `TenantValue`；机密设置不下发任何值，只给 `HasSecretValue`。
+  定义开启 `WithSecretSuffix()` 时另给 `SecretSuffix`：租户层（宿主上下文下为进程级）的值解密后的尾 4 位；该层没有值、明文不足 12 个字符或解不开（解密处记 4201）时为 `null`，读取照常成功。
+  只对机器生成的高熵密钥开启（如 OAuth client secret），人设口令不要开启：尾 4 位会缩小猜测空间。
+  只读设置给 `IsReadOnly = true`，`UserValue` 与 `TenantValue` 恒为 `null`；层级标记与 `CanManage` 照旧决定显示位置与可见范围，界面据 `IsReadOnly` 显示默认值、不给写入与恢复默认。
 - 管理授权由端点判定：`CanManage = 定义允许租户或进程级 && TenantWritePolicy 通过 && (分组未登记策略 || 分组策略通过)`，一次请求内按分组复用授权结果。
   `PUT /current-tenant` 按同一判据。策略经官方策略评估器评估：策略自带的认证方案照常生效，资源与端点授权一样是当前 `HttpContext`；
   分组策略不满足时按该策略的方案质询（401）或拒绝（403）。未定义或不可见的设置先按 404 处理，不因所在分组的策略变成 403。`GET /` 只下发能管理的设置与允许用户覆盖的设置：`IsVisibleToClients` 是进入设置页的必要条件，
   不再代表所有已登录用户都读得到租户层与进程级的管理值。直接调用 `ISettingManagementService` 时 `CanManage` 恒为 `false`。
   显示名按 `Setting:{设置名}`、分组按 `SettingGroup:{分组}` 查 `LocalizationResource`，查不到回落到定义文案；未分组归入 `DefaultGroup`。用例不查权限，由端点按上一条判定。
 - 宿主级设置经配置源进入 Options（Hosting 包）：设过的宿主级设置作为优先级最高的配置源覆盖绑定的配置键，没设的回落到部署配置；
-  机密设置在进程内解密后进配置。三处推进：宿主开始接收请求之前一次、写入宿主级设置的事务提交后本进程立即一次、每个副本上的 `EveryInstance` 周期任务 `settings.host-refresh`。
+  机密设置在进程内解密后进配置。三处推进：所有托管服务的 `StartAsync` 之前一次（`StartingAsync`）、写入宿主级设置的事务提交后本进程立即一次、每个副本上的 `EveryInstance` 周期任务 `settings.host-refresh`。
 - 整组原子生效：推进后按 `BindOption<TOptions>` 涉及的选项类型逐个校验，任何一个不合规就整组退回上一组并记 4202；与当前一组或上次被拒的一组相同时不做任何事。
   同一选项的多个设置之间可能有跨字段约束，只换一部分会得到一组从未校验过的组合，因此不按项生效。
 - 一项机密设置解不开只影响该项：它的配置键沿用当前生效的值（从未生效过则回落到部署配置），其余照常推进；密钥环的临时问题不会把一个可用的值换回部署配置。
 - 推进失败不抛异常、不阻断写入（值已落库）：启动时与写入提交后的那次记 4203 告警并沿用当前值、下一轮周期刷新再试，周期刷新的失败由调度器记录。
+- 就绪检查 `host-settings`：本进程接受过一组值之前报 Unhealthy（库里没有任何宿主设置也算接受，部署配置即预期值）；首次一组被整组拒绝、同组重试仍被拒时保持未就绪。
+  接受过一次之后保持 Healthy：之后读取失败或新组被拒，沿用的仍是已接受的一组。宿主作用域不可达而跳过的那次不改变状态。
   观察日志事件（见注意事项的排障表），而不是保存接口的返回值。
 - 被绑定设置的代码默认值是部署基线：在 `PostDefine` 阶段逐个配置提供程序查绑定的键（跳过宿主设置配置源本身，后加入的源优先），
   按定义的值元数据归一，认不出时用兜底值；机密设置没有默认值。被绑定的设置必须已定义且是进程级，否则首次访问定义时抛出。
@@ -357,7 +383,7 @@ if (window.Source == SharedSettingSource.Fallback) { /* 读不到，用的是兜
   `Leistd.Settings.Core` 因此引用 `Microsoft.AspNetCore.DataProtection.Abstractions`，这是纯抽象包，非 Web 宿主同样可用；架构门禁可按 `*.Abstractions` 放行。
 - 组件不存修改人与修改时间，也不存变更历史：需要时订阅 `SettingChangedEvent`（`IsCleared` 区分写入与清除）写操作记录。
 - 共享端点按路径里的租户读取：注册了 `ITenantStore` 时租户须存在且启用，没有注册多租户时只接受 `host`，其余一律 404。
-  切到该租户后开新工作单元读存储，值为租户层的值、没有时为代码默认值；共享设置不会有个人覆盖、进程级或密文，所以不经 `ISettingProvider`，也不受调用方主体的影响。
+  切到该租户后开新工作单元读存储，值为租户层的值、没有时为代码默认值；进程级设置取宿主层的值，只在 `host` 的响应里。共享设置不会有个人覆盖或密文，所以不经 `ISettingProvider`，也不受调用方主体的影响。
   ETag 取按名称排序后响应体的 SHA-256，`If-None-Match` 命中回 304。
 - 共享读取器按（提供方，租户）在进程内缓存整份值（HybridCache 一级，同键并发回源合并为一次），新鲜期过后带上一次的 ETag 重验证。
   提供方暂不可达（传输失败、超时、408/429/5xx）时：有保留期内的旧值就用它，单次回源最多等 1 秒，超时先交旧值、原回源继续并写回，同键节流 30 秒，每个节流周期一条 Warning；
@@ -400,6 +426,7 @@ if (window.Source == SharedSettingSource.Fallback) { /* 读不到，用的是兜
 - `ISettingStore` 只能有一个实现，为第二个 DbContext 注册时在注册期拒绝。
 - 管理员在运行期维护的第三方集成客户端凭据可以做成设置，口令与密钥定义为机密设置：整个部署共用的（发信账号与口令、外部登录的 Client ID 与 Client Secret）用宿主级，
   各租户各自开通的（如每个租户自己的人机验证密钥）用租户级；连接串、签名与摘要密钥留在配置提供程序与密钥管理服务。机密设置的界面应只写不回显。
+  服务客户端的工作负载凭据与下游地址也可以做成宿主级设置（签发者仍是部署键）：凭据在取令牌时校验、地址在新建客户端时读取，设置推进后不必重启。
 - 业务写入经 `ISettingManager`；直接操作存储或实体会绕过定义校验，也不受按租户串行的保护。
 - 串行保证的范围：同一锁域内、相关写入都经默认写入入口、读取器与存储按当前工作单元新鲜读取时，候选值校验到提交之间不会插入另一次写入。
   直接写 `ISettingStore`、外部 SQL、宿主换成自带缓存的读取器都不在其内；它也不维护"其他用户的生效组合"这类规则（例如租户改了默认值，
@@ -408,11 +435,15 @@ if (window.Source == SharedSettingSource.Fallback) { /* 读不到，用的是兜
 - 同一租户的写入互相等待，包括各用户的个人偏好；提交后处理器（审计、宿主级设置的即时应用）在锁内运行，会延长持锁时间。
   处理器里不要同步等待同一租户的另一次 `SetAsync`：它要等当前写入释放锁，而当前写入在等处理器结束。
 - 自定义 `ISettingStore` 须经当前工作单元读写并参与它的事务，读取反映数据库当前值、不复用已跟踪实体或自带缓存；否则写入失败不会整体回滚，串行校验也可能读到旧值。
-- 只声明运行期可改的业务偏好，以及管理员运行期维护的第三方集成客户端凭据；连接串、签名密钥、认证协议参数（回调路径、scope、颁发者、证书）属于部署期配置。已经是实体字段的东西不要再定义成设置。
+- 只声明运行期可改的业务偏好，以及管理员运行期维护的集成凭据与地址；连接串、签名密钥、认证协议参数（回调路径、scope、颁发者、证书）属于部署期配置。已经是实体字段的东西不要再定义成设置。
 - 框架认识的值域（类型、区间、候选）写进定义，其余规则（时区、邮箱地址、开启前提）实现 `ISettingValueValidator`，不要只在界面上限制。
+- 托管服务构造函数里、其他托管服务的 `StartingAsync` 里，以及 `ValidateOnStart` 校验时，宿主设置还没推进，读到的是部署配置。
+  值只在宿主设置里的必填项不要用 `ValidateOnStart`：它在推进之前用部署配置校验，会直接中止启动。把校验写进 `BindOption<TOptions>` 绑定的选项验证器（推进时整组执行），
+  消费时经 `IOptionsMonitor<T>` 读取；部署配置本身就必须满足的约束可以继续用 `ValidateOnStart`。
+- 注册期一次性读取配置（在 `AddXxx` 里读某个键决定注册什么）看不到宿主设置：键一旦改由宿主设置提供，判断就静默失效。要随设置变化的判断放到使用时。
 - 宿主级设置刷新需要调度器：宿主未注册 `AddInProcessBackgroundJobs()` 之类的调度器时，其它实例上的修改只在重启后生效。
-- 在租户请求里读进程级配置时，注入经 Hosting 包绑定的 `IOptionsMonitor<T>`，不要读设置存储。
-- 共享设置只用于租户级、只读的策略与组织配置。用户级的值、使用方要写回的值仍走提供方的专用端点（如账户偏好）；共享名单只扩大可读范围，不改变谁能写。
+- 在租户请求里读进程级配置时，注入经 Hosting 包绑定的 `IOptionsMonitor<T>`，不要读设置存储。后台作业逐个租户库处理时同理，见[后台作业](background-jobs.md#逐个租户库处理时读进程级设置)。
+- 共享设置只用于租户级与进程级、只读的策略与配置。用户级的值、使用方要写回的值仍走提供方的专用端点（如账户偏好）；共享名单只扩大可读范围，不改变谁能写。
 - 兜底值按设置语义选：安全策略取更严格的一侧，显示类取部署基线。生效延迟最长为 `FreshFor`，提供方故障期间最长为 `FreshFor + MaxStaleness`；不做变更推送。
 
 ### 排障

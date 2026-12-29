@@ -46,10 +46,10 @@ public sealed class OperationRecordInfo
     /// </remarks>
     public Guid? TenantId { get; init; }
 
-    /// <summary>操作人所属的租户（主体的租户声明）；<see langword="null"/> 表示宿主主体。</summary>
+    /// <summary>操作人所属的租户；<see langword="null"/> 表示宿主操作人。</summary>
     /// <remarks>
-    /// <see cref="ActorId"/> 只在它所属的租户里有意义。取操作人自己的租户而不是当时的上下文
-    /// （宿主管理员进入租户操作时两者不同）；匿名请求取请求所在的租户上下文。
+    /// <see cref="ActorId"/> 只在它所属的租户里有意义。是操作人自己的租户而不是当时的上下文
+    /// （宿主管理员进入租户操作时两者不同）。取值规则见 <see cref="Recording.IOperationRecorder"/>。
     /// </remarks>
     public Guid? ActorTenantId { get; init; }
 
@@ -95,7 +95,7 @@ public sealed class OperationRecordInfo
     /// <summary>什么时间（UTC）。</summary>
     public DateTime CreationTime { get; init; }
 
-    /// <summary>什么人：操作人标识，取主体声明的原始值；匿名请求为 <see langword="null"/>。</summary>
+    /// <summary>什么人：操作人标识；没有可确定的操作人时为 <see langword="null"/>。取值规则见 <see cref="Recording.IOperationRecorder"/>。</summary>
     /// <remarks>
     /// 不要求是 GUID：机器主体（<c>client:&lt;client_id&gt;</c>）与后台作业主体的 <c>sub</c> 原样记下。
     /// </remarks>

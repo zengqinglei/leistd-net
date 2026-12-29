@@ -328,7 +328,7 @@ public sealed partial class EmailVerificationChallengeTests(ProjectWebApplicatio
     }
 
     /// <summary>
-    /// 注册发码前的占用判定与建号同一口径：被删用户仍占着地址，只差大小写的是另一个地址。
+    /// 注册发码前的占用判定与建号同一口径：被删用户仍占着地址，只差大小写的是同一个地址。
     /// 先放行再在建号时撞上，用户就白收了一封验证码。
     /// </summary>
     [Fact]
@@ -350,11 +350,12 @@ public sealed partial class EmailVerificationChallengeTests(ProjectWebApplicatio
             Assert.Equal(HttpStatusCode.OK, create.StatusCode);
             var id = (await create.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
             using var delete = await admin.Client.DeleteAsync($"/api/v1/users/{id}");
-            Assert.Equal(HttpStatusCode.OK, delete.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
         }
 
-        using (var refused = await SendChallengeResponseAsync(anonymous, email))
+        foreach (var address in new[] { email, email.ToUpperInvariant() })
         {
+            using var refused = await SendChallengeResponseAsync(anonymous, address);
             Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
             using var body = JsonDocument.Parse(await refused.Content.ReadAsStringAsync());
             Assert.Equal("User:EmailTaken", body.RootElement.GetProperty("code").GetString());
@@ -362,9 +363,6 @@ public sealed partial class EmailVerificationChallengeTests(ProjectWebApplicatio
 
         // 被拒时没有发出验证码，也没有占用发送间隔
         Assert.Throws<InvalidOperationException>(() => host.Services.GetRequiredService<CapturingEmailSender>().GetCode(email));
-
-        var variant = email.ToUpperInvariant();
-        await SendChallengeAsync(host, anonymous, variant);
     }
 
     private static async Task<bool> ReadEmailVerifiedAsync(HttpClient client)
@@ -439,7 +437,7 @@ public sealed partial class EmailVerificationChallengeTests(ProjectWebApplicatio
     private static HttpClient CreateTenantClient(WebApplicationFactory<Program> host, Guid tenantId)
     {
         var client = ProjectWebApplicationFactory.CreateProjectClient(host);
-        client.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenantId.ToString());
+        client.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenantId.ToString());
         return client;
     }
 

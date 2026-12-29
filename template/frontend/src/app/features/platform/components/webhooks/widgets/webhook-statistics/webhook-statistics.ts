@@ -8,11 +8,14 @@ import { lucideArrowDownRight, lucideArrowUpRight, lucideInfo } from '@ng-icons/
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmChartImports } from '@spartan-ng/helm/chart';
+import { HlmEmptyImports } from '@spartan-ng/helm/empty';
+import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmToggleGroupImports } from '@spartan-ng/helm/toggle-group';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
 import { StatPanel } from '../../../../../../shared/components/stat-panel/stat-panel';
+import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import { AppNumber, formatAppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
@@ -60,9 +63,12 @@ interface KpiNote {
     HlmBadge,
     HlmButton,
     ...HlmChartImports,
+    ...HlmEmptyImports,
+    HlmSkeleton,
     ...HlmToggleGroupImports,
     ...HlmTooltipImports,
     StatPanel,
+    StatusBadge,
     AppNumber,
     //#if (IncludeLocalization)
     TranslocoDirective,
@@ -81,7 +87,7 @@ export class WebhookStatistics {
   readonly statistics = input<WebhookStatisticsOutputDto | null>(null);
   readonly preset = input<RangePreset>('7d');
   readonly loading = input(false);
-  /** 刷新失败：保留已有数据，提示并给重试。 */
+  /** 加载失败：父组件已清空统计，这里原位显示失败与重试。 */
   readonly loadFailed = input(false);
   /** 按订阅筛选时的订阅名，摘要行写明统计范围。 */
   readonly subscriptionName = input<string | null>(null);
@@ -232,10 +238,10 @@ const ENGLISH: Record<string, string> = {
     'Succeeded ÷ (succeeded + failed) for deliveries created in the range. Deliveries still retrying are not counted.',
   'webhooks.stats.infoLabel': 'How {{metric}} is calculated',
   'webhooks.stats.label': 'Delivery statistics',
+  'webhooks.stats.loadFailed': "Couldn't load the statistics.",
   'webhooks.stats.noComparison': 'No earlier data',
   'webhooks.stats.noComparisonBasis':
     'The previous range is older than the delivery log retention, so there is nothing to compare with.',
-  'webhooks.stats.refreshFailed': "Couldn't refresh the statistics. Showing the last loaded data.",
   'webhooks.stats.retrying': '{{count}} retrying',
   'webhooks.stats.retryingBasis':
     '{{count}} more deliveries are still retrying and are not counted as failed.',

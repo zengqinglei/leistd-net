@@ -76,7 +76,11 @@ internal sealed class SharedSettingCache(HybridCache cache, TimeProvider clock, 
             var values = (await JsonSerializer.DeserializeAsync<SharedSettingsDto>(body, SerializerOptions, cancellationToken))?.Values
                          ?? throw new ServiceClientException($"Shared settings provider '{provider.Name}' returned an empty representation.",
                              failureKind: ServiceClientFailureKind.InvalidResponse);
-            var missing = provider.Fallbacks.Keys.Where(name => !values.ContainsKey(name)).ToList();
+            // 进程级设置本就不在租户的响应里，不算对方没有共享
+            var missing = provider.Settings
+                .Where(setting => (!setting.Value.IsHost || tenantSegment == SharedSettingsDto.HostSegment) && !values.ContainsKey(setting.Key))
+                .Select(setting => setting.Key)
+                .ToList();
             if (missing.Count > 0)
             {
                 logger.LogWarning("Shared settings provider {Provider} does not share {Settings}; their fallbacks are used.",

@@ -26,6 +26,7 @@ import {
   lucideSearch,
   lucideShieldCheck,
   lucideUser,
+  lucideUsers,
   lucideX,
 } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
@@ -40,17 +41,15 @@ import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { PaginationState, RowSelectionState, SortingState } from '@tanstack/angular-table';
 //#if (LocalIdentity)
-import { tap, of, combineLatest, defer, EMPTY, Subject } from 'rxjs';
+import { tap, of, combineLatest, defer, EMPTY, Observable, Subject } from 'rxjs';
 //#else
-import { tap, combineLatest, defer, EMPTY, Subject } from 'rxjs';
+import { tap, combineLatest, defer, EMPTY, Observable, Subject } from 'rxjs';
 //#endif
 import { catchError, debounceTime, finalize, startWith, switchMap } from 'rxjs/operators';
 
+import { PageHeader } from '../../../../core/components/page-header/page-header';
 //#if (LocalIdentity)
-import {
-  ReauthenticateDialog,
-  ReauthenticationProof,
-} from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
+import { ReauthenticateDialog } from '../../../../core/components/reauthenticate-dialog/reauthenticate-dialog';
 //#endif
 //#if (LocalIdentity)
 import { injectReauthentication } from '../../../../core/components/reauthenticate-dialog/reauthentication';
@@ -60,12 +59,19 @@ import { ConfirmService } from '../../../../core/feedback/confirm-service';
 import { AuthorizationService } from '../../../../core/services/authorization-service';
 import { LayoutService } from '../../../../core/services/layout-service';
 import { FacetedFilter } from '../../../../shared/components/faceted-filter/faceted-filter';
+import { ListFilterReset } from '../../../../shared/components/list-filter-reset/list-filter-reset';
+//#if (LocalIdentity)
+import { StatusSegmentFilter } from '../../../../shared/components/status-segment-filter/status-segment-filter';
+//#endif
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
+import { ToolbarFit } from '../../../../shared/directives/toolbar-fit';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
 import {
   keywordMatchesQuery,
+  lastPageWhenEmptied,
+  listRequests,
   paginationFromQuery,
   sortingFromQuery,
   tableStateToQuery,
@@ -108,18 +114,39 @@ const USER_SORT_COLUMNS = ['username', 'email', 'creationTime'] as const;
 //#endif
 const DEFAULT_USER_SORTING: SortingState = [{ id: 'creationTime', desc: true }];
 
+type UserStatusScope = 'true' | 'false' | 'all';
+
+//#if (LocalIdentity)
+/** 停用的人会不断累积，列表默认只看启用的；默认范围不写进地址，看全部写 `isActive=all`。 */
+const DEFAULT_STATUS_SCOPE: UserStatusScope = 'true';
+//#else
+/** 本形态没有状态分段，默认看全部。 */
+const DEFAULT_STATUS_SCOPE: UserStatusScope = 'all';
+//#endif
+
+function readStatusScope(params: ParamMap): UserStatusScope {
+  const value = params.get('isActive');
+  return value === 'true' || value === 'false' || value === 'all' ? value : DEFAULT_STATUS_SCOPE;
+}
+
 @Component({
   selector: 'app-users',
   imports: [
     NgIcon,
     HlmButton,
+    ToolbarFit,
+    ListFilterReset,
     HlmSpinner,
     HlmInputGroup,
     HlmInputGroupInput,
     HlmInputGroupAddon,
     ...HlmKbdImports,
     ...HlmTooltipImports,
+    //#if (LocalIdentity)
+    StatusSegmentFilter,
+    //#endif
     FacetedFilter,
+    PageHeader,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif
@@ -146,6 +173,7 @@ const DEFAULT_USER_SORTING: SortingState = [{ id: 'creationTime', desc: true }];
       lucideShieldCheck,
       lucideBriefcase,
       lucideUser,
+      lucideUsers,
       lucideLockOpen,
       lucideX,
     }),
@@ -203,46 +231,47 @@ export class Users {
   resetPasswordDialogVisible = signal(false);
   resettingUserId = signal<string | null>(null);
   /**
-   * 改邮箱或标为已验证、重置口令、重置两步验证而管理员的会话不够新时，确认的是管理员本人：
-   * 出示自己的口令或验证码，对话框按操作者本人的账号状态给出可选方式。
+   * 管理他人的敏感操作（新建带角色、改邮箱或标为已验证、启停用、换角色、批量操作、重置口令与两步验证）
+   * 要求管理员本人近期验证过：服务端要求时弹出「确认是你本人」，验证后原请求自动重发。
    */
   protected readonly reauth = injectReauthentication();
   /** 正在等确认身份的是哪个操作，决定对话框里的说明。 */
-  protected readonly reauthAction = signal<'update' | 'resetPassword' | 'resetTwoFactor'>('update');
+  protected readonly reauthAction = signal<'manage' | 'resetPassword' | 'resetTwoFactor'>('manage');
   //#endif
 
   // 搜索框即时值：随 URL 回填，输入时乐观更新，防抖后写回 URL。
   readonly searchQuery = signal(this.route.snapshot.queryParamMap.get('keyword') ?? '');
-  // FacetedFilter 的取值由 URL 状态驱动。
-  readonly selectedIsActive = computed(() => readBoolean(this.queryParams().get('isActive')));
+  // 筛选控件的取值由 URL 状态驱动。
+  readonly statusScope = computed(() => readStatusScope(this.queryParams()));
   //#if (LocalIdentity)
   readonly selectedIsEmailVerified = computed(() =>
     readBoolean(this.queryParams().get('isEmailVerified')),
   );
   //#endif
   readonly selectedRoles = computed(() => this.queryParams().getAll('roles'));
-  // 是否处于筛选/搜索态：用于区分「暂无数据」与「无匹配结果」的空状态。
-  readonly hasActiveFilters = computed(() => {
-    const commonFilters = this.searchQuery().trim().length > 0 || this.selectedIsActive() !== null;
-    const authorizationFilters = this.selectedRoles().length > 0;
+  /** 除状态外是否还有筛选或搜索。 */
+  private readonly hasOtherFilters = computed(() => {
+    const commonFilters = this.searchQuery().trim().length > 0 || this.selectedRoles().length > 0;
     //#if (LocalIdentity)
-    return commonFilters || authorizationFilters || this.selectedIsEmailVerified() !== null;
+    return commonFilters || this.selectedIsEmailVerified() !== null;
     //#else
-    return commonFilters || authorizationFilters;
+    return commonFilters;
     //#endif
   });
+  // 是否处于筛选/搜索态：用于区分「暂无数据」与「无匹配结果」的空状态；默认状态范围不算筛选。
+  readonly hasActiveFilters = computed(
+    () => this.hasOtherFilters() || this.statusScope() !== DEFAULT_STATUS_SCOPE,
+  );
+  /** 只看部分状态时，搜不到的人可能在别的状态里。 */
+  readonly canSearchAll = computed(() => this.hasOtherFilters() && this.statusScope() !== 'all');
   //#if (IncludeLocalization)
   private readonly activeOptionsTexts = {
     active: translateSignal('users.status.active', {}, { scope: 'users' }),
     inactive: translateSignal('users.status.inactive', {}, { scope: 'users' }),
   };
   readonly activeOptions = computed(() => [
-    {
-      label: this.activeOptionsTexts.active(),
-      value: true,
-      icon: 'lucideCircleCheck',
-    },
-    { label: this.activeOptionsTexts.inactive(), value: false, icon: 'lucideBan' },
+    { label: this.activeOptionsTexts.active(), value: 'true' },
+    { label: this.activeOptionsTexts.inactive(), value: 'false' },
   ]);
 
   //#if (LocalIdentity)
@@ -265,8 +294,8 @@ export class Users {
   //#endif
   //#else
   readonly activeOptions = computed(() => [
-    { label: 'Active', value: true, icon: 'lucideCircleCheck' },
-    { label: 'Disabled', value: false, icon: 'lucideBan' },
+    { label: 'Active', value: 'true' },
+    { label: 'Disabled', value: 'false' },
   ]);
 
   //#if (LocalIdentity)
@@ -361,22 +390,22 @@ export class Users {
     // 搜索框即时值随 URL 回填（前进后退 / 分享链接场景）。
     effect(() => this.searchQuery.set(this.queryParams().get('keyword') ?? ''));
 
-    // URL 变化或显式刷新时重新拉取列表。
-    combineLatest([this.route.queryParamMap, this.refreshRequests.pipe(startWith(undefined))])
+    // URL 变化或显式刷新时重新拉取列表；失败一律清空行与总数，显示失败与重试。
+    combineLatest([
+      listRequests(this.route.queryParamMap, (params) => this.queryFromParams(params)),
+      this.refreshRequests.pipe(startWith(undefined)),
+    ])
       .pipe(
         // 开始状态放进当前请求的订阅里：switchMap 先取消旧请求（其 finalize 置 false）再订阅新请求，
         // 写在 switchMap 外的话，旧请求的 finalize 会在新请求还没返回时把 loading 关掉。
-        switchMap(([params]) =>
+        switchMap(([input]) =>
           defer(() => {
             this.loading.set(true);
-            return this.service.getUsers(this.queryFromParams(params)).pipe(
+            return this.service.getUsers(input).pipe(
               catchError((error: unknown) => {
-                // 已有行时刷新失败：保留旧行，只做提示
-                if (this.users().length > 0) {
-                  this.showRequestError(error);
-                } else {
-                  this.loadError.set(applicationErrorMessage(error));
-                }
+                this.users.set([]);
+                this.totalRecords.set(0);
+                this.loadError.set(applicationErrorMessage(error));
                 return EMPTY;
               }),
               finalize(() => this.loading.set(false)),
@@ -387,6 +416,11 @@ export class Users {
       )
       .subscribe((data) => {
         this.loadError.set(null);
+        const lastPage = lastPageWhenEmptied(data, this.pagination());
+        if (lastPage) {
+          this.updateQuery({ page: lastPage }, true);
+          return;
+        }
         this.users.set(data.items);
         // 刷新后已不在本页的行不再算作选中
         this.rowSelection.update((selection) =>
@@ -399,10 +433,17 @@ export class Users {
     //#if (IncludeLocalization)
 
     const title = translateSignal('users.page.title', {}, { scope: 'users' });
-    effect(() => this.layoutService.title.set(title()));
+    const hostTitle = translateSignal('layout.sidebar.platformUsers');
+    effect(() =>
+      this.layoutService.title.set(this.layoutService.isHostScope() ? hostTitle() : title()),
+    );
     //#else
 
-    this.layoutService.title.set('User management');
+    effect(() =>
+      this.layoutService.title.set(
+        this.layoutService.isHostScope() ? 'Platform accounts' : 'Users',
+      ),
+    );
     //#endif
   }
 
@@ -411,8 +452,23 @@ export class Users {
     this.searchSubject.next(value);
   }
 
-  onActiveChange(value: boolean | null | undefined) {
-    this.updateQuery({ isActive: serializeBoolean(value), page: 1 });
+  /** 空态「清除筛选」：一次导航清空筛选与搜索并回到第一页，保留排序与每页条数；待写回的搜索一并作废。 */
+  clearFilters(): void {
+    this.searchQuery.set('');
+    this.searchSubject.next('');
+    this.updateQuery({
+      keyword: null,
+      isActive: null,
+      //#if (LocalIdentity)
+      isEmailVerified: null,
+      //#endif
+      roles: null,
+      page: 1,
+    });
+  }
+
+  onStatusScopeChange(scope: string): void {
+    this.updateQuery({ isActive: scope === DEFAULT_STATUS_SCOPE ? null : scope, page: 1 });
   }
 
   //#if (LocalIdentity)
@@ -477,24 +533,18 @@ export class Users {
 
   //#endif
   //#if (LocalIdentity)
-  // 改邮箱或标为已验证而管理员的会话不够新：先确认身份再重试。
+  // 新建（带角色）、改邮箱或标为已验证要求管理员近期验证过：服务端要求时确认身份后重发。
   readonly handleSave = (data: CreateUserInputDto | UpdateUserInputDto) => {
-    this.reauthAction.set('update');
+    this.reauthAction.set('manage');
     const selected = this.selectedUser();
     return this.reauth
-      .execute((proof) => {
-        return selected
-          ? this.service.updateUser(selected.id, {
-              ...(data as UpdateUserInputDto),
-              password: proof?.password,
-              twoFactorCode: proof?.twoFactorCode,
-              passkey: proof?.passkey,
-            })
-          : this.service.createUser(data as CreateUserInputDto);
-      })
+      .execute(() =>
+        selected
+          ? this.service.updateUser(selected.id, data as UpdateUserInputDto)
+          : this.service.createUser(data as CreateUserInputDto),
+      )
       .pipe(
         tap(() => {
-          this.reauth.complete();
           //#if (IncludeLocalization)
           toast.success(this.transloco.translate('common.success'), {
             description: this.transloco.translate(
@@ -521,7 +571,9 @@ export class Users {
       const confirmed = await this.confirmService.open({
         owner: this.destroyRef,
         action: () =>
-          user.isActive ? this.service.disableUser(user.id) : this.service.enableUser(user.id),
+          this.guarded(() =>
+            user.isActive ? this.service.disableUser(user.id) : this.service.enableUser(user.id),
+          ),
         //#if (IncludeLocalization)
         message: this.transloco.translate(
           user.isActive ? 'users.confirm.disableMessage' : 'users.confirm.enableMessage',
@@ -646,11 +698,6 @@ export class Users {
     }
   }
 
-  protected onReauthenticationVisibleChange(visible: boolean): void {
-    const saving = this.reauth.saving();
-    this.reauth.setVisible(visible);
-    if (!visible && !saving) this.resettingTwoFactorId.set(null);
-  }
   async handleResetTwoFactor(user: UserManagementOutputDto) {
     if (this.resettingTwoFactorId() !== null) return;
     this.resettingTwoFactorId.set(user.id);
@@ -681,38 +728,13 @@ export class Users {
     }
   }
 
-  /**
-   * 会话不够新时记下重试动作并请管理员确认身份；凭证被拒时留在对话框里就地说明。其余错误照常提示。
-   */
-  private handleReauthenticationError(
-    action: 'update' | 'resetPassword' | 'resetTwoFactor',
-    error: unknown,
-    proof: ReauthenticationProof | undefined,
-    retry: (proof: ReauthenticationProof) => void,
-  ) {
-    if (proof === undefined) {
-      this.reauthAction.set(action);
-    }
-    if (!this.reauth.handleError(error, proof, retry)) {
-      this.showRequestError(error);
-    }
-  }
-
-  private resetTwoFactor(user: UserManagementOutputDto, proof?: ReauthenticationProof) {
-    this.service
-      .resetTwoFactor(user.id, {
-        password: proof?.password,
-        twoFactorCode: proof?.twoFactorCode,
-        passkey: proof?.passkey,
-      })
-      .pipe(
-        finalize(() => {
-          if (!this.reauth.visible()) this.resettingTwoFactorId.set(null);
-        }),
-      )
+  private resetTwoFactor(user: UserManagementOutputDto) {
+    this.reauthAction.set('resetTwoFactor');
+    this.reauth
+      .execute(() => this.service.resetTwoFactor(user.id))
+      .pipe(finalize(() => this.resettingTwoFactorId.set(null)))
       .subscribe({
         next: () => {
-          this.reauth.complete();
           //#if (IncludeLocalization)
           toast.success(this.transloco.translate('common.success'), {
             description: this.transloco.translate('users.toast.twoFactorReset'),
@@ -722,10 +744,7 @@ export class Users {
           //#endif
           this.reloadList();
         },
-        error: (error) =>
-          this.handleReauthenticationError('resetTwoFactor', error, proof, (next) =>
-            this.resetTwoFactor(user, next),
-          ),
+        error: (error) => this.showRequestError(error),
       });
   }
 
@@ -743,17 +762,9 @@ export class Users {
     }
 
     return this.reauth
-      .execute((proof) =>
-        this.service.resetPassword(id, {
-          ...data,
-          currentPassword: proof?.password,
-          twoFactorCode: proof?.twoFactorCode,
-          passkey: proof?.passkey,
-        }),
-      )
+      .execute(() => this.service.resetPassword(id, data))
       .pipe(
         tap(() => {
-          this.reauth.complete();
           //#if (IncludeLocalization)
           toast.success(this.transloco.translate('common.success'), {
             description: this.transloco.translate('users.toast.passwordReset'),
@@ -770,12 +781,13 @@ export class Users {
   //#endif
   private queryFromParams(params: ParamMap): GetUsersInputDto {
     const pagination = paginationFromQuery(params);
+    const scope = readStatusScope(params);
     const roles = params.getAll('roles');
     return {
       offset: pagination.pageIndex * pagination.pageSize,
       limit: pagination.pageSize,
       keyword: params.get('keyword') || undefined,
-      isActive: readBoolean(params.get('isActive')) ?? undefined,
+      isActive: scope === 'all' ? undefined : scope === 'true',
       //#if (LocalIdentity)
       isEmailVerified: readBoolean(params.get('isEmailVerified')) ?? undefined,
       //#endif
@@ -830,9 +842,10 @@ export class Users {
       const confirmed = await this.confirmService.open({
         owner: this.destroyRef,
         action: () =>
-          (active
-            ? this.service.batchEnableUsers({ ids })
-            : this.service.batchDisableUsers({ ids })
+          this.guarded(() =>
+            active
+              ? this.service.batchEnableUsers({ ids })
+              : this.service.batchDisableUsers({ ids }),
           ).pipe(
             tap((value) => {
               result = value;
@@ -884,7 +897,9 @@ export class Users {
   //#endif
 
   readonly batchAssignRoles = (roleIds: string[]) =>
-    this.service.batchAssignUserRoles({ ids: this.selectedIds(), roleIds }).pipe(
+    this.guarded(() =>
+      this.service.batchAssignUserRoles({ ids: this.selectedIds(), roleIds }),
+    ).pipe(
       tap((result) => {
         this.reportBatch(result);
         this.clearSelection();
@@ -894,6 +909,19 @@ export class Users {
         this.authorizationService.reload().subscribe({ error: () => undefined });
       }),
     );
+
+  /**
+   * 管理他人的写操作：本地身份形态经确认身份（服务端要求时验证后重发，取消时完成而不发值）；
+   * 资源服务的二次验证由全局拦截器完成，这里原样发出。
+   */
+  readonly guarded = <T>(request: () => Observable<T>): Observable<T> => {
+    //#if (LocalIdentity)
+    this.reauthAction.set('manage');
+    return this.reauth.execute(request);
+    //#else
+    return request();
+    //#endif
+  };
 
   /**
    * 执行一次批量操作并汇总逐条结果：全部成功给成功提示；有失败时列出失败的用户与原因（说明来自
@@ -944,6 +972,7 @@ export class Users {
     //#endif
   }
 }
+//#if (LocalIdentity)
 
 function readBoolean(value: string | null): boolean | null {
   return value === 'true' ? true : value === 'false' ? false : null;
@@ -952,10 +981,12 @@ function readBoolean(value: string | null): boolean | null {
 function serializeBoolean(value: boolean | null | undefined): string | null {
   return value === true ? 'true' : value === false ? 'false' : null;
 }
+//#endif
 //#if (!IncludeLocalization)
 
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
+  'common.all': 'All',
   'common.retry': 'Retry',
   'users.filter.searchPlaceholder': 'Search username / email / display name...',
   'users.table.colStatus': 'Status',
@@ -984,11 +1015,9 @@ const ENGLISH: Record<string, string> = {
   'users.batch.partial': '{{succeeded}} succeeded, {{failed}} failed',
   'common.success': 'Success',
   //#if (LocalIdentity)
-  'users.reauth.update':
-    "Changing someone's sign-in email or its verified status needs you to confirm it is you.",
-  'users.reauth.resetPassword': "Resetting someone's password needs you to confirm it is you.",
-  'users.reauth.resetTwoFactor':
-    "Resetting someone's two-factor authentication needs you to confirm it is you.",
+  'users.reauth.manage': "This changes someone else's account status or permissions.",
+  'users.reauth.resetPassword': 'After the reset they must sign in with the new password.',
+  'users.reauth.resetTwoFactor': 'The reset removes their current two-factor methods.',
   //#endif
 };
 //#endif

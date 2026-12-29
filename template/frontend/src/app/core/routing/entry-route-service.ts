@@ -16,15 +16,14 @@ export class EntryRouteService {
   private heldTarget: string | null = null;
 
   constructor() {
-    // 守卫取消导航后 Router 按 canceledNavigationResolution 把地址栏还原成上一条（首次导航是 /）；
-    // 扣着目标时放回去，用户手动刷新也回到原目标。
+    // 首次导航被拒仍保留目标。地址未变时不要覆盖当前条目的历史状态。
     inject(Router)
       .events.pipe(
         filter((event) => event instanceof NavigationCancel),
         takeUntilDestroyed(),
       )
       .subscribe(() => {
-        if (this.heldTarget) {
+        if (this.heldTarget && this.location.path(true) !== this.heldTarget) {
           this.location.replaceState(this.heldTarget);
         }
       });

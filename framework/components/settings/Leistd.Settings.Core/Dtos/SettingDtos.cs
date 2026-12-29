@@ -40,7 +40,18 @@ public record SettingOutputDto(
     bool IsSecret = false,
     bool HasSecretValue = false,
     IReadOnlyList<string>? AllowedValues = null,
-    bool CanManage = false);
+    bool CanManage = false)
+{
+    /// <summary>机密值解密后的尾 4 位，取租户层（宿主上下文下为进程级）的值。</summary>
+    /// <remarks>定义未开启 <see cref="Definitions.ISettingDefinition.IsSecretSuffixVisible"/>、该层没有值、明文不足 12 个字符或解不开时为
+    /// <see langword="null"/>。放在记录体内而不是主构造参数，保留原有构造与解构签名。</remarks>
+    public string? SecretSuffix { get; init; }
+
+    /// <summary>只读设置（<see cref="Definitions.ISettingDefinition.IsReadOnly"/>）：任何层级都不可写，生效值恒为 <see cref="DefaultValue"/>，
+    /// 此时 <see cref="UserValue"/> 与 <see cref="TenantValue"/> 恒为 <see langword="null"/>。</summary>
+    /// <remarks>层级标记与 <see cref="CanManage"/> 照旧决定该项显示在哪一页、谁能看到；只读只表示不可写，也没有恢复默认等附属动作。</remarks>
+    public bool IsReadOnly { get; init; }
+}
 
 /// <summary>写入一项设置。</summary>
 /// <param name="Name">设置名称。</param>
@@ -50,6 +61,7 @@ public record SetSettingInputDto(string Name, string? Value);
 /// <summary>一个租户的共享设置生效值，由 <c>MapSharedSettings</c> 映射的端点返回。</summary>
 /// <remarks>
 /// 只含标记了 <see cref="Definitions.ISettingDefinition.IsShared"/> 的设置；值为租户层的值，没有时为代码默认值，可以是 <see langword="null"/>。
+/// 进程级设置只在 <see cref="HostSegment"/> 的响应里。
 /// 两端都按 <c>JsonSerializerDefaults.Web</c> 序列化，不随宿主的 JSON 配置变化。
 /// </remarks>
 /// <param name="Values">设置名 → 生效值。</param>

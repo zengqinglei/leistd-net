@@ -10,5 +10,6 @@ public static class ExternalAuthErrorCodes
     public const string LastSignInMethod = "ExternalAuth:LastSignInMethod";
     public const string ProviderAlreadyLinked = "ExternalAuth:ProviderAlreadyLinked";
     public const string ProviderNotConfigured = "ExternalAuth:ProviderNotConfigured";
+    public const string RegistrationDisabled = "ExternalAuth:RegistrationDisabled";
     public const string UsernameAllocationFailed = "ExternalAuth:UsernameAllocationFailed";
 }

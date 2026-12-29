@@ -1,0 +1,18 @@
+<!--#if (IncludeLocalization)-->
+<ng-container *transloco="let t">
+<!--#else-->
+<ng-container>
+<!--#endif-->
+  <hlm-dialog-header>
+    <h2 hlmDialogTitle>{{ t('stepUp.title') }}</h2>
+    <p hlmDialogDescription>
+      {{ waiting() ? t('stepUp.waiting') : t('stepUp.description') }}
+    </p>
+  </hlm-dialog-header>
+  <hlm-dialog-footer>
+    <button hlmBtn variant="outline" (click)="cancel()">{{ t('common.cancel') }}</button>
+    <button hlmBtn (click)="verify()">
+      {{ waiting() ? t('stepUp.reopen') : t('stepUp.verify') }}
+    </button>
+  </hlm-dialog-footer>
+</ng-container>

@@ -7,16 +7,16 @@ using CompanyName.ProjectName.Api.Middlewares;
 using CompanyName.ProjectName.Application.Shared;
 #endif
 using Leistd.Security.Claims;
+#if (RemoteTokenAuth)
+using Leistd.Security.AspNetCore;
+using Leistd.Security.AspNetCore.StepUp;
+#endif
 #if (OpenIddictServer)
 using CompanyName.ProjectName.Application.Auth.Options;
-using CompanyName.ProjectName.Application.Systems.Constants;
 #endif
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
-#if (OpenIddictServer || RemoteTokenAuth)
-using OpenIddict.Abstractions;
-#endif
 using System.Security.Claims;
 #if (OpenIddictServer || RemoteTokenAuth)
 using OpenIddict.Validation.AspNetCore;
@@ -51,6 +51,20 @@ public static class DependencyInjection
         // 重复调用不得重复登记：授权会枚举全部处理器，登记两次就判两次、Hub 调用里查两次库
         services.TryAddScoped<LocalMemberAccessSnapshot>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IAuthorizationHandler, LocalMemberAccessHandler>());
+        // 二次验证（[RequireStepUp]）：签发方与资源服务都用框架默认 acr；开关、有效期与无因子豁免读 Identity 签进令牌的声明，
+        // 判定不依赖本服务到 Identity 的机器凭据（服务连接本身就是要二次验证才能写入的设置）
+        services.AddStepUp();
+        services.Replace(ServiceDescriptor.Singleton<IStepUpPolicyProvider, TokenClaimsStepUpPolicyProvider>());
+        services.Replace(ServiceDescriptor.Singleton<ISecondFactorStatus, TokenClaimsSecondFactorStatus>());
+        services.AddProblemDetails(options =>
+        {
+            var customize = options.CustomizeProblemDetails;
+            options.CustomizeProblemDetails = context =>
+            {
+                customize?.Invoke(context);
+                ApiAuthorizationResultHandler.AddStepUpMaxAge(context);
+            };
+        });
 #endif
         // 默认策略要按宿主配置的主体标识 claim 判定自然人，因此经 Options 管道取 ClaimTypeOptions
         services.AddOptions<AuthorizationOptions>().Configure<IOptions<ClaimTypeOptions>>((options, claimTypeOptions) =>
@@ -110,22 +124,15 @@ public static class DependencyInjection
             // 组件不套宿主默认策略，要求什么必须写在映射处，见 ApiPolicies.CurrentUser
             options.AddPolicy(ApiPolicies.CurrentUser, currentUser);
 #endif
+            // 默认拒绝：没有声明任何授权元数据的端点按默认策略要求登录。兜底策略也作用于未匹配路径与路由的 405 / 415 拒绝端点，
+            // 匿名请求在这些地方得到 401（ASP.NET Core 的设计），登录后才得到 404 / 405 / 415；
+            // 匿名端点必须显式 AllowAnonymous，路径不承担"是否需要登录"的语义
+            options.FallbackPolicy = options.DefaultPolicy;
         });
 #if (OpenIddictServer)
 
         services.AddMachineScopePolicy(ApiPolicies.IdentityMachine,
             provider => provider.GetRequiredService<IOptions<OAuthResourceOptions>>().Value.Resource);
-        services.AddOptions<AuthorizationOptions>()
-            .Configure<IOptions<ClaimTypeOptions>, IOptions<OAuthResourceOptions>>((options, claims, oauth) =>
-            {
-                var human = options.DefaultPolicy;
-                var resource = oauth.Value.Resource;
-                options.AddPolicy(SystemDirectoryPolicies.Read, policy => policy
-                    .AddAuthenticationSchemes(human.AuthenticationSchemes.ToArray())
-                    .RequireAuthenticatedUser()
-                    .RequireAssertion(context => IsNaturalPerson(context.User, claims.Value) ||
-                        (ClientSubject.IsMachine(claims.Value.FindUserId(context.User)) && HasScope(context.User, resource))));
-            });
 #endif
 
         return services;
@@ -160,14 +167,10 @@ public static class DependencyInjection
         services.AddOptions<AuthorizationOptions>()
             .Configure<IOptions<ClaimTypeOptions>, IServiceProvider>((options, claimTypeOptions, provider) =>
             {
-                var claimTypes = claimTypeOptions.Value;
-                var requiredScope = resolveScope(provider);
                 options.AddPolicy(policyName, policy => policy
                     .AddAuthenticationSchemes(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)
                     .RequireAuthenticatedUser()
-                    .RequireAssertion(context =>
-                        ClientSubject.IsMachine(claimTypes.FindUserId(context.User)) &&
-                        HasScope(context.User, requiredScope)));
+                    .AddRequirements(new MachineScopeRequirement(resolveScope(provider), claimTypeOptions.Value)));
             });
 
         return services;
@@ -181,13 +184,4 @@ public static class DependencyInjection
         && HostPrincipalMiddleware.IsHost(user, claimTypes)
 #endif
         ;
-
-#if (OpenIddictServer || RemoteTokenAuth)
-    // scope claim 是空格分隔的多值
-    private static bool HasScope(ClaimsPrincipal principal, string requiredScope) =>
-        principal.Claims.Any(claim =>
-            claim.Type == OpenIddictConstants.Claims.Scope &&
-            claim.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-                .Contains(requiredScope, StringComparer.Ordinal));
-#endif
 }

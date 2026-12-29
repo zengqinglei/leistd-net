@@ -1,4 +1,5 @@
 #if (TenantWorkspace && LocalIdentity)
+using CompanyName.ProjectName.Application.Auth.Policies;
 using CompanyName.ProjectName.Application.Roles.Dtos;
 using CompanyName.ProjectName.Application.Tenants.Dtos;
 using CompanyName.ProjectName.Domain.Tenants.Entities;
@@ -20,7 +21,7 @@ using Leistd.UnitOfWork;
 namespace CompanyName.ProjectName.Application.Tenants.AppServices;
 
 /// <summary>宿主授予与撤销平台人员访问；每个工作单元只访问一个数据库。</summary>
-public sealed class TenantStaffAppService(
+internal sealed class TenantStaffAppService(
     IRepository<UserTenantAccess, Guid> accessRepository,
     IUserRepository userRepository,
     IRepository<Role, Guid> roleRepository,
@@ -29,6 +30,7 @@ public sealed class TenantStaffAppService(
     IUnitOfWorkManager unitOfWorkManager,
     IDataFilter dataFilter,
     IQueryableAsyncExecuter asyncExecuter,
+    IReauthenticationGuard reauthenticationGuard,
     IClock clock) : BaseAppService, ITenantStaffAppService
 {
     /// <summary>候选人单次最多返回的条数；前端 <c>TENANT_STAFF_CANDIDATE_LIMIT</c> 与它一致，满额时提示继续输入。</summary>
@@ -89,6 +91,8 @@ public sealed class TenantStaffAppService(
 
     public async Task GrantAsync(Guid tenantId, GrantTenantStaffInputDto input, CancellationToken cancellationToken = default)
     {
+        // 授予与修改共用这个入口：给人开放另一个组织的访问是管理他人的敏感操作
+        await reauthenticationGuard.EnsureRecentForOthersAsync(cancellationToken);
         var tenant = await GetTenantAsync(tenantId, cancellationToken);
         User home;
         using (currentTenant.Change(null))
@@ -133,6 +137,7 @@ public sealed class TenantStaffAppService(
 
     public async Task RemoveAsync(Guid tenantId, Guid homeUserId, CancellationToken cancellationToken = default)
     {
+        await reauthenticationGuard.EnsureRecentForOthersAsync(cancellationToken);
         var tenant = await GetTenantAsync(tenantId, cancellationToken);
         var access = await accessRepository.GetOneAsync(a => a.HomeUserId == homeUserId && a.TenantId == tenantId, cancellationToken);
         if (access is not null) await accessRepository.DeleteAsync(access, cancellationToken);

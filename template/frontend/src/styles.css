@@ -235,7 +235,7 @@ body {
  */
 
 /*
- * 减少动效：系统开启"减少动效"时，浮层不播放缩放、淡入淡出，侧栏、抽屉与导航菜单不播放位移过渡。
+ * 减少动效：系统开启"减少动效"时，浮层不播放缩放、淡入淡出，侧栏、抽屉、导航菜单与开关滑块不播放位移过渡。
  * 动画挂在浮层的开合状态（data-state 或 data-open / data-closed）上，按属性匹配即可覆盖对话框、抽屉、弹出层、下拉、提示等全部浮层；
  * Brain 关闭浮层时只等待正在播放的动画，没有动画就立即关闭。
  */
@@ -253,10 +253,16 @@ body {
 
   [data-slot^='sidebar'],
   [data-slot='sheet-content'],
+  [data-slot='switch-thumb'],
   [data-slot^='navigation-menu'],
   [data-slot^='navigation-menu'] * {
     transition: none;
   }
+}
+
+/* 提示的宽度不超出视口（hlm-tooltip），长地址、标识没有空格时也在内部折行。 */
+[role='tooltip'] {
+  overflow-wrap: anywhere;
 }
 
 /*
@@ -300,7 +306,7 @@ body {
 /*
  * 触屏点按目标不小于 44px（frontend-ui.md「可访问性」）。按钮、输入框等在 helm 里按尺寸档位加了 pointer-coarse；
  * 菜单项、选项、导航链接、侧栏菜单按钮、分段控件项、标签页项与验证码格的最小目标尺寸不随档位变化，在这里统一补足，内容多行时照常撑高。
- * 标签列表上游定高 h-9，项加高后放开为随内容撑高，下划线仍贴列表底边。
+ * 标签列表上游定高 h-9，项加高后放开为随内容撑高。
  * 折叠为图标的侧栏加宽到能放下 44px 的按钮（按钮本身的尺寸见 helm sidebar-menu-button）。
  */
 @media (pointer: coarse) {
@@ -330,6 +336,14 @@ body {
 
   [data-slot='tabs-list'] {
     height: auto;
+  }
+
+  /*
+   * 页签默认 flex-1（从 0 宽平分），靠 min-width: auto 保证不窄于文字；上面的最小宽度取代了它，标签长时会压到
+   * 邻项上。改为从内容宽度起排、不收缩。
+   */
+  [data-slot='tabs-trigger'] {
+    flex: 1 0 auto;
   }
 
   [data-slot='sidebar'] {
@@ -390,15 +404,6 @@ body {
   [data-slot='table-cell']:has([role='checkbox']) + [data-slot='table-cell'] {
     padding-inline-start: calc(var(--spacing) * 2.5 + 1px);
   }
-
-  /* 骨架同样容纳 44px 行内按钮，加两侧 8px 单元格内边距与 1px 行边框。 */
-  app-table-loading [data-slot='table-row'][aria-hidden='true'] {
-    height: max(
-      var(--table-row-height),
-      var(--table-compact-row-height),
-      calc(var(--spacing) * 15 + 1px)
-    );
-  }
 }
 
 /*
@@ -407,27 +412,6 @@ body {
  */
 [data-slot='sidebar-menu-button'][data-active='true'] {
   box-shadow: 0 0 0 1px var(--sidebar-border);
-}
-
-/*
- * 分段控件（ToggleGroup 默认变体）：灰色轨道里选中项浮起为底色 + 轻阴影，未选中的文字减弱——与 Spartan Tabs
- * 列表同一写法，暗色同样取 input/30 底与 input 描边。选中靠底色、阴影与文字色三者区分，不用深色描边。
- * sm 档项高收一档，整条轨道与旁边 h-8 的按钮等高（触屏下项与按钮都放大到 44px，轨道比按钮高出内边距）。描边（outline）变体保持官方样式。
- */
-[data-slot='toggle-group'][data-variant='default'] {
-  @apply bg-muted rounded-lg p-0.5;
-}
-
-[data-slot='toggle-group-item'][data-variant='default'] {
-  @apply text-muted-foreground hover:bg-transparent hover:text-foreground;
-}
-
-[data-slot='toggle-group-item'][data-variant='default'][data-size='sm'] {
-  @apply h-7;
-}
-
-[data-slot='toggle-group-item'][data-variant='default'][data-state='on'] {
-  @apply bg-background text-foreground shadow-sm dark:border dark:border-input dark:bg-input/30;
 }
 
 /* Vega 的对话框与抽屉标题不设字号，会继承正文的 14px；恢复到卡片标题同档的 16px，与说明文字拉开层级。 */
@@ -477,4 +461,126 @@ body {
 
 [data-slot='dialog-content'] > :is(hlm-dialog-header, hlm-dialog-footer, app-dialog-close) {
   flex-shrink: 0;
+}
+
+/*
+ * 字段面板：抽屉里同一组只读事实（摘要）放进一层浅底面板，与下方带边框的列表、代码块分出层次，
+ * 一个区块只一层框（frontend-lists.md §4）。亮暗主题都取 muted 七成；放在 components 层，使用处的
+ * 工具类仍可覆盖。
+ */
+@layer components {
+  .field-panel {
+    @apply bg-muted/70 rounded-lg p-4;
+  }
+}
+
+/*
+ * 表格列宽与对齐（列类型见 shared/utils/table-column-meta.ts 的 COLUMN_PRESETS）。th/td[appColumn] 写入
+ * data-column-type 等属性与宽度变量，TableFit 写各列分到的宽度与表格下限。固定表格布局：声明宽度是下限，
+ * TableFit 按类型权重分余量；未挂 TableFit 的子表定宽列按声明宽度，弹性列由浏览器均分。不放进 @layer，才能盖过
+ * Spartan 单元格上的 text-start、whitespace-nowrap 等工具类。宽度变量注册为不继承，展开行里的子表不会拿到外层表的值。
+ */
+@property --table-min-width {
+  inherits: false;
+  syntax: '*';
+}
+
+@property --column-flex-width {
+  inherits: false;
+  syntax: '*';
+}
+
+@property --column-size {
+  inherits: false;
+  syntax: '*';
+}
+
+@property --column-slots {
+  inherits: false;
+  syntax: '*';
+}
+
+table:has(> thead > tr > th[data-column-type]) {
+  table-layout: fixed;
+  min-width: var(--table-min-width, 0);
+}
+
+th[data-column-type] {
+  width: var(--column-flex-width, var(--column-size, auto));
+}
+
+/* 操作列：内边距 + 左分隔线 + 每槽一个 icon-sm 按钮（粗指针 44px），按钮间距 2px；<sm 全部收进菜单，只剩一槽。 */
+th[data-column-type='actions'] {
+  --action-slot: calc(var(--spacing) * 8);
+
+  width: calc(
+    var(--spacing) * 4 + 1px + var(--action-slots, var(--column-slots, 1)) *
+      (var(--action-slot) + 2px) - 2px
+  );
+}
+
+@media (pointer: coarse) {
+  th[data-column-type='actions'] {
+    --action-slot: calc(var(--spacing) * 11);
+  }
+}
+
+@media (width < 40rem) {
+  /* 槽数由指令写在行内样式上，媒体查询盖不过，另用一个变量覆盖 */
+  th[data-column-type='actions'] {
+    --action-slots: 1;
+  }
+}
+
+:is(th, td)[data-column-type]:not(
+    [data-column-type='actions'],
+    [data-column-type='control'],
+    [data-column-type='wrap']
+  ) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 允许折行的列：不截断，长串（地址、标识）也在格内折行。 */
+:is(th, td)[data-column-type='wrap'] {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* 排序按钮不超出列宽，标签在按钮内截断 */
+th[data-column-type] > button {
+  max-width: 100%;
+}
+
+/* 对齐来自列类型：表头与数据同向；金额、比率、计数右对齐，统计指标居中，数字等宽。 */
+:is(th, td)[data-align='end'] {
+  text-align: end;
+}
+
+:is(th, td)[data-align='center'] {
+  text-align: center;
+}
+
+:is(th, td)[data-numeric] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 表头排序按钮默认用起始侧负外边距对齐文字；右对齐列改为贴结束侧，居中列不偏移。 */
+th[data-align='end'] > button {
+  margin-inline: 0 calc(var(--spacing) * -2.5 - 1px);
+}
+
+th[data-align='center'] > button {
+  margin-inline: 0;
+}
+
+/* 右对齐列后紧接左对齐列：两边内容各贴一侧，只隔单元格内边距，后一列左侧多留一段 */
+:is(th, td)[data-align='end'] + :is(th, td)[data-align='start'] {
+  padding-inline-start: calc(var(--spacing) * 8);
+}
+
+/* 行内操作按钮靠右：包裹容器整组靠结束侧；直放的按钮由列的 data-align='end' 靠右，不改它自身的居中 */
+td[data-column-type='actions'] > :not(button, a) {
+  justify-content: flex-end;
 }

@@ -8,6 +8,7 @@ using CompanyName.ProjectName.Application.Auth.Sessions;
 using CompanyName.ProjectName.Application.OperationRecords.Provider;
 using CompanyName.ProjectName.Domain.Auth.Errors;
 using CompanyName.ProjectName.Domain.Users.DomainServices;
+using CompanyName.ProjectName.Domain.Users.Policies;
 using CompanyName.ProjectName.Domain.Users.Repositories;
 using Leistd.Ddd.Application.AppServices;
 using Leistd.EventBus.Abstractions;
@@ -53,8 +54,8 @@ internal sealed class PasswordResetAppService(
 
         var policy = await registrationPolicy.GetAsync(cancellationToken);
 
-        // 与登录、唯一索引同一口径：按原样地址找账号。锁外只读定位信息，凭据随后变了挑战只会作废
-        var email = input.Email.Trim();
+        // 锁外只读定位信息，凭据随后变了挑战只会作废
+        var email = EmailPolicy.Normalize(input.Email);
         var user = await userRepository.GetFirstAsync(u => u.Email == email, q => q.OrderBy(u => u.Id), cancellationToken);
         var target = user is { CanRecoverPasswordByEmail: true }
             ? new EmailCodeRecipient(user.Id, user.Email, user.SecurityStamp)
@@ -76,7 +77,7 @@ internal sealed class PasswordResetAppService(
     /// </remarks>
     public async Task ResetAsync(PasswordResetInputDto input, CancellationToken cancellationToken = default)
     {
-        var email = input.Email.Trim();
+        var email = EmailPolicy.Normalize(input.Email);
         var proof = await emailChallengeStore.ValidatePasswordResetAsync(
             email,
             new EmailVerificationInputDto { ChallengeId = input.ChallengeId, Code = input.Code.Trim() },
@@ -91,7 +92,7 @@ internal sealed class PasswordResetAppService(
         var user = await userRepository.GetFirstAsync(u => u.Id == proof.UserId, cancellationToken: cancellationToken);
         if (user is null ||
             !user.HasSecurityStamp(proof.SecurityStamp) ||
-            !string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase) ||
+            user.Email != email ||
             !user.CanRecoverPasswordByEmail)
         {
             throw InvalidCode();

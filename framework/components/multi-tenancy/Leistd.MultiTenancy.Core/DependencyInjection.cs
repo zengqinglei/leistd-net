@@ -69,7 +69,7 @@ public static class DependencyInjection
     /// <example>
     /// <code>
     /// builder.Services.AddRemoteTenantConnectionResolution();
-    /// builder.Services.AddRemoteTenantConnectionStore("identity"); // Leistd.MultiTenancy.ServiceClient
+    /// builder.Services.AddRemoteTenantConnectionStore("IdentityTenantConnections", configSectionPath: "Leistd:ServiceClients:Identity"); // Leistd.MultiTenancy.ServiceClient
     /// </code>
     /// </example>
     public static IServiceCollection AddRemoteTenantConnectionResolution(

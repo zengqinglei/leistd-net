@@ -158,4 +158,22 @@ public static class DependencyInjection
         return services;
     }
 #endif
+#if (OpenIddictServer)
+
+    /// <summary>服务访问清单命令的组合：迁移作业的组合之上加 OpenIddict 存储与清单规则。</summary>
+    /// <remarks>
+    /// 应用前先执行 schema 迁移，所以包含迁移作业的组合；OpenIddict 只组合核心与 EF 存储（不组合签发端），
+    /// 与 API 使用同一套存储与控制库连接。不需要近期验证与操作记录：部署作业本身就是授权的执行方。
+    /// </remarks>
+    public static IServiceCollection AddServiceAccessManifestServices(
+        this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
+    {
+        services.AddMigratorServices(configuration, environment);
+        services.AddOpenIddict()
+            .AddCore(options => options.UseEntityFrameworkCore().UseDbContext<OpenIddictDbContext>());
+        services.AddServiceAccessManifest();
+        services.AddScoped<ServiceAccessManifestRunner>();
+        return services;
+    }
+#endif
 }

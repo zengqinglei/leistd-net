@@ -25,6 +25,11 @@ export const AUTH_ROUTES: Routes = [
   },
   //#if (OpenIddictServer)
   {
+    // 授权请求要求多因素而当前会话不满足：只要第二因子，通过后整页回到授权请求
+    path: 'step-up',
+    loadComponent: () => import('./components/step-up/step-up').then((m) => m.StepUp),
+  },
+  {
     // 依赖方发起的退出、且无法确认是当前会话时，由用户确认
     path: 'logout-confirm',
     loadComponent: () =>

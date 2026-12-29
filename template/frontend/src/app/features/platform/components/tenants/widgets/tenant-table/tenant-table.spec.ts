@@ -5,13 +5,14 @@ import { ComponentFixture, DeferBlockState, TestBed } from '@angular/core/testin
 import { provideRouter } from '@angular/router';
 import { PaginationState } from '@tanstack/angular-table';
 import { BehaviorSubject } from 'rxjs';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
 //#endif
 import { focusWithKeyboard } from '../../../../../../shared/utils/keyboard-focus.testing';
 import { parkPointer } from '../../../../../../shared/utils/pointer.testing';
+import { readRowMenu } from '../../../../../../shared/utils/row-menu.testing';
 import { TenantOutputDto } from '../../../../dtos/tenant.dto';
 import { TenantTable } from './tenant-table';
 
@@ -112,7 +113,7 @@ describe('TenantTable', () => {
     onTestFinished(() => document.querySelector('.cdk-overlay-container')?.remove());
 
     const cell = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
-      'tbody tr span[tabindex="0"].whitespace-nowrap',
+      'tbody tr td[data-column-type="datetime"] span[tabindex="0"].whitespace-nowrap',
     );
     expect(cell).not.toBeNull();
     expect(cell!.textContent).not.toMatch(/\d:\d{2}:\d{2}/);
@@ -188,10 +189,17 @@ describe('TenantTable', () => {
 
   //#else
   it('keeps tenant management actions without an impersonation entry', async () => {
+    // 窄屏菜单收齐全部操作（桌面端编辑是行内按钮，菜单里不渲染副本）
+    await page.viewport(390, 844);
+    onTestFinished(() => page.viewport(1280, 800));
     const [tableBlock] = await fixture.getDeferBlocks();
     await tableBlock.render(DeferBlockState.Complete);
     await fixture.whenStable();
     const host = fixture.nativeElement as HTMLElement;
+    // 点击按行的可访问名定位，名字随列收起而变：等窄屏布局生效再点，否则拿着宽屏的名字永远找不到
+    const row = host.querySelector<HTMLElement>('tbody tr')!;
+    // 多语言形态显示词条键 tenants.active，大小写都要认
+    await expect.poll(() => row.innerText).not.toMatch(/active/i);
     const trigger = host.querySelector('tbody ng-icon[name="lucideEllipsis"]')!.closest('button')!;
     await userEvent.click(trigger);
     await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('true');
@@ -321,5 +329,73 @@ describe('TenantTable', () => {
     expect(buttons[1].disabled).toBe(false);
     fixture.detectChanges();
     expect(buttons[0].disabled).toBe(false);
+  });
+
+  // 停用撤销租户全部访问、删除不可恢复：都在「…」分隔线之后；启用不是破坏性操作，留在分隔线之前
+  it('puts deactivation and deletion after a separator, activation before it', async () => {
+    const inactive = { ...tenant('2', 'globex'), isActive: false } as TenantOutputDto;
+    fixture.componentRef.setInput('tenants', [tenant('1', 'acme'), inactive]);
+    await page.viewport(1280, 800);
+    onTestFinished(() => page.viewport(1280, 800));
+    const [tableBlock] = await fixture.getDeferBlocks();
+    await tableBlock.render(DeferBlockState.Complete);
+    await fixture.whenStable();
+    const host = fixture.nativeElement as HTMLElement;
+    const trigger = (index: number) =>
+      host.querySelectorAll<HTMLElement>('tbody button[aria-haspopup="menu"]')[index];
+    const settle = () => fixture.whenStable();
+    //#if (Impersonation)
+    fixture.componentRef.setInput('canImpersonate', false);
+    await settle();
+    //#endif
+    //#if (TenantWorkspace)
+    fixture.componentRef.setInput('canStaffAccess', false);
+    await settle();
+    //#endif
+
+    // 桌面端分隔线之前只有详情与编辑的窄屏副本：分隔线随之隐藏
+    expect(await readRowMenu(trigger(0), settle)).toEqual(['!lucideBan', '!lucideTrash2']);
+    expect(await readRowMenu(trigger(1), settle)).toEqual([
+      'lucideCircleCheck',
+      '|',
+      '!lucideTrash2',
+    ]);
+
+    await page.viewport(390, 844);
+    expect(await readRowMenu(trigger(0), settle)).toEqual([
+      'lucideInfo',
+      'lucidePencil',
+      '|',
+      '!lucideBan',
+      '!lucideTrash2',
+    ]);
+  });
+
+  // 桌面端菜单里不渲染行内按钮的窄屏副本：键盘打开后焦点直接落在第一个可见项上，回车即触发
+  it('opens the desktop menu by keyboard onto the first visible item', async () => {
+    await page.viewport(1280, 800);
+    const [tableBlock] = await fixture.getDeferBlocks();
+    await tableBlock.render(DeferBlockState.Complete);
+    await fixture.whenStable();
+    //#if (Impersonation)
+    fixture.componentRef.setInput('canImpersonate', false);
+    //#endif
+    //#if (TenantWorkspace)
+    fixture.componentRef.setInput('canStaffAccess', false);
+    //#endif
+    await fixture.whenStable();
+    const toggled: TenantOutputDto[] = [];
+    component.toggleActive.subscribe((value) => toggled.push(value));
+    const trigger = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+      'tbody button[aria-haspopup="menu"]',
+    )!;
+
+    trigger.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    await expect.poll(() => document.activeElement?.getAttribute('variant')).toBe('destructive');
+    expect(document.querySelectorAll('hlm-dropdown-menu [hlmDropdownMenuItem]')).toHaveLength(2);
+    await userEvent.keyboard('{Enter}');
+
+    expect(toggled).toEqual([component.tenants()[0]]);
   });
 });

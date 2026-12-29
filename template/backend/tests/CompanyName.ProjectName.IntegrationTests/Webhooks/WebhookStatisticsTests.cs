@@ -92,7 +92,7 @@ public sealed class WebhookStatisticsTests(ProjectWebApplicationFactory factory)
         using var admin = await factory.LoginAsync("admin", ProjectWebApplicationFactory.TestAdminPassword);
 
         using var response = await admin.Client.GetAsync(
-            $"/api/v1/webhooks/statistics?startDate={Today.AddDays(-60):yyyy-MM-dd}&endDate={Today.AddDays(-59):yyyy-MM-dd}" +
+            $"/api/v1/outbound-webhooks/statistics?startDate={Today.AddDays(-60):yyyy-MM-dd}&endDate={Today.AddDays(-59):yyyy-MM-dd}" +
             $"&timeZone=UTC&subscriptionId={subscription}");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);

@@ -200,6 +200,49 @@ public class SettingManagementTests
         Assert.Equal("Europe/Paris", await provider.GetOrNullAsync("Display.TimeZone"));
     }
 
+    // 库里可能留着设置改为只读之前写入的值：设置页、读取器都只认默认值，否则界面与投递判定会分歧
+    [Fact]
+    public async Task A_read_only_setting_lists_its_default_and_ignores_stale_overrides()
+    {
+        var store = new FakeSettingStore();
+        store.Tenant["Security.AuditTrail"] = "false";
+        store.User["Security.AuditTrail"] = "false";
+        var services = Services(store);
+
+        var audit = Single(await services.GetRequiredService<ISettingManagementService>().GetAsync(), "Security.AuditTrail");
+
+        Assert.True(audit.IsReadOnly);
+        Assert.Equal((null, null, "true"), (audit.UserValue, audit.TenantValue, audit.DefaultValue));
+        Assert.Equal("true", await services.GetRequiredService<ISettingProvider>().GetOrNullAsync("Security.AuditTrail"));
+        Assert.False(Single(await services.GetRequiredService<ISettingManagementService>().GetAsync(), "Display.TimeZone").IsReadOnly);
+    }
+
+    // 只读先于层级校验：允许层级之外的 Host 写入也报只读，调用方拿到的始终是同一个错误码
+    [Fact]
+    public async Task A_read_only_setting_rejects_writes_and_clears_at_every_scope()
+    {
+        var store = new FakeSettingStore();
+        var services = Services(store);
+        var service = services.GetRequiredService<ISettingManagementService>();
+        var manager = services.GetRequiredService<ISettingManager>();
+
+        Task[] attempts =
+        [
+            service.SetForCurrentUserAsync(new SetSettingInputDto("Security.AuditTrail", "false")),
+            service.SetForCurrentUserAsync(new SetSettingInputDto("Security.AuditTrail", null)),
+            service.SetForCurrentTenantAsync(new SetSettingInputDto("Security.AuditTrail", "false")),
+            service.SetForCurrentTenantAsync(new SetSettingInputDto("Security.AuditTrail", null)),
+            manager.SetAsync("Security.AuditTrail", "false", SettingScopes.Host),
+        ];
+        foreach (var attempt in attempts)
+        {
+            var error = await Assert.ThrowsAsync<BusinessException>(() => attempt);
+            Assert.Equal(SettingErrorCodes.ReadOnly, error.Code);
+        }
+
+        Assert.Empty(store.Writes);
+    }
+
     private static SettingOutputDto Single(IReadOnlyList<SettingOutputDto> settings, string name)
         => Assert.Single(settings, s => s.Name == name);
 
@@ -246,6 +289,7 @@ public class SettingManagementTests
             context.Add("Security.LockoutDurationMinutes", "15", displayName: "Lockout duration (minutes)")
                 .AsInteger(1, 1440)
                 .IsVisibleToClients = true;
+            context.Add("Security.AuditTrail", "true", SettingScopes.All, "Audit trail").AsBoolean().AsReadOnly().IsVisibleToClients = true;
         }
     }
 

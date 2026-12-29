@@ -117,6 +117,27 @@ public static class OperationRecordActions
     /// <summary>重置开放应用的密钥：旧密钥立即失效。</summary>
     public const string OpenApplicationSecretReset = "open-application.secret-reset";
 
+    /// <summary>新建机器客户端。</summary>
+    public const string ServiceClientCreated = "service-client.created";
+
+    /// <summary>修改机器客户端的显示名、可调用的服务 API 或交换授权。</summary>
+    public const string ServiceClientUpdated = "service-client.updated";
+
+    /// <summary>重置机器客户端的密钥：旧密钥立即失效。</summary>
+    public const string ServiceClientSecretReset = "service-client.secret-reset";
+
+    /// <summary>删除机器客户端，它随即无法再取得令牌。</summary>
+    public const string ServiceClientDeleted = "service-client.deleted";
+
+    /// <summary>登记服务 API。</summary>
+    public const string ServiceApiCreated = "service-api.created";
+
+    /// <summary>修改服务 API 的显示名、所属客户端、开放范围或停用状态。</summary>
+    public const string ServiceApiUpdated = "service-api.updated";
+
+    /// <summary>导入服务访问清单：按清单新建或对齐服务 API、内部服务客户端与授权。</summary>
+    public const string ServiceAccessImported = "service-access.imported";
+
 #endif
 #if (IncludeDistributedEvents)
     /// <summary>重投死信。</summary>

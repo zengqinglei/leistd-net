@@ -14,6 +14,9 @@ internal sealed class HostSettingsConfigurationProvider : ConfigurationProvider
 
     public bool IsAttached { get; private set; }
 
+    // 至少接受过一组（含与当前生效组相同、首次即为空覆盖）；只命中上次被拒的一组不算
+    public bool HasApplied { get; private set; }
+
     public void MarkAttached() => IsAttached = true;
 
     // 当前生效的一组里某个键的值；不在其中表示该键正回落到部署配置
@@ -32,22 +35,40 @@ internal sealed class HostSettingsConfigurationProvider : ConfigurationProvider
     {
         lock (_gate)
         {
-            if (Matches(Data, values) || (_rejected is not null && Matches(_rejected, values)))
+            if (Matches(Data, values))
+            {
+                HasApplied = true;
+                return [];
+            }
+
+            if (_rejected is not null && Matches(_rejected, values))
             {
                 return [];
             }
 
             var previous = Data;
             Data = new Dictionary<string, string?>(values, StringComparer.OrdinalIgnoreCase);
-            var failures = Reload();
-            if (failures.Count == 0)
+            IReadOnlyList<string> failures;
+            try
             {
-                failures = [.. validate()];
+                failures = Reload();
+                if (failures.Count == 0)
+                {
+                    failures = [.. validate()];
+                }
+            }
+            catch
+            {
+                // 绑定或重载抛了别的异常（如值转换不成属性类型）：换回上一组，否则同值重试会当成已生效
+                Data = previous;
+                _ = Reload();
+                throw;
             }
 
             if (failures.Count == 0)
             {
                 _rejected = null;
+                HasApplied = true;
                 return [];
             }
 

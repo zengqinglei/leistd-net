@@ -13,7 +13,7 @@ namespace CompanyName.ProjectName.IntegrationTests.Webhooks;
 public sealed class WebhookManagementEndpointTests(ProjectWebApplicationFactory factory)
     : AuthorizationTestBase(factory), IClassFixture<ProjectWebApplicationFactory>
 {
-    private const string Subscriptions = "/api/v1/webhooks/subscriptions";
+    private const string Subscriptions = "/api/v1/outbound-webhooks/subscriptions";
 
     /// <summary>只有查看权限：订阅、投递与统计可读，写端点一律 403 并按管理权限记被拒。</summary>
     [Fact]
@@ -36,11 +36,11 @@ public sealed class WebhookManagementEndpointTests(ProjectWebApplicationFactory 
 
         foreach (var path in new[]
                  {
-                     "/api/v1/webhooks/event-types",
+                     "/api/v1/outbound-webhooks/event-types",
                      $"{Subscriptions}?offset=0&limit=10",
                      $"{Subscriptions}/{id}",
-                     "/api/v1/webhooks/deliveries?offset=0&limit=10",
-                     $"/api/v1/webhooks/statistics?startDate={today}&endDate={today}&timeZone=UTC"
+                     "/api/v1/outbound-webhooks/deliveries?offset=0&limit=10",
+                     $"/api/v1/outbound-webhooks/statistics?startDate={today}&endDate={today}&timeZone=UTC"
                  })
         {
             using var response = await reader.Client.GetAsync(path);
@@ -56,7 +56,7 @@ public sealed class WebhookManagementEndpointTests(ProjectWebApplicationFactory 
                      (HttpMethod.Post, $"{Subscriptions}/{id}/disable"),
                      (HttpMethod.Post, $"{Subscriptions}/{id}/rotate-secret"),
                      (HttpMethod.Post, $"{Subscriptions}/{id}/test"),
-                     (HttpMethod.Post, $"/api/v1/webhooks/deliveries/{Guid.NewGuid()}/retry")
+                     (HttpMethod.Post, $"/api/v1/outbound-webhooks/deliveries/{Guid.NewGuid()}/retry")
                  })
         {
             using var request = new HttpRequestMessage(method, path) { Content = method == HttpMethod.Delete

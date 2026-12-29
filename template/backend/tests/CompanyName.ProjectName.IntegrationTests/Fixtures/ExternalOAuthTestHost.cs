@@ -100,14 +100,14 @@ internal sealed class ExternalOAuthBackchannel : HttpMessageHandler
         if (returnUrl is not null) query.Add("returnUrl=" + Uri.EscapeDataString(returnUrl));
         if (keepSignedIn) query.Add("keepSignedIn=true");
         var suffix = query.Count == 0 ? "" : "?" + string.Join('&', query);
-        using var challenge = await client.GetAsync($"/api/v1/external-auth/{provider}/{path}" + suffix);
+        using var challenge = await client.GetAsync($"/api/v1/auth/external/{provider}/{path}" + suffix);
         Assert.Equal(HttpStatusCode.Found, challenge.StatusCode);
         var parameters = QueryHelpers.ParseQuery(challenge.Headers.Location!.Query);
         Assert.Equal("S256", parameters["code_challenge_method"].ToString());
         Assert.False(string.IsNullOrEmpty(parameters["code_challenge"]));
         var state = parameters["state"].ToString();
         using var request = new HttpRequestMessage(HttpMethod.Get,
-            $"/api/v1/external-auth/{provider}/signin?code={Guid.NewGuid():N}&state={Uri.EscapeDataString(state)}");
+            $"/api/v1/auth/external/{provider}/signin?code={Guid.NewGuid():N}&state={Uri.EscapeDataString(state)}");
         var original = client.DefaultRequestHeaders.TryGetValues("Cookie", out var cookie) ? string.Join("; ", cookie) : "";
         request.Headers.Add("Cookie", string.Join("; ", new[] { original, Cookies(challenge) }.Where(value => value.Length > 0)));
         using var callback = await client.SendAsync(request);

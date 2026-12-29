@@ -6,6 +6,9 @@ import {
   HttpHandlerFn,
   HttpHeaders,
   HttpRequest,
+  //#if (ResourceBrowserSession)
+  HttpResponse,
+  //#endif
 } from '@angular/common/http';
 import { Injector, provideZonelessChangeDetection, runInInjectionContext } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -13,12 +16,15 @@ import { provideRouter, Router } from '@angular/router';
 //#if (IncludeLocalization)
 import { TranslocoService } from '@jsverse/transloco';
 //#endif
-//#if (LocalIdentity)
+//#if (LocalIdentity || ResourceBrowserSession)
 import { Observable, of, throwError } from 'rxjs';
 //#else
 import { Observable, throwError } from 'rxjs';
 //#endif
 
+//#if (ResourceBrowserSession)
+import { StepUpService } from '../components/step-up/step-up-service';
+//#endif
 import { applicationErrorMessage, ApplicationHttpError } from '../errors/application-http-error';
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../i18n/transloco.testing';
@@ -507,6 +513,83 @@ describe('httpErrorInterceptor', () => {
       expect(authService.loadUser).not.toHaveBeenCalled();
       expect(router.navigateByUrl).not.toHaveBeenCalled();
       expect((caught as ApplicationHttpError).code).toBe('Auth:TwoFactorSetupRequired');
+    });
+  });
+  //#endif
+  //#if (ResourceBrowserSession)
+
+  describe('a request that requires step-up', () => {
+    const stepUpRequired = (maxAge?: number): HttpErrorResponse =>
+      httpError(403, { code: 'Security:StepUpRequired', detail: 'Confirm it is you.', maxAge });
+
+    function run(responses: (() => Observable<HttpEvent<unknown>>)[]): {
+      caught: unknown;
+      value: unknown;
+      calls: () => number;
+    } {
+      let calls = 0;
+      const next: HttpHandlerFn = () => responses[Math.min(calls++, responses.length - 1)]();
+      const outcome: { caught: unknown; value: unknown; calls: () => number } = {
+        caught: undefined,
+        value: undefined,
+        calls: () => calls,
+      };
+      const request = new HttpRequest('POST', '/api/test', null);
+      runInInjectionContext(injector, () => httpErrorInterceptor(request, next)).subscribe({
+        next: (value) => (outcome.value = value),
+        error: (error: unknown) => (outcome.caught = error),
+      });
+      return outcome;
+    }
+
+    it('verifies through StepUpService with the rejected maxAge and resends the original request once', () => {
+      const verify = vi
+        .spyOn(TestBed.inject(StepUpService), 'retryAfterVerification')
+        .mockImplementation((_error, retry) => retry());
+      const ok = new HttpResponse({ status: 200, body: 'saved' });
+
+      const outcome = run([() => throwError(() => stepUpRequired(120)), () => of(ok)]);
+
+      expect(verify).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.any(Function), 120);
+      expect(outcome.calls()).toBe(2);
+      expect(outcome.value).toBe(ok);
+    });
+
+    it('verifies without a maxAge when the rejection carries none', () => {
+      const verify = vi
+        .spyOn(TestBed.inject(StepUpService), 'retryAfterVerification')
+        .mockImplementation((_error, retry) => retry());
+
+      run([() => throwError(() => stepUpRequired()), () => of(new HttpResponse({ status: 200 }))]);
+
+      expect(verify).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        expect.any(Function),
+        undefined,
+      );
+    });
+
+    it('returns a rejected resend to the caller without verifying again', () => {
+      const verify = vi
+        .spyOn(TestBed.inject(StepUpService), 'retryAfterVerification')
+        .mockImplementation((_error, retry) => retry());
+
+      const outcome = run([() => throwError(() => stepUpRequired())]);
+
+      expect(verify).toHaveBeenCalledOnce();
+      expect(outcome.calls()).toBe(2);
+      expect((outcome.caught as ApplicationHttpError).code).toBe('Security:StepUpRequired');
+    });
+
+    it('leaves other forbidden responses alone', () => {
+      const verify = vi.spyOn(TestBed.inject(StepUpService), 'retryAfterVerification');
+
+      const outcome = run([
+        () => throwError(() => httpError(403, { code: 'User:LocalAccessDisabled' })),
+      ]);
+
+      expect(verify).not.toHaveBeenCalled();
+      expect((outcome.caught as ApplicationHttpError).code).toBe('User:LocalAccessDisabled');
     });
   });
   //#endif

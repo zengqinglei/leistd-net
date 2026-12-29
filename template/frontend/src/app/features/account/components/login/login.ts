@@ -11,7 +11,11 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+//#if (IncludeMultiTenancy)
+import { disabled, form, minLength, maxLength, required, FormField } from '@angular/forms/signals';
+//#else
 import { form, minLength, maxLength, required, FormField } from '@angular/forms/signals';
+//#endif
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 //#if (IncludeLocalization)
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
@@ -36,6 +40,9 @@ import {
   HlmInputGroupInput,
   HlmInputGroupButton,
 } from '@spartan-ng/helm/input-group';
+//#if (IncludeMultiTenancy)
+import { HlmSelectImports } from '@spartan-ng/helm/select';
+//#endif
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { lastValueFrom } from 'rxjs';
@@ -70,6 +77,9 @@ import { WebAuthnJson } from '../../../../shared/dtos/account-security.dto';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../shared/utils/english-text';
 //#endif
+//#if (IncludeMultiTenancy)
+import { EmailDomainTenantOutputDto } from '../../dtos/tenant-by-email-domain.dto';
+//#endif
 import { AccountService } from '../../services/account-service';
 //#if (IncludeMultiTenancy)
 import { hostTenantProbe } from '../../utils/host-tenant-probe';
@@ -98,6 +108,9 @@ import { AuthShell } from '../auth-shell/auth-shell';
     HlmInputGroupInput,
     HlmInputGroupButton,
     ...HlmFieldImports,
+    //#if (IncludeMultiTenancy)
+    ...HlmSelectImports,
+    //#endif
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif
@@ -167,9 +180,18 @@ export class Login implements OnInit {
    */
   protected readonly returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
 
+  //#if (IncludeMultiTenancy)
+  /** 邮箱域名命中多个租户时的候选，由本人选一个；命中 0、1 个时为空。 */
+  readonly tenantCandidates = signal<EmailDomainTenantOutputDto[]>([]);
+
+  //#endif
   private readonly model = signal({
     usernameOrEmail: '',
     password: '',
+    //#if (IncludeMultiTenancy)
+    /** 从 {@link tenantCandidates} 里选定的租户名。 */
+    tenantChoice: '',
+    //#endif
   });
 
   readonly loginForm = form(this.model, (path) => {
@@ -179,6 +201,14 @@ export class Login implements OnInit {
     required(path.password);
     // 登录只设防滥用上限，不校验口令策略：策略生效前设置的旧口令也必须能登录。
     maxLength(path.password, PASSWORD_MAX_LENGTH);
+    //#if (IncludeMultiTenancy)
+    required(path.tenantChoice, {
+      when: () => this.tenantCandidates().length > 1,
+      error: { kind: 'tenantChoiceRequired' },
+    });
+    // 与「切换租户」同一把锁：认证在途不许改选
+    disabled(path.tenantChoice, () => this.tenantChangeBlocked());
+    //#endif
   });
 
   /**
@@ -259,6 +289,16 @@ export class Login implements OnInit {
 
   async onSubmit() {
     this.model.update((value) => ({ ...value, usernameOrEmail: value.usernameOrEmail.trim() }));
+    //#if (IncludeMultiTenancy)
+    // 填的是邮箱时先等同一次邮箱域名查询落定（直接回车、自动填充都没有失焦）：
+    // 命中多个时候选随即出现，未选的话下面的校验挡住提交
+    const submitted = this.model().usernameOrEmail;
+    await this.lookupEmailDomain();
+    // 等待期间离开了页面或改了用户名：这次提交作废（否则会把新用户名发给旧查询选出的租户）
+    if (this.destroyed || this.model().usernameOrEmail !== submitted) {
+      return;
+    }
+    //#endif
     await this.submitForm(this.loginForm, this.loginFormRoot().nativeElement, async () => {
       // 租户上下文没定案就不发认证请求。按钮已经禁用，这里再挡一次是因为回车提交、
       // 以及探测在"表单填完、按钮刚点下"之间才失败的时序都绕不过表单事件。
@@ -535,6 +575,7 @@ export class Login implements OnInit {
     // （两种情形不区分，停用状态本身也是情报），不是由登录接口判凭据。
     this.tenantContext.set(name);
     this.tenantName.set('');
+    this.leaveTenantCandidates();
     // 上一个租户下的拒绝原因（凭据不对、已锁定）不再对应新的上下文
     this.loginError.set(null);
   }
@@ -546,6 +587,91 @@ export class Login implements OnInit {
     }
 
     this.tenantContext.clear();
+    this.tenantError.set(null);
+    this.loginError.set(null);
+    this.leaveTenantCandidates();
+  }
+
+  /** 手填或清除租户以手动选择为准：收起邮箱域名候选，租户行、下拉与请求只剩一份选定状态。 */
+  private leaveTenantCandidates(): void {
+    this.tenantCandidates.set([]);
+    this.model.update((model) => ({ ...model, tenantChoice: '' }));
+    // 手动定案后，进行中的查询结果作废；同一域名后续提交沿用手动结果，不再查
+    const domain = this.emailDomainOf(this.model().usernameOrEmail);
+    this.emailDomainLookup = domain ? { domain, done: Promise.resolve() } : null;
+  }
+
+  private emailDomainOf(usernameOrEmail: string): string {
+    const value = usernameOrEmail.trim();
+    const at = value.lastIndexOf('@');
+    return at >= 0
+      ? value
+          .slice(at + 1)
+          .replace(/\.$/, '')
+          .toLowerCase()
+      : '';
+  }
+
+  /** 进行中或已落定的邮箱域名查询：同一域名只查一次，失焦与提交共用。 */
+  private emailDomainLookup: { domain: string; done: Promise<void> } | null = null;
+
+  /**
+   * 按用户名里的邮箱域名推荐租户（用户名框失焦、提交前）。只在域名不表态（`undecided`）时查：
+   * 命中 1 个直接切到它（与手填同一入口），命中多个列出候选由本人选，0 个或查询失败不改变当前租户。
+   * 域名变了先清掉上一组候选。
+   */
+  lookupEmailDomain(): Promise<void> {
+    if (this.hostProbe() !== 'undecided') {
+      return Promise.resolve();
+    }
+    const domain = this.emailDomainOf(this.model().usernameOrEmail);
+    if (this.emailDomainLookup?.domain !== domain) {
+      this.tenantCandidates.set([]);
+      this.model.update((model) => ({ ...model, tenantChoice: '' }));
+      if (domain) {
+        const lookup = { domain, done: Promise.resolve() };
+        lookup.done = this.findTenants(lookup);
+        this.emailDomainLookup = lookup;
+      } else {
+        this.emailDomainLookup = null;
+      }
+    }
+    return this.emailDomainLookup?.done ?? Promise.resolve();
+  }
+
+  private async findTenants(lookup: { domain: string }): Promise<void> {
+    const domain = lookup.domain;
+    let tenants: EmailDomainTenantOutputDto[] = [];
+    try {
+      tenants = (await lastValueFrom(this.accountService.findTenantsByEmailDomain(domain))).tenants;
+    } catch {
+      // 只是推荐：查不到按零命中处理，仍可手工切换租户
+    }
+    // 只认仍是当前那次查询、且输入框仍是这个域名的结果：手动定案或改了邮箱后迟到的结果作废
+    if (
+      this.destroyed ||
+      this.emailDomainLookup !== lookup ||
+      this.emailDomainOf(this.model().usernameOrEmail) !== domain ||
+      this.tenantChangeBlocked()
+    ) {
+      return;
+    }
+    if (tenants.length === 1) {
+      this.useTenant(tenants[0].name);
+    } else if (tenants.length > 1) {
+      this.tenantCandidates.set(tenants);
+    }
+  }
+
+  /** 从候选里选定租户：与手填同一入口。 */
+  onTenantChosen(name: string | null | undefined): void {
+    if (name && !this.tenantChangeBlocked()) {
+      this.useTenant(name);
+    }
+  }
+
+  private useTenant(name: string): void {
+    this.tenantContext.set(name);
     this.tenantError.set(null);
     this.loginError.set(null);
   }
@@ -612,5 +738,9 @@ const ENGLISH: Record<string, string> = {
     'The tenant this address points to is unavailable. Contact your administrator.',
   'account.login.tenantProbeFailed':
     'Could not determine the tenant for this address. Check your connection and try again.',
+  'account.login.tenantChoice': 'Choose tenant',
+  'account.login.tenantChoiceHint':
+    'Several tenants use this email domain. Choose the one to sign in to.',
+  'account.login.tenantChoicePlaceholder': 'Choose a tenant',
 };
 //#endif

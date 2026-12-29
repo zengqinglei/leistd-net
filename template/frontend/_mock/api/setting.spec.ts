@@ -5,10 +5,17 @@ import { TENANT_HEADER } from '../../src/app/core/tenancy/tenant-protocol';
 //#endif
 import { MockException } from '../core/models';
 import { TENANT_SETTING_VALUES, USER_SETTING_VALUES } from '../data/settings';
-//#if (ExternalLogin && IncludeMultiTenancy)
+//#if (LocalIdentity || (ExternalLogin && IncludeMultiTenancy))
 import { USERS } from '../data/user';
 //#endif
-import { setMockSessionTenantKey, setMockSessionUserId } from '../utils/current-user';
+// prettier-ignore
+import {
+  //#if (LocalIdentity)
+  expireMockSessionAuthentication,
+  //#endif
+  setMockSessionTenantKey,
+  setMockSessionUserId,
+} from '../utils/current-user';
 //#if (LocalIdentity)
 import { AUTH_API } from './auth';
 //#endif
@@ -45,6 +52,17 @@ describe('settings mock', () => {
   const putUser = 'PUT /api/v1/settings/current-user';
   const putTenant = 'PUT /api/v1/settings/current-tenant';
   const testTelemetry = 'POST /api/v1/settings/telemetry/test';
+  //#if (LocalIdentity)
+  function codeOf(run: () => unknown): string | undefined {
+    try {
+      run();
+    } catch (error: unknown) {
+      if (error instanceof MockException) return (error.error as { code?: string }).code;
+      throw error;
+    }
+    return undefined;
+  }
+  //#endif
   function statusOf(run: () => unknown): number {
     try {
       run();
@@ -87,6 +105,35 @@ describe('settings mock', () => {
     );
   });
 
+  //#if (LocalIdentity)
+  // 敏感操作二次验证两项的写入始终要求近期验证：有第二因子而会话是单因素时要求多因素验证，
+  // 没有第二因子时只看认证时刻，超时要口令确认
+  it('asks for recent verification before changing the step-up verification settings', () => {
+    const admin = USERS.find((user) => user.id === 'user_admin')!;
+    const twoFactorEnabled = admin.twoFactorEnabled;
+    const write = (value: string) => () =>
+      api[putTenant](request({ name: 'Security.RecentVerification.WindowMinutes', value }));
+    try {
+      signIn('user_admin');
+      admin.twoFactorEnabled = false;
+      expect(statusOf(write('10'))).toBe(200);
+
+      expireMockSessionAuthentication();
+      expect(codeOf(write('10'))).toBe('Auth:ReauthenticationRequired');
+
+      // 记住设备免第二步：认证时刻是此刻，但会话是单因素
+      admin.twoFactorEnabled = true;
+      signIn('user_admin');
+      expect(codeOf(write('10'))).toBe('Auth:RecentVerificationRequired');
+      expect(TENANT_SETTING_VALUES.get('host:Security.RecentVerification.WindowMinutes')).toBe(
+        '10',
+      );
+    } finally {
+      admin.twoFactorEnabled = twoFactorEnabled;
+    }
+  });
+
+  //#endif
   // 改自己的偏好只要登录，改系统默认值要 App.Settings——两个端点存在的理由就是这层差异。
   it('separates personal preferences from system defaults by permission', () => {
     signIn('user_demo');
@@ -205,6 +252,18 @@ describe('settings mock', () => {
     ['Telemetry.Export.Headers', '=secret', 'AppSetting:TelemetryHeadersInvalid'],
     ['Telemetry.Export.Headers', 'bad name=secret', 'AppSetting:TelemetryHeadersInvalid'],
     ['Telemetry.Export.Headers', 'x-a=1,,x-b=2', 'AppSetting:TelemetryHeadersInvalid'],
+    //#if (RemoteTokenAuth)
+    [
+      'ServiceConnections.Identity.BaseAddress',
+      'https://identity.example/internal?key=secret',
+      'AppSetting:ServiceConnectionAddressInvalid',
+    ],
+    [
+      'ServiceConnections.Identity.BaseAddress',
+      'identity:4200',
+      'AppSetting:ServiceConnectionAddressInvalid',
+    ],
+    //#endif
   ])('rejects %s = %s', (name, value, code) => {
     signIn('user_admin');
     let rejection: MockException | undefined;
@@ -227,6 +286,10 @@ describe('settings mock', () => {
     ['Telemetry.Export.Headers', 'x-api-key=A, x-tenant=one%20two'],
     ['Telemetry.Export.Endpoint', null],
     ['Telemetry.Export.Headers', null],
+    //#if (RemoteTokenAuth)
+    ['ServiceConnections.Identity.BaseAddress', 'https://identity.example/internal/'],
+    ['ServiceConnections.ClientSecret', 'rotated-secret'],
+    //#endif
   ])('accepts %s = %s', (name, value) => {
     signIn('user_admin');
 
@@ -295,7 +358,7 @@ describe('settings mock', () => {
     >;
     const acme = 'tenant_acme';
 
-    auth['POST /api/v1/external-auth/:provider/complete']({
+    auth['POST /api/v1/auth/external/:provider/complete']({
       body: {},
       headers: new HttpHeaders({ [TENANT_HEADER]: acme }),
       params: { provider: 'github' },
@@ -485,6 +548,9 @@ describe('settings mock', () => {
       'Email',
       //#endif
       //#endif
+      //#if (RemoteTokenAuth)
+      'ServiceConnections',
+      //#endif
       'Operations',
       //#if (IncludeOperationRecords || IncludeNotifications)
       'Retention',
@@ -544,10 +610,10 @@ describe('external login settings mock', () => {
       }
     ).providers;
   const providers = () =>
-    (auth['GET /api/v1/external-auth/providers']() as { providers: string[] }).providers;
+    (auth['GET /api/v1/auth/external/providers']() as { providers: string[] }).providers;
   const linked = () =>
     (
-      auth['GET /api/v1/external-auth/links']() as { providers: { provider: string }[] }
+      auth['GET /api/v1/auth/external/links']() as { providers: { provider: string }[] }
     ).providers.map((item) => item.provider);
   const set = (name: string, value: string | null) => api[putTenant](request({ name, value }));
 
@@ -582,7 +648,7 @@ describe('external login settings mock', () => {
       expect.objectContaining({ provider: 'github', enabled: true, active: true }),
       expect.objectContaining({ provider: 'google', enabled: true, active: true }),
     ]);
-    expect(status()[0].callbackUrl).toMatch(/\/api\/v1\/external-auth\/github\/signin$/);
+    expect(status()[0].callbackUrl).toMatch(/\/api\/v1\/auth\/external\/github\/signin$/);
   });
 
   it('removes a provider everywhere when it is turned off, and restores it on reset', () => {
@@ -615,6 +681,25 @@ describe('external login settings mock', () => {
     expect(responses).not.toContain('override-secret');
     expect(responses).not.toContain('mock-github-client-secret');
     expect(responses).not.toContain('mock-google-client-secret');
+  });
+
+  // 与后端 WithSecretSuffix 一致：外部登录密钥只下发至少 12 个字符的覆盖值的尾 4 位；短值、清除后与未声明尾号的机密不带
+  it('gives the last four characters of a long client secret and nothing else', () => {
+    const suffixOf = (name: string) =>
+      (api['GET /api/v1/settings'](request()) as (SettingRow & { secretSuffix?: string })[]).find(
+        (row) => row.name === name,
+      )?.secretSuffix;
+
+    set('ExternalLogin.Github.ClientSecret', 'gh-secret-value-4f2a');
+    expect(suffixOf('ExternalLogin.Github.ClientSecret')).toBe('4f2a');
+
+    set('ExternalLogin.Github.ClientSecret', 'short-4f2a');
+    expect(suffixOf('ExternalLogin.Github.ClientSecret')).toBeUndefined();
+
+    set('ExternalLogin.Github.ClientSecret', null);
+    expect(suffixOf('ExternalLogin.Github.ClientSecret')).toBeUndefined();
+    // 部署提供的密钥不是覆盖值，同样不带
+    expect(suffixOf('ExternalLogin.Google.ClientSecret')).toBeUndefined();
   });
 
   // 部署提供的密钥不算设置的覆盖值：设置行显示"未设置"，状态端点照样报告已配置

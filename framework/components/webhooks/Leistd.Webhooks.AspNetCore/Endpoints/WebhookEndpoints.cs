@@ -76,7 +76,7 @@ public static class WebhookEndpoints
     /// </remarks>
     /// <example>
     /// <code>
-    /// app.MapGroup("/api/v1/webhooks").MapWebhooks(options =&gt;
+    /// app.MapGroup("/api/v1/outbound-webhooks").MapWebhooks(options =&gt;
     /// {
     ///     options.ReadPolicy = "App.Webhooks";
     ///     options.ManagePolicy = "App.Webhooks.Manage";

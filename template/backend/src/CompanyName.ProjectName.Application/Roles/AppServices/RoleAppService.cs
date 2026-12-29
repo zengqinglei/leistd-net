@@ -21,6 +21,9 @@ using Leistd.ObjectMapping.Abstractions;
 using Leistd.OperationRecords.Models;
 using Leistd.OperationRecords.Recording;
 using Leistd.Data.Paging;
+#if (LocalIdentity)
+using CompanyName.ProjectName.Application.Auth.Policies;
+#endif
 #if (IncludeRealTime)
 using CompanyName.ProjectName.Application.RealTime.Provider;
 using CompanyName.ProjectName.Application.Roles.Events;
@@ -33,7 +36,7 @@ using Leistd.Timing;
 namespace CompanyName.ProjectName.Application.Roles.AppServices;
 
 /// <summary>角色应用服务。</summary>
-public class RoleAppService(
+internal sealed class RoleAppService(
     IRepository<Role, Guid> roleRepository,
     RoleDomainService roleDomainService,
     IUserRepository userRepository,
@@ -43,6 +46,9 @@ public class RoleAppService(
     IOperationRecorder operationRecorder,
     IObjectMapper objectMapper,
     ILogger<RoleAppService> logger,
+#if (LocalIdentity)
+    IReauthenticationGuard reauthenticationGuard,
+#endif
 #if (IncludeRealTime)
     ILocalEventBus localEventBus,
     ICurrentTenant currentTenant,
@@ -95,6 +101,9 @@ public class RoleAppService(
         CreateRoleInputDto input,
         CancellationToken cancellationToken = default)
     {
+#if (LocalIdentity)
+        await reauthenticationGuard.EnsureRecentForOthersAsync(cancellationToken);
+#endif
         var role = await roleDomainService.CreateAsync(
             input.Name.Trim(),
             input.DisplayName.Trim(),
@@ -122,6 +131,9 @@ public class RoleAppService(
         UpdateRoleInputDto input,
         CancellationToken cancellationToken = default)
     {
+#if (LocalIdentity)
+        await reauthenticationGuard.EnsureRecentForOthersAsync(cancellationToken);
+#endif
         var role = await GetRoleOrThrowAsync(id, cancellationToken);
 
         role.Update(input.DisplayName.Trim(), input.Description?.Trim(), input.Sort);
@@ -157,6 +169,9 @@ public class RoleAppService(
     [UnitOfWork]
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
+#if (LocalIdentity)
+        await reauthenticationGuard.EnsureRecentForOthersAsync(cancellationToken);
+#endif
         var role = await roleRepository.GetByIdAsync(id, cancellationToken);
         if (role == null)
         {

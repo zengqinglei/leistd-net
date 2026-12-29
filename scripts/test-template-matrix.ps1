@@ -229,14 +229,16 @@ function Assert-ErrorCodeGate([string]$ProjectRoot) {
     Invoke-External (Get-Python3Command '运行生成项目的错误码闸门') @($gate) $ProjectRoot
 }
 
-# 测试诊断闸门随每个生成项目下发；以 -I 隔离模式在产物上运行（不加入脚本目录与环境里的 import 路径），
+# 测试名与测试诊断闸门随每个生成项目下发；以 -I 隔离模式在产物上运行（不加入脚本目录与环境里的 import 路径），
 # 证明它只靠标准库、不依赖本仓库其他脚本。verify 之外的逐阶段路径也由这里执行同一判据。
-function Assert-TestDiagnosticsGate([string]$ProjectRoot) {
-    $gate = Join-Path $ProjectRoot "scripts/check-test-diagnostics.py"
-    if (-not (Test-Path -LiteralPath $gate)) {
-        throw "scripts/check-test-diagnostics.py must ship with every generated project"
+function Assert-TestSourceGates([string]$ProjectRoot) {
+    foreach ($name in @('check-test-names.py', 'check-test-diagnostics.py')) {
+        $gate = Join-Path $ProjectRoot "scripts/$name"
+        if (-not (Test-Path -LiteralPath $gate)) {
+            throw "scripts/$name must ship with every generated project"
+        }
+        Invoke-External (Get-Python3Command "运行生成项目的 $name") @('-I', $gate) $ProjectRoot
     }
-    Invoke-External (Get-Python3Command '运行生成项目的测试诊断闸门') @('-I', $gate) $ProjectRoot
 }
 
 function Assert-GeneratedProject([string]$ProjectRoot) {
@@ -263,7 +265,7 @@ function Assert-GeneratedProject([string]$ProjectRoot) {
 
     Assert-I18nGate $ProjectRoot
     Assert-ErrorCodeGate $ProjectRoot
-    Assert-TestDiagnosticsGate $ProjectRoot
+    Assert-TestSourceGates $ProjectRoot
     Assert-SettingGroupIconGate $ProjectRoot
 }
 
@@ -372,6 +374,7 @@ function Assert-VerifySteps([string]$ProjectRoot) {
     foreach ($gate in @('check-i18n', 'check-operation-action-i18n')) {
         if (Test-Path -LiteralPath (Join-Path $ProjectRoot "scripts/$gate.py")) { $expected.Add($gate) }
     }
+    $expected.Add('check-test-names')
     $expected.Add('check-test-diagnostics')
     if (Test-Path -LiteralPath (Join-Path $ProjectRoot 'scripts/check-setting-group-icons.py')) { $expected.Add('check-setting-group-icons') }
     $expected.Add('backend-restore')
@@ -606,14 +609,15 @@ function Invoke-PureApiContainerSmoke([string]$Scenario, [string]$ApiImage, [str
         $healthy = $false
         while ([DateTimeOffset]::UtcNow -lt $deadline) {
             try {
-                $response = Invoke-WebRequest "http://127.0.0.1:$port/api/health/live" -TimeoutSec 2
+                $response = Invoke-WebRequest "http://127.0.0.1:$port/healthz/live" -TimeoutSec 2
                 if ($response.StatusCode -eq 200) { $healthy = $true; break }
             }
             catch { Start-Sleep -Milliseconds 500 }
         }
         if (-not $healthy) { throw 'Pure API container did not start successfully.' }
         $root = Invoke-WebRequest "http://127.0.0.1:$port/" -SkipHttpErrorCheck
-        if ($root.StatusCode -ne 404) { throw 'Pure API container unexpectedly serves a frontend.' }
+        # 前端回落允许匿名，托管前端时根路径答 200；纯 API 没有端点，按兜底授权策略答 401
+        if ($root.StatusCode -ne 401) { throw "Pure API container unexpectedly serves a frontend (status $($root.StatusCode))." }
         Write-Host 'Pure API container: real migration, API startup, liveness and absent SPA passed.'
     }
     catch {
@@ -738,7 +742,7 @@ function Invoke-RuntimeSmoke([string]$ProjectRoot, [string]$Configuration, [stri
                 break
             }
             try {
-                $response = Invoke-WebRequest -Uri "$baseUrl/api/health/live" -TimeoutSec 2 -ErrorAction Stop
+                $response = Invoke-WebRequest -Uri "$baseUrl/healthz/live" -TimeoutSec 2 -ErrorAction Stop
                 if ($response.StatusCode -eq 200) {
                     $healthy = $true
                     break
@@ -1054,8 +1058,8 @@ try {
 '@
             [IO.File]::WriteAllText((Join-Path $projectRoot "backend/NuGet.Config"), $containerNuGetConfig)
             # 构建上下文只拷入 backend/，外层的版本覆盖进不了镜像，同样放在 backend/ 下；
-            # Dockerfile 的 dotnet publish 走隐式 restore，需要 -ImplicitRestore 让 restore 阶段也用候选版本
-            Set-CandidateVersionOverride (Join-Path $projectRoot "backend") $candidateFeed.CandidateVersion -ImplicitRestore
+            # Dockerfile 先执行独立 restore，发布阶段复用这次还原的资产。
+            Set-CandidateVersionOverride (Join-Path $projectRoot "backend") $candidateFeed.CandidateVersion
             $apiImage = "leistd-template-smoke-api:$runId"
             $migratorImage = "leistd-template-smoke-migrator:$runId"
             try {

@@ -125,6 +125,7 @@ public sealed class UserModuleRepositoryTests(ProjectWebApplicationFactory facto
         var userRepository = scope.ServiceProvider.GetRequiredService<IUserRepository>();
 
         Assert.Equal([names.First, names.Second], await userRepository.GetRoleNamesAsync(userId));
+        Assert.Equal(["First", "Second"], await userRepository.GetRoleDisplayNamesAsync(userId));
 
         using (scope.ServiceProvider.GetRequiredService<IDataFilter>().Disable<ISoftDelete>())
         {

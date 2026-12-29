@@ -29,12 +29,15 @@ test(
 test.describe('workspace requests and routes', () => {
   test.use({ storageState: authStatePath(admin()) });
 
-  for (const path of ['/platform', '/w/default-e2e/platform']) {
+  for (const { path, title } of [
+    { path: '/platform', title: 'Platform home' },
+    { path: '/w/default-e2e/platform', title: 'Dashboard' },
+  ]) {
     test(`cold starts and reloads ${path}`, { tag: '@proves:gateway-route' }, async ({ page }) => {
       await page.goto(path);
-      await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
       await page.reload();
-      await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
       await expect(page.locator('app-system-switcher')).toBeVisible();
       await expect(page).toHaveURL(path);
     });
@@ -62,23 +65,17 @@ test.describe('workspace requests and routes', () => {
         }),
       );
       await page.goto('/w/default-e2e/platform/users');
-      await expect(
-        page.getByRole('heading', { name: 'User management', exact: true }),
-      ).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Users', level: 1 })).toBeVisible();
       const other = await context.newPage();
       await other.goto('/w/default-e2e/platform/users');
-      await expect(
-        other.getByRole('heading', { name: 'User management', exact: true }),
-      ).toBeVisible();
+      await expect(other.getByRole('heading', { name: 'Users', level: 1 })).toBeVisible();
       await page.evaluate(() => {
         (window as unknown as { workspaceHeap: number }).workspaceHeap = 42;
       });
       await page.getByTestId('tenant-selector').getByRole('combobox').fill(name);
       await page.getByRole('option', { name, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/w/${name}/platform/users`));
-      await expect(
-        page.getByRole('heading', { name: 'User management', exact: true }),
-      ).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Users', level: 1 })).toBeVisible();
       expect(
         await page.evaluate(() => (window as unknown as { workspaceHeap: number }).workspaceHeap),
       ).toBe(42);
@@ -118,9 +115,7 @@ test.describe('workspace requests and routes', () => {
       await expect(page.getByRole('option', { name, exact: true })).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('platform-management')).toBeVisible();
-      await expect(
-        other.getByRole('heading', { name: 'User management', exact: true }),
-      ).toBeVisible();
+      await expect(other.getByRole('heading', { name: 'Users', level: 1 })).toBeVisible();
       await other.close();
     },
   );

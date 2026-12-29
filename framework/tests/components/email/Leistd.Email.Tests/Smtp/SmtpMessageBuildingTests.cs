@@ -39,6 +39,14 @@ public sealed class SmtpMessageBuildingTests
         Assert.Equal("<p>123456</p>", mime.TextBody ?? mime.HtmlBody);
     }
 
+    [Fact]
+    public void A_recipient_without_a_domain_is_rejected_when_building_the_message()
+    {
+        var message = new EmailMessage { To = "user", Subject = "s", Body = "b" };
+
+        Assert.Throws<ParseException>(() => SmtpEmailSender.BuildMessage(message, Options()));
+    }
+
     // 发件身份回落：没有它，一封信会从空地址发出（或在 MailboxAddress 上炸），
     // 而调用方从不指定发件人是最常见的用法
     [Fact]

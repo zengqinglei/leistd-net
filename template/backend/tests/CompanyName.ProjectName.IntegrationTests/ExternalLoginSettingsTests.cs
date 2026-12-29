@@ -98,7 +98,7 @@ public sealed class ExternalLoginSettingsTests
 
         await WriteAsync(admin.Client, SettingConstant.ExternalLogin.GithubEnabled, "false");
         Assert.Empty(await ProvidersAsync(browser));
-        using var challenge = await browser.GetAsync("/api/v1/external-auth/github/challenge");
+        using var challenge = await browser.GetAsync("/api/v1/auth/external/github/challenge");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, challenge.StatusCode);
     }
 
@@ -136,7 +136,7 @@ public sealed class ExternalLoginSettingsTests
 
         await WriteAsync(admin.Client, SettingConstant.ExternalLogin.GithubClientSecret, null);
         Assert.Equal(["google"], await ProvidersAsync(browser));
-        using (var response = await browser.GetAsync("/api/v1/external-auth/google/challenge"))
+        using (var response = await browser.GetAsync("/api/v1/auth/external/google/challenge"))
             Assert.Equal(HttpStatusCode.Found, response.StatusCode);
 
         // 开关一直开着，补齐凭据即恢复
@@ -207,24 +207,24 @@ public sealed class ExternalLoginSettingsTests
         using var issued = ProjectWebApplicationFactory.CreateProjectClient(host);
         var flow = await ExternalOAuthBackchannel.StartAsync(issued);
         using var pending = ProjectWebApplicationFactory.CreateProjectClient(host);
-        using var redirect = await pending.GetAsync("/api/v1/external-auth/github/challenge");
+        using var redirect = await pending.GetAsync("/api/v1/auth/external/github/challenge");
         Assert.Equal(HttpStatusCode.Found, redirect.StatusCode);
         var state = QueryHelpers.ParseQuery(redirect.Headers.Location!.Query)["state"].ToString();
 
         await WriteAsync(admin.Client, SettingConstant.ExternalLogin.GithubEnabled, "false");
 
-        // 已跳到提供方、停用后才回调：方案已移除，回调路径落到 /api 的兜底
+        // 已跳到提供方、停用后才回调：方案已移除，回调路径没有端点，未登录请求由兜底授权策略答 401
         using var callback = new HttpRequestMessage(HttpMethod.Get,
-            $"/api/v1/external-auth/github/signin?code={Guid.NewGuid():N}&state={Uri.EscapeDataString(state)}");
+            $"/api/v1/auth/external/github/signin?code={Guid.NewGuid():N}&state={Uri.EscapeDataString(state)}");
         callback.Headers.Add("Cookie", ExternalOAuthBackchannel.Cookies(redirect));
         using (var response = await pending.SendAsync(callback))
-            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        using (var response = await pending.GetAsync("/api/v1/external-auth/github/challenge"))
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        using (var response = await pending.GetAsync("/api/v1/auth/external/github/challenge"))
             Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
 
         // 已签发的外部票据不被撤销，有效期内仍可完成
         issued.DefaultRequestHeaders.Add("Cookie", flow.Cookie);
-        using var complete = await issued.PostAsJsonAsync("/api/v1/external-auth/github/complete", new { });
+        using var complete = await issued.PostAsJsonAsync("/api/v1/auth/external/github/complete", new { });
         Assert.Equal(HttpStatusCode.OK, complete.StatusCode);
     }
 
@@ -257,9 +257,31 @@ public sealed class ExternalLoginSettingsTests
 
         // 回调地址与发起登录时交给提供方的 redirect_uri 完全一致
         using var browser = ProjectWebApplicationFactory.CreateProjectClient(host);
-        using var challenge = await browser.GetAsync("/api/v1/external-auth/github/challenge");
+        using var challenge = await browser.GetAsync("/api/v1/auth/external/github/challenge");
         var redirectUri = QueryHelpers.ParseQuery(challenge.Headers.Location!.Query)["redirect_uri"].ToString();
         Assert.Equal(redirectUri, providers[0].GetProperty("callbackUrl").GetString());
+    }
+
+    // client secret 由供应商生成：设置页给尾 4 位供管理员核对是哪一把，值本身不下发；没设过的不给尾号
+    [Fact]
+    public async Task The_settings_page_shows_only_the_last_four_characters_of_a_stored_client_secret()
+    {
+        using var factory = new ProjectWebApplicationFactory();
+        using var admin = await ProjectWebApplicationFactory.LoginAsync(factory, "admin", ProjectWebApplicationFactory.TestAdminPassword);
+        await WriteAsync(admin.Client, SettingConstant.ExternalLogin.GithubClientSecret, "runtime-secret-5a7c");
+
+        using var response = await admin.Client.GetAsync("/api/v1/settings");
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.DoesNotContain("runtime-secret", body);
+
+        using var document = JsonDocument.Parse(body);
+        var settings = document.RootElement.EnumerateArray().ToList();
+        var github = settings.Single(item => item.GetProperty("name").GetString() == SettingConstant.ExternalLogin.GithubClientSecret);
+        Assert.True(github.GetProperty("hasSecretValue").GetBoolean());
+        Assert.Equal("5a7c", github.GetProperty("secretSuffix").GetString());
+        var google = settings.Single(item => item.GetProperty("name").GetString() == SettingConstant.ExternalLogin.GoogleClientSecret);
+        Assert.False(google.TryGetProperty("secretSuffix", out var suffix) && suffix.ValueKind != JsonValueKind.Null);
     }
 
     [Fact]
@@ -277,7 +299,7 @@ public sealed class ExternalLoginSettingsTests
         var callbackUrl = (await status.Content.ReadFromJsonAsync<JsonElement>())
             .GetProperty("providers")[0].GetProperty("callbackUrl").GetString();
 
-        using var challengeRequest = new HttpRequestMessage(HttpMethod.Get, "/api/v1/external-auth/github/challenge");
+        using var challengeRequest = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/external/github/challenge");
         challengeRequest.Headers.Add("X-Forwarded-Proto", "https");
         using var challenge = await browser.SendAsync(challengeRequest);
         var redirectUri = QueryHelpers.ParseQuery(challenge.Headers.Location!.Query)["redirect_uri"].ToString();
@@ -334,7 +356,7 @@ public sealed class ExternalLoginSettingsTests
         }
 
         using var tenantAdmin = ProjectWebApplicationFactory.CreateProjectClient(factory);
-        tenantAdmin.DefaultRequestHeaders.Add(MultiTenancyOptions.DefaultHeaderName, tenantId.ToString());
+        tenantAdmin.DefaultRequestHeaders.Add(MultiTenancyOptions.TenantHeader, tenantId.ToString());
         using (var login = await tenantAdmin.PostAsJsonAsync(
                    "/api/v1/auth/session-login",
                    new { UsernameOrEmail = "admin", Password = TenantAdminPassword }))
@@ -364,7 +386,7 @@ public sealed class ExternalLoginSettingsTests
     }
 
     private static async Task<IReadOnlyList<string>> ProvidersAsync(HttpClient client) =>
-        (await client.GetFromJsonAsync<JsonElement>("/api/v1/external-auth/providers"))
+        (await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/external/providers"))
             .GetProperty("providers").EnumerateArray().Select(item => item.GetString()!).ToList();
 
     private static async Task<JsonElement> StatusAsync(HttpClient client, string provider) =>
@@ -373,7 +395,7 @@ public sealed class ExternalLoginSettingsTests
 
     private static async Task<string> ChallengeClientIdAsync(HttpClient client)
     {
-        using var challenge = await client.GetAsync("/api/v1/external-auth/github/challenge");
+        using var challenge = await client.GetAsync("/api/v1/auth/external/github/challenge");
         Assert.Equal(HttpStatusCode.Found, challenge.StatusCode);
         return QueryHelpers.ParseQuery(challenge.Headers.Location!.Query)["client_id"].ToString();
     }

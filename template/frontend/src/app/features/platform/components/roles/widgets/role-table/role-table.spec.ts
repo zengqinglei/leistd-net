@@ -8,10 +8,12 @@ import { TranslocoService } from '@jsverse/transloco';
 //#endif
 import { PaginationState, SortingState } from '@tanstack/angular-table';
 import { BehaviorSubject } from 'rxjs';
+import { page } from 'vitest/browser';
 
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
 //#endif
+import { readRowMenu } from '../../../../../../shared/utils/row-menu.testing';
 import { expectAriaSortOnSortedHeaderOnly } from '../../../../../../shared/utils/table-sorting.testing';
 import { RoleOutputDto } from '../../../../dtos/role.dto';
 import { RoleTable } from './role-table';
@@ -181,6 +183,37 @@ describe('RoleTable', () => {
     expect(expandedStates()).toEqual(['false', 'false']);
   });
 
+  it('keeps the identity to two lines and gives it in full when expanded', async () => {
+    const host = fixture.nativeElement as HTMLElement;
+    host.style.display = 'block';
+    host.style.width = '480px';
+    viewport.next(desktop(false));
+    const displayName = 'Regional customer support team member';
+    fixture.componentRef.setInput('roles', [
+      { ...role('1', 'member'), displayName, isStatic: true, isDefault: true },
+      role('2', 'plain'),
+    ]);
+    const [table] = await fixture.getDeferBlocks();
+    await table.render(DeferBlockState.Complete);
+    await fixture.whenStable();
+
+    const [marked, plain] = [...host.querySelectorAll('tbody tr')];
+    const text = (element: Element) => element.textContent!.replace(/\s+/g, ' ').trim();
+    expect(text(marked.querySelector('.text-xs')!)).toMatch(
+      /^(Built-in|roles\.static) · (Default|roles\.default) · member$/,
+    );
+    // 末行没有下边框，差半个像素
+    expect(
+      marked.getBoundingClientRect().height - plain.getBoundingClientRect().height,
+    ).toBeLessThan(1);
+
+    expandButtons()[0].click();
+    await fixture.whenStable();
+    const identity = text(host.querySelector('[data-testid="role-detail-identity"]')!);
+    expect(identity.startsWith(displayName)).toBe(true);
+    expect(identity.endsWith('· member')).toBe(true);
+  });
+
   function expandButtons(): HTMLButtonElement[] {
     const host = fixture.nativeElement as HTMLElement;
     return Array.from(host.querySelectorAll('tbody ng-icon[name="lucideChevronRight"]')).map(
@@ -235,5 +268,47 @@ describe('RoleTable', () => {
     expect(buttons[1].disabled).toBe(false);
     fixture.detectChanges();
     expect(buttons[0].disabled).toBe(false);
+  });
+
+  // 三项操作（≤3）：桌面端全部平铺，删除保持破坏性样式、内置角色置灰并在外层说明原因；
+  // <sm 收进「…」，删除在分隔线之后
+  it('tiles all three actions on desktop and folds them into the menu on narrow screens', async () => {
+    fixture.componentRef.setInput('canManagePermissions', true);
+    fixture.componentRef.setInput('roles', [
+      role('1', 'admin'),
+      { ...role('2', 'owner'), isStatic: true } as RoleOutputDto,
+    ]);
+    await page.viewport(1280, 800);
+    onTestFinished(() => page.viewport(1280, 800));
+    for (const block of await fixture.getDeferBlocks())
+      await block.render(DeferBlockState.Complete);
+    await fixture.whenStable();
+    const host = fixture.nativeElement as HTMLElement;
+    const rows = () => host.querySelectorAll('tbody tr');
+    const deleteButton = (index: number) =>
+      rows()[index].querySelector<HTMLButtonElement>('button.text-destructive')!;
+    const trigger = () => rows()[0].querySelector<HTMLElement>('button[aria-haspopup="menu"]')!;
+    const settle = () => fixture.whenStable();
+
+    expect(deleteButton(0).checkVisibility()).toBe(true);
+    expect(deleteButton(0).getAttribute('aria-label')).toMatch(/ - admin$/);
+    expect(deleteButton(0).disabled).toBe(false);
+    expect(deleteButton(1).disabled).toBe(true);
+    expect(deleteButton(1).parentElement!.getAttribute('tabindex')).toBe('0');
+    expect(trigger().checkVisibility()).toBe(false);
+    const deleted: RoleOutputDto[] = [];
+    component.delete.subscribe((value) => deleted.push(value));
+    deleteButton(0).click();
+    expect(deleted).toEqual([component.roles()[0]]);
+
+    await page.viewport(390, 844);
+    await settle();
+    expect(deleteButton(0).checkVisibility()).toBe(false);
+    expect(await readRowMenu(trigger(), settle)).toEqual([
+      'lucideKeyRound',
+      'lucidePencil',
+      '|',
+      '!lucideTrash2',
+    ]);
   });
 });

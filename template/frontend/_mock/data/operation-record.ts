@@ -6,6 +6,8 @@ export interface MockOperationRecord {
   id: string;
   action: string;
   targetId: string;
+  /** 记录时的目标显示名；没有时界面退回截断的标识。 */
+  targetName?: string;
   authorizationBasis: string;
   outcome: 'succeeded' | 'failed';
   creationTime: string;
@@ -137,8 +139,10 @@ export const OPERATION_RECORDS: MockOperationRecord[] = [
   {
     id: '0199a1f0-0008-7000-8000-000000000008',
     action: 'setting.changed',
-    targetId: 'App.Display.TimeZone',
-    authorizationBasis: 'App.Settings',
+    // 目标标识带作用域，目标名是设置页上的显示名（按操作人的语言落库）
+    targetId: 'Host/Logging.RequestLogging',
+    targetName: '记录请求完成日志',
+    authorizationBasis: 'App.Settings.Operations',
     outcome: 'succeeded',
     creationTime: minutesBefore(205),
     actorId: '5e3a8c17-9b2d-4f61-a0e8-7c4b6d9f1a33',

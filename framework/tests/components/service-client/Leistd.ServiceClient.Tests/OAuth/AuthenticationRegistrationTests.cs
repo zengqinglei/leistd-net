@@ -60,7 +60,7 @@ public sealed class AuthenticationRegistrationTests
         using var provider = services.BuildServiceProvider();
         var failure = Assert.Throws<OptionsValidationException>(
             () => provider.GetRequiredService<IOptions<ServiceAuthenticationOptions>>().Value);
-        Assert.Equal(3, failure.Failures.Count());
+        Assert.Single(failure.Failures);
     }
 
     // 组合根拆分时后一处的委托照样生效，而不是被"已经注册过"吞掉

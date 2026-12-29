@@ -1,5 +1,6 @@
 using Leistd.Webhooks.Dtos;
 using Leistd.Webhooks.EntityFrameworkCore.Entities;
+using Leistd.Webhooks.Management;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -13,6 +14,7 @@ public class WebhookEventConfiguration : IEntityTypeConfiguration<WebhookEvent>
     {
         builder.HasKey(x => x.Id);
 
+        builder.Property(x => x.Recipient).HasMaxLength(IWebhookRecipientScope.MaxRecipientLength);
         builder.Property(x => x.Type).HasMaxLength(CreateWebhookSubscriptionInputDto.MaxEventTypeLength).IsRequired();
         // 载荷不设长度上限：截断的 JSON 既不能解析也验不过签
         builder.Property(x => x.Payload).IsRequired();

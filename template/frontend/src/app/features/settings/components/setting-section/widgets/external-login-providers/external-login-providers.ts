@@ -17,10 +17,9 @@ import { TranslocoDirective } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCheck, lucideCopy, lucideRefreshCw } from '@ng-icons/lucide';
-import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
-import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
+import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { finalize, Subscription } from 'rxjs';
@@ -33,11 +32,13 @@ import {
   ExternalLoginStatusOutputDto,
   SettingOutputDto,
 } from '../../../../../../core/settings/setting.dto';
-import { StatusDot } from '../../../../../../shared/directives/status-dot';
+import { InfoHint } from '../../../../../../shared/components/info-hint/info-hint';
+import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import { injectCopyToClipboard } from '../../../../../../shared/utils/clipboard';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
+import { SettingSectionHeading } from '../setting-section-heading/setting-section-heading';
 
 /** 外部登录设置的分组标识，与后端 `SettingConstant.Groups.ExternalLogin` 一致。 */
 export const EXTERNAL_LOGIN_GROUP = 'ExternalLogin';
@@ -96,9 +97,12 @@ function fieldRank(setting: SettingOutputDto): number {
   return rank === -1 ? FIELD_ORDER.length : rank;
 }
 
-/** 分区的生效状态；`hint` 为说明词条键，空串表示状态本身已说清楚。 */
+/**
+ * 分区的生效状态。`mismatch` 只在实际生效与开关不一致时有值（开着未生效、关了仍在提供），一致时开关已说明，
+ * 不另标；`hint` 为说明词条键，空串表示不需要说明。
+ */
 interface ProviderState {
-  state: 'active' | 'inactive' | 'off';
+  mismatch: 'inactive' | 'stillActive' | null;
   /** 凭据是否已配置（设置或部署配置）：机密设置不回显，部署提供的密钥只能从这里看出来。 */
   hasClientId: boolean;
   hasClientSecret: boolean;
@@ -106,23 +110,39 @@ interface ProviderState {
   callbackUrl: string;
 }
 
-/** 一个提供方分区：设置行由设置区块的行模板渲染，状态在取到之前为 `null`。 */
+/** 行名后的状态：`warning` 为真时用警示色（缺了要补），否则是灰字说明。 */
+export interface SettingRowStatus {
+  text: string;
+  warning: boolean;
+}
+
+/** 一个渠道节：开关在标题行，其余设置行由设置区块的行模板渲染，状态在取到之前为 `null`。 */
 interface ProviderCard {
   /** 状态端点的提供方标识（小写），也作分区的稳定键。 */
   key: string;
   label: string;
+  /** 渠道开关（`ExternalLogin.{提供方}.Enabled`）；没有时设置行全部平铺在节内。 */
+  lead: SettingOutputDto | undefined;
   settings: SettingOutputDto[];
   status: ProviderState | null;
 }
 
-/** 设置区块的行模板上下文：分区只决定放在哪，行的控件、校验与写入都留在设置区块。 */
+/** 设置区块的行模板上下文：分区只决定放在哪、名称后写什么状态，行的控件、校验与写入都留在设置区块。 */
 export interface SettingRowContext {
   $implicit: SettingOutputDto;
+  status?: SettingRowStatus;
+}
+
+/** 设置区块的一级控件模板上下文：控件经 `aria-labelledby` 以节名为名，确认弹窗里也写节名。 */
+export interface SettingLeadContext {
+  $implicit: SettingOutputDto;
+  labelledBy: string;
+  name: string;
 }
 
 /**
- * 「外部登录」分组：每个提供方一节，节里是该提供方的设置行，标题旁是本实例上的生效状态，
- * 节内说明缺什么，底部是要登记到提供方的回调地址。
+ * 「外部登录」分组：每个提供方一节，与其他分组的节同一套标题行（节名、不一致时的生效徽章、开关）。开关关着时只剩标题行；
+ * 开着时节内是凭据设置行与要登记到提供方的回调地址，每个凭据是否已配置写在它的名称后面。
  *
  * 状态整组取一次，本组设置保存或恢复默认后重取。机密不回显，密钥来自部署配置时设置行看不出已配置，
  * 所以由状态端点给出。状态反映响应本次请求的实例，其他实例经刷新周期（约 30 秒）各自跟上。
@@ -133,12 +153,13 @@ export interface SettingRowContext {
   imports: [
     NgIcon,
     NgTemplateOutlet,
-    HlmBadge,
     HlmButton,
-    HlmSkeleton,
     HlmSpinner,
-    StatusDot,
+    InfoHint,
+    SettingSectionHeading,
+    StatusBadge,
     ...HlmFieldImports,
+    ...HlmInputGroupImports,
     ...HlmTooltipImports,
     //#if (IncludeLocalization)
     TranslocoDirective,
@@ -162,6 +183,16 @@ export class ExternalLoginProviders {
   /** 设置区块的行模板：与其他分组共用同一套行渲染，不另写一份表单。 */
   readonly rowTemplate = input.required<TemplateRef<SettingRowContext>>();
 
+  /** 设置区块的一级控件模板：渠道开关放在标题行，写入与关闭前的确认都在设置区块。 */
+  readonly leadTemplate = input.required<TemplateRef<SettingLeadContext>>();
+
+  /** 一级控件的说明与写入状态模板：接在渠道名后面，与普通节标题同一份；`name` 给说明图标的可访问名。 */
+  readonly leadStateTemplate =
+    input.required<TemplateRef<{ $implicit: SettingOutputDto; name: string }>>();
+
+  /** 渠道开关此刻是否开着（含未落定的写入），由设置区块按自己的草稿判断。 */
+  readonly isOn = input.required<(setting: SettingOutputDto) => boolean>();
+
   /** 本组设置的写入次数，由设置区块在每次保存或恢复默认成功后递增；变化即重新取状态。 */
   readonly revision = input(0);
 
@@ -177,10 +208,14 @@ export class ExternalLoginProviders {
     return this.providers().map(({ provider, settings }) => {
       const key = provider.toLowerCase();
       const status = statuses.find((item) => item.provider === key);
+      const lead = settings.find(
+        (setting) => setting.isBoolean === true && setting.name.endsWith('.Enabled'),
+      );
       return {
         key,
         label: PROVIDER_LABELS[key] ?? provider,
-        settings,
+        lead,
+        settings: settings.filter((setting) => setting !== lead),
         status: status ? stateOf(status) : null,
       };
     });
@@ -224,11 +259,40 @@ export class ExternalLoginProviders {
   protected isCopied(card: ProviderCard): boolean {
     return this.clipboard.copied() && this.copiedProvider() === card.key;
   }
+
+  /**
+   * 凭据行名后的状态：没配置时警示「未配置」；设置里没填、却已配置，是部署配置提供的（机密行此时显示
+   * 「未设置」，不说明会被当成没配）；设置里填了就不写。状态未取到或不是凭据行时没有。
+   */
+  protected rowStatusOf(
+    card: ProviderCard,
+    setting: SettingOutputDto,
+  ): { key: string; warning: boolean } | undefined {
+    const status = card.status;
+    const field = PROVIDER_SETTING_NAME.exec(setting.name)?.[2];
+    if (!status || (field !== 'ClientId' && field !== 'ClientSecret')) {
+      return undefined;
+    }
+
+    const configured = field === 'ClientId' ? status.hasClientId : status.hasClientSecret;
+    if (!configured) {
+      return { key: 'settings.externalLoginProviders.notConfigured', warning: true };
+    }
+    const stored = setting.isSecret ? setting.hasSecretValue === true : !!setting.tenantValue;
+    return stored
+      ? undefined
+      : { key: 'settings.externalLoginProviders.fromDeployment', warning: false };
+  }
 }
 
 function stateOf(status: ExternalLoginProviderStatusOutputDto): ProviderState {
   return {
-    state: status.active ? 'active' : status.enabled ? 'inactive' : 'off',
+    mismatch:
+      status.enabled && !status.active
+        ? 'inactive'
+        : !status.enabled && status.active
+          ? 'stillActive'
+          : null,
     hasClientId: status.hasClientId,
     hasClientSecret: status.hasClientSecret,
     hint: hintOf(status),
@@ -236,23 +300,16 @@ function stateOf(status: ExternalLoginProviderStatusOutputDto): ProviderState {
   };
 }
 
-/** 状态说明：开着却没生效时说出缺什么；凭据齐全仍未生效、或已关闭仍在提供，是本实例还没刷新到。 */
+/**
+ * 状态说明：凭据齐全仍未生效、或已关闭仍在提供，是本实例还没刷新到。缺凭据不在这里说，写在各凭据行名后面。
+ */
 function hintOf({
   enabled,
   active,
   hasClientId,
   hasClientSecret,
 }: ExternalLoginProviderStatusOutputDto): string {
-  if (enabled && !active) {
-    if (!hasClientId && !hasClientSecret) {
-      return 'settings.externalLoginProviders.missingBoth';
-    }
-    if (!hasClientId) {
-      return 'settings.externalLoginProviders.missingClientId';
-    }
-    if (!hasClientSecret) {
-      return 'settings.externalLoginProviders.missingClientSecret';
-    }
+  if (enabled && !active && hasClientId && hasClientSecret) {
     return 'settings.externalLoginProviders.pending';
   }
 
@@ -268,27 +325,21 @@ function hintOf({
 const ENGLISH: Record<string, string> = {
   'settings.externalLoginProviders.description':
     'Status shows the instance that answered this request.',
-  'settings.externalLoginProviders.active': 'Active',
   'settings.externalLoginProviders.inactive': 'Not active',
-  'settings.externalLoginProviders.off': 'Off',
-  'settings.externalLoginProviders.clientId': 'Client ID',
-  'settings.externalLoginProviders.clientSecret': 'Client secret',
-  'settings.externalLoginProviders.configured': 'Set',
-  'settings.externalLoginProviders.notConfigured': 'Not set',
-  'settings.externalLoginProviders.missingClientId':
-    'Enabled but not active: the client ID is missing.',
-  'settings.externalLoginProviders.missingClientSecret':
-    'Enabled but not active: the client secret is missing.',
-  'settings.externalLoginProviders.missingBoth':
-    'Enabled but not active: the client ID and client secret are missing.',
+  'settings.externalLoginProviders.stillActive': 'Still active',
+  'settings.externalLoginProviders.notConfigured': 'Not configured',
+  'settings.externalLoginProviders.fromDeployment': 'Provided by deployment configuration',
   'settings.externalLoginProviders.pending':
     'Enabled and configured, but this instance has not picked it up yet. Refresh in about 30 seconds.',
   'settings.externalLoginProviders.stopping':
     'Turned off, but this instance still offers it. Refresh in about 30 seconds.',
   'settings.externalLoginProviders.callbackUrl': 'Callback URL',
+  'settings.externalLoginProviders.callbackUrlHint':
+    "Register this address as the callback URL in {{provider}}'s OAuth app.",
   'settings.externalLoginProviders.copyCallbackUrl': 'Copy callback URL',
   'settings.externalLoginProviders.copied': 'Copied',
   'settings.externalLoginProviders.loadFailed': "Couldn't load the sign-in status",
+  'settings.hintLabel': 'About {{name}}',
   'common.refresh': 'Refresh',
   'common.retry': 'Retry',
 };

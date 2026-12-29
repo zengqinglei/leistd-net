@@ -190,7 +190,7 @@ Microsoft 没有规定注释密度、`<remarks>` 行数或示例配额。本仓�
 | --- | --- |
 | 公共可见成员必须有 XML 注释 | 编译器 `CS1591`（`common.props` 未将其放入 `NoWarn`，且 `TreatWarningsAsErrors` 开启） |
 | Framework 的 `///` 不挂 private / internal 成员 | `scripts/check-doc-comment-shape.py` 规则 1 |
-| `///` 内不写 Markdown `**…**` | 同上，规则 2（`/api/health/**` 这类 URI 通配不误伤） |
+| `///` 内不写 Markdown `**…**` | 同上，规则 2（`/healthz/**` 这类 URI 通配不误伤） |
 | 组件文档必选段齐全、顺序正确、名称精确、无空壳段 | `scripts/check-docs-skeleton.py` |
 | 分发面不出现路线图 / 升级动作表述 | `check-retired-terms.ps1` 的 `roadmap` 规则 |
 
@@ -281,7 +281,7 @@ Microsoft 没有规定注释密度、`<remarks>` 行数或示例配额。本仓�
   - 没有主机的纯 `ServiceCollection`（测试、工具）由调用方注册 `IConfiguration`。
   - 按名称区分实例的入口（如 `AddServiceClient`、`AddClientCredentials`），默认配置节随实例名变化，无法写成常量：`configSectionPath` 声明为可空、默认 `null`，省略时取 `Leistd:ServiceClients:{Name}`（附加能力再加子节，如 `:TokenExchange`），并在 XML 注释里写明默认路径；显式传入的值仍按非空白校验。
   - 两个已登记的例外不带 `configure`：`AddRemoteTenantConnectionResolution` 只收配置节，`AddHostSettings` 唯一的委托用于声明设置绑定。它们的选项各只有一个调优值（`TenantRouteCacheOptions.CacheLifetime`、`HostSettingOptions.RefreshInterval`），宿主经配置节或 `services.Configure<T>` 调整。不为补齐形态在已有参数中间插入 `configure`：按位置传参的调用会静默错位（可选参数只能追加在末尾）。新增入口不得自行扩列这类例外。
-  - 不适合放进配置文件的选项（如签发方决定的 claim 名）不绑定配置节，只走委托。其中含运维可能想按环境调整的值时（如 `HubIdentityOptions.RevalidationInterval`、`LocalTenantConnectionOptions.ControlPlaneConnectionStringName`），在该属性注释里写明不绑定配置的原因和需要调整时的做法；纯代码事实不必逐个说明。
+  - 不适合放进配置文件的选项（如签发方决定的 claim 名）不绑定配置节，只走委托。协议常量与代码契约（如租户提示头 `X-Tenant`、多因素 `acr`）不做部署配置键：两端需一致的写成常量或委托默认值，改它是代码变更。其中含运维可能想按环境调整的值时（如 `HubIdentityOptions.RevalidationInterval`、`LocalTenantConnectionOptions.ControlPlaneConnectionStringName`），在该属性注释里写明不绑定配置的原因和需要调整时的做法；纯代码事实不必逐个说明。
 - **组件端点绑定的输入 DTO 必填用 `[Required]`，不用 C# `required`**：引用类型 `= null!`，值类型声明为可空；Minimal API 不自动执行 DataAnnotations，由用例入口 `Validator.ValidateObject` 验证后再取值（不 `GetValueOrDefault()`），集合元素逐条验证。`required` 留给输出与程序调用载荷（如 `NotificationInputDto`），以及"必须出现、可以为 null"的存在性字段（如 `UpsertTenantConnectionInputDto.ExpectedVersion`，缺键在解析阶段拒绝）。查询串里的枚举取值保留 `string` 绑定，按公开名称在端点转换（见操作记录的 `outcome`）。
 - 名字归实现它的一方：框架只定义自己实现的名字，并放在拥有它的契约上（如 `INotificationChannel.InAppName`、`NotificationInputDto.DefaultType`）；通知类别、渠道名这类业务取值由消费方定义，框架不预置业务常量清单。
 - **组件发出的错误码自带默认译文**：业务异常在 `new BusinessException(code, safeMessage)` 时无条件给码；中英默认文案作为嵌入资源放在发出错误码的包的 Resources 目录（en.json、zh-CN.json，例：`framework/components/authorization/Leistd.Authorization.Core/Resources/`），在该包的 `Add*` 里调 `AddJsonLocalizationResources(typeof(...).Assembly)` 登记。宿主要改文案时在自己的资源里写同名键，登记顺序保证宿主覆盖组件。
@@ -433,7 +433,7 @@ framework/tests/
 └── ddd-struct/                  与 framework/ddd-struct/ 并列，保住依赖方向的一级划分
 ```
 
-- 测试项目名为 `Leistd.<真实包前缀>.Tests`；跨家族端到端用例放主家族项目的 `EndToEnd/`；没有独立测试项目的家族在 `check-test-layout.py` 的 `WAIVERS` 写明理由。测试方法名与 `DisplayName` 用下划线分隔的英文句子（`Endpoint_error_throws_ServiceClientException`），背景写进 XML 注释（`check-test-names.py`）；方法名首字母大写。断言说明、失败消息和测试里抛出的异常（含种子、夹具）等开发者诊断消息用英文（`template/scripts/check-test-diagnostics.py --repository`，与模板测试同一判据）；业务词条、预期的本地化内容、中文注释与测试数据不受此限，人工验收的进度日志、报告说明和维护工具（含闸门脚本）的输出也不受此限。csproj 只写 `FrameworkReference`、特有 `PackageReference` 与 `ProjectReference`，共享属性由 `framework/tests/Directory.Build.props` 注入（`check-csproj-conventions.py`）。
+- 测试项目名为 `Leistd.<真实包前缀>.Tests`；跨家族端到端用例放主家族项目的 `EndToEnd/`；没有独立测试项目的家族在 `check-test-layout.py` 的 `WAIVERS` 写明理由。测试方法名与 `DisplayName` 用下划线分隔的英文句子（`Endpoint_error_throws_ServiceClientException`），背景写进 XML 注释（`template/scripts/check-test-names.py --repository`）；方法名首字母大写。断言说明、失败消息和测试里抛出的异常（含种子、夹具）等开发者诊断消息用英文（`template/scripts/check-test-diagnostics.py --repository`，与模板测试同一判据）；业务词条、预期的本地化内容、中文注释与测试数据不受此限，人工验收的进度日志、报告说明和维护工具（含闸门脚本）的输出也不受此限。csproj 只写 `FrameworkReference`、特有 `PackageReference` 与 `ProjectReference`，共享属性由 `framework/tests/Directory.Build.props` 注入（`check-csproj-conventions.py`）。
 
 ### 7.2 项目内部组织
 

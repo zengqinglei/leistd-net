@@ -7,6 +7,7 @@ using CompanyName.ProjectName.Application.Auth.Dtos;
 using CompanyName.ProjectName.Application.Auth.Policies;
 using CompanyName.ProjectName.Domain.Users.DomainServices;
 using CompanyName.ProjectName.Domain.Users.Errors;
+using CompanyName.ProjectName.Domain.Users.Policies;
 using Leistd.Ddd.Application.AppServices;
 using Leistd.ExceptionHandling;
 
@@ -47,7 +48,7 @@ public class EmailVerificationAppService(
 
         // 与建号、改邮箱同一判定：看得见软删除行、按唯一索引的原样比较。
         // 这里先放行、建号时再撞上，用户就白收了一封验证码。
-        var email = input.Email.Trim();
+        var email = EmailPolicy.Normalize(input.Email);
         if (!await userDomainService.IsEmailAvailableAsync(email, cancellationToken))
         {
             throw new BusinessException(UserErrorCodes.EmailTaken, "Email is already in use.")

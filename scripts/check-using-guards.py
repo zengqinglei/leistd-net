@@ -94,12 +94,6 @@ def matching_exclusion_conditions(template_relative, exclusions):
                         for pattern in globs))
 
 
-def file_exists_in(env, template_relative, exclusions):
-    """该文件在这组符号取值下是否会被生成"""
-    return not any(eval_expr(condition, env) is True
-                   for condition in matching_exclusion_conditions(template_relative, exclusions))
-
-
 def load_symbol_space():
     """从 template.json 枚举全部符号取值组合，computed 由 parameter 推导。"""
     symbols = json.load(io.open(TEMPLATE_JSON, encoding='utf-8-sig'))['symbols']
@@ -140,15 +134,55 @@ def eval_expr(expr, env):
         return None   # 无法求值：交给 check-template-symbols 的悬空符号检查
 
 
-def conj(conds, env):
-    """条件栈全部成立？任一项无法求值则整体视为无法求值。"""
-    for c in conds:
-        v = eval_expr(c, env)
-        if v is None:
-            return None
-        if not v:
-            return False
-    return True
+class MaskSpace:
+    """条件 → 位集：每个不同的条件在全部取值组合上只求值一次。
+
+    第 k 位对应 space[k]。eval_expr 是三态（True/False/None=无法求值），所以每个条件存两个掩码：
+    为真、无法求值；为假即两者之外。检查点只做大整数位运算，反例取最低位，
+    与按 space 顺序找第一个满足的取值等价。
+    """
+
+    def __init__(self, space):
+        self.space = space
+        self.full = (1 << len(space)) - 1
+        self._cond = {}
+        self._exists = {}
+
+    def _mask(self, flags):
+        return int(''.join('1' if f else '0' for f in reversed(flags)) or '0', 2)
+
+    def cond(self, expr):
+        """(为真掩码, 无法求值掩码)"""
+        if expr not in self._cond:
+            values = [eval_expr(expr, env) for env in self.space]
+            self._cond[expr] = (self._mask([v is True for v in values]),
+                                self._mask([v is None for v in values]))
+        return self._cond[expr]
+
+    def conj(self, conds):
+        """条件栈全部成立？按顺序短路：首个非真项决定结果，无法求值则整体视为无法求值。
+
+        返回 (为真掩码, 为假掩码)；两者之外即无法求值。"""
+        prefix, unknown = self.full, 0
+        for c in conds:
+            true, none = self.cond(c)
+            unknown |= prefix & none
+            prefix &= true
+        return prefix, self.full & ~prefix & ~unknown
+
+    def exists(self, template_relative, exclusions):
+        """该文件会被生成的取值：命中它的排除条件没有一个为真"""
+        key = matching_exclusion_conditions(template_relative, exclusions)
+        if key not in self._exists:
+            excluded = 0
+            for condition in key:
+                excluded |= self.cond(condition)[0]
+            self._exists[key] = self.full & ~excluded
+        return self._exists[key]
+
+    def first(self, mask):
+        """掩码中下标最小的取值；空掩码为 None"""
+        return self.space[(mask & -mask).bit_length() - 1] if mask else None
 
 
 def guard_map(lines):
@@ -182,7 +216,7 @@ JS_KEYWORDS = frozenset({
 TS_IMPORT_RE = re.compile(r"^\s*import\s+(?:type\s+)?(?:\{(?P<named>[^}]*)\}|(?P<default>[A-Za-z_$][\w$]*))\s+from\s+'(?P<spec>[^']+)';")
 
 
-def check_typescript_imports(space):
+def check_typescript_imports(masks):
     """前端 import 的守卫必须被它所有使用点的守卫蕴含。
 
     与 C# 那侧同一条不变量，只是语言不同。最常见的形态是把 import 插在
@@ -250,9 +284,9 @@ def check_typescript_imports(space):
                 if True:
                     pattern = re.compile(r'(?<![\w$.])' + re.escape(symbol) + r'(?![\w$])')
                     import_lines = {ln for ln, _ in sites}
-
-                    def available(env, sites=sites):
-                        return any(conj(g, env) is True for _, g in sites)
+                    available = 0
+                    for _, g in sites:
+                        available |= masks.conj(g)[0]
 
                     for j, other in enumerate(lines, 1):
                         if j in import_lines or TS_DIR_RE.match(other) or TS_IMPORT_RE.match(other):
@@ -264,8 +298,7 @@ def check_typescript_imports(space):
                             continue
 
                         usage_guard = guards[j]
-                        bad = next((env for env in space
-                                    if conj(usage_guard, env) is True and not available(env)), None)
+                        bad = masks.first(masks.conj(usage_guard)[0] & ~available)
                         if bad:
                             problems.append(
                                 (os.path.relpath(path, ROOT), sites[0][0], symbol, sites[0][1],
@@ -391,9 +424,10 @@ def check_internals_visible_to():
 def main():
     space, all_symbols = load_symbol_space()
     exclusions = load_exclusions()
+    masks = MaskSpace(space)
     ivt_problems = (check_internals_visible_to()
                     + check_project_files_are_well_formed()
-                    + check_typescript_imports(space)
+                    + check_typescript_imports(masks)
                     + check_no_empty_conditional_blocks())
 
     files = []
@@ -469,9 +503,8 @@ def main():
                     continue
                 U = gm[j]
                 rel = os.path.relpath(p, os.path.join(ROOT, 'template')).replace(os.sep, '/')
-                bad = next((env for env in space
-                            if file_exists_in(env, rel, exclusions)
-                            and conj(U, env) is True and conj(S, env) is False), None)
+                bad = masks.first(masks.exists(rel, exclusions)
+                                  & masks.conj(U)[0] & masks.conj(S)[1])
                 if bad:
                     problems.append((p, i, ns, S, j, hit, U, bad))
 
@@ -497,17 +530,15 @@ def main():
             # 命名空间在某组取值下是否可用：**声明它的文件既要被生成、其声明处守卫也要成立**。
             # 只看守卫会漏掉整目录按条件排除的情形——那类文件源码里根本没有 #if，
             # 却在该场景下不存在。本仓库就是这么漏掉一次的。
-            def namespace_available(env, declared=declared):
-                return any(file_exists_in(env, rel_decl, exclusions)
-                           and (guard is None or eval_expr(guard, env))
-                           for rel_decl, guard in declared)
+            namespace_available = 0
+            for rel_decl, guard in declared:
+                namespace_available |= masks.exists(rel_decl, exclusions) & (
+                    masks.full if guard is None else masks.cond(guard)[0])
 
             using_guard = source_guards[i]
             rel = os.path.relpath(source, os.path.join(ROOT, 'template')).replace(os.sep, '/')
-            bad = next((env for env in space
-                        if file_exists_in(env, rel, exclusions)
-                        and conj(using_guard, env) is not False
-                        and not namespace_available(env)), None)
+            bad = masks.first(masks.exists(rel, exclusions)
+                              & ~masks.conj(using_guard)[1] & ~namespace_available)
             if bad:
                 print(f'❌ {os.path.relpath(source, ROOT)}:{i} using {target}')
                 where = " || ".join(g or f'{d}（无条件声明但按场景排除）'

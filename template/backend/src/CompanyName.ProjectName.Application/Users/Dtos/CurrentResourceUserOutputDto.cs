@@ -24,7 +24,7 @@ public sealed record CurrentResourceUserOutputDto
     /// <summary>本服务授予的超级管理员标记（签发方令牌里的同名声明不算）。</summary>
     public bool IsSuperAdmin { get; init; }
 
-    /// <summary>本服务授予的角色名。</summary>
+    /// <summary>本服务授予的角色的显示名称，仅用于展示；权限判断一律走 /api/v1/permissions/current。</summary>
     public required IReadOnlyList<string> Roles { get; init; }
 
     /// <summary>当前租户；宿主为 null。</summary>

@@ -25,6 +25,9 @@ import { USERS } from '../data/user';
 //#endif
 import { STAFF_ACCESS } from '../data/workspace';
 import { getCurrentUser, getWorkspaceMember, getMockSessionTenantKey } from '../utils/current-user';
+//#if (LocalIdentity)
+import { ensureOperatorRecentlyVerified } from './authorization';
+//#endif
 
 function home() {
   const user = getCurrentUser();
@@ -99,6 +102,8 @@ export const WORKSPACE_API = {
     const id = req.params.tenantId;
     const body = req.body;
     if (!body.homeUserId || !body.roleIds?.length) throw new MockException(400);
+    // 授予与修改他人的访问要求操作者本人近期验证过（受设置开关控制）
+    ensureOperatorRecentlyVerified();
     const existing = STAFF_ACCESS.find(
       (a) => a.tenantId === id && a.homeUserId === body.homeUserId,
     );
@@ -119,10 +124,10 @@ export const WORKSPACE_API = {
         roleIds: body.roleIds,
         creationTime: new Date().toISOString(),
       });
-    return null;
   },
   'DELETE /api/v1/tenants/:tenantId/staff/:homeUserId': (req: MockRequest) => {
     home();
+    ensureOperatorRecentlyVerified();
     const index = STAFF_ACCESS.findIndex(
       (a) => a.tenantId === req.params.tenantId && a.homeUserId === req.params.homeUserId,
     );
@@ -135,13 +140,12 @@ export const WORKSPACE_API = {
       );
       if (member) member.workspaceAccessRemoved = true;
     }
-    return null;
   },
   //#endif
   //#if (OpenIddictServer)
-  'GET /api/v1/workspace-tenants/:id': (req: MockRequest) =>
+  'GET /internal/v1/workspace-tenants/:id': (req: MockRequest) =>
     TENANTS.find((t) => t.id === req.params.id) ?? new MockResponse({ status: 204 }),
-  'GET /api/v1/workspace-tenants/by-name/:name': (req: MockRequest) => {
+  'GET /internal/v1/workspace-tenants/by-name/:name': (req: MockRequest) => {
     const tenant = TENANTS.find((t) => t.name.toLowerCase() === req.params.name.toLowerCase());
     return tenant
       ? { ...toTenantOutput(tenant), normalizedName: tenant.name.toUpperCase() }
