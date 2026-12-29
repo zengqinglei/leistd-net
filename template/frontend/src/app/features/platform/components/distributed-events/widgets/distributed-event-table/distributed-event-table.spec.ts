@@ -228,6 +228,22 @@ describe('distributed event selection and status badges', () => {
     expect(selection).toHaveBeenCalledWith(['2', '3']);
   });
 
+  it('marks the header checkbox as mixed while only some eligible records are selected', async () => {
+    const host = await render(DistributedOutboxTable, [
+      eventRow(outbox('1', 'sent')),
+      eventRow(outbox('2', 'deadLettered')),
+      eventRow(outbox('3', 'deadLettered')),
+    ]);
+    const state = async (selected: string[]) => {
+      fixture.componentRef.setInput('selected', selected);
+      await fixture.whenStable();
+      return host.querySelector('thead [role=checkbox]')?.getAttribute('aria-checked');
+    };
+    expect(await state([])).toBe('false');
+    expect(await state(['2'])).toBe('mixed');
+    expect(await state(['2', '3'])).toBe('true');
+  });
+
   it('lets unresolved rejections be selected when either re-decode or discard applies', async () => {
     const host = await render(DistributedRejectionTable, [
       eventRow(rejection('1', 'pending')),

@@ -559,6 +559,27 @@ describe('UserTable', () => {
     expect(expandedStates()).toEqual(['false', 'false']);
   });
 
+  it('draws a dash instead of a check while only some rows are selected', async () => {
+    fixture.componentRef.setInput('selectable', true);
+    const [table] = await fixture.getDeferBlocks();
+    await table.render(DeferBlockState.Complete);
+    const selectAll = () => host().querySelector('thead [role="checkbox"]')!;
+    const render = async (selection: RowSelectionState) => {
+      fixture.componentRef.setInput('rowSelection', selection);
+      await fixture.whenStable();
+    };
+
+    await render({ '1': true });
+    expect(selectAll().getAttribute('aria-checked')).toBe('mixed');
+    const dash = selectAll().querySelector('svg')!.innerHTML;
+
+    await render({ '1': true, '2': true });
+    expect(selectAll().getAttribute('aria-checked')).toBe('true');
+    const check = selectAll().querySelector('svg')!.innerHTML;
+    expect(check).not.toBe(dash);
+    expect(host().querySelector('tbody [role="checkbox"] svg')!.innerHTML).toBe(check);
+  });
+
   describe('on coarse pointers', () => {
     afterEach(async () => {
       await setCoarsePointer(false);
