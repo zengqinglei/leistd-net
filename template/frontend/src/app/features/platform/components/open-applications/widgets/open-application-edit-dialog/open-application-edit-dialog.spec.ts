@@ -57,7 +57,7 @@ class HostComponent {
   };
 }
 
-function registered(sessionBound: boolean | null): OpenApplicationOutputDto {
+function registered(sessionBound?: boolean): OpenApplicationOutputDto {
   return {
     id: 'bff',
     clientId: 'bff',
@@ -219,7 +219,7 @@ describe('OpenApplicationEditDialog', () => {
   });
 
   it('requires an explicit choice for applications registered before session binding', async () => {
-    await edit(registered(null));
+    await edit(registered());
     expect(document.querySelector('[data-testid="session-bound-unset"]')).not.toBeNull();
 
     dialog().save();

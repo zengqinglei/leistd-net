@@ -22,7 +22,6 @@ const APPLICATION: OpenApplicationOutputDto = {
   settings: {},
   properties: {},
   hasClientSecret: true,
-  sessionBound: null,
   creationTime: '2026-05-01T09:00:00Z',
 };
 

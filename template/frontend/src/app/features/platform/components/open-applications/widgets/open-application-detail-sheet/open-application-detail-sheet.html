@@ -73,7 +73,7 @@
 
             <dt class="text-muted-foreground">{{ t('openApp.sessionBound.title') }}</dt>
             <dd class="min-w-0">
-              @if (app.sessionBound === null) {
+              @if (app.sessionBound === undefined) {
                 {{ t('openApp.detail.sessionBoundUnset') }}
               } @else {
                 {{ app.sessionBound ? t('openApp.serviceApi.yes') : t('openApp.serviceApi.no') }}

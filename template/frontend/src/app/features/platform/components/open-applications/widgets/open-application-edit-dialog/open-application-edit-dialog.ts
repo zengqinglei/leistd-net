@@ -385,7 +385,7 @@ export class OpenApplicationEditDialog {
           permissions: [...application.permissions],
           requirements: [...application.requirements],
           // 编辑不重置：沿用已登记的值，未设置的保持未设置
-          sessionBound: application.sessionBound,
+          sessionBound: application.sessionBound ?? null,
         });
       } else {
         this.applicationForm().reset();
