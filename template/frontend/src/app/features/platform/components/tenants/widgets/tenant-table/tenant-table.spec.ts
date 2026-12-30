@@ -125,10 +125,15 @@ describe('TenantTable', () => {
       .toMatch(/\d:\d{2}:\d{2}/);
   });
 
-  // "详情"是只读项，菜单入口不随修改权限消失，否则只有查看权限的人没有详情入口。
-  it('still shows the row action menu trigger with view-only permission', async () => {
+  it('opens the details from the name and drops the action column with view-only permission', async () => {
     fixture.componentRef.setInput('canUpdate', false);
     fixture.componentRef.setInput('canDelete', false);
+    //#if (Impersonation)
+    fixture.componentRef.setInput('canImpersonate', false);
+    //#endif
+    //#if (TenantWorkspace)
+    fixture.componentRef.setInput('canStaffAccess', false);
+    //#endif
 
     // 表格整体包在 @defer 里（默认 on idle），测试里得显式把它渲染出来，
     // 否则 DOM 查询永远是空的——那会让断言"通过"成假的。
@@ -137,13 +142,16 @@ describe('TenantTable', () => {
     await fixture.whenStable();
 
     const host = fixture.nativeElement as HTMLElement;
-    const rows = host.querySelectorAll('tbody tr');
-    // 用图标定位而不是 aria-label：后者随语言变，图标是结构
-    const triggers = host.querySelectorAll('tbody ng-icon[name="lucideEllipsis"]');
-
-    // 按 canUpdate||canDelete 裁剪时这里会是 0，只有查看权限的人也就没有了详情入口。
-    expect(rows.length).toBe(2);
-    expect(triggers.length).toBe(2);
+    // 详情入口是名称，与权限无关；没有可用操作时整列不显示
+    expect(host.querySelector('th[data-column-type="actions"]')).toBeNull();
+    const opened: TenantOutputDto[] = [];
+    component.details.subscribe((value) => opened.push(value));
+    host.querySelector<HTMLElement>('tbody tr')!.click();
+    expect(opened).toEqual([]);
+    for (const name of host.querySelectorAll<HTMLButtonElement>('[data-testid="tenant-open"]')) {
+      name.click();
+    }
+    expect(opened).toEqual(component.tenants());
   });
 
   //#if (Impersonation)
@@ -153,43 +161,28 @@ describe('TenantTable', () => {
     const inactive = { ...tenant('2', 'globex'), isActive: false } as TenantOutputDto;
     fixture.componentRef.setInput('tenants', [tenant('1', 'acme'), inactive]);
     fixture.componentRef.setInput('canImpersonate', true);
+    //#if (TenantWorkspace)
+    // 桌面端只平铺两项：收起平台人员，让模拟登录留在行内
+    fixture.componentRef.setInput('canStaffAccess', false);
+    //#endif
+    await page.viewport(1280, 800);
     fixture.detectChanges();
 
     const [tableBlock] = await fixture.getDeferBlocks();
     await tableBlock.render(DeferBlockState.Complete);
     await fixture.whenStable();
 
-    const host = fixture.nativeElement as HTMLElement;
-    const triggers = host.querySelectorAll<HTMLElement>('tbody ng-icon[name="lucideEllipsis"]');
-
-    async function impersonateItem(index: number): Promise<HTMLButtonElement> {
-      const trigger = triggers[index].closest('button')!;
-      await userEvent.click(trigger);
-      await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('true');
-      await fixture.whenStable();
-      // 菜单挂在 document 上的浮层里，不在组件宿主内
-      return document
-        .querySelector('[data-slot="dropdown-menu"] ng-icon[name="lucideLogIn"]')!
-        .closest('button') as HTMLButtonElement;
-    }
-
-    // 关菜单用 Esc：删掉浮层容器会让 CDK 拿着已脱离文档的引用，之后再也打不开
-    async function closeMenu(): Promise<void> {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      fixture.detectChanges();
-      await fixture.whenStable();
-    }
-
-    expect((await impersonateItem(1)).disabled).toBe(true);
-    await closeMenu();
-
-    expect((await impersonateItem(0)).disabled).toBe(false);
-    await closeMenu();
+    const items = (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
+      'tbody [data-row-action="impersonate"]',
+    );
+    expect(items[0].disabled).toBe(false);
+    expect(items[1].disabled).toBe(true);
+    expect(items[1].getAttribute('aria-label')).toMatch(/globex.*(deactivated|Hint)/i);
   });
 
   //#else
   it('keeps tenant management actions without an impersonation entry', async () => {
-    // 窄屏菜单收齐全部操作（桌面端编辑是行内按钮，菜单里不渲染副本）
+    // 窄屏菜单收齐全部操作
     await page.viewport(390, 844);
     onTestFinished(() => page.viewport(1280, 800));
     const [tableBlock] = await fixture.getDeferBlocks();
@@ -205,10 +198,10 @@ describe('TenantTable', () => {
     await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('true');
     await fixture.whenStable();
     const menu = document.querySelector('[data-slot="dropdown-menu"]');
-    expect(menu?.querySelector('ng-icon[name="lucideLogIn"]')).toBeNull();
-    const edit = menu?.querySelector('ng-icon[name="lucidePencil"]');
+    expect(menu?.querySelector('[data-row-action="impersonate"]')).toBeNull();
+    const edit = menu?.querySelector('[data-row-action="edit"]');
     expect(edit).not.toBeNull();
-    expect(menu?.querySelector('ng-icon[name="lucideTrash2"]')).not.toBeNull();
+    expect(menu?.querySelector('[data-row-action="delete"]')).not.toBeNull();
     const updated: TenantOutputDto[] = [];
     component.edit.subscribe((value) => updated.push(value));
     edit!.closest('button')!.click();
@@ -229,7 +222,7 @@ describe('TenantTable', () => {
   });
 
   // 展开详情按列定义顺序列出被收起的数据列：平板先收三级列（描述、创建时间），手机再收二级列。
-  // 名称是租户的业务标识、操作列是唯一入口，两者在各档都留在主行且可用——详情里不出现它们
+  // 名称是租户的业务标识与详情入口、操作列是修改入口，两者在各档都留在主行且可用——详情里不出现它们
   // 证明不了这一点（它们本来就不登记详情），所以逐档在主行里核对
   it('keeps the name and actions columns in the row while collapsing data columns in order', async () => {
     const [table] = await fixture.getDeferBlocks();
@@ -312,25 +305,6 @@ describe('TenantTable', () => {
   function expandedStates(): (string | null)[] {
     return expandButtons().map((button) => button.getAttribute('aria-expanded'));
   }
-  it('keeps row action menus enabled with stable icons', async () => {
-    fixture.componentRef.setInput('canDelete', true);
-    fixture.detectChanges();
-    for (const block of await fixture.getDeferBlocks())
-      await block.render(DeferBlockState.Complete);
-    await fixture.whenStable();
-    const buttons = Array.from(
-      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
-        'tbody button[aria-haspopup="menu"]',
-      ),
-    );
-    expect(buttons.length).toBe(2);
-    expect(buttons[0].disabled).toBe(false);
-    expect(buttons[0].querySelector('hlm-spinner')).toBeNull();
-    expect(buttons[1].disabled).toBe(false);
-    fixture.detectChanges();
-    expect(buttons[0].disabled).toBe(false);
-  });
-
   // 停用撤销租户全部访问、删除不可恢复：都在「…」分隔线之后；启用不是破坏性操作，留在分隔线之前
   it('puts deactivation and deletion after a separator, activation before it', async () => {
     const inactive = { ...tenant('2', 'globex'), isActive: false } as TenantOutputDto;
@@ -342,7 +316,7 @@ describe('TenantTable', () => {
     await fixture.whenStable();
     const host = fixture.nativeElement as HTMLElement;
     const trigger = (index: number) =>
-      host.querySelectorAll<HTMLElement>('tbody button[aria-haspopup="menu"]')[index];
+      host.querySelectorAll<HTMLElement>('tbody [data-row-action="menu"]')[index];
     const settle = () => fixture.whenStable();
     //#if (Impersonation)
     fixture.componentRef.setInput('canImpersonate', false);
@@ -353,25 +327,18 @@ describe('TenantTable', () => {
     await settle();
     //#endif
 
-    // 桌面端分隔线之前只有详情与编辑的窄屏副本：分隔线随之隐藏
-    expect(await readRowMenu(trigger(0), settle)).toEqual(['!lucideBan', '!lucideTrash2']);
-    expect(await readRowMenu(trigger(1), settle)).toEqual([
-      'lucideCircleCheck',
-      '|',
-      '!lucideTrash2',
-    ]);
+    // 编辑平铺在行内，菜单里只剩破坏性项时不画分隔线
+    expect(await readRowMenu(trigger(0), settle)).toEqual(['!deactivate', '!delete']);
+    expect(await readRowMenu(trigger(1), settle)).toEqual(['activate', '|', '!delete']);
 
     await page.viewport(390, 844);
-    expect(await readRowMenu(trigger(0), settle)).toEqual([
-      'lucideInfo',
-      'lucidePencil',
-      '|',
-      '!lucideBan',
-      '!lucideTrash2',
-    ]);
+    await expect
+      .poll(() => fixture.nativeElement.querySelector('tbody [data-row-action="edit"]'))
+      .toBeNull();
+    expect(await readRowMenu(trigger(0), settle)).toEqual(['edit', '|', '!deactivate', '!delete']);
   });
 
-  // 桌面端菜单里不渲染行内按钮的窄屏副本：键盘打开后焦点直接落在第一个可见项上，回车即触发
+  // 键盘打开桌面端菜单后焦点直接落在第一个可见项上，回车即触发
   it('opens the desktop menu by keyboard onto the first visible item', async () => {
     await page.viewport(1280, 800);
     const [tableBlock] = await fixture.getDeferBlocks();
@@ -387,12 +354,14 @@ describe('TenantTable', () => {
     const toggled: TenantOutputDto[] = [];
     component.toggleActive.subscribe((value) => toggled.push(value));
     const trigger = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
-      'tbody button[aria-haspopup="menu"]',
+      'tbody [data-row-action="menu"]',
     )!;
 
     trigger.focus();
     await userEvent.keyboard('{ArrowDown}');
-    await expect.poll(() => document.activeElement?.getAttribute('variant')).toBe('destructive');
+    await expect
+      .poll(() => (document.activeElement as HTMLElement | null)?.dataset['variant'])
+      .toBe('destructive');
     expect(document.querySelectorAll('hlm-dropdown-menu [hlmDropdownMenuItem]')).toHaveLength(2);
     await userEvent.keyboard('{Enter}');
 

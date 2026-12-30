@@ -28,9 +28,7 @@
                       @if (header.column.id === 'actions') {
                         <span class="sr-only">{{ t('common.actions') }}</span>
                       } @else {
-                        <span class="whitespace-nowrap">{{
-                          t(columnLabelKeys[header.column.id])
-                        }}</span>
+                        {{ t(columnLabelKeys[header.column.id]) }}
                       }
                     </th>
                   }
@@ -44,15 +42,13 @@
               } @else {
                 @for (row of table.getRowModel().rows; track row.original.id) {
                   @let delivery = row.original;
-                  <!-- 整行可点：键盘经行内"详情"按钮进入，行本身不另设停靠点 -->
                   <tr
                     hlmTr
-                    class="group cursor-pointer text-sm hover:bg-muted/50 transition-colors"
+                    class="group text-sm hover:bg-muted/50 transition-colors"
                     [class.bg-muted/50]="selectedId() === delivery.id"
                     [attr.aria-selected]="selectedId() === delivery.id"
                     data-testid="webhook-delivery-row"
                     [attr.data-delivery-id]="delivery.id"
-                    (click)="onRowClick($event, delivery.id)"
                   >
                     @for (cell of row.getVisibleCells(); track cell.id) {
                       <td
@@ -62,17 +58,19 @@
                       >
                         @switch (cell.column.id) {
                           @case ('event') {
-                            <!-- 事件类型、事件 ID 与订阅名截断时才提示全文并成为 Tab 停靠点 -->
+                            <!-- 点事件类型打开详情；事件 ID 与订阅名截断时才提示全文并成为 Tab 停靠点 -->
                             <div class="flex min-w-0 flex-col">
-                              <span
+                              <button
                                 #eventTypeText
-                                #eventTypeTip="appTruncatedTooltip"
-                                class="text-foreground focus-visible:ring-ring/50 truncate rounded-sm font-mono font-medium outline-none focus-visible:ring-[3px]"
+                                type="button"
+                                class="max-w-full self-start truncate rounded-sm font-mono font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                data-testid="webhook-delivery-open"
                                 [hlmTooltip]="delivery.eventType"
                                 [appTruncatedTooltip]="eventTypeText"
-                                [attr.tabindex]="eventTypeTip.truncated() ? 0 : null"
-                                >{{ delivery.eventType }}</span
+                                (click)="open.emit(delivery.id)"
                               >
+                                {{ delivery.eventType }}
+                              </button>
                               <span
                                 #eventIdText
                                 #eventIdTip="appTruncatedTooltip"
@@ -144,116 +142,10 @@
                             >
                           }
                           @case ('actions') {
-                            <!-- ≥sm 平铺详情与重发；<sm 收进 … 菜单（列表规范 §2） -->
-                            <div class="flex items-center justify-end gap-0.5">
-                              <button
-                                hlmBtn
-                                variant="ghost"
-                                size="icon-sm"
-                                class="hidden sm:inline-flex"
-                                data-testid="webhook-delivery-details"
-                                [hlmTooltip]="t('common.details')"
-                                [attr.aria-label]="t('common.details')"
-                                (click)="open.emit(delivery.id)"
-                              >
-                                <ng-icon name="lucidePanelRight" />
-                              </button>
-                              @if (canManage()) {
-                                <!-- 重试中不可重发：原因与下次时刻挂在外层（禁用按钮收不到悬停） -->
-                                <span
-                                  class="hidden sm:inline-flex"
-                                  [hlmTooltip]="
-                                    delivery.status === 'pending'
-                                      ? t('webhooks.action.retryPending', {
-                                          time:
-                                            delivery.nextAttemptAt
-                                            | appDate: 'full' : displayTimeZone() : displayLocale(),
-                                        })
-                                      : t('webhooks.action.retry')
-                                  "
-                                >
-                                  <button
-                                    hlmBtn
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    data-testid="webhook-delivery-retry"
-                                    [disabled]="
-                                      delivery.status === 'pending' || retryingId() !== null
-                                    "
-                                    [attr.aria-label]="t('webhooks.action.retry')"
-                                    [hlmTooltip]="t('webhooks.action.retry')"
-                                    (click)="retry.emit(delivery)"
-                                  >
-                                    @if (retryingId() === delivery.id) {
-                                      <hlm-spinner class="text-base" />
-                                    } @else {
-                                      <ng-icon name="lucideRotateCw" />
-                                    }
-                                  </button>
-                                </span>
-                              }
-                              <button
-                                hlmBtn
-                                variant="ghost"
-                                size="icon-sm"
-                                align="end"
-                                class="sm:hidden"
-                                data-testid="webhook-delivery-menu"
-                                [attr.aria-label]="t('common.actions')"
-                                [hlmTooltip]="t('common.actions')"
-                                [hlmDropdownMenuTrigger]="rowMenu"
-                              >
-                                @if (retryingId() === delivery.id) {
-                                  <hlm-spinner class="text-base" />
-                                } @else {
-                                  <ng-icon name="lucideEllipsis" />
-                                }
-                              </button>
-                              <ng-template #rowMenu>
-                                <hlm-dropdown-menu>
-                                  <hlm-dropdown-menu-group>
-                                    <button hlmDropdownMenuItem (click)="open.emit(delivery.id)">
-                                      <ng-icon name="lucidePanelRight" />
-                                      {{ t('common.details') }}
-                                    </button>
-                                    @if (canManage()) {
-                                      <button
-                                        hlmDropdownMenuItem
-                                        [disabled]="
-                                          delivery.status === 'pending' || retryingId() !== null
-                                        "
-                                        [attr.aria-describedby]="
-                                          delivery.status === 'pending'
-                                            ? 'webhook-delivery-retry-reason-' + delivery.id
-                                            : null
-                                        "
-                                        (click)="retry.emit(delivery)"
-                                      >
-                                        <ng-icon name="lucideRotateCw" />
-                                        {{ t('webhooks.action.retry') }}
-                                      </button>
-                                      @if (delivery.status === 'pending') {
-                                        <p
-                                          class="px-1.5 pb-1 text-xs text-muted-foreground"
-                                          [id]="'webhook-delivery-retry-reason-' + delivery.id"
-                                        >
-                                          {{
-                                            t('webhooks.action.retryPending', {
-                                              time:
-                                                delivery.nextAttemptAt
-                                                | appDate
-                                                  : 'full'
-                                                  : displayTimeZone()
-                                                  : displayLocale(),
-                                            })
-                                          }}
-                                        </p>
-                                      }
-                                    }
-                                  </hlm-dropdown-menu-group>
-                                </hlm-dropdown-menu>
-                              </ng-template>
-                            </div>
+                            <app-row-actions
+                              [name]="delivery.eventType"
+                              [actions]="rowActions(delivery, t)"
+                            />
                           }
                         }
                       </td>

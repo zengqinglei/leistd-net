@@ -81,7 +81,7 @@ describe('TenantStaffSheet', () => {
         ...provideTranslocoTesting(['en'], {
           getTranslation: () =>
             of({
-              common: { details: 'View details', loadFailed: "Couldn't load the list" },
+              common: { actions: 'Actions', details: 'View details', loadFailed: "Couldn't load the list" },
               tenants: {
                 staff: {
                   summary: '{{name}} · {{count}} granted',
@@ -127,8 +127,6 @@ describe('TenantStaffSheet', () => {
     [...content().querySelectorAll('thead th')]
       .map((th) => th.textContent?.trim() ?? '')
       .filter((text) => text !== 'Actions');
-  const displayed = (element: Element | null) =>
-    !!element && getComputedStyle(element).display !== 'none';
 
   afterEach(() => {
     http.verify();
@@ -203,26 +201,22 @@ describe('TenantStaffSheet', () => {
     await setup();
     await flushLoad();
     const row = () => content().querySelector('tbody tr')!;
-    const edit = row().querySelector('[data-testid="staff-edit"]')!;
-    const remove = row().querySelector('[data-testid="staff-remove"]')!;
-    const trigger = () => row().querySelector<HTMLButtonElement>('[data-testid="staff-menu"]')!;
+    const action = (id: string) =>
+      row().querySelector<HTMLButtonElement>(`[data-row-action="${id}"]`);
     const settle = () => fixture.whenStable();
-    expect(displayed(edit)).toBe(true);
-    expect(displayed(remove)).toBe(true);
-    expect(displayed(trigger())).toBe(false);
-    expect(edit.getAttribute('aria-label')).toBe('Edit roles - Alice');
-    expect(remove.getAttribute('aria-label')).toBe('Remove access - Alice');
-    expect(remove.classList).toContain('text-destructive');
+    expect(action('menu')).toBeNull();
+    expect(action('edit')!.getAttribute('aria-label')).toBe('Edit roles - Alice');
+    expect(action('remove')!.getAttribute('aria-label')).toBe('Remove access - Alice');
+    expect(action('remove')!.classList).toContain('text-destructive');
 
     await page.viewport(390, 844);
     onTestFinished(() => page.viewport(1280, 800));
     await expect.poll(() => fixture.componentInstance.hasCollapsedColumns()).toBe(true);
-    fixture.detectChanges();
-    expect(displayed(row().querySelector('[data-testid="staff-edit"]'))).toBe(false);
-    expect(displayed(row().querySelector('[data-testid="staff-remove"]'))).toBe(false);
-    expect(displayed(trigger())).toBe(true);
-    expect(trigger().getAttribute('aria-label')).toBe('Actions - Alice');
-    expect(await readRowMenu(trigger(), settle)).toEqual(['lucidePencil', '|', '!lucideUserMinus']);
+    // 列与按钮各自监听宽度，先后不定：等按钮真正收起再读
+    await expect.poll(() => action('edit')).toBeNull();
+    expect(action('remove')).toBeNull();
+    expect(action('menu')!.getAttribute('aria-label')).toBe('Actions - Alice');
+    expect(await readRowMenu(action('menu')!, settle)).toEqual(['edit', '|', '!remove']);
 
     // 被收起的列在行展开里用 8rem 标签列的 dl 补出，标签与表头同源
     row().querySelector<HTMLButtonElement>('button[aria-expanded]')!.click();

@@ -251,25 +251,6 @@ describe('RoleTable', () => {
     expect(host.textContent).toContain('每页条数');
   });
   //#endif
-  it('keeps row action menus enabled with stable icons', async () => {
-    fixture.componentRef.setInput('canDelete', true);
-    fixture.detectChanges();
-    for (const block of await fixture.getDeferBlocks())
-      await block.render(DeferBlockState.Complete);
-    await fixture.whenStable();
-    const buttons = Array.from(
-      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
-        'tbody button[aria-haspopup="menu"]',
-      ),
-    );
-    expect(buttons.length).toBe(2);
-    expect(buttons[0].disabled).toBe(false);
-    expect(buttons[0].querySelector('hlm-spinner')).toBeNull();
-    expect(buttons[1].disabled).toBe(false);
-    fixture.detectChanges();
-    expect(buttons[0].disabled).toBe(false);
-  });
-
   // 三项操作（≤3）：桌面端全部平铺，删除保持破坏性样式、内置角色置灰并在外层说明原因；
   // <sm 收进「…」，删除在分隔线之后
   it('tiles all three actions on desktop and folds them into the menu on narrow screens', async () => {
@@ -286,29 +267,22 @@ describe('RoleTable', () => {
     const host = fixture.nativeElement as HTMLElement;
     const rows = () => host.querySelectorAll('tbody tr');
     const deleteButton = (index: number) =>
-      rows()[index].querySelector<HTMLButtonElement>('button.text-destructive')!;
-    const trigger = () => rows()[0].querySelector<HTMLElement>('button[aria-haspopup="menu"]')!;
+      rows()[index].querySelector<HTMLButtonElement>('[data-row-action="delete"]');
+    const trigger = () => rows()[0].querySelector<HTMLElement>('[data-row-action="menu"]');
     const settle = () => fixture.whenStable();
 
-    expect(deleteButton(0).checkVisibility()).toBe(true);
-    expect(deleteButton(0).getAttribute('aria-label')).toMatch(/ - admin$/);
-    expect(deleteButton(0).disabled).toBe(false);
-    expect(deleteButton(1).disabled).toBe(true);
-    expect(deleteButton(1).parentElement!.getAttribute('tabindex')).toBe('0');
-    expect(trigger().checkVisibility()).toBe(false);
+    expect(deleteButton(0)!.classList).toContain('text-destructive');
+    expect(deleteButton(0)!.disabled).toBe(false);
+    expect(deleteButton(1)!.disabled).toBe(true);
+    expect(deleteButton(1)!.parentElement!.getAttribute('tabindex')).toBe('0');
+    expect(trigger()).toBeNull();
     const deleted: RoleOutputDto[] = [];
     component.delete.subscribe((value) => deleted.push(value));
-    deleteButton(0).click();
+    deleteButton(0)!.click();
     expect(deleted).toEqual([component.roles()[0]]);
 
     await page.viewport(390, 844);
-    await settle();
-    expect(deleteButton(0).checkVisibility()).toBe(false);
-    expect(await readRowMenu(trigger(), settle)).toEqual([
-      'lucideKeyRound',
-      'lucidePencil',
-      '|',
-      '!lucideTrash2',
-    ]);
+    await expect.poll(() => deleteButton(0)).toBeNull();
+    expect(await readRowMenu(trigger()!, settle)).toEqual(['permissions', 'edit', '|', '!delete']);
   });
 });

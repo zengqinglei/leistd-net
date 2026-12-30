@@ -14,7 +14,6 @@ import { TranslocoDirective } from '@jsverse/transloco';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideChevronRight,
-  lucideEllipsis,
   lucideInbox,
   lucideKeyRound,
   lucideList,
@@ -26,8 +25,6 @@ import {
 } from '@ng-icons/lucide';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef, PaginationState } from '@tanstack/angular-table';
@@ -36,6 +33,10 @@ import { TableLoadError } from '../../../../../../core/components/table-load-err
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
 import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import { RelativeTimeLabel } from '../../../../../../shared/components/relative-time-label/relative-time-label';
+import {
+  type RowAction,
+  RowActions,
+} from '../../../../../../shared/components/row-actions/row-actions';
 import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
@@ -61,10 +62,7 @@ import {
   type AppTableFeatures,
 } from '../../../../../../shared/utils/table-features';
 import { resolveTableUpdater } from '../../../../../../shared/utils/table-query-state';
-import {
-  smViewportSignal,
-  tableViewportSignal,
-} from '../../../../../../shared/utils/table-viewport';
+import { tableViewportSignal } from '../../../../../../shared/utils/table-viewport';
 import { resolveDisplayTimeZone } from '../../../../../../shared/utils/zoned-time';
 import { WebhookSubscriptionOutputDto } from '../../../../dtos/webhook.dto';
 import {
@@ -85,6 +83,7 @@ import {
   selector: 'app-webhook-subscription-table',
   imports: [
     ListEmpty,
+    RowActions,
     NgTemplateOutlet,
     ColumnValue,
     TableFit,
@@ -97,11 +96,9 @@ import {
     NgIcon,
     HlmBadge,
     HlmButton,
-    HlmSpinner,
     StatusBadge,
     RelativeTimeLabel,
     TablePaginator,
-    ...HlmDropdownMenuImports,
     ...HlmTableImports,
     ...HlmTooltipImports,
     TruncatedTooltip,
@@ -112,7 +109,6 @@ import {
   providers: [
     provideIcons({
       lucideChevronRight,
-      lucideEllipsis,
       lucideInbox,
       lucideKeyRound,
       lucideList,
@@ -164,8 +160,6 @@ export class WebhookSubscriptionTable {
   readonly delete = output<WebhookSubscriptionOutputDto>();
 
   protected readonly tableViewport = tableViewportSignal();
-  /** 达到 `sm` 时操作列平铺；菜单里的窄屏副本按它渲染，键盘焦点不会落到隐藏项。 */
-  protected readonly smViewport = smViewportSignal();
   private readonly tableFit = viewChild(TableFit);
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
 
@@ -276,6 +270,78 @@ export class WebhookSubscriptionTable {
 
   headerEntries(subscription: WebhookSubscriptionOutputDto): [string, string][] {
     return Object.entries(subscription.headers ?? {});
+  }
+
+  /** 只有查看权限时只剩「查看投递」。轮换使旧签名密钥失效、停用让待投递记录失败，按破坏性项处理。 */
+  protected rowActions(
+    subscription: WebhookSubscriptionOutputDto,
+    t: (key: string) => string,
+  ): RowAction[] {
+    const busy = this.busyId() === subscription.id;
+    const viewDeliveries: RowAction = {
+      id: 'view-deliveries',
+      label: t('webhooks.action.viewDeliveries'),
+      icon: 'lucideList',
+      run: () => this.viewDeliveries.emit(subscription.id),
+    };
+    if (!this.canManage()) return [viewDeliveries];
+    return [
+      {
+        id: 'edit',
+        label: t('common.edit'),
+        icon: 'lucidePencil',
+        disabled: busy,
+        run: () => this.edit.emit(subscription.id),
+      },
+      {
+        id: 'send-test',
+        label: t('webhooks.action.sendTest'),
+        icon: 'lucideSend',
+        disabledReason: subscription.isEnabled ? null : t('webhooks.action.sendTestDisabled'),
+        busy,
+        run: () => this.sendTest.emit(subscription.id),
+      },
+      viewDeliveries,
+      ...(subscription.isEnabled
+        ? []
+        : [
+            {
+              id: 'enable',
+              label: t('webhooks.action.enable'),
+              icon: 'lucidePower',
+              disabled: busy,
+              run: () => this.enable.emit(subscription),
+            },
+          ]),
+      {
+        id: 'rotate-secret',
+        label: t('webhooks.action.rotateSecret'),
+        icon: 'lucideKeyRound',
+        destructive: true,
+        disabled: busy,
+        run: () => this.rotateSecret.emit(subscription.id),
+      },
+      ...(subscription.isEnabled
+        ? [
+            {
+              id: 'disable',
+              label: t('webhooks.action.disable'),
+              icon: 'lucidePowerOff',
+              destructive: true,
+              disabled: busy,
+              run: () => this.disable.emit(subscription.id),
+            },
+          ]
+        : []),
+      {
+        id: 'delete',
+        label: t('common.delete'),
+        icon: 'lucideTrash2',
+        destructive: true,
+        disabled: busy,
+        run: () => this.delete.emit(subscription),
+      },
+    ];
   }
 }
 //#if (!IncludeLocalization)

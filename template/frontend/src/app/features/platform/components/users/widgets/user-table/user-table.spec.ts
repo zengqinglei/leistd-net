@@ -107,8 +107,16 @@ describe('UserTable', () => {
       /(platformStaff|Platform staff) ·\s+platform\.alice/,
     );
     expect(component.isPlatformAccount(component.users()[0])).toBe(true);
-    expect(host.querySelector('tbody button[aria-label="Edit"]')).toBeNull();
+    expect(host.querySelector('tbody [data-row-action="edit"]')).toBeNull();
     expectAriaSortOnSortedHeaderOnly(host, null);
+    // 少了编辑、重置密码与删除，菜单里写明该去哪里做
+    const trigger = host.querySelector<HTMLElement>('tbody [data-row-action="menu"]')!;
+    trigger.click();
+    await expect
+      .poll(() => document.querySelector('[data-testid="row-actions-note"]')?.textContent)
+      .toMatch(/platformReason|Remove access on the Tenants page/);
+    trigger.click();
+    await expect.poll(() => document.querySelector('hlm-dropdown-menu')).toBeNull();
     viewport.next(desktop(false));
     fixture.autoDetectChanges();
     await fixture.whenStable();
@@ -317,15 +325,14 @@ describe('UserTable', () => {
     onTestFinished(() => document.querySelector('.cdk-overlay-container')?.remove());
     await page.viewport(1280, 800);
     const menu = await openRowMenu();
-    // 图标名是属性绑定，不反射成 attribute，按文案（或未装词条时的键名）找
-    expect(menu.textContent).toMatch(/Disable|users\.tooltip\.disable/);
-    // 桌面端编辑是行内按钮，菜单里不渲染它的窄屏副本
-    expect(menu.querySelector('ng-icon[name="lucidePencil"]')).toBeNull();
+    expect(menuItem(menu, 'disable')).not.toBeNull();
+    // 桌面端编辑是行内按钮，菜单里不重复
+    expect(menu.querySelector('[data-row-action="edit"]')).toBeNull();
     //#if (!LocalIdentity)
     // 资料由签发方维护，本服务不提供编辑入口
-    expect(host().querySelector('ng-icon[name="lucidePencil"]')).toBeNull();
+    expect(host().querySelector('[data-row-action="edit"]')).toBeNull();
     //#else
-    expect(host().querySelector('tbody ng-icon[name="lucidePencil"]')).not.toBeNull();
+    expect(host().querySelector('tbody [data-row-action="edit"]')).not.toBeNull();
     //#endif
 
     fixture.componentRef.setInput('canUpdate', false);
@@ -337,17 +344,10 @@ describe('UserTable', () => {
   it('greys out disabling and deleting the signed-in user and says why', async () => {
     const menu = await openMenuAs('1');
 
-    const disable = menuButton(menu, /Disable|users\.tooltip\.disable/);
-    expect(disable.disabled).toBe(true);
-    const disableReason = menu.querySelector('[data-testid="user-self-disable-reason"]')!;
-    expect(disable.getAttribute('aria-describedby')).toBe(disableReason.id);
-    expect(disableReason.textContent).toMatch(/disable your own account|selfNoDisable/);
-
-    const remove = menuButton(menu, /Delete|common\.delete/);
-    expect(remove.disabled).toBe(true);
-    const deleteReason = menu.querySelector('[data-testid="user-self-delete-reason"]')!;
-    expect(remove.getAttribute('aria-describedby')).toBe(deleteReason.id);
-    expect(deleteReason.textContent).toMatch(/delete your own account|selfNoDelete/);
+    expect(menuItem(menu, 'disable').disabled).toBe(true);
+    expect(reasonOf(menu, 'disable')).toMatch(/disable your own account|selfNoDisable/);
+    expect(menuItem(menu, 'delete').disabled).toBe(true);
+    expect(reasonOf(menu, 'delete')).toMatch(/delete your own account|selfNoDelete/);
   });
 
   //#if (LocalIdentity)
@@ -355,31 +355,24 @@ describe('UserTable', () => {
   it("greys out resetting the signed-in user's own two-factor and says why", async () => {
     const menu = await openMenuAs('1', { ...user('1', 'alice'), isTwoFactorEnabled: true });
 
-    const reset = menu.querySelector<HTMLButtonElement>('[data-testid="user-reset-two-factor"]')!;
-    expect(reset.disabled).toBe(true);
-    const reason = menu.querySelector('[data-testid="user-self-reset-two-factor-reason"]')!;
-    expect(reset.getAttribute('aria-describedby')).toBe(reason.id);
-    expect(reason.textContent).toMatch(/Personal settings|selfNoResetTwoFactor/);
+    expect(menuItem(menu, 'reset-two-factor').disabled).toBe(true);
+    expect(reasonOf(menu, 'reset-two-factor')).toMatch(/Personal settings|selfNoResetTwoFactor/);
   });
 
   it("leaves resetting someone else's two-factor available", async () => {
     const menu = await openMenuAs('2', { ...user('1', 'alice'), isTwoFactorEnabled: true });
 
-    expect(
-      menu.querySelector<HTMLButtonElement>('[data-testid="user-reset-two-factor"]')!.disabled,
-    ).toBe(false);
-    expect(menu.querySelector('[data-testid="user-self-reset-two-factor-reason"]')).toBeNull();
+    expect(menuItem(menu, 'reset-two-factor').disabled).toBe(false);
+    expect(reasonOf(menu, 'reset-two-factor')).toBeUndefined();
   });
 
   //#endif
   it("leaves disabling and deleting someone else's account available", async () => {
     const menu = await openMenuAs('2');
 
-    expect(menuButton(menu, /Disable|users\.tooltip\.disable/).disabled).toBe(false);
-    expect(menuButton(menu, /Delete|common\.delete/).disabled).toBe(false);
-    expect(menu.querySelector('[data-testid^="user-self-"]')).toBeNull();
-    expect(menu.querySelector('[data-testid^="user-super-admin-"]')).toBeNull();
-    expect(host().querySelector('[data-testid^="user-super-admin-"]')).toBeNull();
+    expect(menuItem(menu, 'disable').disabled).toBe(false);
+    expect(menuItem(menu, 'delete').disabled).toBe(false);
+    expect(menu.querySelector('[aria-describedby]')).toBeNull();
   });
 
   // 内置超管的受保护操作只能由本人进行：他人查看其行时这些项置灰，原因在菜单首说一次（禁用项上的提示悬停不到）
@@ -389,10 +382,10 @@ describe('UserTable', () => {
     await page.viewport(1280, 800);
     const menu = await openMenuAs('2', { ...user('1', 'admin'), ...superAdmin }, true);
 
-    const reason = menu.querySelector('[data-testid="user-super-admin-reason"]')!;
+    const reason = menu.querySelector('[data-testid="row-actions-shared-reason"]')!;
     expect(reason.textContent).toMatch(SUPER_ADMIN_REASON);
     const disabled = Array.from(menu.querySelectorAll<HTMLButtonElement>('button:disabled'));
-    // 桌面端编辑与分配角色是行内按钮，菜单里不渲染它们的窄屏副本
+    // 桌面端编辑与分配角色是行内按钮，菜单里不重复
     //#if (LocalIdentity)
     // 重置密码、重置两步验证、停用、删除
     expect(disabled.length).toBe(4);
@@ -433,28 +426,20 @@ describe('UserTable', () => {
   it('leaves unlocking a locked super admin available without the protection reason', async () => {
     const menu = await openMenuAs('2', { ...user('1', 'admin'), ...superAdmin, isLockedOut: true });
 
-    const unlock = menu.querySelector<HTMLButtonElement>('[data-testid="user-unlock"]')!;
-    expect(unlock.disabled).toBe(false);
-    expect(unlock.getAttribute('aria-describedby')).toBeNull();
-    expect(menu.querySelector('[data-testid="user-super-admin-reason"]')).not.toBeNull();
+    expect(menuItem(menu, 'unlock').disabled).toBe(false);
+    expect(reasonOf(menu, 'unlock')).toBeUndefined();
+    expect(reasonOf(menu, 'delete')).toMatch(SUPER_ADMIN_REASON);
   });
 
   //#endif
   it('keeps the self reasons when the super admin views their own row', async () => {
     const menu = await openMenuAs('1', { ...user('1', 'admin'), ...superAdmin }, true);
 
-    const disable = menuButton(menu, /Disable|users\.tooltip\.disable/);
-    expect(disable.disabled).toBe(true);
-    expect(disable.getAttribute('aria-describedby')).toBe(
-      menu.querySelector('[data-testid="user-self-disable-reason"]')!.id,
-    );
-    const remove = menuButton(menu, /Delete|common\.delete/);
-    expect(remove.disabled).toBe(true);
-    expect(remove.getAttribute('aria-describedby')).toBe(
-      menu.querySelector('[data-testid="user-self-delete-reason"]')!.id,
-    );
-    expect(menu.querySelector('[data-testid^="user-super-admin-"]')).toBeNull();
-    expect(host().querySelector('[data-testid^="user-super-admin-"]')).toBeNull();
+    expect(menuItem(menu, 'disable').disabled).toBe(true);
+    expect(reasonOf(menu, 'disable')).toMatch(/disable your own account|selfNoDisable/);
+    expect(menuItem(menu, 'delete').disabled).toBe(true);
+    expect(reasonOf(menu, 'delete')).toMatch(/delete your own account|selfNoDelete/);
+    expect(menu.textContent).not.toMatch(SUPER_ADMIN_REASON);
     for (const button of inlineButtons()) {
       expect(button.disabled).toBe(false);
       expect(button.parentElement!.hasAttribute('tabindex')).toBe(false);
@@ -471,16 +456,16 @@ describe('UserTable', () => {
     await table.render(DeferBlockState.Complete);
     fixture.detectChanges();
 
-    // 分配角色在桌面端是行内按钮，菜单里只有它的窄屏副本：桌面端点开会是空菜单
-    expect(getComputedStyle(rowMenuTrigger()!).display).toBe('none');
+    // 分配角色在桌面端是行内按钮，没有别的项时点开会是空菜单
+    expect(rowMenuTrigger()).toBeNull();
 
     fixture.componentRef.setInput('canUpdate', true);
     fixture.detectChanges();
-    expect(getComputedStyle(rowMenuTrigger()!).display).not.toBe('none');
+    expect(rowMenuTrigger()).not.toBeNull();
   });
 
   // 按后果认定的破坏性项（重置凭据、停用、删除）只在分隔线之后；解锁、启用留在之前。
-  // 桌面端分隔线之前只有行内按钮的窄屏副本时，分隔线随之隐藏
+  // 之前没有别的项时不画分隔线
   it('puts credential resets, disabling and deletion after a separator', async () => {
     await page.viewport(1280, 800);
     onTestFinished(() => page.viewport(1280, 800));
@@ -492,38 +477,37 @@ describe('UserTable', () => {
     await table.render(DeferBlockState.Complete);
     await fixture.whenStable();
     const trigger = (index: number) =>
-      host().querySelectorAll<HTMLElement>('tbody button[aria-haspopup="menu"]')[index];
+      host().querySelectorAll<HTMLElement>('tbody [data-row-action="menu"]')[index];
     const settle = () => fixture.whenStable();
 
     //#if (LocalIdentity)
     expect(await readRowMenu(trigger(0), settle)).toEqual([
-      '!lucideKey',
-      '!lucideBan',
-      '!lucideTrash2',
+      '!reset-password',
+      '!disable',
+      '!delete',
     ]);
     expect(await readRowMenu(trigger(1), settle)).toEqual([
-      'lucideLockOpen',
-      'lucideCircleCheck',
+      'unlock',
+      'enable',
       '|',
-      '!lucideKey',
-      '!lucideTrash2',
+      '!reset-password',
+      '!delete',
     ]);
 
     await page.viewport(390, 844);
+    await expect
+      .poll(() => fixture.nativeElement.querySelector('tbody [data-row-action="edit"]'))
+      .toBeNull();
     expect(await readRowMenu(trigger(0), settle)).toEqual([
-      'lucidePencil',
+      'edit',
       '|',
-      '!lucideKey',
-      '!lucideBan',
-      '!lucideTrash2',
+      '!reset-password',
+      '!disable',
+      '!delete',
     ]);
     //#else
-    expect(await readRowMenu(trigger(0), settle)).toEqual(['!lucideBan', '!lucideTrash2']);
-    expect(await readRowMenu(trigger(1), settle)).toEqual([
-      'lucideCircleCheck',
-      '|',
-      '!lucideTrash2',
-    ]);
+    expect(await readRowMenu(trigger(0), settle)).toEqual(['!disable', '!delete']);
+    expect(await readRowMenu(trigger(1), settle)).toEqual(['enable', '|', '!delete']);
     //#endif
   });
 
@@ -1167,20 +1151,23 @@ describe('UserTable', () => {
     return openRowMenu();
   }
 
-  /** 停用项的图标是属性绑定、不反射成 attribute，按文案（或未装词条时的键名）找。 */
-  function menuButton(menu: HTMLElement, label: RegExp): HTMLButtonElement {
-    return Array.from(menu.querySelectorAll<HTMLButtonElement>('button')).find((button) =>
-      label.test(button.textContent ?? ''),
-    )!;
+  function menuItem(menu: HTMLElement, id: string): HTMLButtonElement {
+    return menu.querySelector<HTMLButtonElement>(`[data-row-action="${id}"]`)!;
+  }
+
+  /** 菜单项由 aria-describedby 指到的置灰原因；没有原因时为 `undefined`。 */
+  function reasonOf(menu: HTMLElement, id: string): string | undefined {
+    const reason = menuItem(menu, id).getAttribute('aria-describedby');
+    return reason ? menu.querySelector(`#${reason}`)?.textContent?.trim() : undefined;
   }
 
   /** 行内图标按钮（编辑、分配角色）；菜单在 CDK 浮层里，不在宿主中。 */
   function inlineButtons(): HTMLButtonElement[] {
-    return Array.from(
-      host().querySelectorAll(
-        'tbody ng-icon[name="lucidePencil"], tbody ng-icon[name="lucideShieldCheck"]',
+    return [
+      ...host().querySelectorAll<HTMLButtonElement>(
+        'tbody [data-row-action="edit"], tbody [data-row-action="roles"]',
       ),
-    ).map((icon) => icon.closest('button')!);
+    ];
   }
 
   function expandButtons(): HTMLButtonElement[] {
@@ -1193,23 +1180,4 @@ describe('UserTable', () => {
   function expandedStates(): (string | null)[] {
     return expandButtons().map((button) => button.getAttribute('aria-expanded'));
   }
-  it('keeps row action menus enabled with stable icons', async () => {
-    fixture.componentRef.setInput('users', [user('1', 'alice'), user('2', 'bob')]);
-    fixture.componentRef.setInput('canDelete', true);
-    fixture.detectChanges();
-    for (const block of await fixture.getDeferBlocks())
-      await block.render(DeferBlockState.Complete);
-    await fixture.whenStable();
-    const buttons = Array.from(
-      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
-        'tbody button[aria-haspopup="menu"]',
-      ),
-    );
-    expect(buttons.length).toBe(2);
-    expect(buttons[0].disabled).toBe(false);
-    expect(buttons[0].querySelector('hlm-spinner')).toBeNull();
-    expect(buttons[1].disabled).toBe(false);
-    fixture.detectChanges();
-    expect(buttons[0].disabled).toBe(false);
-  });
 });

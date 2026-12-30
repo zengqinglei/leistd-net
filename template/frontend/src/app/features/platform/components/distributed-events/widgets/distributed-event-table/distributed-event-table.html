@@ -50,10 +50,9 @@
             @for (row of table.getRowModel().rows; track row.id) {
               <tr
                 hlmTr
-                class="group cursor-pointer text-sm hover:bg-muted/50 transition-colors"
+                class="group text-sm hover:bg-muted/50 transition-colors"
                 [class.bg-muted/50]="selected().includes(row.id) || recordId() === row.id"
                 [attr.aria-selected]="selected().includes(row.id) || recordId() === row.id"
-                (click)="onRowClick($event, row.original)"
                 [attr.data-record-id]="row.id"
               >
                 @for (cell of row.getVisibleCells(); track cell.id) {
@@ -88,14 +87,17 @@
                       }
                       @case ('event') {
                         <div class="min-w-0">
-                          <span
-                            class="block truncate font-mono text-sm"
+                          <button
                             #truncated1
+                            type="button"
+                            class="block max-w-full truncate rounded-sm font-mono text-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                            data-testid="event-open"
                             [hlmTooltip]="row.original.eventName"
                             [appTruncatedTooltip]="truncated1"
-                            tabindex="0"
-                            >{{ row.original.eventName }}</span
+                            (click)="openRecord(row.id)"
                           >
+                            {{ row.original.eventName }}
+                          </button>
                           @if (row.original.eventId) {
                             <span
                               class="text-muted-foreground block truncate font-mono text-xs"
@@ -181,73 +183,10 @@
                         >
                       }
                       @case ('actions') {
-                        <!-- ≥sm 平铺 icon 按钮；<sm 收进 … 菜单省列宽（列表规范 §2） -->
-                        <div class="flex items-center justify-end gap-1">
-                          @if (
-                            canManage() && row.original.record && recoverable(row.original.record)
-                          ) {
-                            <button
-                              hlmBtn
-                              size="icon-sm"
-                              variant="ghost"
-                              class="hidden sm:inline-flex"
-                              [disabled]="busy()"
-                              [attr.aria-label]="t('distributedEvents.action.' + action())"
-                              [hlmTooltip]="t('distributedEvents.action.' + action())"
-                              (click)="recover.emit(row.original.record)"
-                            >
-                              <ng-icon name="lucideRotateCw" />
-                            </button>
-                          }
-                          <button
-                            hlmBtn
-                            size="icon-sm"
-                            variant="ghost"
-                            class="hidden sm:inline-flex"
-                            [attr.aria-label]="t('distributedEvents.details')"
-                            [hlmTooltip]="t('distributedEvents.details')"
-                            (click)="openRecord(row.id)"
-                          >
-                            <ng-icon name="lucidePanelRight" />
-                          </button>
-                          <button
-                            hlmBtn
-                            size="icon-sm"
-                            variant="ghost"
-                            align="end"
-                            class="sm:hidden"
-                            data-testid="event-row-menu"
-                            [attr.aria-label]="t('distributedEvents.actions')"
-                            [hlmTooltip]="t('distributedEvents.actions')"
-                            [hlmDropdownMenuTrigger]="rowMenu"
-                          >
-                            <ng-icon name="lucideEllipsis" />
-                          </button>
-                          <ng-template #rowMenu>
-                            <hlm-dropdown-menu>
-                              <hlm-dropdown-menu-group>
-                                <button hlmDropdownMenuItem (click)="openRecord(row.id)">
-                                  <ng-icon name="lucidePanelRight" />
-                                  {{ t('distributedEvents.details') }}
-                                </button>
-                                @if (
-                                  canManage() &&
-                                  row.original.record &&
-                                  recoverable(row.original.record)
-                                ) {
-                                  <button
-                                    hlmDropdownMenuItem
-                                    [disabled]="busy()"
-                                    (click)="recover.emit(row.original.record)"
-                                  >
-                                    <ng-icon name="lucideRotateCw" />
-                                    {{ t('distributedEvents.action.' + action()) }}
-                                  </button>
-                                }
-                              </hlm-dropdown-menu-group>
-                            </hlm-dropdown-menu>
-                          </ng-template>
-                        </div>
+                        <app-row-actions
+                          [name]="row.original.eventName"
+                          [actions]="rowActions(row.original)"
+                        />
                       }
                       @case ('direction') {
                         <div class="flex min-w-0 gap-1" data-testid="event-direction">

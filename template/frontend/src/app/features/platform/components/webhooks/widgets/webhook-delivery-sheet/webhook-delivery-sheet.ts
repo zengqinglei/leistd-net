@@ -17,7 +17,6 @@ import {
   lucideCircleAlert,
   lucideClock,
   lucideCopy,
-  lucideRotateCw,
 } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
@@ -25,8 +24,6 @@ import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSheetImports } from '@spartan-ng/helm/sheet';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
 import { CopyableId } from '../../../../../../shared/components/copyable-id/copyable-id';
@@ -47,7 +44,7 @@ import {
 } from '../../webhook-display';
 
 /**
- * 投递详情抽屉（右侧 Sheet，窄屏占满）：头部（事件类型与状态、订阅与可复制的事件 id、重发）→ 未成功时的结果与下一步
+ * 投递详情抽屉（右侧 Sheet，窄屏占满）：头部（事件类型与状态、订阅与可复制的事件 id）→ 未成功时的结果与下一步
  * → 摘要字段面板（列全表格各列）→ 调用记录（倒序，逐次展开看头部与响应或错误）→ 请求（最近一次尝试的头部快照与格式化的请求体）。
  * 调用记录排在请求之前：排查时先看哪次失败，再看发出的内容。
  * 打开与关闭由父页面按查询参数 `delivery` 驱动。`closed` 在退场动画结束、焦点已按 CDK 还原之后发出
@@ -62,13 +59,11 @@ import {
     HlmBadge,
     HlmButton,
     HlmSkeleton,
-    HlmSpinner,
     CopyableId,
     StatusBadge,
     AppDate,
     AppNumber,
     ...HlmSheetImports,
-    ...HlmTooltipImports,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif
@@ -80,7 +75,6 @@ import {
       lucideCircleAlert,
       lucideClock,
       lucideCopy,
-      lucideRotateCw,
     }),
   ],
   templateUrl: './webhook-delivery-sheet.html',
@@ -101,11 +95,8 @@ export class WebhookDeliverySheet {
   readonly delivery = input<WebhookDeliveryDetailOutputDto | null>(null);
   readonly loading = input(false);
   readonly loadError = input<string | null>(null);
-  readonly canManage = input(false);
-  readonly retrying = input(false);
   readonly closed = output<void>();
   readonly reload = output<void>();
-  readonly retry = output<WebhookDeliveryDetailOutputDto>();
 
   protected readonly statusKeys = DELIVERY_STATUS_KEYS;
   protected readonly statusTones = DELIVERY_STATUS_TONES;
@@ -188,8 +179,6 @@ const ENGLISH: Record<string, string> = {
   'common.close': 'Close',
   'common.copy': 'Copy',
   'common.retry': 'Retry',
-  'webhooks.action.retry': 'Resend',
-  'webhooks.action.retryPending': 'Still retrying; next attempt at {{time}}',
   'webhooks.deliveries.colAttempts': 'Attempts',
   'webhooks.deliveries.colNextAttempt': 'Next retry',
   'webhooks.deliveries.colOccurredAt': 'Occurred at',

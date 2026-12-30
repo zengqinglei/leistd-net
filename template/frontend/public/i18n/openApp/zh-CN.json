@@ -22,9 +22,9 @@
   },
   "confirm": {
     "deleteHeader": "确认删除",
-    "deleteMessage": "确定要删除此开放应用吗？使用该 Client ID 的客户端将无法继续登录。",
+    "deleteMessage": "确定删除开放应用 {{name}} 吗？使用该 Client ID 的客户端将无法继续登录。",
     "resetSecretHeader": "确认重置密钥",
-    "resetSecretMessage": "确定要重置该开放应用的 Client Secret 吗？旧密钥将立即失效。"
+    "resetSecretMessage": "确定重置 {{name}} 的 Client Secret 吗？旧密钥将立即失效。"
   },
   "secret": {
     "resetHeader": "Client Secret 已重置",

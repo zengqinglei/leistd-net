@@ -116,24 +116,10 @@ export class OperationRecordTable {
   private readonly tableFit = viewChild(TableFit);
 
   /**
-   * 四列：时间、操作人、操作内容、结果。句子不含操作人，避免同一名字在一行出现两遍；成败独立成列
+   * 四列：操作内容、操作人、结果、时间。句子不含操作人，避免同一名字在一行出现两遍；成败独立成列
    * 才能单独筛选与告警（NIST AU-3）。目标标识、授权依据、链路标识放展开区；本页只读，没有操作列。
    */
   protected readonly columns: ColumnDef<AppTableFeatures, OperationRecordOutputDto>[] = [
-    {
-      accessorKey: 'creationTime',
-      id: 'creationTime',
-      enableSorting: false,
-      enableHiding: false,
-      // 展开箭头在时间列：链路标识与主体标识从不占列，各档位都有内容要展开
-      ...columnType('datetime', { expander: true }),
-    },
-    {
-      accessorKey: 'actorName',
-      id: 'actor',
-      enableSorting: false,
-      ...columnType('text', { priority: 'secondary', detail: true }),
-    },
     {
       accessorKey: 'action',
       id: 'action',
@@ -142,11 +128,24 @@ export class OperationRecordTable {
       ...columnType('title'),
     },
     {
+      accessorKey: 'actorName',
+      id: 'actor',
+      enableSorting: false,
+      ...columnType('text', { priority: 'secondary', detail: true }),
+    },
+    {
       accessorKey: 'outcome',
       id: 'outcome',
       enableSorting: false,
-      // 最窄一档时间列（含展开箭头）已占约 208px，结果让位进展开详情，给操作内容留宽
+      // 最窄一档只留操作内容与时间，结果让位进展开详情
       ...columnType('status', { priority: 'secondary', detail: true }),
+    },
+    {
+      accessorKey: 'creationTime',
+      id: 'creationTime',
+      enableSorting: false,
+      enableHiding: false,
+      ...columnType('datetime', { priority: 'primary' }),
     },
   ];
 

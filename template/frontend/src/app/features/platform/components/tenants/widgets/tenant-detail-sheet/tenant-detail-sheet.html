@@ -322,17 +322,6 @@
       }
 
       <div hlmSheetFooter class="border-t sm:flex-row sm:justify-end">
-        @if (canManage()) {
-          <button
-            [disabled]="closeGuard.busy()"
-            hlmBtn
-            variant="outline"
-            type="button"
-            (click)="closeGuard.requestClose(undefined, editFromDetail)"
-          >
-            {{ t('common.edit') }}
-          </button>
-        }
         <button
           [disabled]="closeGuard.busy()"
           hlmBtn

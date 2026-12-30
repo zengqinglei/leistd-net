@@ -97,7 +97,7 @@ test(
       await expect(page).toHaveURL(new RegExp(`subscriptionId=${selectedId}`));
       await expect(filter).toContainText(name);
 
-      await deliveryRow.getByRole('button', { name: 'View details' }).click();
+      await deliveryRow.getByTestId('webhook-delivery-open').click();
       const sheet = page.getByTestId('webhook-delivery-sheet');
       await expect(sheet.getByTestId('webhook-delivery-sheet-status')).toHaveText('Succeeded');
       await expect(sheet.getByTestId('webhook-delivery-payload')).toContainText('"webhook.test"');

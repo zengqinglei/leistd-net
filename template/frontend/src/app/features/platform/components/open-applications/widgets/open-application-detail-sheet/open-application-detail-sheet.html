@@ -12,30 +12,12 @@
     >
       <div hlmSheetHeader class="gap-2 pe-12">
         @if (application(); as app) {
-          <div class="flex items-start justify-between gap-3">
-            <div class="flex min-w-0 flex-col gap-1">
-              <h2 hlmSheetTitle class="wrap-anywhere">{{ app.displayName || app.clientId }}</h2>
-              <app-copyable-id
-                class="text-muted-foreground text-xs"
-                [value]="app.clientId"
-                [label]="t('openApp.secret.copyClientId')"
-              />
-            </div>
-            @if (canUpdate()) {
-              <button
-                hlmBtn
-                variant="outline"
-                size="sm"
-                type="button"
-                class="shrink-0"
-                data-testid="open-app-sheet-edit"
-                (click)="edit.emit(app.id)"
-              >
-                <ng-icon name="lucidePencil" data-icon="inline-start" />
-                {{ t('common.edit') }}
-              </button>
-            }
-          </div>
+          <h2 hlmSheetTitle class="wrap-anywhere">{{ app.displayName || app.clientId }}</h2>
+          <app-copyable-id
+            class="text-muted-foreground text-xs"
+            [value]="app.clientId"
+            [label]="t('openApp.secret.copyClientId')"
+          />
         } @else {
           <h2 hlmSheetTitle>{{ t('openApp.detail.title') }}</h2>
         }

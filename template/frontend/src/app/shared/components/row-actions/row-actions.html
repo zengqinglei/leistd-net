@@ -1,0 +1,102 @@
+<!--#if (IncludeLocalization)-->
+<ng-container *transloco="let t">
+<!--#else-->
+<ng-container>
+<!--#endif-->
+  @for (action of flat(); track action.id) {
+    <!-- 置灰的按钮收不到悬停与焦点：原因提示挂在外层，此时外层可聚焦 -->
+    <span
+      class="inline-flex"
+      [hlmTooltip]="action.disabledReason ?? ''"
+      [tooltipDisabled]="!action.disabledReason"
+      [attr.tabindex]="action.disabledReason ? 0 : null"
+    >
+      <button
+        hlmBtn
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        [class]="action.destructive ? 'text-destructive hover:text-destructive' : ''"
+        [attr.data-row-action]="action.id"
+        [disabled]="blocked(action)"
+        [attr.aria-label]="
+          action.label +
+          ' - ' +
+          name() +
+          (action.disabledReason ? ' - ' + action.disabledReason : '')
+        "
+        [hlmTooltip]="action.label"
+        (click)="action.run()"
+      >
+        @if (action.busy) {
+          <hlm-spinner class="text-base" />
+        } @else {
+          <ng-icon [name]="action.icon" />
+        }
+      </button>
+    </span>
+  }
+  @if (menu().length) {
+    <button
+      hlmBtn
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      align="end"
+      data-row-action="menu"
+      [disabled]="menuBusy()"
+      [attr.aria-label]="t('common.actions') + ' - ' + name()"
+      [hlmTooltip]="t('common.actions')"
+      [hlmDropdownMenuTrigger]="rowMenu"
+    >
+      @if (menuBusy()) {
+        <hlm-spinner class="text-base" />
+      } @else {
+        <ng-icon name="lucideEllipsis" />
+      }
+    </button>
+  }
+  <ng-template #rowMenu>
+    <hlm-dropdown-menu>
+      @for (reason of sharedReasons(); track reason) {
+        <p
+          [id]="sharedReasonId($index)"
+          data-testid="row-actions-shared-reason"
+          class="max-w-64 px-1.5 pt-1 pb-1 text-xs text-muted-foreground"
+        >
+          {{ reason }}
+        </p>
+      }
+      @for (action of menu(); track action.id) {
+        @if (action.id === firstDestructive()) {
+          <hlm-dropdown-menu-separator />
+        }
+        <button
+          hlmDropdownMenuItem
+          type="button"
+          [variant]="action.destructive ? 'destructive' : 'default'"
+          [attr.data-row-action]="action.id"
+          [disabled]="blocked(action)"
+          [attr.aria-describedby]="reasonId(action)"
+          (click)="action.run()"
+        >
+          <ng-icon [name]="action.icon" />
+          {{ action.label }}
+        </button>
+        @if (action.disabledReason && !sharedReasons().includes(action.disabledReason)) {
+          <p [id]="reasonId(action)" class="max-w-64 px-1.5 pb-1 text-xs text-muted-foreground">
+            {{ action.disabledReason }}
+          </p>
+        }
+      }
+      @if (note(); as text) {
+        <p
+          data-testid="row-actions-note"
+          class="max-w-64 px-1.5 pt-1 pb-1 text-xs text-muted-foreground"
+        >
+          {{ text }}
+        </p>
+      }
+    </hlm-dropdown-menu>
+  </ng-template>
+</ng-container>

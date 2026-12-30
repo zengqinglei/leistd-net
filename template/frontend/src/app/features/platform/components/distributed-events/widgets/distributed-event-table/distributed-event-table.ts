@@ -4,12 +4,11 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 //#if (IncludeLocalization)
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 //#endif
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideEllipsis, lucideInbox, lucidePanelRight, lucideRotateCw } from '@ng-icons/lucide';
+import { provideIcons } from '@ng-icons/core';
+import { lucideInbox, lucideRotateCw } from '@ng-icons/lucide';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
-import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef } from '@tanstack/angular-table';
@@ -18,6 +17,10 @@ import { interval } from 'rxjs';
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
 import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import { RelativeTimeLabel } from '../../../../../../shared/components/relative-time-label/relative-time-label';
+import {
+  type RowAction,
+  RowActions,
+} from '../../../../../../shared/components/row-actions/row-actions';
 import {
   StatusBadge,
   StatusTone,
@@ -67,12 +70,11 @@ export const EVENT_TABLE_IMPORTS = [
   NgTemplateOutlet,
   TableLoading,
   TableLoadingBody,
-  NgIcon,
   HlmBadge,
   HlmButton,
   HlmCheckbox,
-  ...HlmDropdownMenuImports,
   ListEmpty,
+  RowActions,
   ...HlmTableImports,
   ...HlmTooltipImports,
   RelativeTimeLabel,
@@ -87,12 +89,7 @@ export const EVENT_TABLE_IMPORTS = [
   TranslocoDirective,
   //#endif
 ];
-export const EVENT_TABLE_ICONS = provideIcons({
-  lucideEllipsis,
-  lucideInbox,
-  lucidePanelRight,
-  lucideRotateCw,
-});
+export const EVENT_TABLE_ICONS = provideIcons({ lucideInbox, lucideRotateCw });
 
 /** 四张表共用的呈现与选择行为；视图由具体表固定，分页与 URL 由页面编排。 */
 @Directive()
@@ -182,7 +179,7 @@ export abstract class DistributedEventTable {
       id: 'actions',
       enableSorting: false,
       enableHiding: false,
-      ...columnType('actions', { slots: 2 }),
+      ...columnType('actions', { slots: 1 }),
     };
   }
   readonly table = injectAppTable(() => ({
@@ -193,10 +190,10 @@ export abstract class DistributedEventTable {
     rowCount: this.totalCount(),
     state: {
       pagination: { pageIndex: this.page(), pageSize: this.pageSize() },
-      columnVisibility: tableColumnVisibility(
-        this.columns(),
-        this.tableFit()?.level() ?? this.tableViewport(),
-      ),
+      columnVisibility: {
+        ...tableColumnVisibility(this.columns(), this.tableFit()?.level() ?? this.tableViewport()),
+        actions: this.hasRowActions(),
+      },
     },
   }));
 
@@ -214,8 +211,25 @@ export abstract class DistributedEventTable {
   protected openRecord(id: string): void {
     this.open.emit(id);
   }
-  protected recoverable(record: EventRecord): boolean {
-    return canRecover(record);
+  /** 本页没有可恢复的记录时不显示操作列；没有行（加载中、空表）时按权限定，列不跳动。目录没有行操作。 */
+  protected readonly hasRowActions = computed(
+    () =>
+      this.canManage() &&
+      this.view() !== 'catalog' &&
+      (!this.rows().length || this.rows().some((row) => row.record && canRecover(row.record))),
+  );
+  protected rowActions(row: EventRow): RowAction[] {
+    const record = row.record;
+    if (!this.canManage() || !record || !canRecover(record)) return [];
+    return [
+      {
+        id: 'recover',
+        label: this.t(`distributedEvents.action.${this.action()}`),
+        icon: 'lucideRotateCw',
+        disabled: this.busy(),
+        run: () => this.recover.emit(record),
+      },
+    ];
   }
   protected selectable(record: EventRecord | undefined): boolean {
     return !!record && canSelect(record);
@@ -263,10 +277,6 @@ export abstract class DistributedEventTable {
             .slice(0, 100)
         : [],
     );
-  }
-  protected onRowClick(event: MouseEvent, row: EventRow): void {
-    if (!(event.target as HTMLElement).closest('button,a,hlm-checkbox,[data-select-cell]'))
-      this.open.emit(row.id);
   }
   protected jump(view: EventView, status: string, eventName?: string): void {
     this.jumpTo.emit({ view, status, eventName });

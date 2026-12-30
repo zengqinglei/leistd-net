@@ -20,7 +20,6 @@ import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideChevronRight,
-  lucideEllipsis,
   lucidePencil,
   lucidePlus,
   lucideSearch,
@@ -30,7 +29,6 @@ import {
 import { toast } from '@spartan-ng/brain/sonner';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { HlmSheetImports } from '@spartan-ng/helm/sheet';
 import { HlmTableImports } from '@spartan-ng/helm/table';
@@ -45,6 +43,10 @@ import { ConfirmService } from '../../../../../../core/feedback/confirm-service'
 import { WorkspaceContextService } from '../../../../../../core/services/workspace-context-service';
 import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
 import { ReadonlyListPopover } from '../../../../../../shared/components/readonly-list-popover/readonly-list-popover';
+import {
+  type RowAction,
+  RowActions,
+} from '../../../../../../shared/components/row-actions/row-actions';
 import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
@@ -98,9 +100,9 @@ import { TenantStaffEditDialog } from './widgets/tenant-staff-edit-dialog/tenant
     ReauthenticateDialog,
     ...HlmSheetImports,
     ...HlmTableImports,
-    ...HlmDropdownMenuImports,
     ...HlmTooltipImports,
     ListEmpty,
+    RowActions,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif
@@ -108,7 +110,6 @@ import { TenantStaffEditDialog } from './widgets/tenant-staff-edit-dialog/tenant
   providers: [
     provideIcons({
       lucideChevronRight,
-      lucideEllipsis,
       lucidePencil,
       lucidePlus,
       lucideSearch,
@@ -244,6 +245,24 @@ export class TenantStaffSheet {
   /** 展开详情里列出的列：被折叠的数据列，按列定义顺序。 */
   detailColumns() {
     return hiddenDetailColumns(this.table);
+  }
+
+  protected rowActions(person: TenantStaffOutputDto, t: (key: string) => string): RowAction[] {
+    return [
+      {
+        id: 'edit',
+        label: t('tenants.staff.edit'),
+        icon: 'lucidePencil',
+        run: () => this.openGrant(person),
+      },
+      {
+        id: 'remove',
+        label: t('tenants.staff.remove'),
+        icon: 'lucideUserMinus',
+        destructive: true,
+        run: () => void this.remove(person),
+      },
+    ];
   }
 
   roleItems(row: TenantStaffOutputDto) {

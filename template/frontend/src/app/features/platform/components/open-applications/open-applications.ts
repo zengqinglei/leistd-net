@@ -425,11 +425,6 @@ export class OpenApplications {
     this.detailRefresh.next();
   }
 
-  editFromDetail(id: string): void {
-    this.updateQuery({ application: null }, true);
-    this.openEditDialog(id);
-  }
-
   readonly editingApplicationId = signal<string | null>(null);
   readonly editDialogError = signal<string | null>(null);
   retryApplicationDetail(): void {
@@ -503,22 +498,28 @@ export class OpenApplications {
     );
   };
 
+  /** 操作入口在列表行上，名称取自当前列表。 */
+  private applicationName(id: string): string {
+    const application = this.applications().find((item) => item.id === id);
+    return application?.displayName || application?.clientId || id;
+  }
+
   async handleDelete(id: string) {
     if (this.deletingId() !== null) return;
     this.deletingId.set(id);
+    const name = this.applicationName(id);
 
     try {
       const confirmed = await this.confirmService.open({
         owner: this.destroyRef,
         action: () => this.service.deleteOpenApplication(id),
         //#if (IncludeLocalization)
-        message: this.transloco.translate('openApp.confirm.deleteMessage'),
+        message: this.transloco.translate('openApp.confirm.deleteMessage', { name }),
         header: this.transloco.translate('openApp.confirm.deleteHeader'),
         confirmText: this.transloco.translate('common.ok'),
         cancelText: this.transloco.translate('common.cancel'),
         //#else
-        message:
-          'Are you sure you want to delete this open application? Clients using this Client ID will no longer be able to sign in.',
+        message: `Delete open application ${name}? Clients using this Client ID will no longer be able to sign in.`,
         header: 'Confirm deletion',
         //#endif
         variant: 'destructive',
@@ -543,17 +544,17 @@ export class OpenApplications {
   async handleResetSecret(id: string) {
     if (this.resettingSecretId() !== null) return;
     this.resettingSecretId.set(id);
+    const name = this.applicationName(id);
 
     try {
       const confirmed = await this.confirmService.open({
         //#if (IncludeLocalization)
-        message: this.transloco.translate('openApp.confirm.resetSecretMessage'),
+        message: this.transloco.translate('openApp.confirm.resetSecretMessage', { name }),
         header: this.transloco.translate('openApp.confirm.resetSecretHeader'),
         confirmText: this.transloco.translate('common.ok'),
         cancelText: this.transloco.translate('common.cancel'),
         //#else
-        message:
-          "Are you sure you want to reset this open application's client secret? The old secret will be invalidated immediately.",
+        message: `Reset the client secret of ${name}? The old secret stops working immediately.`,
         header: 'Confirm secret reset',
         //#endif
         variant: 'destructive',

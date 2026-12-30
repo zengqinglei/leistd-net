@@ -375,75 +375,52 @@ describe('OpenApplicationTable', () => {
     expect(security).toHaveLength(2);
     expect(security.every((badge) => getComputedStyle(badge).display !== 'none')).toBe(true);
   });
-  it('keeps row action menus enabled with stable icons', async () => {
-    fixture.componentRef.setInput('applications', [application('1'), application('2')]);
-    fixture.componentRef.setInput('canDelete', true);
-    fixture.detectChanges();
-    for (const block of await fixture.getDeferBlocks())
-      await block.render(DeferBlockState.Complete);
-    await fixture.whenStable();
-    const buttons = Array.from(
-      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
-        'tbody button[aria-haspopup="menu"]',
-      ),
-    );
-    expect(buttons.length).toBe(2);
-    expect(buttons[0].disabled).toBe(false);
-    expect(buttons[0].querySelector('hlm-spinner')).toBeNull();
-    expect(buttons[1].disabled).toBe(false);
-    fixture.detectChanges();
-    expect(buttons[0].disabled).toBe(false);
-  });
-
-  // 四项操作（>3）：桌面端平铺详情与编辑，重置密钥与删除进「…」；<sm 全部收进菜单，破坏性项在分隔线之后
-  it('tiles details and edit on desktop and folds everything into the menu on narrow screens', async () => {
+  // 详情点名称打开、不占操作列；其余三项平铺，<sm 全部收进菜单，破坏性项在分隔线之后
+  it('tiles edit, reset and delete on desktop and folds them into the menu on narrow screens', async () => {
     const { flat, menu } = await renderActions();
-    expect(flat()).toEqual(['lucideInfo', 'lucidePencil', 'lucideEllipsis']);
-    expect(await menu()).toEqual(['!lucideRefreshCw', '!lucideTrash2']);
+    expect(flat()).toEqual(['edit', 'reset-secret', 'delete']);
 
     await page.viewport(390, 844);
-    await expect.poll(flat).toEqual(['lucideEllipsis']);
-    expect(await menu()).toEqual([
-      'lucideInfo',
-      'lucidePencil',
-      '|',
-      '!lucideRefreshCw',
-      '!lucideTrash2',
-    ]);
+    await expect.poll(flat).toEqual(['menu']);
+    expect(await menu()).toEqual(['edit', '|', '!reset-secret', '!delete']);
   });
 
-  it('keeps only the details entry without write permissions', async () => {
+  it('leaves out the secret reset for a public client, which has no secret', async () => {
+    const { flat } = await renderActions({ ...application('1'), clientType: 'public' });
+    expect(flat()).toEqual(['edit', 'delete']);
+  });
+
+  it('opens the details from the name and drops the action column without write permissions', async () => {
     for (const permission of ['canUpdate', 'canDelete', 'canResetSecret']) {
       fixture.componentRef.setInput(permission, false);
     }
     const details: string[] = [];
     fixture.componentInstance.details.subscribe((id) => details.push(id));
-    const { flat, menu, host } = await renderActions();
-    expect(flat()).toEqual(['lucideInfo']);
-    host.querySelector('tbody ng-icon[name="lucideInfo"]')!.closest('button')!.click();
-    expect(details).toEqual(['1']);
+    const { host } = await renderActions();
+    expect(host.querySelector('th[data-column-type="actions"]')).toBeNull();
 
-    await page.viewport(390, 844);
-    await expect.poll(flat).toEqual(['lucideEllipsis']);
-    expect(await menu()).toEqual(['lucideInfo']);
+    host.querySelector<HTMLElement>('tbody tr')!.click();
+    expect(details).toEqual([]);
+    host.querySelector<HTMLButtonElement>('[data-testid="open-app-open"]')!.click();
+    expect(details).toEqual(['1']);
   });
 
-  /** 渲染一行机密客户端；`flat` 读操作列里可见按钮的图标，`menu` 点开「…」读菜单项。 */
-  async function renderActions() {
+  /** 渲染一行机密客户端；`flat` 读操作列里的按钮，`menu` 点开「…」读菜单项。 */
+  async function renderActions(row = application('1')) {
     await page.viewport(1280, 800);
     onTestFinished(() => page.viewport(1280, 800));
-    fixture.componentRef.setInput('applications', [application('1')]);
+    fixture.componentRef.setInput('applications', [row]);
     fixture.autoDetectChanges();
     for (const block of await fixture.getDeferBlocks())
       await block.render(DeferBlockState.Complete);
     await fixture.whenStable();
     const host = fixture.nativeElement as HTMLElement;
     const flat = () =>
-      [...host.querySelectorAll<HTMLElement>('tbody tr:first-child > td:last-child button')]
-        .filter((button) => button.checkVisibility())
-        .map((button) => button.querySelector('ng-icon')?.getAttribute('name'));
+      [...host.querySelectorAll<HTMLElement>('tbody [data-row-action]')].map(
+        (button) => button.dataset['rowAction'],
+      );
     const menu = () =>
-      readRowMenu(host.querySelector<HTMLElement>('tbody button[aria-haspopup="menu"]')!, () =>
+      readRowMenu(host.querySelector<HTMLElement>('tbody [data-row-action="menu"]')!, () =>
         fixture.whenStable(),
       );
     return { host, flat, menu };

@@ -40,15 +40,15 @@ export interface ColumnPreset {
  * | `text` 短文本 / `code` 短编号 | 144 / 120 | 2 | 左 |
  * | `status` 状态 | 112 | 1 | 左 |
  * | `date` 日期 / `datetime` 日期时间 / `dateRange` 起止日期（一行 `起 ~ 止`） | 128 / 176 / 224 | 1 | 左 |
- * | `count` 数量 / `percent` 百分比 | 96 / 96 | 不放大 | 右，等宽数字 |
- * | `amount` 金额、余额、盈亏 / `rate` 汇率 | 128 / 128 | 不放大 | 右，等宽数字 |
+ * | `count` 数量 / `percent` 百分比 | 96 / 96 | 1 | 右，等宽数字 |
+ * | `amount` 金额、余额、盈亏 / `rate` 汇率 | 128 / 128 | 1 | 右，等宽数字 |
  * | `control` 勾选 | 48 | 不放大 | 左 |
  * | `actions` 行操作 | 按平铺按钮数（`slots`），`<sm` 一个 | 不放大 | 右 |
  *
  * `title` 的 144 是展开箭头加约 90px 文字；头像等装饰不计入下限，放不下时自行隐藏（见用户表的 `@container/identity`）。
  *
  * 下限之和决定放不放得下（`TableFit`）；放得下时余量按权重分给各列，主列到上限后让给其他列，
- * 宽屏下各列一起变宽而不是只拉长首列。`count`、`percent`、`amount`、`rate` 不放大：零散的数字列变宽只会与右侧列更挤。
+ * 宽屏下各列一起变宽而不是只拉长首列。
  * 左侧是维度、右侧整组都是同类数值时用 `figure`，各列均分余量，余量不会全给维度列；要上下比位数的用它，不比位数的少量指标用 `metric`。
  * 内容比 `figure` 的下限宽或窄（如「已用 / 上限」、纯计数）时，展开后改 `minSize`：`{ ...columnType('figure'), minSize: 192 }`。
  *
@@ -66,10 +66,10 @@ export const COLUMN_PRESETS: Readonly<Record<TableColumnType, ColumnPreset>> = {
   date: { size: 128, minSize: 128, align: 'start', grow: 1 },
   datetime: { size: 176, minSize: 176, align: 'start', grow: 1 },
   dateRange: { size: 224, minSize: 224, align: 'start', grow: 1 },
-  count: { size: 96, minSize: 96, align: 'end', numeric: true, grow: 0 },
-  percent: { size: 96, minSize: 96, align: 'end', numeric: true, grow: 0 },
-  amount: { size: 128, minSize: 128, align: 'end', numeric: true, grow: 0 },
-  rate: { size: 128, minSize: 128, align: 'end', numeric: true, grow: 0 },
+  count: { size: 96, minSize: 96, align: 'end', numeric: true, grow: 1 },
+  percent: { size: 96, minSize: 96, align: 'end', numeric: true, grow: 1 },
+  amount: { size: 128, minSize: 128, align: 'end', numeric: true, grow: 1 },
+  rate: { size: 128, minSize: 128, align: 'end', numeric: true, grow: 1 },
   control: { size: 48, minSize: 48, align: 'start', grow: 0 },
   // 宽度由 CSS 按槽数算（随粗指针与 `sm` 断点变化），这里的数只作 TanStack 的占位
   actions: { size: 48, minSize: 48, align: 'end', grow: 0 },

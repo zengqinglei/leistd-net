@@ -12,11 +12,8 @@ import {
 //#if (IncludeLocalization)
 import { TranslocoDirective } from '@jsverse/transloco';
 //#endif
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideEllipsis, lucideInbox, lucidePanelRight, lucideRotateCw } from '@ng-icons/lucide';
-import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
+import { provideIcons } from '@ng-icons/core';
+import { lucideInbox, lucideRotateCw } from '@ng-icons/lucide';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef, PaginationState } from '@tanstack/angular-table';
@@ -24,6 +21,10 @@ import { ColumnDef, PaginationState } from '@tanstack/angular-table';
 import { TableLoadError } from '../../../../../../core/components/table-load-error/table-load-error';
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
 import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
+import {
+  type RowAction,
+  RowActions,
+} from '../../../../../../shared/components/row-actions/row-actions';
 import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
@@ -33,7 +34,7 @@ import { TablePaginator } from '../../../../../../shared/components/table-pagina
 import { TableColumnImports } from '../../../../../../shared/directives/table-column';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
 import { TruncatedTooltip } from '../../../../../../shared/directives/truncated-tooltip';
-import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
+import { AppDate, formatAppDate } from '../../../../../../shared/pipes/app-date-pipe';
 import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
@@ -52,14 +53,14 @@ import { WebhookDeliveryOutputDto } from '../../../../dtos/webhook.dto';
 import { DELIVERY_STATUS_KEYS, DELIVERY_STATUS_TONES } from '../../webhook-display';
 
 /**
- * 投递日志表：事件类型与 id、订阅、状态、尝试次数、最近状态码、下次重试、发生时间与操作（详情、重发）。
- * 不做行展开：点整行或"详情"打开右侧投递详情抽屉，抽屉顶部列全各列。重发只对终态开放。
- * 行操作 ≥sm 平铺，<sm 收进 … 菜单。
+ * 投递日志表：事件类型与 id、订阅、状态、尝试次数、最近状态码、下次重试、发生时间与重发。
+ * 不做行展开：点事件类型打开右侧投递详情抽屉，抽屉顶部列全各列。重发只对终态开放。
  */
 @Component({
   selector: 'app-webhook-delivery-table',
   imports: [
     ListEmpty,
+    RowActions,
     NgTemplateOutlet,
     TableFit,
     ...TableColumnImports,
@@ -68,10 +69,6 @@ import { DELIVERY_STATUS_KEYS, DELIVERY_STATUS_TONES } from '../../webhook-displ
     TableLoadingBody,
     AppDate,
     AppNumber,
-    NgIcon,
-    HlmButton,
-    ...HlmDropdownMenuImports,
-    HlmSpinner,
     StatusBadge,
     TablePaginator,
     ...HlmTableImports,
@@ -83,9 +80,7 @@ import { DELIVERY_STATUS_KEYS, DELIVERY_STATUS_TONES } from '../../webhook-displ
   ],
   providers: [
     provideIcons({
-      lucideEllipsis,
       lucideInbox,
-      lucidePanelRight,
       lucideRotateCw,
     }),
   ],
@@ -171,13 +166,14 @@ export class WebhookDeliveryTable {
       id: 'actions',
       enableSorting: false,
       enableHiding: false,
-      ...columnType('actions', { slots: 2 }),
+      ...columnType('actions', { slots: 1 }),
     },
   ];
 
-  private readonly columnVisibility = computed(() =>
-    tableColumnVisibility(this.columns, this.foldLevel()),
-  );
+  private readonly columnVisibility = computed(() => ({
+    ...tableColumnVisibility(this.columns, this.foldLevel()),
+    actions: this.canManage(),
+  }));
 
   protected readonly columnLabelKeys: Readonly<Record<string, string>> = {
     event: 'webhooks.deliveries.colEvent',
@@ -224,29 +220,42 @@ export class WebhookDeliveryTable {
     this.paginationChange.emit({ pageIndex: 0, pageSize });
   }
 
-  /**
-   * 聚焦该投递行的详情入口（关闭详情抽屉后回焦）：≥sm 是"详情"按钮，<sm 是 … 菜单触发器，取当前可见的那个。
-   * 行不在当前页时返回 `false`。
-   */
+  /** 聚焦该投递行的事件类型（关闭详情抽屉后回焦）；行不在当前页时返回 `false`。 */
   focusDetails(id: string): boolean {
     const row = Array.from(
       this.host.nativeElement.querySelectorAll<HTMLElement>('[data-testid="webhook-delivery-row"]'),
     ).find((element) => element.dataset['deliveryId'] === id);
-    const button = Array.from(
-      row?.querySelectorAll<HTMLElement>(
-        '[data-testid="webhook-delivery-details"], [data-testid="webhook-delivery-menu"]',
-      ) ?? [],
-    ).find((element) => element.getClientRects().length > 0);
-    button?.focus();
-    return !!button;
+    const link = row?.querySelector<HTMLElement>('[data-testid="webhook-delivery-open"]');
+    link?.focus();
+    return !!link;
   }
 
-  /** 点整行打开详情；点在行内按钮上时由按钮自己处理。 */
-  onRowClick(event: MouseEvent, id: string): void {
-    if ((event.target as HTMLElement).closest('button, a')) {
-      return;
-    }
-    this.open.emit(id);
+  protected rowActions(
+    delivery: WebhookDeliveryOutputDto,
+    t: (key: string, params?: Record<string, unknown>) => string,
+  ): RowAction[] {
+    if (!this.canManage()) return [];
+    return [
+      {
+        id: 'retry',
+        label: t('webhooks.action.retry'),
+        icon: 'lucideRotateCw',
+        disabled: this.retryingId() !== null,
+        disabledReason:
+          delivery.status === 'pending'
+            ? t('webhooks.action.retryPending', {
+                time: formatAppDate(
+                  delivery.nextAttemptAt,
+                  'full',
+                  this.displayTimeZone(),
+                  this.displayLocale(),
+                ),
+              })
+            : null,
+        busy: this.retryingId() === delivery.id,
+        run: () => this.retry.emit(delivery),
+      },
+    ];
   }
 }
 //#if (!IncludeLocalization)
@@ -254,7 +263,6 @@ export class WebhookDeliveryTable {
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
   'common.actions': 'Actions',
-  'common.details': 'View details',
   'common.pageOf': 'Page {{page}} of {{total}}',
   'common.pagination.first': 'First page',
   'common.pagination.last': 'Last page',

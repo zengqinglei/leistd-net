@@ -57,15 +57,13 @@ describe('OpenApplicationDetailSheet', () => {
   afterEach(() => fixture.destroy());
 
   const sheet = () => document.querySelector<HTMLElement>('[data-testid="open-app-sheet"]')!;
-  const editButton = () =>
-    sheet().querySelector<HTMLButtonElement>('[data-testid="open-app-sheet-edit"]');
 
   async function show(application: OpenApplicationOutputDto): Promise<void> {
     fixture.componentRef.setInput('application', application);
     await fixture.whenStable();
   }
 
-  it('shows every registered value as text and offers no edit without the permission', async () => {
+  it('shows every registered value as text', async () => {
     await show(APPLICATION);
 
     const text = sheet().textContent;
@@ -83,17 +81,6 @@ describe('OpenApplicationDetailSheet', () => {
       expect(text).toContain(value);
     }
     expect(sheet().querySelector('input, select, textarea, [role="switch"]')).toBeNull();
-    expect(editButton()).toBeNull();
-  });
-
-  it('emits the application id from the edit button', async () => {
-    const edited: string[] = [];
-    fixture.componentInstance.edit.subscribe((id) => edited.push(id));
-    fixture.componentRef.setInput('canUpdate', true);
-    await show(APPLICATION);
-
-    editButton()!.click();
-    expect(edited).toEqual(['portal-id']);
   });
 
   it('leaves out the web-only fields for a native application', async () => {

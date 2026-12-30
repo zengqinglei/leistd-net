@@ -33,8 +33,7 @@ function delivery(
   };
 }
 
-/** 投递日志的行操作（列表规范 §2）：≥sm 平铺详情与重发；<sm 收进 … 菜单，菜单里能开详情、触发允许的重发。 */
-describe('WebhookDeliveryTable row actions', () => {
+describe('WebhookDeliveryTable', () => {
   let fixture: ComponentFixture<WebhookDeliveryTable>;
   let table: WebhookDeliveryTable;
 
@@ -43,11 +42,6 @@ describe('WebhookDeliveryTable row actions', () => {
     host().querySelector<HTMLElement>(
       `[data-testid="webhook-delivery-row"][data-delivery-id="${id}"]`,
     )!;
-  const visible = (element: Element | null) => !!element && element.getClientRects().length > 0;
-  const menu = () => document.querySelector<HTMLElement>('[data-slot="dropdown-menu"]');
-  const menuItems = () => [
-    ...(menu()?.querySelectorAll<HTMLButtonElement>('[hlmDropdownMenuItem]') ?? []),
-  ];
 
   async function render(
     width: number,
@@ -69,11 +63,6 @@ describe('WebhookDeliveryTable row actions', () => {
     await fixture.whenStable();
   }
 
-  async function openMenu(id: string): Promise<void> {
-    row(id).querySelector<HTMLButtonElement>('[data-testid="webhook-delivery-menu"]')!.click();
-    await vi.waitFor(() => expect(menu()).not.toBeNull());
-  }
-
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [WebhookDeliveryTable],
@@ -93,59 +82,41 @@ describe('WebhookDeliveryTable row actions', () => {
     document.querySelector('.cdk-overlay-container')?.remove();
   });
 
-  it('lays the details and resend out inline from sm without a menu', async () => {
+  it('opens the details from the event type, not from the rest of the row', async () => {
     await render(1280);
-
-    const actions = row('failed-1');
-    expect(visible(actions.querySelector('[data-testid="webhook-delivery-details"]'))).toBe(true);
-    expect(visible(actions.querySelector('[data-testid="webhook-delivery-retry"]'))).toBe(true);
-    expect(visible(actions.querySelector('[data-testid="webhook-delivery-menu"]'))).toBe(false);
-  });
-
-  it('folds the row actions into a menu at 390px that opens details and resends', async () => {
-    await render(390);
     const open = vi.fn();
-    const retry = vi.fn();
     table.open.subscribe(open);
-    table.retry.subscribe(retry);
 
-    const actions = row('failed-1');
-    expect(visible(actions.querySelector('[data-testid="webhook-delivery-details"]'))).toBe(false);
-    expect(visible(actions.querySelector('[data-testid="webhook-delivery-retry"]'))).toBe(false);
-    const trigger = actions.querySelector<HTMLElement>('[data-testid="webhook-delivery-menu"]')!;
-    expect(visible(trigger)).toBe(true);
-    expect(trigger.getAttribute('aria-label')).toBeTruthy();
-    // 关闭详情后回焦落在窄屏可见的菜单触发器上
-    expect(table.focusDetails('failed-1')).toBe(true);
-    expect(document.activeElement).toBe(trigger);
-
-    await openMenu('failed-1');
-    expect(menuItems()).toHaveLength(2);
-    menuItems()[0].click();
+    row('failed-1').click();
+    expect(open).not.toHaveBeenCalled();
+    const link = row('failed-1').querySelector<HTMLElement>(
+      '[data-testid="webhook-delivery-open"]',
+    )!;
+    link.click();
     expect(open).toHaveBeenCalledWith('failed-1');
+    // 关闭详情后回焦到同一个入口
+    expect(table.focusDetails('failed-1')).toBe(true);
+    expect(document.activeElement).toBe(link);
+  });
 
-    await vi.waitFor(() => expect(menu()).toBeNull());
-    await openMenu('failed-1');
-    menuItems()[1].click();
+  it('resends a finished delivery and explains why a retrying one cannot be resent', async () => {
+    await render(1280);
+    const retry = vi.fn();
+    table.retry.subscribe(retry);
+    const resend = (id: string) =>
+      row(id).querySelector<HTMLButtonElement>('[data-row-action="retry"]')!;
+
+    resend('failed-1').click();
     expect(retry).toHaveBeenCalledWith(expect.objectContaining({ id: 'failed-1' }));
+    expect(resend('pending-1').disabled).toBe(true);
+    expect(resend('pending-1').getAttribute('aria-label')).toMatch(/still retrying|retryPending/i);
   });
 
-  it('disables resending a retrying delivery in the menu and links the reason', async () => {
-    await render(390);
-
-    await openMenu('pending-1');
-    const resend = menuItems()[1];
-    expect(resend.disabled || resend.getAttribute('aria-disabled') === 'true').toBe(true);
-    const reasonId = resend.getAttribute('aria-describedby')!;
-    expect(reasonId).toBeTruthy();
-    expect(document.getElementById(reasonId)?.closest('[data-slot="dropdown-menu"]')).toBe(menu());
-  });
-
-  it('keeps only the details in the menu without the manage permission', async () => {
-    await render(390, false);
-
-    await openMenu('failed-1');
-    expect(menuItems()).toHaveLength(1);
+  it('drops the action column without the manage permission', async () => {
+    await render(1280, false);
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('th[data-column-type="actions"]')).toBeNull();
+    expect(row('failed-1').querySelector('[data-testid="webhook-delivery-open"]')).not.toBeNull();
   });
 
   it('keeps the status code column and explains a failed response without an error summary', async () => {

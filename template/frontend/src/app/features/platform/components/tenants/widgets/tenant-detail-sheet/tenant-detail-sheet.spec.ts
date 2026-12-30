@@ -468,41 +468,14 @@ describe('TenantDetailSheet', () => {
     expect(subject.observed).toBe(false);
   });
 
-  // 连续两次编辑同一个租户：第二次也必须发出事件。
-  // 用 model 表达这个动作时，第二次 set 拿到同一个对象引用，signal 判等后静默不发。
-  it('emits the event on each of two consecutive edit clicks for the same tenant', async () => {
-    await setUp();
-    const acme = tenant('t-a', 'acme');
-    const seen: TenantOutputDto[] = [];
-    component.edit.subscribe((value) => seen.push(value));
-
-    await open(acme);
-    component.onEdit();
-    await fixture.whenStable();
-
-    await open(acme);
-    component.onEdit();
-    await fixture.whenStable();
-
-    expect(seen.length).toBe(2);
-    expect(seen[1]).toBe(acme);
-  });
-
-  // 连接接口要求 App.Tenants.Update：没有这个权限就别发那些必然 403 的请求，
-  // 也别渲染一个点不动的编辑按钮。
-  it('does not request the connection list or render the edit button without update permission', async () => {
+  // 连接接口要求 App.Tenants.Update：没有这个权限就别发那些必然 403 的请求。
+  it('does not request or render the connection list without update permission', async () => {
     await setUp();
     fixture.componentRef.setInput('canManage', false);
     await open(tenant('t-a', 'acme'));
 
     expect(requested).toEqual([]);
-    // 连接段与编辑按钮都不该出现（自带的关闭按钮不算）
     expect(text()).not.toContain(label('tenants.detailSectionConnections'));
-    const labels = [...(dialogHost()?.querySelectorAll('button') ?? [])].map((button) =>
-      (button.textContent ?? '').trim(),
-    );
-    expect(labels).not.toContain(label('common.edit'));
-    expect(labels).toContain(label('common.close'));
   });
   it('locks connection deletion before confirmation and restores it on cancellation', async () => {
     await setUp();

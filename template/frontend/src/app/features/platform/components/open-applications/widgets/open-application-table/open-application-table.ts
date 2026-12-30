@@ -15,9 +15,7 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideArrowUpDown,
   lucideChevronRight,
-  lucideEllipsis,
   lucideInbox,
-  lucideInfo,
   lucidePencil,
   lucideRefreshCw,
   lucideShield,
@@ -27,8 +25,6 @@ import {
 } from '@ng-icons/lucide';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef, PaginationState, SortingState } from '@tanstack/angular-table';
@@ -40,6 +36,10 @@ import {
   type ReadonlyListItem,
   ReadonlyListPopover,
 } from '../../../../../../shared/components/readonly-list-popover/readonly-list-popover';
+import {
+  type RowAction,
+  RowActions,
+} from '../../../../../../shared/components/row-actions/row-actions';
 import {
   TableLoading,
   TableLoadingBody,
@@ -70,10 +70,7 @@ import {
   tableSortIcon,
   toggleTableSort,
 } from '../../../../../../shared/utils/table-sorting';
-import {
-  smViewportSignal,
-  tableViewportSignal,
-} from '../../../../../../shared/utils/table-viewport';
+import { tableViewportSignal } from '../../../../../../shared/utils/table-viewport';
 import {
   OpenApplicationOutputDto,
   OpenApplicationType,
@@ -90,6 +87,7 @@ type BadgeVariant = 'secondary' | 'outline';
   selector: 'app-open-application-table',
   imports: [
     ListEmpty,
+    RowActions,
     NgTemplateOutlet,
     ColumnValue,
     ReadonlyListPopover,
@@ -104,9 +102,7 @@ type BadgeVariant = 'secondary' | 'outline';
     NgIcon,
     HlmBadge,
     HlmButton,
-    HlmSpinner,
     TablePaginator,
-    ...HlmDropdownMenuImports,
     ...HlmTableImports,
     ...HlmTooltipImports,
     //#if (IncludeLocalization)
@@ -117,9 +113,7 @@ type BadgeVariant = 'secondary' | 'outline';
     provideIcons({
       lucideArrowUpDown,
       lucideChevronRight,
-      lucideEllipsis,
       lucideInbox,
-      lucideInfo,
       lucidePencil,
       lucideRefreshCw,
       lucideShield,
@@ -160,6 +154,14 @@ export class OpenApplicationTable {
   readonly canDelete = input(true);
   readonly canResetSecret = input(true);
 
+  /** 各行都没有可用操作时不显示操作列；没有行（加载中、空表）时按权限定，列不跳动。 */
+  readonly hasRowActions = computed(() => {
+    const applications = this.applications();
+    return applications.length
+      ? applications.some((item) => this.rowActions(item, (key) => key).length > 0)
+      : this.canUpdate() || this.canDelete() || this.canResetSecret();
+  });
+
   readonly paginationChange = output<PaginationState>();
   readonly sortingChange = output<SortingState>();
   readonly details = output<string>();
@@ -168,7 +170,6 @@ export class OpenApplicationTable {
   readonly resetSecret = output<string>();
 
   protected readonly tableViewport = tableViewportSignal();
-  protected readonly smViewport = smViewportSignal();
   private readonly tableFit = viewChild(TableFit);
   /** 实际折叠档位：视口给上限，容器放不下再降一档（见 TableFit，与容器上的 data-table-fit 同值）。 */
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
@@ -218,9 +219,10 @@ export class OpenApplicationTable {
     },
   ];
 
-  private readonly columnVisibility = computed(() =>
-    tableColumnVisibility(this.columns, this.foldLevel()),
-  );
+  private readonly columnVisibility = computed(() => ({
+    ...tableColumnVisibility(this.columns, this.foldLevel()),
+    actions: this.hasRowActions(),
+  }));
 
   /** 列标签的词条键：表头与展开详情共用，切换语言时两处一起更新。 */
   protected readonly columnLabelKeys: Readonly<Record<string, string>> = {
@@ -312,6 +314,43 @@ export class OpenApplicationTable {
 
   hasPkce(application: OpenApplicationOutputDto): boolean {
     return application.requirements.includes('ft:pkce');
+  }
+
+  /** 详情点名称打开，不占操作列；只有机密客户端有密钥可重置。 */
+  protected rowActions(
+    application: OpenApplicationOutputDto,
+    t: (key: string) => string,
+  ): RowAction[] {
+    const actions: RowAction[] = [];
+    if (this.canUpdate()) {
+      actions.push({
+        id: 'edit',
+        label: t('common.edit'),
+        icon: 'lucidePencil',
+        run: () => this.edit.emit(application.id),
+      });
+    }
+    if (this.canResetSecret() && application.clientType === 'confidential') {
+      actions.push({
+        id: 'reset-secret',
+        label: t('openApp.action.resetSecret'),
+        icon: 'lucideRefreshCw',
+        destructive: true,
+        disabled: this.resettingSecretId() !== null,
+        busy: this.resettingSecretId() === application.id,
+        run: () => this.resetSecret.emit(application.id),
+      });
+    }
+    if (this.canDelete()) {
+      actions.push({
+        id: 'delete',
+        label: t('common.delete'),
+        icon: 'lucideTrash2',
+        destructive: true,
+        run: () => this.delete.emit(application.id),
+      });
+    }
+    return actions;
   }
 }
 //#if (!IncludeLocalization)

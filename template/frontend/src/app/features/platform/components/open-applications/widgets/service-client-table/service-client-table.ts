@@ -14,7 +14,6 @@ import { TranslocoDirective } from '@jsverse/transloco';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideChevronRight,
-  lucideEllipsis,
   lucideInbox,
   lucidePencil,
   lucideRefreshCw,
@@ -22,7 +21,6 @@ import {
 } from '@ng-icons/lucide';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef } from '@tanstack/angular-table';
@@ -34,6 +32,10 @@ import {
   type ReadonlyListItem,
   ReadonlyListPopover,
 } from '../../../../../../shared/components/readonly-list-popover/readonly-list-popover';
+import {
+  type RowAction,
+  RowActions,
+} from '../../../../../../shared/components/row-actions/row-actions';
 import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
@@ -57,20 +59,17 @@ import {
   injectAppTable,
   type AppTableFeatures,
 } from '../../../../../../shared/utils/table-features';
-import {
-  smViewportSignal,
-  tableViewportSignal,
-} from '../../../../../../shared/utils/table-viewport';
+import { tableViewportSignal } from '../../../../../../shared/utils/table-viewport';
 import { ServiceClientOutputDto } from '../../../../dtos/open-application.dto';
 
 /**
- * 机器客户端表格：数据由页签全量取回、在页面上过滤，不分页不排序。编辑、重置密钥、删除平铺
- * （后两者 destructive 样式）；`<sm` 全部收进菜单，破坏性项在分隔线之后。
+ * 机器客户端表格：数据由页签全量取回、在页面上过滤，不分页不排序。
  */
 @Component({
   selector: 'app-service-client-table',
   imports: [
     ListEmpty,
+    RowActions,
     StatusBadge,
     NgTemplateOutlet,
     ColumnValue,
@@ -86,7 +85,6 @@ import { ServiceClientOutputDto } from '../../../../dtos/open-application.dto';
     NgIcon,
     HlmBadge,
     HlmButton,
-    ...HlmDropdownMenuImports,
     ...HlmTableImports,
     ...HlmTooltipImports,
     //#if (IncludeLocalization)
@@ -96,7 +94,6 @@ import { ServiceClientOutputDto } from '../../../../dtos/open-application.dto';
   providers: [
     provideIcons({
       lucideChevronRight,
-      lucideEllipsis,
       lucideInbox,
       lucidePencil,
       lucideRefreshCw,
@@ -126,7 +123,6 @@ export class ServiceClientTable {
   readonly delete = output<ServiceClientOutputDto>();
 
   protected readonly tableViewport = tableViewportSignal();
-  protected readonly smViewport = smViewportSignal();
   private readonly tableFit = viewChild(TableFit);
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
 
@@ -187,6 +183,31 @@ export class ServiceClientTable {
 
   protected scopeItems(client: ServiceClientOutputDto): ReadonlyListItem[] {
     return client.scopes.map((scope) => ({ id: scope, label: scope }));
+  }
+
+  protected rowActions(client: ServiceClientOutputDto, t: (key: string) => string): RowAction[] {
+    return [
+      {
+        id: 'edit',
+        label: t('common.edit'),
+        icon: 'lucidePencil',
+        run: () => this.edit.emit(client),
+      },
+      {
+        id: 'reset-secret',
+        label: t('openApp.action.resetSecret'),
+        icon: 'lucideRefreshCw',
+        destructive: true,
+        run: () => this.resetSecret.emit(client),
+      },
+      {
+        id: 'delete',
+        label: t('common.delete'),
+        icon: 'lucideTrash2',
+        destructive: true,
+        run: () => this.delete.emit(client),
+      },
+    ];
   }
 }
 //#if (!IncludeLocalization)

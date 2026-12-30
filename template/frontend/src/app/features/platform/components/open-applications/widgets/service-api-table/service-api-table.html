@@ -27,9 +27,7 @@
                     @if (header.column.id === 'actions') {
                       <span class="sr-only">{{ t('common.actions') }}</span>
                     } @else {
-                      <span class="whitespace-nowrap">{{
-                        t(columnLabelKeys[header.column.id])
-                      }}</span>
+                      {{ t(columnLabelKeys[header.column.id]) }}
                     }
                   </th>
                 }
@@ -90,43 +88,10 @@
                           </div>
                         }
                         @case ('actions') {
-                          <!-- 只有编辑：桌面平铺，<sm 收进菜单；内置 API 只读，不给操作 -->
-                          @if (!row.original.builtIn) {
-                            <div class="flex items-center justify-end gap-0.5">
-                              <button
-                                hlmBtn
-                                variant="ghost"
-                                size="icon-sm"
-                                class="hidden sm:inline-flex"
-                                [hlmTooltip]="t('common.edit')"
-                                [attr.aria-label]="t('common.edit')"
-                                (click)="edit.emit(row.original)"
-                              >
-                                <ng-icon name="lucidePencil" />
-                              </button>
-                              @if (!smViewport()) {
-                                <button
-                                  hlmBtn
-                                  variant="ghost"
-                                  size="icon-sm"
-                                  align="end"
-                                  [attr.aria-label]="t('common.actions')"
-                                  [hlmTooltip]="t('common.actions')"
-                                  [hlmDropdownMenuTrigger]="rowMenu"
-                                >
-                                  <ng-icon name="lucideEllipsis" />
-                                </button>
-                              }
-                              <ng-template #rowMenu>
-                                <hlm-dropdown-menu>
-                                  <button hlmDropdownMenuItem (click)="edit.emit(row.original)">
-                                    <ng-icon name="lucidePencil" />
-                                    {{ t('common.edit') }}
-                                  </button>
-                                </hlm-dropdown-menu>
-                              </ng-template>
-                            </div>
-                          }
+                          <app-row-actions
+                            [name]="row.original.displayName || row.original.name"
+                            [actions]="rowActions(row.original, t)"
+                          />
                         }
                         @default {
                           <ng-container

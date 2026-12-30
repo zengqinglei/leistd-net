@@ -18,8 +18,6 @@ import {
   lucideBuilding2,
   lucideChevronRight,
   lucideCircleCheck,
-  lucideEllipsis,
-  lucideInfo,
   //#if (Impersonation)
   lucideLogIn,
   //#endif
@@ -30,8 +28,6 @@ import {
   //#endif
 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef, PaginationState } from '@tanstack/angular-table';
@@ -39,6 +35,10 @@ import { ColumnDef, PaginationState } from '@tanstack/angular-table';
 import { TableLoadError } from '../../../../../../core/components/table-load-error/table-load-error';
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
 import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
+import {
+  type RowAction,
+  RowActions,
+} from '../../../../../../shared/components/row-actions/row-actions';
 import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
@@ -48,6 +48,7 @@ import { TablePaginator } from '../../../../../../shared/components/table-pagina
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
 import { TableColumnImports } from '../../../../../../shared/directives/table-column';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
+import { TruncatedTooltip } from '../../../../../../shared/directives/truncated-tooltip';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 //#if (!IncludeLocalization)
@@ -63,10 +64,7 @@ import {
   type AppTableFeatures,
 } from '../../../../../../shared/utils/table-features';
 import { resolveTableUpdater } from '../../../../../../shared/utils/table-query-state';
-import {
-  smViewportSignal,
-  tableViewportSignal,
-} from '../../../../../../shared/utils/table-viewport';
+import { tableViewportSignal } from '../../../../../../shared/utils/table-viewport';
 import { TenantOutputDto } from '../../../../dtos/tenant.dto';
 
 /** 租户列表表格：列优先级驱动响应式收纳，隐藏列由行展开补偿，分页状态由父组件单向下发。 */
@@ -74,6 +72,7 @@ import { TenantOutputDto } from '../../../../dtos/tenant.dto';
   selector: 'app-tenant-table',
   imports: [
     ListEmpty,
+    RowActions,
     NgTemplateOutlet,
     ColumnValue,
     StatusBadge,
@@ -86,11 +85,10 @@ import { TenantOutputDto } from '../../../../dtos/tenant.dto';
     AppNumber,
     NgIcon,
     HlmButton,
-    HlmSpinner,
     TablePaginator,
-    ...HlmDropdownMenuImports,
     ...HlmTableImports,
     ...HlmTooltipImports,
+    TruncatedTooltip,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif
@@ -101,8 +99,6 @@ import { TenantOutputDto } from '../../../../dtos/tenant.dto';
       lucideBuilding2,
       lucideChevronRight,
       lucideCircleCheck,
-      lucideEllipsis,
-      lucideInfo,
       //#if (Impersonation)
       lucideLogIn,
       //#endif
@@ -148,6 +144,21 @@ export class TenantTable {
   readonly canImpersonate = input(true);
   //#endif
 
+  /** 各行都没有可用操作时不显示操作列；没有行（加载中、空表）时按权限定，列不跳动。 */
+  readonly hasRowActions = computed(() => {
+    const tenants = this.tenants();
+    if (tenants.length) {
+      return tenants.some((tenant) => this.rowActions(tenant, (key) => key).length > 0);
+    }
+    //#if (TenantWorkspace)
+    if (this.canStaffAccess()) return true;
+    //#endif
+    //#if (Impersonation)
+    if (this.canImpersonate()) return true;
+    //#endif
+    return this.canUpdate() || this.canDelete();
+  });
+
   readonly paginationChange = output<PaginationState>();
   readonly details = output<TenantOutputDto>();
   readonly edit = output<TenantOutputDto>();
@@ -158,8 +169,6 @@ export class TenantTable {
   readonly delete = output<TenantOutputDto>();
 
   protected readonly tableViewport = tableViewportSignal();
-  /** 达到 `sm` 时操作列平铺；菜单里的窄屏副本按它渲染，键盘焦点不会落到隐藏项。 */
-  protected readonly smViewport = smViewportSignal();
   private readonly tableFit = viewChild(TableFit);
   /** 实际折叠档位：视口给上限，容器放不下再降一档（见 TableFit）。 */
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
@@ -205,9 +214,10 @@ export class TenantTable {
     },
   ];
 
-  private readonly columnVisibility = computed(() =>
-    tableColumnVisibility(this.columns, this.foldLevel()),
-  );
+  private readonly columnVisibility = computed(() => ({
+    ...tableColumnVisibility(this.columns, this.foldLevel()),
+    actions: this.hasRowActions(),
+  }));
 
   protected readonly table = injectAppTable(() => ({
     data: this.tenants(),
@@ -242,24 +252,67 @@ export class TenantTable {
     return hiddenDetailColumns(this.table);
   }
 
-  /** `sm` 起菜单分隔线之前是否有项：详情与编辑的窄屏副本不渲染，没有其他项时不渲染分隔线。 */
-  hasDesktopMenuLead(tenant: TenantOutputDto): boolean {
-    //#if (TenantWorkspace)
-    if (this.canStaffAccess()) {
-      return true;
-    }
-    //#endif
-    //#if (Impersonation)
-    if (this.canImpersonate()) {
-      return true;
-    }
-    //#endif
-    return this.canUpdate() && !tenant.isActive;
-  }
-
   /** 每页条数变化：回到第一页并广播新的分页状态。 */
   changePageSize(pageSize: number): void {
     this.paginationChange.emit({ pageIndex: 0, pageSize });
+  }
+
+  /** 详情点名称打开，不占操作列：平铺编辑与下一项，停用与删除只进「…」。 */
+  protected rowActions(tenant: TenantOutputDto, t: (key: string) => string): RowAction[] {
+    const actions: RowAction[] = [];
+    if (this.canUpdate()) {
+      actions.push({
+        id: 'edit',
+        label: t('common.edit'),
+        icon: 'lucidePencil',
+        run: () => this.edit.emit(tenant),
+      });
+    }
+    //#if (TenantWorkspace)
+    if (this.canStaffAccess()) {
+      actions.push({
+        id: 'staff',
+        label: t('tenants.staff.manage'),
+        icon: 'lucideUsers',
+        run: () => this.staff.emit(tenant),
+      });
+    }
+    //#endif
+    //#if (Impersonation)
+    // 后端拒绝模拟登录停用的租户
+    if (this.canImpersonate()) {
+      actions.push({
+        id: 'impersonate',
+        label: t('tenants.impersonate'),
+        icon: 'lucideLogIn',
+        disabled: this.impersonatingId() !== null,
+        disabledReason: tenant.isActive ? null : t('tenants.impersonateInactiveHint'),
+        busy: this.impersonatingId() === tenant.id,
+        run: () => this.impersonate.emit(tenant),
+      });
+    }
+    //#endif
+    if (this.canUpdate()) {
+      actions.push({
+        id: tenant.isActive ? 'deactivate' : 'activate',
+        label: t(tenant.isActive ? 'tenants.deactivate' : 'tenants.activate'),
+        icon: tenant.isActive ? 'lucideBan' : 'lucideCircleCheck',
+        destructive: tenant.isActive,
+        menuOnly: true,
+        run: () => this.toggleActive.emit(tenant),
+      });
+    }
+    if (this.canDelete()) {
+      actions.push({
+        id: 'delete',
+        label: t('common.delete'),
+        icon: 'lucideTrash2',
+        destructive: true,
+        menuOnly: true,
+        run: () => this.delete.emit(tenant),
+      });
+    }
+    return actions;
   }
 }
 //#if (!IncludeLocalization)

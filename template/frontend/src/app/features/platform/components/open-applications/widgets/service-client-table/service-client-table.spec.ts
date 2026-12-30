@@ -98,26 +98,19 @@ describe('ServiceClientTable', () => {
     const host = await render([client()]);
     const settle = () => fixture.whenStable();
 
-    const flat = Array.from(host.querySelectorAll<HTMLElement>('tbody button ng-icon'))
-      .filter((icon) => icon.checkVisibility())
-      .map((icon) => {
-        const name = icon.getAttribute('name');
-        return icon.closest('button')!.classList.contains('text-destructive') ? `!${name}` : name;
-      });
-    expect(flat).toEqual(['lucidePencil', '!lucideRefreshCw', '!lucideTrash2']);
-    expect(host.querySelector('tbody button[aria-haspopup="menu"]')).toBeNull();
+    const flat = [...host.querySelectorAll<HTMLElement>('tbody [data-row-action]')].map(
+      (button) => {
+        const id = button.dataset['rowAction'];
+        return button.classList.contains('text-destructive') ? `!${id}` : id;
+      },
+    );
+    expect(flat).toEqual(['edit', '!reset-secret', '!delete']);
+    expect(host.querySelector('tbody [data-row-action="menu"]')).toBeNull();
 
     await page.viewport(390, 844);
-    await expect
-      .poll(() => host.querySelector('tbody button[aria-haspopup="menu"]'))
-      .not.toBeNull();
-    const trigger = host.querySelector<HTMLElement>('tbody button[aria-haspopup="menu"]')!;
-    expect(await readRowMenu(trigger, settle)).toEqual([
-      'lucidePencil',
-      '|',
-      '!lucideRefreshCw',
-      '!lucideTrash2',
-    ]);
+    await expect.poll(() => host.querySelector('tbody [data-row-action="menu"]')).not.toBeNull();
+    const trigger = host.querySelector<HTMLElement>('tbody [data-row-action="menu"]')!;
+    expect(await readRowMenu(trigger, settle)).toEqual(['edit', '|', '!reset-secret', '!delete']);
   });
 
   it('emits the row for each action', async () => {
@@ -129,8 +122,8 @@ describe('ServiceClientTable', () => {
     fixture.componentInstance.resetSecret.subscribe((value) => emitted.push(`reset:${value.id}`));
     fixture.componentInstance.delete.subscribe((value) => emitted.push(`delete:${value.id}`));
 
-    for (const icon of ['lucidePencil', 'lucideRefreshCw', 'lucideTrash2']) {
-      host.querySelector<HTMLButtonElement>(`tbody button:has(ng-icon[name="${icon}"])`)!.click();
+    for (const id of ['edit', 'reset-secret', 'delete']) {
+      host.querySelector<HTMLButtonElement>(`tbody [data-row-action="${id}"]`)!.click();
     }
 
     expect(emitted).toEqual([`edit:${row.id}`, `reset:${row.id}`, `delete:${row.id}`]);

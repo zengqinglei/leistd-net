@@ -15,7 +15,6 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideArrowUpDown,
   lucideChevronRight,
-  lucideEllipsis,
   lucideKeyRound,
   lucidePencil,
   lucideShieldCheck,
@@ -24,7 +23,6 @@ import {
   lucideTrash2,
 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef, PaginationState, SortingState } from '@tanstack/angular-table';
@@ -32,6 +30,10 @@ import { ColumnDef, PaginationState, SortingState } from '@tanstack/angular-tabl
 import { TableLoadError } from '../../../../../../core/components/table-load-error/table-load-error';
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
 import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
+import {
+  type RowAction,
+  RowActions,
+} from '../../../../../../shared/components/row-actions/row-actions';
 import {
   TableLoading,
   TableLoadingBody,
@@ -69,6 +71,7 @@ import { RoleOutputDto } from '../../../../dtos/role.dto';
   selector: 'app-role-table',
   imports: [
     ListEmpty,
+    RowActions,
     NgTemplateOutlet,
     ColumnValue,
     TableFit,
@@ -81,7 +84,6 @@ import { RoleOutputDto } from '../../../../dtos/role.dto';
     NgIcon,
     HlmButton,
     TablePaginator,
-    ...HlmDropdownMenuImports,
     ...HlmTableImports,
     ...HlmTooltipImports,
     //#if (IncludeLocalization)
@@ -92,7 +94,6 @@ import { RoleOutputDto } from '../../../../dtos/role.dto';
     provideIcons({
       lucideArrowUpDown,
       lucideChevronRight,
-      lucideEllipsis,
       lucideKeyRound,
       lucidePencil,
       lucideShieldCheck,
@@ -129,7 +130,7 @@ export class RoleTable {
   readonly canDelete = input(true);
   readonly canManagePermissions = input(false);
 
-  /** 一个可用操作都没有时不渲染溢出菜单，避免留下点开即空的按钮。 */
+  /** 一个可用操作都没有时不显示操作列。 */
   readonly hasRowActions = computed(
     () => this.canUpdate() || this.canDelete() || this.canManagePermissions(),
   );
@@ -182,9 +183,10 @@ export class RoleTable {
     },
   ];
 
-  private readonly columnVisibility = computed(() =>
-    tableColumnVisibility(this.columns, this.foldLevel()),
-  );
+  private readonly columnVisibility = computed(() => ({
+    ...tableColumnVisibility(this.columns, this.foldLevel()),
+    actions: this.hasRowActions(),
+  }));
 
   protected readonly table = injectAppTable(() => ({
     data: this.roles(),
@@ -238,6 +240,37 @@ export class RoleTable {
   /** 每页条数变化：回到第一页并广播新的分页状态。 */
   changePageSize(pageSize: number): void {
     this.paginationChange.emit({ pageIndex: 0, pageSize });
+  }
+
+  protected rowActions(role: RoleOutputDto, t: (key: string) => string): RowAction[] {
+    const actions: RowAction[] = [];
+    if (this.canManagePermissions()) {
+      actions.push({
+        id: 'permissions',
+        label: t('roles.configurePermissions'),
+        icon: 'lucideKeyRound',
+        run: () => this.managePermissions.emit(role),
+      });
+    }
+    if (this.canUpdate()) {
+      actions.push({
+        id: 'edit',
+        label: t('common.edit'),
+        icon: 'lucidePencil',
+        run: () => this.edit.emit(role),
+      });
+    }
+    if (this.canDelete()) {
+      actions.push({
+        id: 'delete',
+        label: t('common.delete'),
+        icon: 'lucideTrash2',
+        destructive: true,
+        disabledReason: role.isStatic ? t('roles.staticRoleHint') : null,
+        run: () => this.delete.emit(role),
+      });
+    }
+    return actions;
   }
 }
 //#if (!IncludeLocalization)
