@@ -37,7 +37,7 @@ test(
       await page.getByRole('button', { name: 'Refresh', exact: true }).click();
       await expect(row.getByText('Processed', { exact: true })).toBeVisible({ timeout: 1000 });
     }).toPass({ timeout: 20000 });
-    await row.getByRole('button', { name: 'View details', exact: true }).click();
+    await row.getByTestId('event-open').click();
     await expect(page.getByTestId('event-detail')).toContainText(eventId);
     await expect(page.getByTestId('event-detail')).toContainText('Leistd.EventBus.Test');
   },

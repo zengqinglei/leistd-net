@@ -13,61 +13,29 @@
     >
       <div hlmSheetHeader class="gap-2 pe-12">
         @if (delivery(); as delivery) {
-          <!-- 头部：事件类型与状态，操作贴右；下一行是元信息（订阅 · 可复制的 webhook-id） -->
-          <div class="flex items-start justify-between gap-3">
-            <div class="flex min-w-0 flex-col gap-1">
-              <div class="flex min-w-0 flex-wrap items-center gap-2">
-                <h2 hlmSheetTitle class="font-mono text-base break-all">
-                  {{ delivery.eventType }}
-                </h2>
-                <app-status-badge
-                  data-testid="webhook-delivery-sheet-status"
-                  [label]="t(statusKeys[delivery.status])"
-                  [tone]="statusTones[delivery.status]"
-                />
-              </div>
-              <div
-                class="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-1 text-xs"
-                data-testid="webhook-delivery-sheet-meta"
-              >
-                <span class="min-w-0 wrap-anywhere">{{ delivery.subscriptionName }}</span>
-                <span aria-hidden="true">·</span>
-                <app-copyable-id
-                  [value]="delivery.eventId"
-                  [label]="t('webhooks.sheet.copyEventId')"
-                />
-              </div>
+          <!-- 头部：事件类型与状态；下一行是元信息（订阅 · 可复制的 webhook-id） -->
+          <div class="flex min-w-0 flex-col gap-1">
+            <div class="flex min-w-0 flex-wrap items-center gap-2">
+              <h2 hlmSheetTitle class="font-mono text-base break-all">
+                {{ delivery.eventType }}
+              </h2>
+              <app-status-badge
+                data-testid="webhook-delivery-sheet-status"
+                [label]="t(statusKeys[delivery.status])"
+                [tone]="statusTones[delivery.status]"
+              />
             </div>
-            @if (canManage()) {
-              <span
-                class="inline-flex shrink-0"
-                [hlmTooltip]="
-                  delivery.status === 'pending'
-                    ? t('webhooks.action.retryPending', {
-                        time:
-                          delivery.nextAttemptAt
-                          | appDate: 'full' : displayTimeZone() : displayLocale(),
-                      })
-                    : null
-                "
-              >
-                <button
-                  hlmBtn
-                  size="sm"
-                  type="button"
-                  data-testid="webhook-delivery-sheet-retry"
-                  [disabled]="delivery.status === 'pending' || retrying()"
-                  (click)="retry.emit(delivery)"
-                >
-                  @if (retrying()) {
-                    <hlm-spinner data-icon="inline-start" />
-                  } @else {
-                    <ng-icon name="lucideRotateCw" data-icon="inline-start" />
-                  }
-                  {{ t('webhooks.action.retry') }}
-                </button>
-              </span>
-            }
+            <div
+              class="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-1 text-xs"
+              data-testid="webhook-delivery-sheet-meta"
+            >
+              <span class="min-w-0 wrap-anywhere">{{ delivery.subscriptionName }}</span>
+              <span aria-hidden="true">·</span>
+              <app-copyable-id
+                [value]="delivery.eventId"
+                [label]="t('webhooks.sheet.copyEventId')"
+              />
+            </div>
           </div>
           <p hlmSheetDescription class="sr-only">{{ t('webhooks.sheet.description') }}</p>
         } @else {

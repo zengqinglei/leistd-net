@@ -141,10 +141,8 @@
     [open]="detailId() !== null"
     [application]="detail()"
     [loadError]="detailError()"
-    [canUpdate]="canUpdate()"
     (closed)="closeDetail()"
     (reload)="reloadDetail()"
-    (edit)="editFromDetail($event)"
   />
 
   <app-open-application-edit-dialog

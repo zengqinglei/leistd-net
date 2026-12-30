@@ -31,9 +31,7 @@
                         }
                         @default {
                           <!-- 表头与展开详情取同一份列标签 -->
-                          <span class="whitespace-nowrap">{{
-                            t(columnLabelKeys[header.column.id])
-                          }}</span>
+                          {{ t(columnLabelKeys[header.column.id]) }}
                         }
                       }
                     </th>
@@ -74,157 +72,24 @@
                                   />
                                 </button>
                               }
-                              <span class="text-foreground text-sm font-medium truncate">{{
-                                row.original.name
-                              }}</span>
+                              <button
+                                #nameText
+                                type="button"
+                                class="min-w-0 truncate rounded-sm text-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                data-testid="tenant-open"
+                                [hlmTooltip]="row.original.name"
+                                [appTruncatedTooltip]="nameText"
+                                (click)="details.emit(row.original)"
+                              >
+                                {{ row.original.name }}
+                              </button>
                             </div>
                           }
                           @case ('actions') {
-                            <!-- 操作列：桌面端平铺详情与编辑，其余进 … 菜单，停用与删除在分隔线之后；<sm 全部收进菜单。
-                             规则见 docs/standards/frontend-lists.md §2。 -->
-                            <div class="flex items-center justify-end gap-0.5">
-                              <!-- 详情只读，不按修改权限裁剪：能看到这张列表就能看详情。 -->
-                              <button
-                                hlmBtn
-                                variant="ghost"
-                                size="icon-sm"
-                                class="hidden sm:inline-flex"
-                                [hlmTooltip]="t('common.details')"
-                                [attr.aria-label]="t('common.details') + ' - ' + row.original.name"
-                                (click)="details.emit(row.original)"
-                              >
-                                <ng-icon name="lucideInfo" />
-                              </button>
-                              @if (canUpdate()) {
-                                <button
-                                  hlmBtn
-                                  variant="ghost"
-                                  size="icon-sm"
-                                  class="hidden sm:inline-flex"
-                                  [hlmTooltip]="t('common.edit')"
-                                  [attr.aria-label]="t('common.edit') + ' - ' + row.original.name"
-                                  (click)="edit.emit(row.original)"
-                                >
-                                  <ng-icon name="lucidePencil" />
-                                </button>
-                              }
-                              <!-- 溢出菜单不按修改权限裁剪：它恒有"详情"这一项，
-                               按 canUpdate||canDelete 藏起来时，只有查看权限的人在 <sm 就没有任何入口。 -->
-                              <button
-                                [disabled]="impersonatingId() === row.original.id"
-                                hlmBtn
-                                variant="ghost"
-                                size="icon-sm"
-                                align="end"
-                                [attr.aria-label]="t('common.actions')"
-                                [hlmTooltip]="t('common.actions')"
-                                [hlmDropdownMenuTrigger]="rowMenu"
-                              >
-                                @if (impersonatingId() === row.original.id) {
-                                  <hlm-spinner class="text-base" />
-                                } @else {
-                                  <ng-icon name="lucideEllipsis" />
-                                }
-                              </button>
-                              <ng-template #rowMenu>
-                                <hlm-dropdown-menu>
-                                  <hlm-dropdown-menu-group>
-                                    @if (!smViewport()) {
-                                      <button
-                                        hlmDropdownMenuItem
-                                        (click)="details.emit(row.original)"
-                                      >
-                                        <ng-icon name="lucideInfo" />
-                                        {{ t('common.details') }}
-                                      </button>
-                                    }
-                                    <!--#if (TenantWorkspace)-->
-                                    @if (canStaffAccess()) {
-                                      <button
-                                        hlmDropdownMenuItem
-                                        (click)="staff.emit(row.original)"
-                                      >
-                                        <ng-icon name="lucideUsers" />
-                                        {{ t('tenants.staff.manage') }}
-                                      </button>
-                                    }
-                                    <!--#endif-->
-                                    @if (!smViewport() && canUpdate()) {
-                                      <button hlmDropdownMenuItem (click)="edit.emit(row.original)">
-                                        <ng-icon name="lucidePencil" />
-                                        {{ t('common.edit') }}
-                                      </button>
-                                    }
-                                    @if (canUpdate() && !row.original.isActive) {
-                                      <button
-                                        hlmDropdownMenuItem
-                                        (click)="toggleActive.emit(row.original)"
-                                      >
-                                        <ng-icon name="lucideCircleCheck" />
-                                        {{ t('tenants.activate') }}
-                                      </button>
-                                    }
-                                    <!--#if (Impersonation)-->
-                                    <!-- 停用的租户后端拒绝模拟登录，这里禁用并给出原因，
-                                     而不是留一个必然 403 的入口（与角色的内置角色同一范式）。 -->
-                                    @if (canImpersonate()) {
-                                      <button
-                                        hlmDropdownMenuItem
-                                        [disabled]="
-                                          impersonatingId() !== null || !row.original.isActive
-                                        "
-                                        [attr.aria-label]="
-                                          row.original.isActive
-                                            ? t('tenants.impersonate')
-                                            : t('tenants.impersonateInactiveHint')
-                                        "
-                                        (click)="impersonate.emit(row.original)"
-                                      >
-                                        @if (impersonatingId() === row.original.id) {
-                                          <hlm-spinner class="text-base" data-icon="inline-start" />
-                                        } @else {
-                                          <ng-icon name="lucideLogIn" />
-                                        }
-                                        {{
-                                          row.original.isActive
-                                            ? t('tenants.impersonate')
-                                            : t('tenants.impersonateInactiveHint')
-                                        }}
-                                      </button>
-                                    }
-                                    <!--#endif-->
-                                  </hlm-dropdown-menu-group>
-                                  <!-- 破坏性项按后果认定：停用撤销租户全部访问，删除不可恢复 -->
-                                  @if (
-                                    ((canUpdate() && row.original.isActive) || canDelete()) &&
-                                    (!smViewport() || hasDesktopMenuLead(row.original))
-                                  ) {
-                                    <hlm-dropdown-menu-separator />
-                                  }
-                                  @if (canUpdate() && row.original.isActive) {
-                                    <button
-                                      hlmDropdownMenuItem
-                                      variant="destructive"
-                                      (click)="toggleActive.emit(row.original)"
-                                    >
-                                      <ng-icon name="lucideBan" />
-                                      {{ t('tenants.deactivate') }}
-                                    </button>
-                                  }
-                                  @if (canDelete()) {
-                                    <button
-                                      hlmDropdownMenuItem
-                                      variant="destructive"
-                                      (click)="delete.emit(row.original)"
-                                    >
-                                      <ng-icon name="lucideTrash2" />
-
-                                      {{ t('common.delete') }}
-                                    </button>
-                                  }
-                                </hlm-dropdown-menu>
-                              </ng-template>
-                            </div>
+                            <app-row-actions
+                              [name]="row.original.name"
+                              [actions]="rowActions(row.original, t)"
+                            />
                           }
                           @default {
                             <ng-container

@@ -149,22 +149,22 @@ describe('WebhookSubscriptionTable', () => {
     onTestFinished(() => page.viewport(1280, 800));
     await fixture.whenStable();
     const trigger = (index: number) =>
-      host().querySelectorAll<HTMLElement>('tbody button[aria-haspopup="menu"]')[index];
+      host().querySelectorAll<HTMLElement>('tbody [data-row-action="menu"]')[index];
     const settle = () => fixture.whenStable();
 
     expect(await readRowMenu(trigger(0), settle)).toEqual([
-      'lucideList',
+      'view-deliveries',
       '|',
-      '!lucideKeyRound',
-      '!lucidePowerOff',
-      '!lucideTrash2',
+      '!rotate-secret',
+      '!disable',
+      '!delete',
     ]);
     expect(await readRowMenu(trigger(1), settle)).toEqual([
-      'lucideList',
-      'lucidePower',
+      'view-deliveries',
+      'enable',
       '|',
-      '!lucideKeyRound',
-      '!lucideTrash2',
+      '!rotate-secret',
+      '!delete',
     ]);
   });
 
@@ -173,19 +173,15 @@ describe('WebhookSubscriptionTable', () => {
     await page.viewport(390, 844);
     onTestFinished(() => page.viewport(1280, 800));
     await fixture.whenStable();
-    const row = () => host().querySelector('tbody tr')!;
-    const trigger = () => row().querySelector<HTMLElement>('button[aria-haspopup="menu"]')!;
-    const flat = () =>
-      [...row().querySelectorAll<HTMLElement>('button[hlmBtn]')].find((button) =>
-        button.querySelector('ng-icon[name="lucideList"]'),
-      )!;
-
-    expect(flat().checkVisibility()).toBe(false);
-    expect(await readRowMenu(trigger(), () => fixture.whenStable())).toEqual(['lucideList']);
+    const actions = () =>
+      [...host().querySelectorAll<HTMLElement>('tbody tr:first-child [data-row-action]')].map(
+        (button) => button.dataset['rowAction'],
+      );
+    await expect.poll(actions).toEqual(['menu']);
+    const trigger = host().querySelector<HTMLElement>('tbody [data-row-action="menu"]')!;
+    expect(await readRowMenu(trigger, () => fixture.whenStable())).toEqual(['view-deliveries']);
 
     await page.viewport(1280, 800);
-    await fixture.whenStable();
-    expect(flat().checkVisibility()).toBe(true);
-    expect(trigger().checkVisibility()).toBe(false);
+    await expect.poll(actions).toEqual(['view-deliveries']);
   });
 });

@@ -190,9 +190,9 @@
   },
   "confirm": {
     "rotateHeader": "Rotate signing secret?",
-    "rotateMessage": "A new secret is generated now. The previous secret keeps signing alongside it for a transition period, so receivers can switch without dropping requests.",
+    "rotateMessage": "A new secret for \"{{name}}\" is generated now. The previous secret keeps signing alongside it for a transition period, so receivers can switch without dropping requests.",
     "disableHeader": "Disable subscription?",
-    "disableMessage": "Deliveries waiting to be retried are marked as failed, and events that occur while it is disabled are not sent later.",
+    "disableMessage": "Disable \"{{name}}\"? Deliveries waiting to be retried are marked as failed, and events that occur while it is disabled are not sent later.",
     "deleteHeader": "Delete subscription?",
     "deleteMessage": "Delete \"{{name}}\"? Its delivery log is deleted with it and no longer counts in statistics."
   },

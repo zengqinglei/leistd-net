@@ -254,22 +254,6 @@ describe('OpenApplications page query round trip', () => {
       sheet()!.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
       await expect.poll(() => sheet()?.textContent).toContain('App portal');
     });
-
-    it('hands over to the edit dialog and keeps the focus in it', async () => {
-      await reopenWith([PERMISSIONS.openApplications.default, PERMISSIONS.openApplications.update]);
-      table().details.emit('portal');
-      await expect
-        .poll(() => sheet()?.querySelector('[data-testid="open-app-sheet-edit"]'))
-        .toBeTruthy();
-      sheet()!.querySelector<HTMLButtonElement>('[data-testid="open-app-sheet-edit"]')!.click();
-
-      await expect.poll(sheet).toBeNull();
-      await expect.poll(() => document.querySelector('hlm-dialog-content')).not.toBeNull();
-      expect(param()).toBeUndefined();
-      await expect
-        .poll(() => document.querySelector('hlm-dialog-content')!.contains(document.activeElement))
-        .toBe(true);
-    });
   });
 
   it('drops the previous secret after the secret dialog closes', () => {
@@ -458,11 +442,17 @@ describe('OpenApplications page query round trip', () => {
     const confirm = vi
       .spyOn(TestBed.inject(ConfirmService), 'open')
       .mockReturnValue(new Promise<boolean>((resolve) => (answer = resolve)));
+    component.applications.set([
+      { id: 'app-1', displayName: 'Customer Portal' } as OpenApplicationOutputDto,
+    ]);
     const pending = component.handleDelete('app-1');
     const duplicate = component.handleDelete('app-1');
     fixture.detectChanges();
     try {
       expect(confirm).toHaveBeenCalledOnce();
+      //#if (!IncludeLocalization)
+      expect(confirm.mock.calls[0][0].message).toContain('Customer Portal');
+      //#endif
       expect(component.deletingId()).toBeTruthy();
       expect(
         (fixture.nativeElement as HTMLElement).querySelector('tbody button hlm-spinner'),

@@ -256,6 +256,43 @@ describe('TableColumn', () => {
   });
 });
 
+@Component({
+  imports: [TableColumnImports, HlmTableImports, HlmButton],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div style="width: 1px">
+      <table hlmTable>
+        <thead>
+          <tr>
+            <th hlmTh appColumn="count">Two-step verification</th>
+            <th hlmTh appColumn="count">
+              <button hlmBtn variant="ghost" size="sm">Last sign-in address</button>
+            </th>
+            <th hlmTh appColumn="date">Date</th>
+          </tr>
+        </thead>
+      </table>
+    </div>
+  `,
+})
+class HeaderHost {}
+
+it('wraps a header that does not fit and keeps the sort button inside its column', async () => {
+  const fixture = TestBed.createComponent(HeaderHost);
+  onTestFinished(() => fixture.destroy());
+  await fixture.whenStable();
+  const heads = [...(fixture.nativeElement as HTMLElement).querySelectorAll('th')];
+  const button = heads[1].querySelector('button')!;
+
+  for (const element of [heads[0], button]) {
+    expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth);
+  }
+  expect(button.offsetWidth).toBeLessThan(heads[1].offsetWidth);
+  const range = document.createRange();
+  range.selectNodeContents(heads[0]);
+  expect(new Set([...range.getClientRects()].map((rect) => rect.top)).size).toBeGreaterThan(1);
+});
+
 /** 手写表格与 TanStack 列走同一份换算。 */
 it.each<TableColumnType>(['count', 'percent', 'amount', 'rate'])(
   'right-aligns %s columns with tabular numbers',

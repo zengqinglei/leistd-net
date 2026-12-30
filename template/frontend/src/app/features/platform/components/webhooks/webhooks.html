@@ -290,11 +290,8 @@
     [delivery]="delivery()"
     [loading]="deliveryLoading()"
     [loadError]="deliveryError()"
-    [canManage]="canManage()"
-    [retrying]="retryingDeliveryId() !== null"
     (closed)="closeDelivery()"
     (reload)="reloadDelivery()"
-    (retry)="retryDelivery($event)"
   />
 
   @if (canManage()) {

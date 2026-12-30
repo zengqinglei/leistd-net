@@ -532,7 +532,7 @@ th[data-column-type='actions'] {
   }
 }
 
-:is(th, td)[data-column-type]:not(
+td[data-column-type]:not(
     [data-column-type='actions'],
     [data-column-type='control'],
     [data-column-type='wrap']
@@ -542,15 +542,33 @@ th[data-column-type='actions'] {
   white-space: nowrap;
 }
 
+/* 表头放不下时折行，不截断；操作列与勾选列没有可见文字 */
+th[data-column-type]:not([data-column-type='actions'], [data-column-type='control']) {
+  overflow: hidden;
+  overflow-wrap: break-word;
+  padding-block: var(--spacing);
+  white-space: normal;
+}
+
 /* 允许折行的列：不截断，长串（地址、标识）也在格内折行。 */
 :is(th, td)[data-column-type='wrap'] {
   overflow-wrap: anywhere;
   white-space: normal;
 }
 
-/* 排序按钮不超出列宽，标签在按钮内截断 */
+/* 排序按钮不超出列宽，标签在按钮内折行 */
 th[data-column-type] > button {
+  height: auto;
   max-width: 100%;
+  min-height: calc(var(--spacing) * 8);
+  text-align: inherit;
+  white-space: normal;
+}
+
+@media (pointer: coarse) {
+  th[data-column-type] > button {
+    min-height: calc(var(--spacing) * 11);
+  }
 }
 
 /* 对齐来自列类型：表头与数据同向；金额、比率、计数右对齐，统计指标居中，数字等宽。 */

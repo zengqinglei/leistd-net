@@ -252,11 +252,6 @@ export class Tenants {
     this.detailSheetOpen.set(true);
   }
 
-  /** 详情里点「编辑」：详情已自行关闭，这里只负责接力打开编辑。 */
-  onDetailEdit(tenant: TenantOutputDto): void {
-    this.openEdit(tenant);
-  }
-
   readonly onSave = (payload: CreateTenantInputDto | UpdateTenantInputDto): Observable<unknown> => {
     const editing = this.editingTenant();
     const request$ = editing

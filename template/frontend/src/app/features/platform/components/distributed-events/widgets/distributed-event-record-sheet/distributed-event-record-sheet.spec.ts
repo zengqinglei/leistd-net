@@ -102,7 +102,7 @@ describe('DistributedEventRecordSheet', () => {
     expect(fixture.componentInstance.payload()).toBeNull();
     expect(fixture.componentInstance.payloadLoading()).toBe(false);
   });
-  it('offers discard for a queued re-decode while hiding the duplicate re-decode action', async () => {
+  it('offers discard in the header menu and leaves the re-decode to the list row', async () => {
     const detail: DistributedEventRejectionDetailOutputDto = {
       record: {
         id: '3',
@@ -135,8 +135,8 @@ describe('DistributedEventRecordSheet', () => {
     fixture.componentRef.setInput('view', 'rejections');
     fixture.componentRef.setInput('canManage', true);
     fixture.componentRef.setInput('recordId', '3');
-    const recover = vi.fn();
-    fixture.componentInstance.recover.subscribe(recover);
+    const discarded = vi.fn();
+    fixture.componentInstance.discard.subscribe(discarded);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -162,7 +162,7 @@ describe('DistributedEventRecordSheet', () => {
     expect(discard.textContent).toMatch(/discard/i);
     expect(discard.getAttribute('data-variant')).toBe('destructive');
     discard.click();
-    expect(recover).toHaveBeenCalledWith({ record: detail.record, discard: true });
+    expect(discarded).toHaveBeenCalledWith(detail.record);
   });
 
   async function open(service: object, inputs: Record<string, unknown>) {
@@ -347,7 +347,6 @@ describe('DistributedEventRecordSheet', () => {
     expect(
       alert.compareDocumentPosition(sheet.querySelector('[data-testid=event-detail-summary]')!),
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(sheet.querySelector('[hlmSheetHeader]')?.textContent).toMatch(/redeliver/i);
   });
 
   it('lists catalog jumps as rows with counts and links only where records exist', async () => {

@@ -770,7 +770,7 @@ describe('Webhooks page', () => {
       document.querySelector<HTMLElement>('[data-testid="webhook-delivery-sheet"]');
     const detailsButton = (id: string) =>
       fixture.nativeElement.querySelector(
-        `[data-delivery-id="${id}"] [data-testid="webhook-delivery-details"]`,
+        `[data-delivery-id="${id}"] [data-testid="webhook-delivery-open"]`,
       ) as HTMLElement | null;
 
     /** 停在投递日志（可带参数），渲染列表的 @defer 块。 */

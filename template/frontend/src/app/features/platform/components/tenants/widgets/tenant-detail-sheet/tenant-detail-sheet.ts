@@ -9,7 +9,6 @@ import {
   inject,
   input,
   model,
-  output,
   signal,
 } from '@angular/core';
 import { FormField, form, maxLength, required, validate } from '@angular/forms/signals';
@@ -61,7 +60,7 @@ interface ConnectionEditorModel {
  *
  * 连接是一张表：每个服务可登记一条，名字是使用方 DbContext 的连接名；一条都没有即不单独分库，
  * 空列表须显式说明，否则与漏登记无法区分。连接串只写，从不预填或读回。{@link canManage} 为假时
- * 不发连接请求（需要 `App.Tenants.Update`），也不渲染连接段与编辑按钮。
+ * 不发连接请求（需要 `App.Tenants.Update`），也不渲染连接段。
  */
 @Component({
   selector: 'app-tenant-detail-sheet',
@@ -96,14 +95,8 @@ export class TenantDetailSheet {
   readonly open = model(false);
   readonly tenant = input<TenantOutputDto | null>(null);
 
-  /** 是否有租户更新权限：决定连接段与编辑按钮是否出现。 */
+  /** 是否有租户更新权限：决定连接段是否出现。 */
   readonly canManage = input(false);
-
-  /**
-   * 请求编辑当前租户。用 `output` 而非 `model`：连续两次编辑同一租户时，`set` 同一引用
-   * 不会触发变化，编辑框不会打开。
-   */
-  readonly edit = output<TenantOutputDto>();
 
   private readonly connectionService = inject(TenantConnectionService);
   private readonly confirmService = inject(ConfirmService);
@@ -139,7 +132,6 @@ export class TenantDetailSheet {
   private readonly submitForm = injectFormSubmission();
   protected readonly submitting = computed(() => this.connectionForm().submitting());
   readonly cancelConnection = () => this.closeEditor();
-  readonly editFromDetail = () => this.onEdit();
 
   protected readonly editorMode = signal<ConnectionEditorMode>('idle');
   /** 'edit' 档下正在改的那条；决定提交时用哪个名字与哪个版本。 */
@@ -211,16 +203,6 @@ export class TenantDetailSheet {
         finalize(() => this.connectionsLoading.set(false)),
       )
       .subscribe();
-  }
-
-  onEdit(): void {
-    const tenant = this.tenant();
-    if (!tenant) {
-      return;
-    }
-
-    this.open.set(false);
-    this.edit.emit(tenant);
   }
 
   startAdd(): void {
@@ -389,7 +371,6 @@ const ENGLISH: Record<string, string> = {
     'The connection string is stored encrypted and never returned; saving replaces it in full.',
   'common.cancel': 'Cancel',
   'common.save': 'Save',
-  'common.edit': 'Edit',
   'common.close': 'Close',
 };
 //#endif

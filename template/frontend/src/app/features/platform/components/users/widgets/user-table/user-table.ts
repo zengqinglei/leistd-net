@@ -18,7 +18,6 @@ import {
   lucideBan,
   lucideChevronRight,
   lucideCircleCheck,
-  lucideEllipsis,
   lucideKey,
   lucideLockOpen,
   lucideShieldCheck,
@@ -35,8 +34,6 @@ import { HlmAvatarImports } from '@spartan-ng/helm/avatar';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
-import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import {
@@ -59,6 +56,10 @@ import {
   type ReadonlyListItem,
   ReadonlyListPopover,
 } from '../../../../../../shared/components/readonly-list-popover/readonly-list-popover';
+import {
+  type RowAction,
+  RowActions,
+} from '../../../../../../shared/components/row-actions/row-actions';
 import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
@@ -68,7 +69,6 @@ import { TablePaginator } from '../../../../../../shared/components/table-pagina
 import { ColumnValue } from '../../../../../../shared/directives/column-value';
 import { TableColumnImports } from '../../../../../../shared/directives/table-column';
 import { TableFit } from '../../../../../../shared/directives/table-fit';
-import { TruncatedTooltip } from '../../../../../../shared/directives/truncated-tooltip';
 import { AppDate } from '../../../../../../shared/pipes/app-date-pipe';
 import { AppNumber } from '../../../../../../shared/pipes/app-number-pipe';
 //#if (!IncludeLocalization)
@@ -90,10 +90,7 @@ import {
   tableSortIcon,
   toggleTableSort,
 } from '../../../../../../shared/utils/table-sorting';
-import {
-  smViewportSignal,
-  tableViewportSignal,
-} from '../../../../../../shared/utils/table-viewport';
+import { tableViewportSignal } from '../../../../../../shared/utils/table-viewport';
 import { RoleBriefDto } from '../../../../dtos/role.dto';
 import { UserManagementOutputDto } from '../../../../dtos/user-management.dto';
 
@@ -103,13 +100,13 @@ type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
   selector: 'app-user-table',
   imports: [
     ListEmpty,
+    RowActions,
     NgTemplateOutlet,
     ColumnValue,
     ReadonlyListPopover,
     StatusBadge,
     TableFit,
     ...TableColumnImports,
-    TruncatedTooltip,
     TableLoadError,
     TableLoading,
     TableLoadingBody,
@@ -119,10 +116,8 @@ type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
     HlmBadge,
     HlmButton,
     HlmCheckbox,
-    HlmSpinner,
     TablePaginator,
     ...HlmAvatarImports,
-    ...HlmDropdownMenuImports,
     ...HlmTableImports,
     ...HlmTooltipImports,
     //#if (IncludeLocalization)
@@ -135,7 +130,6 @@ type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
       lucideBan,
       lucideChevronRight,
       lucideCircleCheck,
-      lucideEllipsis,
       lucideKey,
       lucideLockOpen,
       lucideShieldCheck,
@@ -198,10 +192,13 @@ export class UserTable {
   readonly canDelete = input(true);
   readonly canManageRoles = input(false);
 
-  /** 只出现在溢出菜单里的操作；分配角色（及本地身份下的编辑）在桌面端是行内按钮。 */
-  readonly hasMenuOnlyActions = computed(() => this.canUpdate() || this.canDelete());
-  /** 一个可用操作都没有时不渲染溢出菜单，避免留下点开即空的按钮。 */
-  readonly hasRowActions = computed(() => this.hasMenuOnlyActions() || this.canManageRoles());
+  /** 各行都没有可用操作时不显示操作列；没有行（加载中、空表）时按权限定，列不跳动。 */
+  readonly hasRowActions = computed(() => {
+    const users = this.users();
+    return users.length
+      ? users.some((user) => this.rowActions(user, (key) => key).length > 0)
+      : this.canUpdate() || this.canDelete() || this.canManageRoles();
+  });
 
   /**
    * 是否显示多选列：有批量操作可用时由页面打开。选择状态归页面所有（翻页、筛选、排序时由页面清空），
@@ -227,8 +224,6 @@ export class UserTable {
   readonly manageRoles = output<UserManagementOutputDto>();
 
   protected readonly tableViewport = tableViewportSignal();
-  /** 达到 `sm` 时操作列平铺；菜单里的窄屏副本按它渲染，键盘焦点不会落到隐藏项。 */
-  protected readonly smViewport = smViewportSignal();
   private readonly tableFit = viewChild(TableFit);
   /** 实际折叠档位：视口给上限，容器放不下再降一档（见 TableFit，与容器上的 data-table-fit 同值）。 */
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
@@ -293,6 +288,7 @@ export class UserTable {
   private readonly columnVisibility = computed(() => ({
     ...tableColumnVisibility(this.columns, this.foldLevel()),
     select: this.selectable(),
+    actions: this.hasRowActions(),
   }));
 
   /** 列标签的词条键：表头与展开详情共用，切换语言时两处一起更新。 */
@@ -395,42 +391,110 @@ export class UserTable {
     //#endif
   }
 
-  /** 他人查看内置超管行时，菜单内原因说明的元素 id，供被禁用的菜单项 aria-describedby 引用；其他行为 null。 */
-  superAdminReasonId(user: UserManagementOutputDto): string | null {
-    return this.isOtherSuperAdmin(user) ? `user-super-admin-${user.id}` : null;
-  }
-
-  /** 该行菜单分隔线之后是否有破坏性项（重置凭据、停用、删除）。 */
-  hasDestructiveActions(user: UserManagementOutputDto): boolean {
+  /**
+   * 行操作：桌面端平铺编辑与分配角色，其余进「…」。内置超管行只能由本人处理，他人查看时受保护的项置灰；
+   * 本人行不能停用、删除自己，也不能绕过个人设置重置自己的两步验证（服务端同样拒绝）。解锁不在受保护之列。
+   */
+  protected rowActions(user: UserManagementOutputDto, t: (key: string) => string): RowAction[] {
+    const actions: RowAction[] = [];
+    const isSelf = this.isSelf(user);
+    const protectedReason = this.isOtherSuperAdmin(user)
+      ? t('users.tooltip.superAdminNoManage')
+      : null;
     //#if (LocalIdentity)
-    if (this.canUpdate() && !this.isPlatformAccount(user)) {
-      return true;
+    const canEdit = this.canUpdate() && !this.isPlatformAccount(user);
+    if (canEdit) {
+      actions.push({
+        id: 'edit',
+        label: t('common.edit'),
+        icon: 'lucidePencil',
+        disabledReason: protectedReason,
+        run: () => this.edit.emit(user.id),
+      });
     }
     //#endif
-    return (
-      (this.canUpdate() && user.isActive) || (this.canDelete() && !this.isPlatformAccount(user))
-    );
-  }
-
-  /** 当前视口下菜单分隔线之前是否有项（`sm` 起不渲染行内按钮的窄屏副本）；没有时不渲染分隔线。 */
-  hasMenuLead(user: UserManagementOutputDto): boolean {
+    // 角色分配与资料编辑分离：需要 App.Users.ManageRoles 才出现
+    if (this.canManageRoles()) {
+      actions.push({
+        id: 'roles',
+        label: t('users.actions.manageRoles'),
+        icon: 'lucideShieldCheck',
+        disabledReason: protectedReason,
+        run: () => this.manageRoles.emit(user),
+      });
+    }
     //#if (LocalIdentity)
-    if (this.canUpdate() && !this.isPlatformAccount(user) && user.isLockedOut) {
-      return true;
+    if (canEdit && user.isLockedOut) {
+      actions.push({
+        id: 'unlock',
+        label: t('users.tooltip.unlock'),
+        icon: 'lucideLockOpen',
+        menuOnly: true,
+        run: () => this.unlock.emit(user),
+      });
     }
     //#endif
     if (this.canUpdate() && !user.isActive) {
-      return true;
-    }
-    if (this.smViewport()) {
-      return false;
+      actions.push({
+        id: 'enable',
+        label: t('users.tooltip.enable'),
+        icon: 'lucideCircleCheck',
+        menuOnly: true,
+        disabled: user.isSuperAdmin,
+        disabledReason: protectedReason,
+        run: () => this.toggleActive.emit(user),
+      });
     }
     //#if (LocalIdentity)
-    if (this.canUpdate() && !this.isPlatformAccount(user)) {
-      return true;
+    // 重置密码走 Users.Update 策略，与编辑同权限裁剪；重置密码与两步验证使旧凭据失效，按破坏性项处理
+    if (canEdit) {
+      actions.push({
+        id: 'reset-password',
+        label: t('users.tooltip.resetPassword'),
+        icon: 'lucideKey',
+        destructive: true,
+        menuOnly: true,
+        disabledReason: protectedReason,
+        run: () => this.resetPassword.emit(user.id),
+      });
+    }
+    if (canEdit && user.isTwoFactorEnabled) {
+      actions.push({
+        id: 'reset-two-factor',
+        label: t('users.tooltip.resetTwoFactor'),
+        icon: 'lucideShieldOff',
+        destructive: true,
+        menuOnly: true,
+        disabled: this.resettingTwoFactorId() !== null,
+        disabledReason: isSelf ? t('users.tooltip.selfNoResetTwoFactor') : protectedReason,
+        busy: this.resettingTwoFactorId() === user.id,
+        run: () => this.resetTwoFactor.emit(user),
+      });
     }
     //#endif
-    return this.canManageRoles();
+    if (this.canUpdate() && user.isActive) {
+      actions.push({
+        id: 'disable',
+        label: t('users.tooltip.disable'),
+        icon: 'lucideBan',
+        destructive: true,
+        menuOnly: true,
+        disabledReason: isSelf ? t('users.tooltip.selfNoDisable') : protectedReason,
+        run: () => this.toggleActive.emit(user),
+      });
+    }
+    if (this.canDelete() && !this.isPlatformAccount(user)) {
+      actions.push({
+        id: 'delete',
+        label: t('common.delete'),
+        icon: 'lucideTrash2',
+        destructive: true,
+        menuOnly: true,
+        disabledReason: isSelf ? t('users.tooltip.selfNoDelete') : protectedReason,
+        run: () => this.delete.emit(user),
+      });
+    }
+    return actions;
   }
 
   /** 角色徽章样式：角色由管理员自由创建，统一用中性样式，只按是否默认角色弱区分。 */

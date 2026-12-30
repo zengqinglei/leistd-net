@@ -62,18 +62,14 @@ describe('ServiceApiTable', () => {
     const edited: ServiceApiOutputDto[] = [];
     fixture.componentInstance.edit.subscribe((value) => edited.push(value));
 
-    expect(host.querySelector('tbody button[aria-haspopup="menu"]')).toBeNull();
-    host
-      .querySelector<HTMLButtonElement>('tbody button:has(ng-icon[name="lucidePencil"])')!
-      .click();
+    expect(host.querySelector('tbody [data-row-action="menu"]')).toBeNull();
+    host.querySelector<HTMLButtonElement>('tbody [data-row-action="edit"]')!.click();
     expect(edited).toHaveLength(1);
 
     await page.viewport(390, 844);
-    await expect
-      .poll(() => host.querySelector('tbody button[aria-haspopup="menu"]'))
-      .not.toBeNull();
-    const trigger = host.querySelector<HTMLElement>('tbody button[aria-haspopup="menu"]')!;
-    expect(await readRowMenu(trigger, () => fixture.whenStable())).toEqual(['lucidePencil']);
+    await expect.poll(() => host.querySelector('tbody [data-row-action="menu"]')).not.toBeNull();
+    const trigger = host.querySelector<HTMLElement>('tbody [data-row-action="menu"]')!;
+    expect(await readRowMenu(trigger, () => fixture.whenStable())).toEqual(['edit']);
   });
 
   // 名称独占一行，「内置」徽章放不下时折到下一行，不挤占名称
@@ -112,8 +108,13 @@ describe('ServiceApiTable', () => {
 
     const [builtInRow, disabledRow] = Array.from(host.querySelectorAll('tbody tr'));
     expect(builtInRow.textContent).toContain('Built-in');
-    expect(builtInRow.querySelector('button:has(ng-icon[name="lucidePencil"])')).toBeNull();
+    expect(builtInRow.querySelector('[data-row-action="edit"]')).toBeNull();
     expect(disabledRow.textContent).toContain('Disabled');
-    expect(disabledRow.querySelector('button:has(ng-icon[name="lucidePencil"])')).not.toBeNull();
+    expect(disabledRow.querySelector('[data-row-action="edit"]')).not.toBeNull();
+  });
+
+  it('drops the action column while only built-in APIs are listed', async () => {
+    const host = await render([api({ builtIn: true })]);
+    expect(host.querySelector('th[data-column-type="actions"]')).toBeNull();
   });
 });

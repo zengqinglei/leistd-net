@@ -64,10 +64,9 @@ describe('WebhookDeliverySheet', () => {
     document.querySelector<HTMLElement>('[data-testid="webhook-delivery-sheet"]')!;
   const alert = () => sheet().querySelector<HTMLElement>('[data-testid="webhook-delivery-alert"]');
 
-  async function open(delivery: WebhookDeliveryDetailOutputDto, canManage = true): Promise<void> {
+  async function open(delivery: WebhookDeliveryDetailOutputDto): Promise<void> {
     fixture = TestBed.createComponent(WebhookDeliverySheet);
     fixture.componentRef.setInput('delivery', delivery);
-    fixture.componentRef.setInput('canManage', canManage);
     fixture.componentRef.setInput('open', true);
     fixture.detectChanges();
     await fixture.whenStable();
@@ -95,7 +94,7 @@ describe('WebhookDeliverySheet', () => {
     document.querySelector('.cdk-overlay-container')?.remove();
   });
 
-  it('puts the status after the 16px title, the resend on its right and the metadata below', async () => {
+  it('puts the status after the 16px title and the metadata below', async () => {
     await open(DELIVERY);
 
     const title = sheet().querySelector<HTMLElement>('[hlmSheetTitle]')!;
@@ -106,16 +105,6 @@ describe('WebhookDeliverySheet', () => {
     expect(status.tagName).toBe('APP-STATUS-BADGE');
     expect(status.dataset['testid']).toBe('webhook-delivery-sheet-status');
     expect(status.querySelector('[data-slot="badge"]')?.hasAttribute('appStatusDot')).toBe(true);
-
-    // 重发与标题在同一行，位于右侧
-    const titleRow = title.parentElement!.parentElement!.parentElement!;
-    const retry = sheet().querySelector<HTMLElement>(
-      '[data-testid="webhook-delivery-sheet-retry"]',
-    )!;
-    expect(titleRow.contains(retry)).toBe(true);
-    expect(retry.getBoundingClientRect().left).toBeGreaterThan(
-      status.getBoundingClientRect().right,
-    );
 
     const meta = sheet().querySelector<HTMLElement>('[data-testid="webhook-delivery-sheet-meta"]')!;
     expect(meta.classList).toContain('text-xs');
@@ -183,16 +172,11 @@ describe('WebhookDeliverySheet', () => {
     const description = box.querySelector('[hlmAlertDescription]')!.textContent;
     expect(description).toContain('Connection refused');
     expect(description).toContain(TEXT.retryNext);
-    expect(
-      sheet().querySelector<HTMLButtonElement>('[data-testid="webhook-delivery-sheet-retry"]')!
-        .disabled,
-    ).toBe(true);
   });
 
-  it('shows no alert for a succeeded delivery and no resend without the manage permission', async () => {
-    await open({ ...DELIVERY, status: 'succeeded', lastStatusCode: 200 }, false);
+  it('shows no alert for a succeeded delivery', async () => {
+    await open({ ...DELIVERY, status: 'succeeded', lastStatusCode: 200 });
 
     expect(alert()).toBeNull();
-    expect(sheet().querySelector('[data-testid="webhook-delivery-sheet-retry"]')).toBeNull();
   });
 });

@@ -796,20 +796,25 @@ export class Webhooks {
     }
   }
 
+  /** 操作入口在列表行上，名称取自当前列表。 */
+  private subscriptionName(id: string): string {
+    return this.subscriptions().find((item) => item.id === id)?.name ?? id;
+  }
+
   async rotateSecret(id: string): Promise<void> {
     if (this.busySubscriptionId() !== null) return;
     this.busySubscriptionId.set(id);
+    const name = this.subscriptionName(id);
     try {
       const confirmed = await this.confirmService.open({
         //#if (IncludeLocalization)
         header: this.transloco.translate('webhooks.confirm.rotateHeader'),
-        message: this.transloco.translate('webhooks.confirm.rotateMessage'),
+        message: this.transloco.translate('webhooks.confirm.rotateMessage', { name }),
         confirmText: this.transloco.translate('webhooks.action.rotateSecret'),
         cancelText: this.transloco.translate('common.cancel'),
         //#else
         header: 'Rotate signing secret?',
-        message:
-          'A new secret is generated now. The previous secret keeps signing alongside it for a transition period, so receivers can switch without dropping requests.',
+        message: `A new secret for "${name}" is generated now. The previous secret keeps signing alongside it for a transition period, so receivers can switch without dropping requests.`,
         confirmText: 'Rotate secret',
         //#endif
       });
@@ -829,19 +834,19 @@ export class Webhooks {
   async disableSubscription(id: string): Promise<void> {
     if (this.busySubscriptionId() !== null) return;
     this.busySubscriptionId.set(id);
+    const name = this.subscriptionName(id);
     try {
       const confirmed = await this.confirmService.open({
         owner: this.destroyRef,
         action: () => this.service.disableSubscription(id),
         //#if (IncludeLocalization)
         header: this.transloco.translate('webhooks.confirm.disableHeader'),
-        message: this.transloco.translate('webhooks.confirm.disableMessage'),
+        message: this.transloco.translate('webhooks.confirm.disableMessage', { name }),
         confirmText: this.transloco.translate('webhooks.action.disable'),
         cancelText: this.transloco.translate('common.cancel'),
         //#else
         header: 'Disable subscription?',
-        message:
-          'Deliveries waiting to be retried are marked as failed, and events that occur while it is disabled are not sent later.',
+        message: `Disable "${name}"? Deliveries waiting to be retried are marked as failed, and events that occur while it is disabled are not sent later.`,
         confirmText: 'Disable',
         //#endif
         variant: 'destructive',
@@ -971,7 +976,7 @@ export class Webhooks {
     };
   }
 
-  /** 回焦该投递所在行的"详情"按钮；行不在当前页（深链到别页的投递）时回到"投递日志"标签。 */
+  /** 回焦该投递所在行的事件类型链接；行不在当前页（深链到别页的投递）时回到"投递日志"标签。 */
   private focusDeliveryEntry(id: string | null): void {
     if (id && this.deliveryTable()?.focusDetails(id)) {
       return;
@@ -1041,10 +1046,10 @@ const ENGLISH: Record<string, string> = {
     'Delete "{{name}}"? Its delivery log is deleted with it and no longer counts in statistics.',
   'webhooks.confirm.disableHeader': 'Disable subscription?',
   'webhooks.confirm.disableMessage':
-    'Deliveries waiting to be retried are marked as failed, and events that occur while it is disabled are not sent later.',
+    'Disable "{{name}}"? Deliveries waiting to be retried are marked as failed, and events that occur while it is disabled are not sent later.',
   'webhooks.confirm.rotateHeader': 'Rotate signing secret?',
   'webhooks.confirm.rotateMessage':
-    'A new secret is generated now. The previous secret keeps signing alongside it for a transition period, so receivers can switch without dropping requests.',
+    'A new secret for "{{name}}" is generated now. The previous secret keeps signing alongside it for a transition period, so receivers can switch without dropping requests.',
   'webhooks.deliveryStatus.failed': 'Failed',
   'webhooks.deliveryStatus.pending': 'Retrying',
   'webhooks.deliveryStatus.succeeded': 'Succeeded',

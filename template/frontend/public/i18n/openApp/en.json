@@ -22,9 +22,9 @@
   },
   "confirm": {
     "deleteHeader": "Confirm deletion",
-    "deleteMessage": "Are you sure you want to delete this open application? Clients using this Client ID will no longer be able to sign in.",
+    "deleteMessage": "Delete open application {{name}}? Clients using this Client ID will no longer be able to sign in.",
     "resetSecretHeader": "Confirm secret reset",
-    "resetSecretMessage": "Are you sure you want to reset this open application's client secret? The old secret will be invalidated immediately."
+    "resetSecretMessage": "Reset the client secret of {{name}}? The old secret stops working immediately."
   },
   "secret": {
     "resetHeader": "Client secret reset",

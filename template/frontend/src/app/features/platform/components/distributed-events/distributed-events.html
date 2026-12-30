@@ -430,7 +430,7 @@
     [refreshVersion]="detailVersion()"
     (closed)="closeDetail()"
     (catalogRetry)="reload()"
-    (recover)="recover('single', $event.record, $event.discard)"
+    (discard)="recover('single', $event, true)"
     (navigate)="jump($event.view, $event.status, $event.eventName)"
   />
 </ng-container>

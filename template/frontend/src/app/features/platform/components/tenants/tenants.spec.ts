@@ -458,8 +458,10 @@ describe('Tenants page query and write flow', () => {
     onTestFinished(() => document.querySelector('.cdk-overlay-container')?.remove());
 
     const [upper, lower] = [
-      ...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('tbody button'),
-    ].filter((button) => button.querySelector('ng-icon[name="lucidePencil"]'));
+      ...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
+        'tbody [data-row-action="edit"]',
+      ),
+    ];
     expect(lower, 'edit button of the second row').toBeDefined();
 
     await userEvent.click(lower);

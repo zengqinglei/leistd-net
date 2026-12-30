@@ -230,7 +230,7 @@ describe('DistributedEvents UI R1', () => {
     expect(changed().textContent).toContain('—');
     expect(reported().textContent).toContain('—');
   });
-  it('hides the payload section when the endpoint reports it disabled while keeping recovery available', async () => {
+  it('hides the payload section when the endpoint reports it disabled', async () => {
     await setup({ view: 'outbox', record: '1' });
     expect(document.querySelector('[data-testid=event-payload]')).not.toBeNull();
     component.status.set({ ...STATUS, payloadEnabled: false });
@@ -238,7 +238,6 @@ describe('DistributedEvents UI R1', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(document.querySelector('[data-testid=event-payload]')).toBeNull();
-    expect(document.querySelector('[hlmSheetHeader]')?.textContent).toContain('Redeliver');
   });
   it('shows attention counts on the three record tabs', async () => {
     await setup();
@@ -273,9 +272,13 @@ describe('DistributedEvents UI R1', () => {
     expect(badge).not.toBeNull();
     expect(badge?.textContent?.trim()).toBe('Processed');
   });
-  it('places the record-specific primary action in the sheet header', async () => {
+  it('offers the recovery on the list row and not in the drawer', async () => {
     await setup({ view: 'inbox', record: '2' });
-    expect(document.querySelector('[hlmSheetHeader]')?.textContent).toContain('Replay');
+    expect(document.querySelector('[hlmSheetHeader]')?.textContent).not.toContain('Replay');
+    const recover = (fixture.nativeElement as HTMLElement).querySelector(
+      '[data-record-id="2"] [data-row-action="recover"]',
+    );
+    expect(recover?.getAttribute('aria-label')).toMatch(/^Replay - /);
   });
   //#if (LocalIdentity && IncludeMultiTenancy)
   it('does not resolve or display tenant identity even with tenant management permission', async () => {

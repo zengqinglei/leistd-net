@@ -58,55 +58,40 @@
             }
           </div>
           @if (detail(); as current) {
-            @if (canManage() && (recoverable(current.record) || discardable(current.record))) {
-              <div class="flex shrink-0 items-center gap-2">
-                @if (recoverable(current.record)) {
+            <!-- 丢弃要看完内容才能决定，只放这里；恢复在列表行上 -->
+            @if (canManage() && discardable(current.record)) {
+              <button
+                hlmBtn
+                variant="outline"
+                size="icon-sm"
+                align="end"
+                data-testid="event-detail-more"
+                [attr.aria-label]="t('distributedEvents.moreActions')"
+                [hlmTooltip]="t('distributedEvents.moreActions')"
+                [hlmDropdownMenuTrigger]="recordMenu"
+              >
+                <ng-icon name="lucideEllipsis" />
+              </button>
+              <ng-template #recordMenu>
+                <hlm-dropdown-menu>
+                  <hlm-dropdown-menu-group>
+                    <button hlmDropdownMenuItem (click)="copyRecordId(current.record.id)">
+                      <ng-icon name="lucideCopy" />
+                      {{ t('distributedEvents.copyRecordId') }}
+                    </button>
+                  </hlm-dropdown-menu-group>
+                  <hlm-dropdown-menu-separator />
                   <button
-                    hlmBtn
-                    size="sm"
+                    hlmDropdownMenuItem
+                    variant="destructive"
                     [disabled]="busy()"
-                    (click)="recover.emit({ record: current.record, discard: false })"
+                    (click)="discard.emit(current.record)"
                   >
-                    <ng-icon name="lucideRotateCw" data-icon="inline-start" />
-                    {{ t('distributedEvents.action.' + action()) }}
+                    <ng-icon name="lucideTrash2" />
+                    {{ t('distributedEvents.action.discard') }}
                   </button>
-                }
-                <!-- 破坏性的丢弃收进菜单，放在分隔线之后 -->
-                @if (discardable(current.record)) {
-                  <button
-                    hlmBtn
-                    variant="outline"
-                    size="icon-sm"
-                    align="end"
-                    data-testid="event-detail-more"
-                    [attr.aria-label]="t('distributedEvents.moreActions')"
-                    [hlmTooltip]="t('distributedEvents.moreActions')"
-                    [hlmDropdownMenuTrigger]="recordMenu"
-                  >
-                    <ng-icon name="lucideEllipsis" />
-                  </button>
-                  <ng-template #recordMenu>
-                    <hlm-dropdown-menu>
-                      <hlm-dropdown-menu-group>
-                        <button hlmDropdownMenuItem (click)="copyRecordId(current.record.id)">
-                          <ng-icon name="lucideCopy" />
-                          {{ t('distributedEvents.copyRecordId') }}
-                        </button>
-                      </hlm-dropdown-menu-group>
-                      <hlm-dropdown-menu-separator />
-                      <button
-                        hlmDropdownMenuItem
-                        variant="destructive"
-                        [disabled]="busy()"
-                        (click)="recover.emit({ record: current.record, discard: true })"
-                      >
-                        <ng-icon name="lucideTrash2" />
-                        {{ t('distributedEvents.action.discard') }}
-                      </button>
-                    </hlm-dropdown-menu>
-                  </ng-template>
-                }
-              </div>
+                </hlm-dropdown-menu>
+              </ng-template>
             }
           }
         </div>

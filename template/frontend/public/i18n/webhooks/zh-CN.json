@@ -190,9 +190,9 @@
   },
   "confirm": {
     "rotateHeader": "轮换签名密钥？",
-    "rotateMessage": "将立即生成新密钥。旧密钥在过渡期内继续一并签名，接收方可以平滑切换。",
+    "rotateMessage": "将立即为 {{name}} 生成新密钥。旧密钥在过渡期内继续一并签名，接收方可以平滑切换。",
     "disableHeader": "停用订阅？",
-    "disableMessage": "等待重试的投递会记为失败，停用期间发生的事件之后也不会补发。",
+    "disableMessage": "停用 {{name}} 后，等待重试的投递会记为失败，停用期间发生的事件之后也不会补发。",
     "deleteHeader": "删除订阅？",
     "deleteMessage": "确定删除“{{name}}”？它的投递日志会一并删除，不再计入统计。"
   },

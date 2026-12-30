@@ -19,7 +19,6 @@ import {
   lucideCircleAlert,
   lucideCopy,
   lucideEllipsis,
-  lucideRotateCw,
   lucideTrash2,
 } from '@ng-icons/lucide';
 import { toast } from '@spartan-ng/brain/sonner';
@@ -54,7 +53,6 @@ import {
   EventDetail,
   EventRecord,
   EventView,
-  canRecover,
   canDiscard,
   displayState,
   recoveryAction,
@@ -109,7 +107,6 @@ const CATALOG_LINK_FIELDS = ['pendingOutbox', 'pendingInbox', 'deadLettered', 'f
       lucideCircleAlert,
       lucideCopy,
       lucideEllipsis,
-      lucideRotateCw,
       lucideTrash2,
     }),
   ],
@@ -129,7 +126,7 @@ export class DistributedEventRecordSheet {
   readonly catalogError = input<string | null>(null);
   readonly catalogRetry = output<void>();
   readonly closed = output<void>();
-  readonly recover = output<{ record: EventRecord; discard: boolean }>();
+  readonly discard = output<EventRecord>();
   private readonly service = inject(DistributedEventService);
   private readonly owner = inject(DestroyRef);
   private readonly preferences = inject(AccountPreferencesService);
@@ -306,17 +303,11 @@ export class DistributedEventRecordSheet {
   protected discardable(record: EventRecord): boolean {
     return canDiscard(record);
   }
-  protected recoverable(record: EventRecord): boolean {
-    return canRecover(record);
-  }
   protected stateLabel(record: EventRecord): string {
     return stateLabelKey(this.view(), this.state(record));
   }
   protected stateText(state: string): string {
     return this.t(stateLabelKey(this.view(), state));
-  }
-  protected action(): string {
-    return recoveryAction(this.view());
   }
   protected tone(record: EventRecord): StatusTone {
     return stateTone(this.view(), this.state(record));

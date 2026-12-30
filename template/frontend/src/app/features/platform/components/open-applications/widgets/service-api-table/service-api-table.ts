@@ -11,16 +11,18 @@ import {
 import { TranslocoDirective } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideChevronRight, lucideEllipsis, lucideInbox, lucidePencil } from '@ng-icons/lucide';
+import { lucideChevronRight, lucideInbox, lucidePencil } from '@ng-icons/lucide';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmTableImports } from '@spartan-ng/helm/table';
-import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { ColumnDef } from '@tanstack/angular-table';
 
 import { TableLoadError } from '../../../../../../core/components/table-load-error/table-load-error';
 import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
+import {
+  type RowAction,
+  RowActions,
+} from '../../../../../../shared/components/row-actions/row-actions';
 import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import {
   TableLoading,
@@ -41,10 +43,7 @@ import {
   injectAppTable,
   type AppTableFeatures,
 } from '../../../../../../shared/utils/table-features';
-import {
-  smViewportSignal,
-  tableViewportSignal,
-} from '../../../../../../shared/utils/table-viewport';
+import { tableViewportSignal } from '../../../../../../shared/utils/table-viewport';
 import { ServiceApiOutputDto } from '../../../../dtos/open-application.dto';
 
 /** 服务 API 表格：全量展示；只有编辑，没有删除（停用在编辑里），内置 API 只读、不给操作。 */
@@ -52,6 +51,7 @@ import { ServiceApiOutputDto } from '../../../../dtos/open-application.dto';
   selector: 'app-service-api-table',
   imports: [
     ListEmpty,
+    RowActions,
     StatusBadge,
     NgTemplateOutlet,
     ColumnValue,
@@ -63,9 +63,7 @@ import { ServiceApiOutputDto } from '../../../../dtos/open-application.dto';
     NgIcon,
     HlmBadge,
     HlmButton,
-    ...HlmDropdownMenuImports,
     ...HlmTableImports,
-    ...HlmTooltipImports,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif
@@ -73,7 +71,6 @@ import { ServiceApiOutputDto } from '../../../../dtos/open-application.dto';
   providers: [
     provideIcons({
       lucideChevronRight,
-      lucideEllipsis,
       lucideInbox,
       lucidePencil,
     }),
@@ -92,7 +89,6 @@ export class ServiceApiTable {
   readonly edit = output<ServiceApiOutputDto>();
 
   protected readonly tableViewport = tableViewportSignal();
-  protected readonly smViewport = smViewportSignal();
   private readonly tableFit = viewChild(TableFit);
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());
 
@@ -149,12 +145,34 @@ export class ServiceApiTable {
     getRowId: (row) => row.name,
     enableSorting: false,
     state: {
-      columnVisibility: tableColumnVisibility(this.columns, this.foldLevel()),
+      columnVisibility: {
+        ...tableColumnVisibility(this.columns, this.foldLevel()),
+        actions: this.hasRowActions(),
+      },
     },
   }));
 
   protected detailColumns() {
     return hiddenDetailColumns(this.table);
+  }
+
+  /** 只有内置 API 时没有可用操作，不显示操作列；没有行时保留，列不跳动。 */
+  protected readonly hasRowActions = computed(
+    () => !this.apis().length || this.apis().some((api) => !api.builtIn),
+  );
+
+  /** 内置 API 只读，不给操作。 */
+  protected rowActions(api: ServiceApiOutputDto, t: (key: string) => string): RowAction[] {
+    return api.builtIn
+      ? []
+      : [
+          {
+            id: 'edit',
+            label: t('common.edit'),
+            icon: 'lucidePencil',
+            run: () => this.edit.emit(api),
+          },
+        ];
   }
 }
 //#if (!IncludeLocalization)
