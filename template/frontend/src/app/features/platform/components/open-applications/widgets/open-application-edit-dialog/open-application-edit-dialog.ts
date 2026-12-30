@@ -36,6 +36,7 @@ import { DialogClose } from '../../../../../../core/components/dialog-close/dial
 import { injectFormSubmission } from '../../../../../../core/validation/form-submission';
 import { isSubmittedInvalid } from '../../../../../../core/validation/submit-error-state-matcher';
 import { DialogLoading } from '../../../../../../shared/components/dialog-loading/dialog-loading';
+import { ReadonlyField } from '../../../../../../shared/components/readonly-field/readonly-field';
 import { DialogFocus } from '../../../../../../shared/directives/dialog-focus';
 import { ImeGuard } from '../../../../../../shared/directives/ime-guard';
 import { KeepOpenOnHistory } from '../../../../../../shared/directives/keep-open-on-history';
@@ -105,6 +106,7 @@ const authorizationCodePermissions = [
     TranslocoDirective,
     //#endif
     DialogLoading,
+    ReadonlyField,
     UriListEditor,
   ],
   templateUrl: './open-application-edit-dialog.html',

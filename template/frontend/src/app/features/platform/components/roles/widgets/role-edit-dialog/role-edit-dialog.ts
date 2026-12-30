@@ -23,6 +23,7 @@ import { firstValueFrom, Observable } from 'rxjs';
 
 import { DialogClose } from '../../../../../../core/components/dialog-close/dialog-close';
 import { injectFormSubmission } from '../../../../../../core/validation/form-submission';
+import { ReadonlyField } from '../../../../../../shared/components/readonly-field/readonly-field';
 import { ImeGuard } from '../../../../../../shared/directives/ime-guard';
 import { KeepOpenOnHistory } from '../../../../../../shared/directives/keep-open-on-history';
 //#if (!IncludeLocalization)
@@ -51,6 +52,7 @@ const ROLE_NAME_PATTERN = /^[a-zA-Z0-9_]{2,64}$/;
     DialogClose,
     HlmSpinner,
     FormField,
+    ReadonlyField,
     HlmButton,
     HlmInput,
     ...HlmDialogImports,

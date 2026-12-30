@@ -17,6 +17,7 @@ import {
   lucideChevronRight,
   lucideEllipsis,
   lucideInbox,
+  lucideInfo,
   lucidePencil,
   lucideRefreshCw,
   lucideShield,
@@ -69,7 +70,10 @@ import {
   tableSortIcon,
   toggleTableSort,
 } from '../../../../../../shared/utils/table-sorting';
-import { tableViewportSignal } from '../../../../../../shared/utils/table-viewport';
+import {
+  smViewportSignal,
+  tableViewportSignal,
+} from '../../../../../../shared/utils/table-viewport';
 import {
   OpenApplicationOutputDto,
   OpenApplicationType,
@@ -115,6 +119,7 @@ type BadgeVariant = 'secondary' | 'outline';
       lucideChevronRight,
       lucideEllipsis,
       lucideInbox,
+      lucideInfo,
       lucidePencil,
       lucideRefreshCw,
       lucideShield,
@@ -155,18 +160,15 @@ export class OpenApplicationTable {
   readonly canDelete = input(true);
   readonly canResetSecret = input(true);
 
-  /** 一个可用操作都没有时不渲染溢出菜单，避免留下点开即空的按钮。 */
-  readonly hasRowActions = computed(
-    () => this.canUpdate() || this.canDelete() || this.canResetSecret(),
-  );
-
   readonly paginationChange = output<PaginationState>();
   readonly sortingChange = output<SortingState>();
+  readonly details = output<string>();
   readonly edit = output<string>();
   readonly delete = output<string>();
   readonly resetSecret = output<string>();
 
   protected readonly tableViewport = tableViewportSignal();
+  protected readonly smViewport = smViewportSignal();
   private readonly tableFit = viewChild(TableFit);
   /** 实际折叠档位：视口给上限，容器放不下再降一档（见 TableFit，与容器上的 data-table-fit 同值）。 */
   protected readonly foldLevel = computed(() => this.tableFit()?.level() ?? this.tableViewport());

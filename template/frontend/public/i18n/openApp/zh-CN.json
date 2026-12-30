@@ -142,6 +142,10 @@
     "hint": "使用绝对 HTTPS 地址，开发环境允许 HTTP 回环地址。仅为空的回调列表会预填建议值。",
     "invalid": "请输入绝对 HTTPS 地址（开发环境允许 HTTP 回环地址）。"
   },
+  "detail": {
+    "title": "开放应用详情",
+    "sessionBoundUnset": "未设置"
+  },
   "tabs": {
     "label": "开放应用视图",
     "apps": "应用",

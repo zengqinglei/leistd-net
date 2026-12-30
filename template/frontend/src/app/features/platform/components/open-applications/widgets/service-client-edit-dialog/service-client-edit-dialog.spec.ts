@@ -223,6 +223,11 @@ describe('ServiceClientEditDialog', () => {
       ownedApis: [],
       creationTime: null,
     });
+    // 创建后固定的标识写成文字，不留禁用的输入框
+    expect(document.getElementById('service-client-id')).toBeNull();
+    expect(document.querySelector('app-readonly-field dd')!.textContent.trim()).toBe(
+      'reports-service',
+    );
     expect(listed('service-client-scopes')).toContain('legacy.reports');
     await dialog().save();
     expect(host.saved.at(-1)).toEqual({

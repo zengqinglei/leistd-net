@@ -18,7 +18,10 @@ import { AccountPreferencesService } from '../../../../core/services/account-pre
 import { AuthorizationService } from '../../../../core/services/authorization-service';
 import { StartupService } from '../../../../core/services/startup-service';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
-import { GetOpenApplicationsInputDto } from '../../dtos/open-application.dto';
+import {
+  GetOpenApplicationsInputDto,
+  OpenApplicationOutputDto,
+} from '../../dtos/open-application.dto';
 import { OpenApplicationService } from '../../services/open-application-service';
 import { OpenApplications } from './open-applications';
 import { OpenApplicationTable } from './widgets/open-application-table/open-application-table';
@@ -35,6 +38,7 @@ describe('OpenApplications page query round trip', () => {
   let service: Pick<
     MockedObject<OpenApplicationService>,
     | 'getOpenApplications'
+    | 'getOpenApplication'
     | 'getScopes'
     | 'resetSecret'
     | 'deleteOpenApplication'
@@ -62,6 +66,7 @@ describe('OpenApplications page query round trip', () => {
   beforeEach(async () => {
     service = {
       getOpenApplications: vi.fn().mockName('OpenApplicationService.getOpenApplications'),
+      getOpenApplication: vi.fn().mockName('OpenApplicationService.getOpenApplication'),
       getScopes: vi.fn().mockName('OpenApplicationService.getScopes'),
       deleteOpenApplication: vi.fn(),
       updateOpenApplication: vi.fn(),
@@ -204,6 +209,67 @@ describe('OpenApplications page query round trip', () => {
     expect(router.url).toContain('page=1');
     expect(lastQuery().offset).toBe(0);
     expect(lastQuery().sorting).toBeTruthy();
+  });
+
+  describe('details', () => {
+    const sheet = () => document.querySelector<HTMLElement>('[data-testid="open-app-sheet"]');
+    const param = () =>
+      router.parseUrl(router.url).queryParams['application'] as string | undefined;
+
+    beforeEach(() => {
+      service.getOpenApplication.mockImplementation((id) =>
+        of({
+          id,
+          clientId: id,
+          displayName: `App ${id}`,
+          applicationType: 'web',
+          clientType: 'public',
+          redirectUris: [],
+          postLogoutRedirectUris: [],
+          permissions: [],
+          requirements: ['ft:pkce'],
+          sessionBound: true,
+          creationTime: '2026-05-01T09:00:00Z',
+        } as unknown as OpenApplicationOutputDto),
+      );
+    });
+
+    it('opens from the URL without refetching the list and drops the parameter on close', async () => {
+      const listCalls = service.getOpenApplications.mock.calls.length;
+      table().details.emit('portal');
+      await expect.poll(() => sheet()?.textContent).toContain('App portal');
+      expect(param()).toBe('portal');
+
+      await userEvent.keyboard('{Escape}');
+      await expect.poll(sheet).toBeNull();
+      await expect.poll(param).toBeUndefined();
+      expect(service.getOpenApplications.mock.calls.length).toBe(listCalls);
+    });
+
+    it('offers a retry when the application cannot be read', async () => {
+      service.getOpenApplication.mockReturnValueOnce(throwError(() => new Error('offline')));
+      table().details.emit('portal');
+      await expect.poll(() => sheet()?.querySelector('[role="alert"]')).toBeTruthy();
+
+      sheet()!.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
+      await expect.poll(() => sheet()?.textContent).toContain('App portal');
+    });
+
+    it('hands over to the edit dialog and keeps the focus in it', async () => {
+      await reopenWith([PERMISSIONS.openApplications.default, PERMISSIONS.openApplications.update]);
+      table().details.emit('portal');
+      await expect
+        .poll(() => sheet()?.querySelector('[data-testid="open-app-sheet-edit"]'))
+        .toBeTruthy();
+      sheet()!.querySelector<HTMLButtonElement>('[data-testid="open-app-sheet-edit"]')!.click();
+
+      await expect.poll(sheet).toBeNull();
+      await expect.poll(() => document.querySelector('hlm-dialog-content')).not.toBeNull();
+      expect(param()).toBeUndefined();
+      await expect
+        .poll(() => document.querySelector('hlm-dialog-content')!.contains(document.activeElement))
+        .toBe(true);
+    });
   });
 
   it('drops the previous secret after the secret dialog closes', () => {
