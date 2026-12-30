@@ -1,0 +1,151 @@
+<!--#if (IncludeLocalization)-->
+<ng-container *transloco="let t">
+<!--#else-->
+<ng-container>
+<!--#endif-->
+  <hlm-sheet side="right" [state]="open() ? 'open' : 'closed'" (closed)="closed.emit()">
+    <hlm-sheet-content
+      *hlmSheetPortal
+      class="data-[side=right]:w-full data-[side=right]:sm:max-w-2xl"
+      data-testid="open-app-sheet"
+      [closeLabel]="t('common.close')"
+    >
+      <div hlmSheetHeader class="gap-2 pe-12">
+        @if (application(); as app) {
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex min-w-0 flex-col gap-1">
+              <h2 hlmSheetTitle class="wrap-anywhere">{{ app.displayName || app.clientId }}</h2>
+              <app-copyable-id
+                class="text-muted-foreground text-xs"
+                [value]="app.clientId"
+                [label]="t('openApp.secret.copyClientId')"
+              />
+            </div>
+            @if (canUpdate()) {
+              <button
+                hlmBtn
+                variant="outline"
+                size="sm"
+                type="button"
+                class="shrink-0"
+                data-testid="open-app-sheet-edit"
+                (click)="edit.emit(app.id)"
+              >
+                <ng-icon name="lucidePencil" data-icon="inline-start" />
+                {{ t('common.edit') }}
+              </button>
+            }
+          </div>
+        } @else {
+          <h2 hlmSheetTitle>{{ t('openApp.detail.title') }}</h2>
+        }
+        <p hlmSheetDescription class="sr-only">{{ t('openApp.detail.title') }}</p>
+      </div>
+
+      <div class="relative flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-4 pb-4">
+        @if (loadError(); as error) {
+          <div role="alert" class="flex flex-col items-start gap-3 text-sm">
+            <p>{{ error }}</p>
+            <button hlmBtn variant="outline" type="button" (click)="reload.emit()">
+              {{ t('common.retry') }}
+            </button>
+          </div>
+        } @else if (application(); as app) {
+          <dl
+            class="field-panel grid grid-cols-[8rem_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2 text-sm"
+            data-testid="open-app-sheet-summary"
+          >
+            <dt class="text-muted-foreground">{{ t('openApp.field.applicationType') }}</dt>
+            <dd class="min-w-0">{{ t('openApp.appType.' + app.applicationType) }}</dd>
+
+            <dt class="text-muted-foreground">{{ t('openApp.field.clientType') }}</dt>
+            <dd class="min-w-0">{{ t('openApp.clientType.' + app.clientType + 'Label') }}</dd>
+
+            <dt class="text-muted-foreground">{{ t('openApp.table.colSecurity') }}</dt>
+            <dd class="flex min-w-0 flex-wrap gap-1.5">
+              <span hlmBadge [variant]="hasPkce() ? 'success' : 'destructive'">{{
+                hasPkce() ? 'PKCE' : t('openApp.table.noPkce')
+              }}</span>
+              <span hlmBadge [variant]="app.hasClientSecret ? 'secondary' : 'outline'">{{
+                app.hasClientSecret ? t('openApp.table.secretSet') : t('openApp.table.noSecret')
+              }}</span>
+            </dd>
+
+            <dt class="text-muted-foreground">{{ t('openApp.sessionBound.title') }}</dt>
+            <dd class="min-w-0">
+              @if (app.sessionBound === undefined) {
+                {{ t('openApp.detail.sessionBoundUnset') }}
+              } @else {
+                {{ app.sessionBound ? t('openApp.serviceApi.yes') : t('openApp.serviceApi.no') }}
+              }
+            </dd>
+
+            <!-- 首页地址与系统切换只对 Web 应用有意义，与编辑表单同一条件 -->
+            @if (app.applicationType === 'web') {
+              <dt class="text-muted-foreground">{{ t('openApp.field.homeUrl') }}</dt>
+              <dd class="min-w-0 break-all">{{ app.homeUrl || '-' }}</dd>
+
+              <dt class="text-muted-foreground">{{ t('openApp.field.showInSwitcher') }}</dt>
+              <dd class="min-w-0">
+                {{ app.showInSwitcher ? t('openApp.serviceApi.yes') : t('openApp.serviceApi.no') }}
+              </dd>
+            }
+
+            <dt class="text-muted-foreground">{{ t('openApp.table.colCreatedAt') }}</dt>
+            <dd class="min-w-0 tabular-nums">
+              {{ app.creationTime | appDate: 'full' : displayTimeZone() : displayLocale() }}
+            </dd>
+          </dl>
+
+          @for (
+            group of [
+              {
+                id: 'redirect',
+                title: t('openApp.field.redirectUris'),
+                empty: t('openApp.redirectUri.empty'),
+                uris: app.redirectUris,
+              },
+              {
+                id: 'post-logout',
+                title: t('openApp.field.postLogoutRedirectUris'),
+                empty: t('openApp.postLogoutUri.empty'),
+                uris: app.postLogoutRedirectUris,
+              },
+            ];
+            track group.id
+          ) {
+            <section class="flex flex-col gap-3" [attr.data-testid]="'open-app-sheet-' + group.id">
+              <h3 class="text-sm font-semibold">{{ group.title }}</h3>
+              @if (group.uris.length) {
+                <ul class="divide-y rounded-md border text-sm">
+                  @for (uri of group.uris; track $index) {
+                    <li class="px-3 py-2 font-mono break-all">{{ uri }}</li>
+                  }
+                </ul>
+              } @else {
+                <p class="text-muted-foreground text-sm">{{ group.empty }}</p>
+              }
+            </section>
+          }
+
+          <section class="flex flex-col gap-3" data-testid="open-app-sheet-permissions">
+            <h3 class="text-sm font-semibold">{{ t('openApp.section.authorization') }}</h3>
+            @if (app.permissions.length) {
+              <ul class="flex flex-wrap gap-1.5">
+                @for (permission of app.permissions; track permission) {
+                  <li hlmBadge variant="secondary" class="font-mono">{{ permission }}</li>
+                }
+              </ul>
+            } @else {
+              <p class="text-muted-foreground text-sm">
+                {{ t('openApp.permission.notConfigured') }}
+              </p>
+            }
+          </section>
+        } @else {
+          <app-dialog-loading />
+        }
+      </div>
+    </hlm-sheet-content>
+  </hlm-sheet>
+</ng-container>

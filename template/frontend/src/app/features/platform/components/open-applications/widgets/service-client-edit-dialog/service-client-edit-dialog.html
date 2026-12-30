@@ -42,24 +42,34 @@
           </div>
 
           <section class="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div hlmField>
-              <label hlmFieldLabel for="service-client-id">{{ t('openApp.field.clientId') }}</label>
-              <input
-                autocomplete="off"
-                autocapitalize="off"
-                spellcheck="false"
-                hlmInput
-                id="service-client-id"
-                class="w-full font-mono"
-                [formField]="clientForm.clientId"
-                [placeholder]="t('openApp.serviceClient.field.clientIdPlaceholder')"
+            @if (isEditMode()) {
+              <app-readonly-field
+                [label]="t('openApp.field.clientId')"
+                [value]="formModel().clientId"
+                [mono]="true"
               />
-              @for (error of clientForm.clientId().errors(); track error.kind) {
-                <hlm-field-error [validator]="error.kind">{{
-                  error.message ?? t('validation.' + error.kind, error)
-                }}</hlm-field-error>
-              }
-            </div>
+            } @else {
+              <div hlmField>
+                <label hlmFieldLabel for="service-client-id">{{
+                  t('openApp.field.clientId')
+                }}</label>
+                <input
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  hlmInput
+                  id="service-client-id"
+                  class="w-full font-mono"
+                  [formField]="clientForm.clientId"
+                  [placeholder]="t('openApp.serviceClient.field.clientIdPlaceholder')"
+                />
+                @for (error of clientForm.clientId().errors(); track error.kind) {
+                  <hlm-field-error [validator]="error.kind">{{
+                    error.message ?? t('validation.' + error.kind, error)
+                  }}</hlm-field-error>
+                }
+              </div>
+            }
             <div hlmField>
               <label hlmFieldLabel for="service-client-display-name">{{
                 t('openApp.serviceClient.field.displayName')

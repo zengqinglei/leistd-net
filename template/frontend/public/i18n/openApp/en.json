@@ -142,6 +142,10 @@
     "hint": "Absolute HTTPS URL. Development allows HTTP loopback addresses. Empty callback lists are prefilled as suggestions.",
     "invalid": "Enter an absolute HTTPS URL (HTTP loopback is allowed in development)."
   },
+  "detail": {
+    "title": "Open application details",
+    "sessionBoundUnset": "Not set"
+  },
   "tabs": {
     "label": "Open application views",
     "apps": "Applications",

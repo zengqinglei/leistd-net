@@ -32,46 +32,62 @@
       <form (submit)="$event.preventDefault(); save()" #formRoot novalidate>
         <div data-dialog-body class="flex flex-col gap-4 py-1">
           <section class="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div hlmField>
-              <label hlmFieldLabel for="service-api-name">{{
-                t('openApp.serviceApi.field.name')
-              }}</label>
-              <input
-                autocomplete="off"
-                autocapitalize="off"
-                spellcheck="false"
-                hlmInput
-                id="service-api-name"
-                class="w-full font-mono"
-                [formField]="apiForm.name"
-                [placeholder]="t('openApp.serviceApi.field.namePlaceholder')"
+            @if (isEditMode()) {
+              <app-readonly-field
+                [label]="t('openApp.serviceApi.field.name')"
+                [value]="formModel().name"
+                [mono]="true"
               />
-              @for (error of apiForm.name().errors(); track error.kind) {
-                <hlm-field-error [validator]="error.kind">{{
-                  error.message ?? t('validation.' + error.kind, error)
-                }}</hlm-field-error>
-              }
-            </div>
-            <div hlmField>
-              <label hlmFieldLabel for="service-api-audience">{{
-                t('openApp.serviceApi.field.audience')
-              }}</label>
-              <input
-                autocomplete="off"
-                autocapitalize="off"
-                spellcheck="false"
-                hlmInput
-                id="service-api-audience"
-                class="w-full font-mono"
-                [formField]="apiForm.audience"
-                [placeholder]="t('openApp.serviceApi.field.audiencePlaceholder')"
+            } @else {
+              <div hlmField>
+                <label hlmFieldLabel for="service-api-name">{{
+                  t('openApp.serviceApi.field.name')
+                }}</label>
+                <input
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  hlmInput
+                  id="service-api-name"
+                  class="w-full font-mono"
+                  [formField]="apiForm.name"
+                  [placeholder]="t('openApp.serviceApi.field.namePlaceholder')"
+                />
+                @for (error of apiForm.name().errors(); track error.kind) {
+                  <hlm-field-error [validator]="error.kind">{{
+                    error.message ?? t('validation.' + error.kind, error)
+                  }}</hlm-field-error>
+                }
+              </div>
+            }
+            @if (isEditMode()) {
+              <app-readonly-field
+                [label]="t('openApp.serviceApi.field.audience')"
+                [value]="formModel().audience"
+                [mono]="true"
               />
-              @for (error of apiForm.audience().errors(); track error.kind) {
-                <hlm-field-error [validator]="error.kind">{{
-                  error.message ?? t('validation.' + error.kind, error)
-                }}</hlm-field-error>
-              }
-            </div>
+            } @else {
+              <div hlmField>
+                <label hlmFieldLabel for="service-api-audience">{{
+                  t('openApp.serviceApi.field.audience')
+                }}</label>
+                <input
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  hlmInput
+                  id="service-api-audience"
+                  class="w-full font-mono"
+                  [formField]="apiForm.audience"
+                  [placeholder]="t('openApp.serviceApi.field.audiencePlaceholder')"
+                />
+                @for (error of apiForm.audience().errors(); track error.kind) {
+                  <hlm-field-error [validator]="error.kind">{{
+                    error.message ?? t('validation.' + error.kind, error)
+                  }}</hlm-field-error>
+                }
+              </div>
+            }
           </section>
 
           <div hlmField>

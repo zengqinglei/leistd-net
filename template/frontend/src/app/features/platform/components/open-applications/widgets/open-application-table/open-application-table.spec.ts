@@ -51,7 +51,6 @@ describe('OpenApplicationTable', () => {
       settings: {},
       properties: {},
       hasClientSecret: true,
-      sessionBound: null,
       creationTime: '2026-01-01T00:00:00Z',
     } as OpenApplicationOutputDto;
   }
@@ -265,7 +264,7 @@ describe('OpenApplicationTable', () => {
       expect(panelLabels(panel)).toEqual([LONG_URI]);
     });
 
-    // 只读权限下没有行操作按钮撑高行，行高只由摘要决定：两个摘要按钮本体都要是 44px 目标，
+    // 只读权限下行操作只有详情一项：两个摘要按钮本体都要是 44px 目标，
     // 首行不压表头、两行互不覆盖，点上下外沿打开的都是本行的面板
     describe('on coarse pointers with read-only permissions', () => {
       afterEach(async () => {
@@ -396,33 +395,57 @@ describe('OpenApplicationTable', () => {
     expect(buttons[0].disabled).toBe(false);
   });
 
-  // 三项操作（≤3）：桌面端全部平铺，重置密钥与删除保持破坏性样式；<sm 收进「…」，二者在分隔线之后
-  it('tiles all three actions on desktop and folds them into the menu on narrow screens', async () => {
-    fixture.componentRef.setInput('applications', [application('1')]);
-    fixture.componentRef.setInput('canDelete', true);
-    await page.viewport(1280, 800);
-    onTestFinished(() => page.viewport(1280, 800));
-    for (const block of await fixture.getDeferBlocks())
-      await block.render(DeferBlockState.Complete);
-    await fixture.whenStable();
-    const host = fixture.nativeElement as HTMLElement;
-    const trigger = () => host.querySelector<HTMLElement>('tbody button[aria-haspopup="menu"]')!;
-    const flatDestructive = () =>
-      [...host.querySelectorAll<HTMLElement>('tbody button.text-destructive')]
-        .filter((button) => button.checkVisibility())
-        .map((button) => button.querySelector('ng-icon')?.getAttribute('name'));
-    const settle = () => fixture.whenStable();
-
-    expect(flatDestructive()).toEqual(['lucideRefreshCw', 'lucideTrash2']);
-    expect(trigger().checkVisibility()).toBe(false);
+  // 四项操作（>3）：桌面端平铺详情与编辑，重置密钥与删除进「…」；<sm 全部收进菜单，破坏性项在分隔线之后
+  it('tiles details and edit on desktop and folds everything into the menu on narrow screens', async () => {
+    const { flat, menu } = await renderActions();
+    expect(flat()).toEqual(['lucideInfo', 'lucidePencil', 'lucideEllipsis']);
+    expect(await menu()).toEqual(['!lucideRefreshCw', '!lucideTrash2']);
 
     await page.viewport(390, 844);
-    expect(flatDestructive()).toEqual([]);
-    expect(await readRowMenu(trigger(), settle)).toEqual([
+    await expect.poll(flat).toEqual(['lucideEllipsis']);
+    expect(await menu()).toEqual([
+      'lucideInfo',
       'lucidePencil',
       '|',
       '!lucideRefreshCw',
       '!lucideTrash2',
     ]);
   });
+
+  it('keeps only the details entry without write permissions', async () => {
+    for (const permission of ['canUpdate', 'canDelete', 'canResetSecret']) {
+      fixture.componentRef.setInput(permission, false);
+    }
+    const details: string[] = [];
+    fixture.componentInstance.details.subscribe((id) => details.push(id));
+    const { flat, menu, host } = await renderActions();
+    expect(flat()).toEqual(['lucideInfo']);
+    host.querySelector('tbody ng-icon[name="lucideInfo"]')!.closest('button')!.click();
+    expect(details).toEqual(['1']);
+
+    await page.viewport(390, 844);
+    await expect.poll(flat).toEqual(['lucideEllipsis']);
+    expect(await menu()).toEqual(['lucideInfo']);
+  });
+
+  /** 渲染一行机密客户端；`flat` 读操作列里可见按钮的图标，`menu` 点开「…」读菜单项。 */
+  async function renderActions() {
+    await page.viewport(1280, 800);
+    onTestFinished(() => page.viewport(1280, 800));
+    fixture.componentRef.setInput('applications', [application('1')]);
+    fixture.autoDetectChanges();
+    for (const block of await fixture.getDeferBlocks())
+      await block.render(DeferBlockState.Complete);
+    await fixture.whenStable();
+    const host = fixture.nativeElement as HTMLElement;
+    const flat = () =>
+      [...host.querySelectorAll<HTMLElement>('tbody tr:first-child > td:last-child button')]
+        .filter((button) => button.checkVisibility())
+        .map((button) => button.querySelector('ng-icon')?.getAttribute('name'));
+    const menu = () =>
+      readRowMenu(host.querySelector<HTMLElement>('tbody button[aria-haspopup="menu"]')!, () =>
+        fixture.whenStable(),
+      );
+    return { host, flat, menu };
+  }
 });

@@ -21,8 +21,8 @@ export interface OpenApplicationOutputDto {
   properties: Record<string, unknown>;
   clientSecret?: string;
   hasClientSecret: boolean;
-  /** 授权是否跟随签发时的登录会话；`null` 表示登记早于该设置，编辑时须明确选择。 */
-  sessionBound: boolean | null;
+  /** 授权是否跟随签发时的登录会话；没有该字段表示登记早于该设置，编辑时须明确选择。 */
+  sessionBound?: boolean;
   creationTime: string;
 }
 

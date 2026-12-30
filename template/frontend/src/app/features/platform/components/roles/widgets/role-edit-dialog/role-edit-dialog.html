@@ -18,21 +18,29 @@
 
       <form (submit)="$event.preventDefault(); onSubmit()" #roleFormRoot novalidate>
         <div data-dialog-body class="flex flex-col gap-4 py-1">
-          <hlm-field>
-            <label hlmFieldLabel for="role-name">{{ t('roles.fieldName') }}</label>
-            <input
-              hlmInput
-              id="role-name"
-              class="w-full"
-              autocomplete="off"
-              [formField]="roleForm.name"
+          @if (isEdit()) {
+            <app-readonly-field
+              [label]="t('roles.fieldName')"
+              [value]="roleForm.name().value()"
+              [mono]="true"
             />
-            @for (error of roleForm.name().errors(); track error.kind) {
-              <hlm-field-error [validator]="error.kind">{{
-                error.message ?? t('validation.' + error.kind, error)
-              }}</hlm-field-error>
-            }
-          </hlm-field>
+          } @else {
+            <hlm-field>
+              <label hlmFieldLabel for="role-name">{{ t('roles.fieldName') }}</label>
+              <input
+                hlmInput
+                id="role-name"
+                class="w-full"
+                autocomplete="off"
+                [formField]="roleForm.name"
+              />
+              @for (error of roleForm.name().errors(); track error.kind) {
+                <hlm-field-error [validator]="error.kind">{{
+                  error.message ?? t('validation.' + error.kind, error)
+                }}</hlm-field-error>
+              }
+            </hlm-field>
+          }
 
           <hlm-field>
             <label hlmFieldLabel for="role-display-name">{{ t('roles.fieldDisplayName') }}</label>

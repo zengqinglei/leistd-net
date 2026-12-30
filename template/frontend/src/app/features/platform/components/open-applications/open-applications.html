@@ -126,6 +126,7 @@
               [canResetSecret]="canResetSecret()"
               (paginationChange)="onPaginationChange($event)"
               (sortingChange)="onSortingChange($event)"
+              (details)="openDetail($event)"
               (edit)="openEditDialog($event)"
               (delete)="handleDelete($event)"
               (resetSecret)="handleResetSecret($event)"
@@ -135,6 +136,16 @@
       </div>
     </div>
   </div>
+
+  <app-open-application-detail-sheet
+    [open]="detailId() !== null"
+    [application]="detail()"
+    [loadError]="detailError()"
+    [canUpdate]="canUpdate()"
+    (closed)="closeDetail()"
+    (reload)="reloadDetail()"
+    (edit)="editFromDetail($event)"
+  />
 
   <app-open-application-edit-dialog
     [(visible)]="editDialogVisible"

@@ -156,7 +156,7 @@ describe('RoleEditDialog', () => {
     expect(host.saved[0]).toMatchObject({ name: 'auditor' });
   });
 
-  it('refills the form from the role in edit mode and locks the name', async () => {
+  it('refills the form from the role in edit mode and shows the name as text', async () => {
     host.role.set(existing);
     await fixture.whenStable();
 
@@ -164,7 +164,8 @@ describe('RoleEditDialog', () => {
     expect(dialog().roleForm.name().value()).toBe('auditor');
     expect(dialog().roleForm.name().disabled()).toBe(true);
     expect(dialog().roleForm.displayName().value()).toBe('Auditor');
-    expect((document.getElementById('role-name') as HTMLInputElement).disabled).toBe(true);
+    expect(document.getElementById('role-name')).toBeNull();
+    expect(document.querySelector('app-readonly-field dd')!.textContent.trim()).toBe('auditor');
   });
 
   // 编辑载荷带上名称，等于给了一个改不掉却看似能改的字段

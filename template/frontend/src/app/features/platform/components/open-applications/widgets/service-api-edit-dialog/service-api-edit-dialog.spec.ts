@@ -128,7 +128,7 @@ describe('ServiceApiEditDialog', () => {
     expect(kinds).toEqual(['slashNotAllowed']);
   });
 
-  it('locks name and audience when editing and sends the disabled switch', async () => {
+  it('shows name and audience as text when editing and sends the disabled switch', async () => {
     host.api.set({
       name: 'orders.read',
       audience: 'https://orders.internal',
@@ -142,10 +142,11 @@ describe('ServiceApiEditDialog', () => {
     host.visible.set(true);
     await fixture.whenStable();
 
-    expect((document.getElementById('service-api-name') as HTMLInputElement).disabled).toBe(true);
-    expect((document.getElementById('service-api-audience') as HTMLInputElement).disabled).toBe(
-      true,
-    );
+    expect(document.getElementById('service-api-name')).toBeNull();
+    expect(document.getElementById('service-api-audience')).toBeNull();
+    expect(
+      Array.from(document.querySelectorAll('app-readonly-field dd'), (dd) => dd.textContent.trim()),
+    ).toEqual(['orders.read', 'https://orders.internal']);
     // 存量数据的所属客户端不是内部服务时仍保留在选项里
     expect(dialog().ownerOptions()).toEqual(['legacy-owner', 'orders-service']);
 

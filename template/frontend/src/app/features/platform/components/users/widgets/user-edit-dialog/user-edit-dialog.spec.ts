@@ -333,12 +333,14 @@ describe('UserEditDialog', () => {
     );
   });
 
-  it('refills from the user in edit mode, locks the username and hides create-only fields', async () => {
+  it('refills from the user in edit mode, shows the username as text and hides create-only fields', async () => {
     host.canAssignRoles.set(true);
     await switchToEdit();
 
     expect(dialog().userForm.username().value()).toBe('alice');
     expect(dialog().userForm.username().disabled()).toBe(true);
+    expect(document.getElementById('user-username')).toBeNull();
+    expect(document.querySelector('app-readonly-field dd')!.textContent.trim()).toBe('alice');
     expect(dialog().userForm.email().value()).toBe('alice@example.test');
     // 编辑态的角色与启停各有独立入口和权限：这里再放一份就是第二个入口
     expect(document.getElementById('user-password')).toBeNull();

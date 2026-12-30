@@ -75,26 +75,34 @@
                     [placeholder]="t('openApp.field.displayNamePlaceholder')"
                   />
                 </div>
-                <div hlmField>
-                  <label hlmFieldLabel for="application-client-id">{{
-                    t('openApp.field.clientId')
-                  }}</label>
-                  <input
-                    autocomplete="off"
-                    autocapitalize="off"
-                    spellcheck="false"
-                    hlmInput
-                    id="application-client-id"
-                    class="w-full font-mono"
-                    [formField]="applicationForm.clientId"
-                    [placeholder]="t('openApp.field.clientIdPlaceholder')"
+                @if (isEditMode()) {
+                  <app-readonly-field
+                    [label]="t('openApp.field.clientId')"
+                    [value]="formModel().clientId"
+                    [mono]="true"
                   />
-                  @for (error of applicationForm.clientId().errors(); track error.kind) {
-                    <hlm-field-error [validator]="error.kind">{{
-                      error.message ?? t('validation.' + error.kind, error)
-                    }}</hlm-field-error>
-                  }
-                </div>
+                } @else {
+                  <div hlmField>
+                    <label hlmFieldLabel for="application-client-id">{{
+                      t('openApp.field.clientId')
+                    }}</label>
+                    <input
+                      autocomplete="off"
+                      autocapitalize="off"
+                      spellcheck="false"
+                      hlmInput
+                      id="application-client-id"
+                      class="w-full font-mono"
+                      [formField]="applicationForm.clientId"
+                      [placeholder]="t('openApp.field.clientIdPlaceholder')"
+                    />
+                    @for (error of applicationForm.clientId().errors(); track error.kind) {
+                      <hlm-field-error [validator]="error.kind">{{
+                        error.message ?? t('validation.' + error.kind, error)
+                      }}</hlm-field-error>
+                    }
+                  </div>
+                }
               </section>
 
               <section class="grid grid-cols-1 gap-4 md:grid-cols-3">

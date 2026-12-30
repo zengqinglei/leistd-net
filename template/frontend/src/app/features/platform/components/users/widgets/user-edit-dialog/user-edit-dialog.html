@@ -88,26 +88,33 @@
               </div>
 
               <section class="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <div hlmField>
-                  <label hlmFieldLabel for="user-username">{{
-                    t('users.editDialog.usernameLabel')
-                  }}</label>
-                  <input
-                    autocapitalize="off"
-                    spellcheck="false"
-                    hlmInput
-                    id="user-username"
-                    autocomplete="off"
-                    class="w-full"
-                    [formField]="userForm.username"
-                    [placeholder]="t('users.editDialog.usernamePlaceholder')"
+                @if (isEditMode()) {
+                  <app-readonly-field
+                    [label]="t('users.editDialog.usernameLabel')"
+                    [value]="formModel().username"
                   />
-                  @for (error of userForm.username().errors(); track error.kind) {
-                    <hlm-field-error [validator]="error.kind">{{
-                      error.message ?? t('validation.' + error.kind, error)
-                    }}</hlm-field-error>
-                  }
-                </div>
+                } @else {
+                  <div hlmField>
+                    <label hlmFieldLabel for="user-username">{{
+                      t('users.editDialog.usernameLabel')
+                    }}</label>
+                    <input
+                      autocapitalize="off"
+                      spellcheck="false"
+                      hlmInput
+                      id="user-username"
+                      autocomplete="off"
+                      class="w-full"
+                      [formField]="userForm.username"
+                      [placeholder]="t('users.editDialog.usernamePlaceholder')"
+                    />
+                    @for (error of userForm.username().errors(); track error.kind) {
+                      <hlm-field-error [validator]="error.kind">{{
+                        error.message ?? t('validation.' + error.kind, error)
+                      }}</hlm-field-error>
+                    }
+                  </div>
+                }
 
                 <div hlmField>
                   <label hlmFieldLabel for="user-email">{{

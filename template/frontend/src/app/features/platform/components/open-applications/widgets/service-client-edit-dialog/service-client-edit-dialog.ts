@@ -27,6 +27,7 @@ import { firstValueFrom, Observable } from 'rxjs';
 
 import { DialogClose } from '../../../../../../core/components/dialog-close/dialog-close';
 import { injectFormSubmission } from '../../../../../../core/validation/form-submission';
+import { ReadonlyField } from '../../../../../../shared/components/readonly-field/readonly-field';
 import { StatusBadge } from '../../../../../../shared/components/status-badge/status-badge';
 import { DialogFocus } from '../../../../../../shared/directives/dialog-focus';
 import { ImeGuard } from '../../../../../../shared/directives/ime-guard';
@@ -72,6 +73,7 @@ const RESERVED_SUFFIX = '-service';
     KeepOpenOnHistory,
     DialogClose,
     FormField,
+    ReadonlyField,
     HlmButton,
     HlmInput,
     HlmSeparator,

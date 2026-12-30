@@ -7,7 +7,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, ParamMap, Params, Router } from '@angular/router';
 //#if (IncludeLocalization)
 import { TranslocoDirective, TranslocoService, translateSignal } from '@jsverse/transloco';
@@ -69,6 +69,7 @@ import {
   UpdateOpenApplicationInputDto,
 } from '../../dtos/open-application.dto';
 import { OpenApplicationService } from '../../services/open-application-service';
+import { OpenApplicationDetailSheet } from './widgets/open-application-detail-sheet/open-application-detail-sheet';
 import { OpenApplicationEditDialog } from './widgets/open-application-edit-dialog/open-application-edit-dialog';
 import { OpenApplicationTable } from './widgets/open-application-table/open-application-table';
 import {
@@ -103,6 +104,7 @@ type OpenApplicationTab = 'apps' | 'clients' | 'apis';
     TranslocoDirective,
     //#endif
     OpenApplicationTable,
+    OpenApplicationDetailSheet,
     OpenApplicationEditDialog,
     SecretRevealDialog,
     ServiceClientsPanel,
@@ -178,6 +180,14 @@ export class OpenApplications {
     this.authorizationService.has(PERMISSIONS.openApplications.serviceAccess),
   );
   readonly tab = computed(() => this.tabOf(this.queryParams()));
+
+  /** 只读详情：打开哪个应用写在查询参数里，刷新与分享都能还原。 */
+  readonly detailId = computed(() =>
+    this.tab() === 'apps' ? this.queryParams().get('application') : null,
+  );
+  readonly detail = signal<OpenApplicationOutputDto | null>(null);
+  readonly detailError = signal<string | null>(null);
+  private readonly detailRefresh = new Subject<void>();
 
   editDialogVisible = signal(false);
   editDialogLoading = signal(false);
@@ -338,6 +348,25 @@ export class OpenApplications {
         this.totalRecords.set(data.totalCount);
       });
 
+    // 打开的应用变化或重试时取详情；换 id 或关闭时丢弃迟到响应
+    combineLatest([toObservable(this.detailId), this.detailRefresh.pipe(startWith(undefined))])
+      .pipe(
+        switchMap(([id]) => {
+          this.detail.set(null);
+          this.detailError.set(null);
+          return id
+            ? this.service.getOpenApplication(id).pipe(
+                catchError((error: unknown) => {
+                  this.detailError.set(applicationErrorMessage(error));
+                  return EMPTY;
+                }),
+              )
+            : EMPTY;
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((application) => this.detail.set(application));
+
     //#if (IncludeLocalization)
     const title = translateSignal('openApp.page.title', {}, { scope: 'openApp' });
     effect(() => this.layoutService.title.set(title()));
@@ -379,6 +408,26 @@ export class OpenApplications {
 
   reloadList() {
     this.refreshRequests.next();
+  }
+
+  openDetail(id: string): void {
+    this.updateQuery({ application: id });
+  }
+
+  /** 抽屉关闭完毕：随导航关闭（后退、转去编辑）时参数已经不在。 */
+  closeDetail(): void {
+    if (this.detailId() !== null) {
+      this.updateQuery({ application: null }, true);
+    }
+  }
+
+  reloadDetail(): void {
+    this.detailRefresh.next();
+  }
+
+  editFromDetail(id: string): void {
+    this.updateQuery({ application: null }, true);
+    this.openEditDialog(id);
   }
 
   readonly editingApplicationId = signal<string | null>(null);

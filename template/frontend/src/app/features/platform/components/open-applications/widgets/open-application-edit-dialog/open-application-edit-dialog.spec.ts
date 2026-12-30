@@ -57,7 +57,7 @@ class HostComponent {
   };
 }
 
-function registered(sessionBound: boolean | null): OpenApplicationOutputDto {
+function registered(sessionBound?: boolean): OpenApplicationOutputDto {
   return {
     id: 'bff',
     clientId: 'bff',
@@ -219,7 +219,7 @@ describe('OpenApplicationEditDialog', () => {
   });
 
   it('requires an explicit choice for applications registered before session binding', async () => {
-    await edit(registered(null));
+    await edit(registered());
     expect(document.querySelector('[data-testid="session-bound-unset"]')).not.toBeNull();
 
     dialog().save();
@@ -332,6 +332,12 @@ describe('OpenApplicationEditDialog', () => {
     document.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
     expect(retry).toHaveBeenCalledOnce();
   });
+  it('shows the client id as text when editing', async () => {
+    await edit(registered(true));
+    expect(document.getElementById('application-client-id')).toBeNull();
+    expect(document.querySelector('app-readonly-field dd')!.textContent.trim()).toBe('bff');
+  });
+
   it('review R1 shows failed authorization options with retry and blocks saving', async () => {
     // 首次加载：骨架占住授权选择框的位置，不在正文末尾放裸 spinner；失败也在这个字段里
     fixture.componentInstance.scopesLoading.set(true);
