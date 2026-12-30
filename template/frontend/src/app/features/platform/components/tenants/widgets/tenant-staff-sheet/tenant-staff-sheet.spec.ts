@@ -212,8 +212,8 @@ describe('TenantStaffSheet', () => {
     await page.viewport(390, 844);
     onTestFinished(() => page.viewport(1280, 800));
     await expect.poll(() => fixture.componentInstance.hasCollapsedColumns()).toBe(true);
-    fixture.detectChanges();
-    expect(action('edit')).toBeNull();
+    // 列与按钮各自监听宽度，先后不定：等按钮真正收起再读
+    await expect.poll(() => action('edit')).toBeNull();
     expect(action('remove')).toBeNull();
     expect(action('menu')!.getAttribute('aria-label')).toBe('Actions - Alice');
     expect(await readRowMenu(action('menu')!, settle)).toEqual(['edit', '|', '!remove']);
