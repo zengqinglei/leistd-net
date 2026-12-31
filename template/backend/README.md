@@ -170,10 +170,10 @@ dotnet ef migrations add <MigrationName> \
 
 ## 认证配置
 
-库里还没有超级管理员时，启动会按 `DefaultAdmin` 创建一个（用户名 `admin`）。`DefaultAdmin:Password` 在基础配置里没有默认值，只在创建那一刻校验：缺失或不满足密码策略（至少 12 个字符）即启动失败并报出键名；已有管理员的部署不必再提供，部署环境注入 `DefaultAdmin__Password`。开发环境取 `appsettings.Development.json` 里公开的演示口令 `Admin!Local2026`，用它建出的账号会一直保留这个口令直到被修改；**连接共享的真实开发库之前**先覆盖：
+库里还没有超级管理员时，启动会按 `DefaultAdmin` 创建一个（用户名 `admin`）。`DefaultAdmin:Password` 在基础配置里没有默认值，只在创建那一刻校验：缺失或不满足密码策略（8–256 个字符，且不是常见密码）即启动失败并报出键名；已有管理员的部署不必再提供，部署环境注入 `DefaultAdmin__Password`。开发环境取 `appsettings.Development.json` 里公开的演示口令 `Admin!Local2026`，用它建出的账号会一直保留这个口令直到被修改；**连接共享的真实开发库之前**先覆盖：
 
 ```bash
-dotnet user-secrets set "DefaultAdmin:Password" "<至少 12 个字符的口令>" --project src/CompanyName.ProjectName.Api
+dotnet user-secrets set "DefaultAdmin:Password" "<至少 8 个字符的口令>" --project src/CompanyName.ProjectName.Api
 ```
 
 角色、权限和超级管理员属于不同授权维度；业务接口应同时覆盖允许、拒绝和超级管理员旁路场景。

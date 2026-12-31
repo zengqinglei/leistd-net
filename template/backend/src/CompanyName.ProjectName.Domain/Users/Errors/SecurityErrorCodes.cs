@@ -12,5 +12,6 @@ public static class SecurityErrorCodes
     public const string PasswordRequired = "Security:PasswordRequired";
     public const string PasswordTooShort = "Security:PasswordTooShort";
     public const string PasswordTooLong = "Security:PasswordTooLong";
+    public const string PasswordRejected = "Security:PasswordRejected";
 }
 #endif

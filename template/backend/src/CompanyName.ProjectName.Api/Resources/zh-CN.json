@@ -231,6 +231,7 @@
     "Security:HashedPasswordRequired": "哈希密码不能为空。",
     "Security:LocalPasswordNotSet": "当前账号未设置本地密码，无法修改密码。",
     "Security:PasswordAlreadySet": "该账号已设置密码，请改用修改密码。",
+    "Security:PasswordRejected": "这个密码太常见，容易被猜到，请换一个。",
     "Security:PasswordRequired": "密码不能为空。",
     "Security:PasswordToVerifyRequired": "待验证密码不能为空。",
     "Security:PasswordTooLong": "密码长度不能超过 {MaximumLength} 个字符。",
@@ -391,6 +392,7 @@
     "The start date is too early.": "开始日期过早",
     "The time zone is not a valid IANA time zone.": "时区不是有效的 IANA 时区",
     "The verification code must contain exactly 6 digits.": "验证码必须是 6 位数字",
+    "This password is too common. Choose another one.": "这个密码太常见，容易被猜到，请换一个。",
     "Time zone": "时区",
     "User:SortingCredentialsForbidden": "不允许按用户凭据排序。",
 //#if (TenantWorkspace)

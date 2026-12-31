@@ -380,7 +380,7 @@ function changePassword(req: MockRequest): void {
     });
   }
 
-  ensureAcceptablePassword(body.newPassword, 'New password');
+  ensureAcceptablePassword(body.newPassword, 'newPassword');
 
   user.password = body.newPassword;
   user.passwordSetByEmailRecovery = false;
@@ -408,7 +408,7 @@ function setPassword(req: MockRequest): void {
       errors: [{ field: 'confirmPassword', detail: 'The new passwords do not match.' }],
     });
   }
-  ensureAcceptablePassword(body.newPassword, 'New password');
+  ensureAcceptablePassword(body.newPassword, 'newPassword');
   ensureMockRecentVerification(user, true);
 
   user.password = body.newPassword;
@@ -1787,6 +1787,7 @@ function sendPasswordResetCode(req: MockRequest): EmailVerificationChallengeOutp
 /** 码对之后还要核对目标：仍是同一个用户、安全版本未变（含别的找回挑战已经改过）、仍可投递，否则一律按码无效拒绝。 */
 function resetPassword(req: MockRequest): void {
   const body = req.body as ResetPasswordInputDto;
+  ensureAcceptablePassword(body.newPassword, 'newPassword');
   const email = normalizeEmail(body.email);
   const challenge = emailChallengeStore.get(body.challengeId);
   if (
@@ -1807,7 +1808,6 @@ function resetPassword(req: MockRequest): void {
     throw invalidEmailChallenge();
   }
 
-  ensureAcceptablePassword(body.newPassword, 'NewPassword');
   emailChallengeStore.delete(body.challengeId);
   const user = USERS.find((u) => u.id === challenge.userId);
   if (
@@ -1833,6 +1833,7 @@ function resetPassword(req: MockRequest): void {
 function register(req: MockRequest): UserOutputDto {
   ensureRegistrationOpen(req);
   const body = req.body as RegisterInputDto;
+  ensureAcceptablePassword(body.password, 'password');
 
   const username = body.username.trim();
   const email = normalizeEmail(body.email);
@@ -1849,8 +1850,6 @@ function register(req: MockRequest): UserOutputDto {
   //#else
   validateCaptcha(body.captchaToken, body.captchaCode);
   //#endif
-
-  ensureAcceptablePassword(body.password, 'Password');
 
   const newUser = {
     id: `user_${Date.now()}`,

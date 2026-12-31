@@ -101,7 +101,7 @@
     "displayNameLabel": "Display name",
     "displayNamePlaceholder": "Enter a display name",
     "passwordLabel": "Initial password",
-    "passwordPlaceholder": "At least 12 characters",
+    "passwordPlaceholder": "At least 8 characters",
     "passwordRequired": "Enter an initial password",
     "rolesLabel": "Roles",
     "rolesPlaceholder": "Select roles",

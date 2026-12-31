@@ -1,10 +1,11 @@
 using System.ComponentModel.DataAnnotations;
+using CompanyName.ProjectName.Application.Users.Validators;
 using CompanyName.ProjectName.Domain.Users.Policies;
 
 namespace CompanyName.ProjectName.Application.Auth.Dtos;
 
 /// <summary>找回口令的第二步：发到邮箱的验证码与新口令。</summary>
-public sealed record PasswordResetInputDto
+public sealed record PasswordResetInputDto : IValidatableObject
 {
     [Display(Name = "Email")]
     [Required(ErrorMessage = "{0} is required.")]
@@ -26,4 +27,8 @@ public sealed record PasswordResetInputDto
     [StringLength(PasswordPolicy.MaximumLength, MinimumLength = PasswordPolicy.MinimumLength,
         ErrorMessage = "{0} must be between {2} and {1} characters.")]
     public string NewPassword { get; init; } = null!;
+
+    /// <inheritdoc />
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) =>
+        CommonPasswordValidator.Validate(NewPassword, nameof(NewPassword));
 }

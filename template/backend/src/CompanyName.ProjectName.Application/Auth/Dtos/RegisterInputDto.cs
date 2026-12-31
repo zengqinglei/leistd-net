@@ -1,11 +1,12 @@
 using System.ComponentModel.DataAnnotations;
 using CompanyName.ProjectName.Domain.Users.Constants;
+using CompanyName.ProjectName.Application.Users.Validators;
 using CompanyName.ProjectName.Domain.Users.Policies;
 
 namespace CompanyName.ProjectName.Application.Auth.Dtos;
 
 /// <summary>注册请求 DTO。</summary>
-public record RegisterInputDto
+public record RegisterInputDto : IValidatableObject
 {
     [Display(Name = "Username")]
     [Required(ErrorMessage = "{0} is required.")]
@@ -41,4 +42,8 @@ public record RegisterInputDto
     [Display(Name = "Email verification")]
     public EmailVerificationInputDto? EmailVerification { get; init; }
 #endif
+
+    /// <inheritdoc />
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) =>
+        CommonPasswordValidator.Validate(Password, nameof(Password));
 }

@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using CompanyName.ProjectName.Application.Tenants.Provider;
+using CompanyName.ProjectName.Application.Users.Validators;
 using CompanyName.ProjectName.Domain.Users.Policies;
 using Leistd.MultiTenancy.Management.Dtos;
 
@@ -10,7 +11,7 @@ namespace CompanyName.ProjectName.Application.Tenants.Dtos;
 /// 租户管理的端点与编排由多租户组件提供（<c>MapTenantManagement&lt;CreateTenantWithAdminInputDto&gt;</c>），
 /// 这两个字段是本项目的开通需要，由 <see cref="TenantSeeder"/> 从开通上下文里取回。
 /// </remarks>
-public record CreateTenantWithAdminInputDto : CreateTenantInputDto
+public record CreateTenantWithAdminInputDto : CreateTenantInputDto, IValidatableObject
 {
     /// <summary>租户管理员邮箱。</summary>
     [Display(Name = "Admin email")]
@@ -30,4 +31,8 @@ public record CreateTenantWithAdminInputDto : CreateTenantInputDto
     /// <summary>不输出初始密码与连接串：记录类型默认打印全部属性，随手写进日志就是泄露。</summary>
     public override string ToString() =>
         $"{nameof(CreateTenantWithAdminInputDto)} {{ Name = {Name}, DisplayName = {DisplayName}, AdminEmail = {AdminEmail} }}";
+
+    /// <inheritdoc />
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) =>
+        CommonPasswordValidator.Validate(AdminPassword, nameof(AdminPassword));
 }

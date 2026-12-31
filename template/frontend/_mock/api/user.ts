@@ -123,7 +123,7 @@ export function addUser(value: any) {
     });
   }
   // 复刻后端口令策略：创建用户必须显式给出合规口令，没有默认值。
-  ensureAcceptablePassword(value.password, 'Password');
+  ensureAcceptablePassword(value.password, 'password');
   // 与后端一致：只有显式给出角色时才算管理他人的授权，默认角色照常分配
   if (value.roleIds?.length) {
     ensureOperatorRecentlyVerified();
@@ -254,7 +254,7 @@ export function resetPassword(id: string, value: any) {
         "The built-in super administrator's password cannot be reset by other administrators.",
     });
   }
-  ensureAcceptablePassword(value.password, 'Password');
+  ensureAcceptablePassword(value.password, 'password');
   ensureOperatorRecentlyVerified(user.id === getCurrentUser()?.id);
   user.password = value.password;
   rotateSecurityVersion(user);

@@ -1,4 +1,5 @@
 #if (LocalIdentity)
+using System.Collections.Frozen;
 using CompanyName.ProjectName.Domain.Users.Errors;
 using Leistd.ExceptionHandling;
 
@@ -11,27 +12,32 @@ namespace CompanyName.ProjectName.Domain.Users.Policies;
 /// <b>不要在各入口另写一套规则</b>：多套规则并存时，最宽的那一套就是系统的真实下限，
 /// 而"哪一套最宽"没人会持续核对。新增创建口令的入口一律调用本类。</para>
 /// <para><b>选长度而不选复杂度正则。</b>复杂度规则把用户推向 <c>Passw0rd!</c> 这类可预测形态，
-/// 却挡不住它；而长度直接增加搜索空间。因此这里只有一条规则：足够长，且允许长口令。</para>
-/// <para><b>不内置弱口令名单。</b>通用模板不该替业务项目钉死"哪些口令算弱"——名单短了没有实效，
-/// 长了就是把一份会过时的数据塞进模板。要拦已泄漏口令，在业务项目里接一份泄漏库
-/// （如 Have I Been Pwned 的 k-anonymity 接口）并在本类之外的调用链上加一步校验；
-/// 本类保持"长度即策略"，各入口仍只调它一处。</para>
+/// 却挡不住它；而长度直接增加搜索空间。因此规则是：不少于 8 位、允许长口令，并拒绝常见密码——
+/// 8 位时只看长度挡不住 <c>12345678</c> 这类值。登录不套用本策略，已有口令不受影响。</para>
+/// <para>常见密码表随程序集分发，不联网。要拦更多已泄漏口令，在业务项目里接泄漏库
+/// （如 Have I Been Pwned 的 k-anonymity 接口）。</para>
 /// <para>上限存在只为防御拒绝服务（哈希开销随输入增长），不是安全要求，所以设得很宽。</para>
 /// </remarks>
 public static class PasswordPolicy
 {
     /// <summary>最小长度</summary>
-    public const int MinimumLength = 12;
+    public const int MinimumLength = 8;
 
     /// <summary>最大长度。仅为防御哈希开销型拒绝服务，不是安全要求</summary>
     public const int MaximumLength = 256;
+
+    /// <summary>常见密码，比较不分大小写；来源见数据文件开头。</summary>
+    private static readonly FrozenSet<string> Common = ReadCommonPasswords();
+
+    /// <summary>是否常见密码。入参校验先用它拦下，不必等到验证码已经消耗才拒绝。</summary>
+    public static bool IsCommon(string? password) => password is not null && Common.Contains(password);
 
     /// <summary>密码是否满足策略</summary>
     public static bool IsAcceptable(string? password) => Describe(password) is null;
 
     /// <summary>校验密码，不通过则抛 <see cref="BusinessException"/>。</summary>
     /// <remarks>
-    /// 每种不通过的原因带自己的错误码与占位参数，界面上看到的才是"密码长度至少 12 个字符"
+    /// 每种不通过的原因带自己的错误码与占位参数，界面上看到的才是"密码长度至少 8 个字符"
     /// 这样的具体原因。不带码时没有词条可查，中文界面上只会出现构造时那句英文诊断串。
     /// <para>
     /// <paramref name="subject"/> 只进异常消息（供日志与无本地化形态），不进本地化文案：
@@ -86,7 +92,24 @@ public static class PasswordPolicy
                 [("MaximumLength", MaximumLength)]);
         }
 
+        if (IsCommon(password))
+        {
+            return new Problem(
+                SecurityErrorCodes.PasswordRejected, "is a commonly used value and cannot be used.", []);
+        }
+
         return null;
+    }
+
+    private static FrozenSet<string> ReadCommonPasswords()
+    {
+        using var stream = typeof(PasswordPolicy).Assembly
+            .GetManifestResourceStream("CompanyName.ProjectName.CommonPasswords")!;
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd()
+            .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .SkipWhile(line => line.StartsWith('#'))
+            .ToFrozenSet(StringComparer.OrdinalIgnoreCase);
     }
 }
 #endif

@@ -1,9 +1,10 @@
 using System.ComponentModel.DataAnnotations;
+using CompanyName.ProjectName.Application.Users.Validators;
 using CompanyName.ProjectName.Domain.Users.Policies;
 
 namespace CompanyName.ProjectName.Application.Auth.Dtos;
 
-public record ChangePasswordInputDto
+public record ChangePasswordInputDto : IValidatableObject
 {
     [Display(Name = "Current password")]
     [Required(ErrorMessage = "{0} is required.")]
@@ -19,4 +20,8 @@ public record ChangePasswordInputDto
     [Display(Name = "Confirm password")]
     [Required(ErrorMessage = "{0} is required.")]
     public string ConfirmPassword { get; init; } = null!;
+
+    /// <inheritdoc />
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) =>
+        CommonPasswordValidator.Validate(NewPassword, nameof(NewPassword));
 }

@@ -1107,6 +1107,17 @@ describe('mock password reset', () => {
     expect(demo.password).toBe('Recovered@123456');
   });
 
+  it('rejects a common password on its field and leaves the code usable', () => {
+    const { challengeId } = sendCode(demo.email);
+
+    const error = rejectionOf(() => resetWith(challengeId, demo.email, 'Password1!'));
+    expect(error.status).toBe(400);
+    expect(error.error.errors).toMatchObject([{ field: 'newPassword' }]);
+
+    resetWith(challengeId, demo.email);
+    expect(demo.password).toBe('Recovered@123456');
+  });
+
   it('releases a temporary lockout once the password is recovered', () => {
     demo.lockoutEnd = new Date(Date.now() + 30 * 60_000).toISOString();
     const { challengeId } = sendCode(demo.email);

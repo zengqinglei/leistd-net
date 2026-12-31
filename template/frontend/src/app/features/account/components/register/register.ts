@@ -38,7 +38,10 @@ import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { lastValueFrom } from 'rxjs';
 
 import { PasswordLengthMeter } from '../../../../core/components/password-length-meter/password-length-meter';
-import { applicationErrorMessage } from '../../../../core/errors/application-http-error';
+import {
+  ApplicationHttpError,
+  applicationErrorMessage,
+} from '../../../../core/errors/application-http-error';
 import { SecurityConfigService } from '../../../../core/services/security-config-service';
 import { injectFormSubmission } from '../../../../core/validation/form-submission';
 import {
@@ -394,11 +397,13 @@ export class Register implements OnInit {
             queryParams: this.returnUrl ? { returnUrl: this.returnUrl } : undefined,
           });
         } catch (error) {
+          // 字段校验（如常见密码）先于验证码核对：原图还没用掉，改好字段即可重试
+          const captchaUnused = error instanceof ApplicationHttpError && error.details.length > 0;
           //#if (Email)
           // 邮件验证码输错可直接重试，不用重新过图形验证码
-          if (!emailVerificationEnabled) void this.captcha()?.reload();
+          if (!emailVerificationEnabled && !captchaUnused) void this.captcha()?.reload();
           //#else
-          void this.captcha()?.reload();
+          if (!captchaUnused) void this.captcha()?.reload();
           //#endif
           throw error;
         }
@@ -443,7 +448,7 @@ const ENGLISH: Record<string, string> = {
   'account.register.resendCountdown': 'Resend in {{seconds}}s',
   'account.register.sendCode': 'Get Code',
   'account.register.password': 'Password',
-  'account.register.passwordPlaceholder': 'At least 12 characters',
+  'account.register.passwordPlaceholder': 'At least 8 characters',
   'common.hidePassword': 'Hide password',
   'common.showPassword': 'Show password',
   'account.register.submit': 'Sign up',
