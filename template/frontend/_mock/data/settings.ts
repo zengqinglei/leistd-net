@@ -492,10 +492,11 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
     maximum: 3650,
   },
   //#endif
-  //#if (LocalIdentity)
+  // 通知偏好：后端由通知偏好组件按登记的类型与渠道生成，名称即前端分行与分列的依据
+  //#if (IncludeNotifications && Email)
   {
-    name: 'Notifications.Security.Email',
-    displayName: 'Security alerts by email',
+    name: 'Notifications.Channels.Email',
+    displayName: 'Email notifications',
     group: 'Notifications',
     defaultValue: 'true',
     allowsTenantScope: false,
@@ -504,10 +505,9 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
   },
   //#endif
   //#if (IncludeNotifications && LocalIdentity)
-  // 必达组合：后端由通知偏好组件定义为只读设置，显示为锁定开启
   {
     name: 'Notifications.Security.InApp',
-    displayName: 'Security alerts in the app',
+    displayName: 'Security notifications (InApp)',
     group: 'Notifications',
     defaultValue: 'true',
     allowsTenantScope: false,
@@ -516,10 +516,10 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
     isReadOnly: true,
   },
   //#endif
-  //#if (IncludeNotifications)
+  //#if (IncludeNotifications && LocalIdentity && Email)
   {
-    name: 'Notifications.System.InApp',
-    displayName: 'System notifications in the app',
+    name: 'Notifications.Security.Email',
+    displayName: 'Security notifications (Email)',
     group: 'Notifications',
     defaultValue: 'true',
     allowsTenantScope: false,
@@ -529,8 +529,39 @@ export const SETTING_DEFINITIONS: MockSettingDefinition[] = [
   //#endif
   //#if (IncludeNotifications)
   {
+    name: 'Notifications.System.InApp',
+    displayName: 'System notifications (InApp)',
+    group: 'Notifications',
+    defaultValue: 'true',
+    allowsTenantScope: false,
+    allowsUserScope: true,
+    isBoolean: true,
+  },
+  //#endif
+  //#if (IncludeNotifications && Email)
+  {
     name: 'Notifications.System.Email',
-    displayName: 'System notifications by email',
+    displayName: 'System notifications (Email)',
+    group: 'Notifications',
+    defaultValue: 'false',
+    allowsTenantScope: false,
+    allowsUserScope: true,
+    isBoolean: true,
+  },
+  //#endif
+  //#if (IncludeNotifications)
+  {
+    name: 'Notifications.Alerts.Sound',
+    displayName: 'Sound',
+    group: 'Notifications',
+    defaultValue: 'true',
+    allowsTenantScope: false,
+    allowsUserScope: true,
+    isBoolean: true,
+  },
+  {
+    name: 'Notifications.Alerts.Desktop',
+    displayName: 'Desktop notifications',
     group: 'Notifications',
     defaultValue: 'false',
     allowsTenantScope: false,
@@ -661,17 +692,9 @@ export const SETTING_TEXTS_ZH_CN: Readonly<Record<string, string>> = {
   'Setting:ExternalLogin.Google.ClientId': 'Google Client ID',
   'Setting:ExternalLogin.Google.ClientSecret': 'Google Client Secret',
   //#endif
-  //#if (LocalIdentity)
-  'Setting:Notifications.Security.Email': '安全提醒同时发邮件',
-  //#endif
-  //#if (IncludeNotifications && LocalIdentity)
-  'Setting:Notifications.Security.InApp': '在站内接收安全提醒',
-  //#endif
   //#if (IncludeNotifications)
-  'Setting:Notifications.System.InApp': '在站内接收系统通知',
-  //#endif
-  //#if (IncludeNotifications)
-  'Setting:Notifications.System.Email': '系统通知同时发邮件',
+  'Setting:Notifications.Alerts.Sound': '提示音',
+  'Setting:Notifications.Alerts.Desktop': '桌面通知',
   //#endif
   'SettingGroup:Display': '显示',
   'SettingGroup:Operations': '运维',

@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, effect, inject, signal, untracked } from '@angular/core';
 // prettier-ignore
 import {
   lucideInfo,
@@ -11,6 +11,7 @@ import { lastValueFrom } from 'rxjs';
 
 import { NotificationOutputDto } from '../../shared/dtos/notification.dto';
 import { PagedResultDto } from '../../shared/dtos/paged-result.dto';
+import { NotificationAlertService } from './notification-alert-service';
 import { SignalRService } from './signalr-service';
 
 /** 一个图标：键是 lucide 图标名，值是图标数据，用简写 `{ lucideXxx }` 写出，名称与数据同源。 */
@@ -53,6 +54,9 @@ export class NotificationService {
 
   readonly unreadCount = this.signalR.unreadCount;
 
+  /** 实时推送到达的通知（铃铛据此播提醒动画与读屏播报）。 */
+  readonly pushed$ = this.signalR.notificationPushed$;
+
   readonly loading = signal(false);
 
   /**
@@ -60,6 +64,12 @@ export class NotificationService {
    * 已经推送到的通知不受影响，仍然显示。
    */
   readonly loadFailed = signal(false);
+
+  constructor() {
+    // 页面内提醒随通知中心一起开始监听推送
+    inject(NotificationAlertService);
+    this.rereadHistoryAfterReconnect();
+  }
 
   /** 初始化：加载历史通知 + 连接 SignalR。 */
   async init(): Promise<void> {
@@ -133,6 +143,16 @@ export class NotificationService {
         this.loading.set(false);
       }
     }
+  }
+
+  /** 断线期间到达的通知不会补推，恢复连接后重读一次历史；只更新列表与未读数，不提醒。 */
+  private rereadHistoryAfterReconnect(): void {
+    let interrupted = false;
+    effect(() => {
+      const status = this.signalR.connectionStatus();
+      if (interrupted && status === 'connected') untracked(() => void this.loadNotifications());
+      interrupted = status === 'reconnecting';
+    });
   }
 
   async markAsRead(notificationId: string): Promise<void> {

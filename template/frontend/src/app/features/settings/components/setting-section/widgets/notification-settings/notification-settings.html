@@ -1,0 +1,196 @@
+<!--#if (IncludeLocalization)-->
+<ng-container *transloco="let t">
+<!--#else-->
+<ng-container>
+<!--#endif-->
+  @if (channelRows().length > 0) {
+    <ng-container
+      *ngTemplateOutlet="switchSection; context: { $implicit: 'channels', rows: channelRows() }"
+    />
+  }
+  @if (typeRows().length > 0) {
+    <section
+      class="flex min-w-0 flex-col gap-5"
+      data-testid="notification-section"
+      data-section="types"
+      aria-labelledby="notification-section-types"
+    >
+      <ng-container *ngTemplateOutlet="heading; context: { $implicit: 'types' }" />
+      <div hlmFieldGroup class="gap-5">
+        @for (row of typeRows(); track row.type) {
+          <ng-container *ngTemplateOutlet="typeRow; context: { $implicit: row }" />
+        }
+      </div>
+    </section>
+  }
+  @if (alertRows().length > 0) {
+    <ng-container
+      *ngTemplateOutlet="switchSection; context: { $implicit: 'alerts', rows: alertRows() }"
+    />
+  }
+
+  <!-- 节标题行：节名与说明图标 -->
+  <ng-template #heading let-key>
+    @let title = t('settings.notifications.sections.' + key + '.title');
+    <app-setting-section-heading [heading]="title" [headingId]="'notification-section-' + key">
+      <span appSectionStatus class="inline-flex">
+        <app-info-hint
+          [text]="t('settings.notifications.sections.' + key + '.hint')"
+          [label]="t('settings.hintLabel', { name: title })"
+        />
+      </span>
+    </app-setting-section-heading>
+  </ng-template>
+
+  <!-- 开关节：行由设置区块的行模板渲染 -->
+  <ng-template #switchSection let-key let-rows="rows">
+    <section
+      class="flex min-w-0 flex-col gap-5"
+      data-testid="notification-section"
+      [attr.data-section]="key"
+      [attr.aria-labelledby]="'notification-section-' + key"
+    >
+      <ng-container *ngTemplateOutlet="heading; context: { $implicit: key }" />
+      <div hlmFieldGroup class="gap-5">
+        @for (row of rows; track row.$implicit.name) {
+          <ng-container *ngTemplateOutlet="rowTemplate(); context: row" />
+        }
+      </div>
+    </section>
+  </ng-template>
+
+  <!-- 类型行：版式与设置行一致（名称、说明图标与写入状态在左，“恢复默认”与控件在右，窄列里控件落到下方） -->
+  <ng-template #typeRow let-row>
+    <hlm-field
+      orientation="responsive"
+      [attr.data-notification-type]="row.type"
+      [forceInvalid]="row.state?.status === 'error'"
+    >
+      <div hlmFieldContent class="min-w-0 wrap-anywhere">
+        <div
+          class="flex flex-wrap items-center gap-x-2 gap-y-1 @md/field-group:min-h-9 @md/field-group:pointer-coarse:min-h-11"
+        >
+          <span class="flex max-w-full min-w-0 items-center gap-1">
+            <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events -- 只取消标签把点击转给控件，键盘在名称上本不触发控件 -->
+            <label
+              hlmFieldLabel
+              class="min-w-0"
+              [for]="row.id"
+              [hlmTooltip]="row.title"
+              [appTruncatedTooltip]="nameText"
+              #nameTip="appTruncatedTooltip"
+              [attr.tabindex]="nameTip.truncated() ? 0 : null"
+              (click)="$event.preventDefault()"
+              ><span #nameText class="min-w-0 truncate">{{ row.title }}</span></label
+            >
+            <app-info-hint
+              class="shrink-0"
+              [text]="row.hint"
+              [label]="t('settings.hintLabel', { name: row.title })"
+            />
+          </span>
+          @if (row.state; as state) {
+            @switch (state.status) {
+              @case ('error') {
+                <hlm-field-error forceShow
+                  ><ng-icon name="lucideCircleX" size="12" class="shrink-0" />{{
+                    state.messageKey ? t(state.messageKey) : state.message
+                  }}</hlm-field-error
+                >
+              }
+              @case ('saving') {
+                <span
+                  class="text-muted-foreground inline-flex items-center gap-1 text-xs leading-4"
+                  role="status"
+                >
+                  <!-- eslint-disable-next-line local/spinner-placement -- 自动保存进度：随行状态显示，没有按钮 -->
+                  <hlm-spinner class="text-[10px]" />
+                  {{ t('settings.saving') }}
+                </span>
+              }
+              @default {
+                <span
+                  class="text-success inline-flex items-center gap-1 text-xs leading-4"
+                  role="status"
+                >
+                  <ng-icon name="lucideCircleCheck" size="12" />
+                  {{ t('settings.saved') }}
+                </span>
+              }
+            }
+          }
+          <!-- 窄列里控件落到名称下方：恢复默认改在名称行右端 -->
+          @if (row.restoreValue) {
+            <ng-container
+              *ngTemplateOutlet="
+                restoreButton;
+                context: { $implicit: row, classes: 'ms-auto @md/field-group:hidden' }
+              "
+            />
+          }
+        </div>
+        <hlm-field-description class="sr-only">{{ row.hint }}</hlm-field-description>
+      </div>
+      <div class="flex items-center justify-end gap-3 @md/field-group:self-center">
+        @if (row.restoreValue) {
+          <ng-container
+            *ngTemplateOutlet="
+              restoreButton;
+              context: { $implicit: row, classes: 'hidden @md/field-group:inline-flex' }
+            "
+          />
+        }
+        <hlm-select-multiple
+          class="min-w-0 flex-1 @md/field-group:w-64 @md/field-group:flex-none"
+          [value]="row.selected"
+          [itemToString]="channelLabel"
+          [attr.data-testid]="'notification-channels-' + row.type"
+          (valueChange)="select(row, $event)"
+        >
+          <hlm-select-trigger
+            class="w-full"
+            [buttonId]="row.id"
+            [forceInvalid]="row.state?.status === 'error'"
+            [attr.title]="row.summary || null"
+          >
+            <hlm-select-placeholder>{{ t('settings.notifications.none') }}</hlm-select-placeholder>
+            <ng-template hlmSelectValues>
+              <hlm-select-values-content class="min-w-0">
+                <span class="truncate">{{ row.summary }}</span>
+              </hlm-select-values-content>
+            </ng-template>
+          </hlm-select-trigger>
+          <hlm-select-content *hlmSelectPortal>
+            @for (option of row.options; track option.channel) {
+              <hlm-select-item [value]="option.channel" [disabled]="option.locked">
+                {{ option.label }}
+              </hlm-select-item>
+            }
+          </hlm-select-content>
+        </hlm-select-multiple>
+      </div>
+    </hlm-field>
+  </ng-template>
+
+  <ng-template #restoreButton let-row let-classes="classes">
+    @let restoreLabel = t('settings.restoreTo', { value: row.restoreValue });
+    <button
+      hlmBtn
+      type="button"
+      variant="link"
+      class="h-auto shrink-0 p-0 text-xs pointer-coarse:h-auto pointer-coarse:min-h-11"
+      [class]="classes"
+      [attr.data-testid]="'notification-restore-' + row.type"
+      [attr.aria-label]="restoreLabel"
+      [hlmTooltip]="restoreTip"
+      (click)="restore(row)"
+    >
+      {{ t('settings.restore') }}
+    </button>
+    <ng-template #restoreTip>
+      <span class="block max-w-[min(18rem,calc(100vw-3.5rem))] wrap-anywhere">{{
+        restoreLabel
+      }}</span>
+    </ng-template>
+  </ng-template>
+</ng-container>

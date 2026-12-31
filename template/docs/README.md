@@ -15,6 +15,9 @@
 <!--#if (IncludeWebhooks)-->
 | 发布 webhook 事件 | [Webhook](standards/webhooks.md) | |
 <!--#endif-->
+<!--#if (IncludeNotifications)-->
+| 发通知、定级别与类型 | [通知](standards/notifications.md) | |
+<!--#endif-->
 | 调整后端目录 | [后端目录规则 §2](standards/coding-backend.md#2-分层与目录)、[项目目录](standards/project-structure.md) | 按影响面读取测试与相关专题 |
 <!--#if (SpaFrontend)-->
 | 前端功能或修复 | [通用约定](standards/coding-common.md)、[前端](standards/coding-frontend.md)（含会话读取与首屏性能）、[测试](standards/testing.md) | 改界面读 [界面/确认框](standards/frontend-ui.md)，按内容读 [列表工具栏、表格与详情](standards/frontend-lists.md)、[表单](standards/frontend-forms.md)（提交校验、时间点与读屏状态）、[导航](standards/frontend-navigation.md)（新页、菜单、外壳与系统切换）、[路由守卫与历史恢复](standards/frontend-routing.md)、[时间、按日筛选、图表与推送](standards/frontend-data.md)，设置偏好读 [设置](standards/settings.md)；加组件、升级 Spartan 读 [Spartan 维护](standards/frontend-spartan.md) |

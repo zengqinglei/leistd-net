@@ -190,6 +190,19 @@ body {
     }
   }
 
+  /* 通知角标光晕：实时通知到达时以主色向外扩散两次，共 2.4 秒 */
+  --animate-notification-halo: notification-halo 1.2s ease-out 2;
+
+  @keyframes notification-halo {
+    0% {
+      box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 45%, transparent);
+    }
+
+    100% {
+      box-shadow: 0 0 0 11px transparent;
+    }
+  }
+
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
   --color-success: var(--success);

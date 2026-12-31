@@ -16,6 +16,7 @@ using Leistd.Security.Users;
 using Microsoft.Extensions.DependencyInjection;
 #endif
 using Leistd.Notifications.Dtos;
+using Leistd.Notifications.Groups;
 using Leistd.Notifications.Publishing;
 #if (IncludeLocalization)
 using Microsoft.Extensions.Localization;
@@ -125,6 +126,9 @@ public sealed class NotificationSecurityAlertPublisherTests
     {
         public Task PublishToUserAsync(string userId, NotificationInputDto notification, CancellationToken ct = default)
             => ct.IsCancellationRequested ? Task.FromCanceled(ct) : throw new TaskCanceledException("Downstream timed out.");
+
+        public Task PublishToGroupAsync(string groupKey, Func<string?, CancellationToken, Task<NotificationInputDto>> render, NotificationGroupTargets targets = NotificationGroupTargets.All, CancellationToken ct = default)
+            => throw new NotSupportedException();
     }
 
     private static async Task<string> PublishLockoutAsync(IReadOnlyDictionary<Guid, string> timeZones)
@@ -160,6 +164,9 @@ public sealed class NotificationSecurityAlertPublisherTests
             Published.Add((userId, notification));
             return Task.CompletedTask;
         }
+
+        public Task PublishToGroupAsync(string groupKey, Func<string?, CancellationToken, Task<NotificationInputDto>> render, NotificationGroupTargets targets = NotificationGroupTargets.All, CancellationToken ct = default)
+            => throw new NotSupportedException();
     }
 
     // 当前用户是另一个时区：用错入口就会拿到纽约时间

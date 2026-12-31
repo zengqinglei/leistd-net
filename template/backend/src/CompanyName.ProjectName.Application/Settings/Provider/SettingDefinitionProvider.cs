@@ -380,14 +380,9 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
             .AsInteger(1, 3650)
             .IsVisibleToClients = true;
 
-        // 通知偏好是个人的：谁收什么由本人决定，不设租户默认值
-#if (Email)
-        AddNotificationPreference(context, SettingConstant.Notifications.SecurityEmail, true, "Security alerts by email");
-#endif
-        AddNotificationPreference(context, SettingConstant.Notifications.SystemInApp, true, "System notifications in the app");
-#if (Email)
-        AddNotificationPreference(context, SettingConstant.Notifications.SystemEmail, false, "System notifications by email");
-#endif
+        // 页面内提醒方式跟账号走，不设租户默认值；类型与渠道的偏好由通知偏好组件生成
+        AddNotificationAlert(context, SettingConstant.NotificationAlerts.Sound, true, "Sound");
+        AddNotificationAlert(context, SettingConstant.NotificationAlerts.Desktop, false, "Desktop notifications");
 #endif
     }
 
@@ -397,7 +392,7 @@ public class SettingDefinitionProvider(IOptions<TelemetrySettingsOptions> teleme
 #endif
 #if (IncludeNotifications)
 
-    private static void AddNotificationPreference(
+    private static void AddNotificationAlert(
         ISettingDefinitionContext context,
         string name,
         bool defaultValue,

@@ -16,7 +16,7 @@ describe('NotificationService', () => {
   let httpMock: HttpTestingController;
 
   function notification(id: string, creationTime: string): NotificationOutputDto {
-    return { id, title: id, type: 'info', isRead: false, creationTime };
+    return { id, title: id, type: 'info', urgency: 'normal', isRead: false, creationTime };
   }
 
   function page(...items: NotificationOutputDto[]): PagedResultDto<NotificationOutputDto> {
@@ -41,6 +41,53 @@ describe('NotificationService', () => {
   });
 
   afterEach(() => httpMock.verify());
+
+  it('announces live pushes only, not what a history read brings in', async () => {
+    const announced: string[] = [];
+    service.pushed$.subscribe((item) => announced.push(item.id));
+    const urgent = (id: string): NotificationOutputDto => ({
+      ...notification(id, '2026-01-01T00:00:00Z'),
+      urgency: 'urgent',
+    });
+
+    const init = service.init();
+    httpMock.expectOne('/api/v1/notifications?limit=50').flush(page(urgent('first')));
+    await init;
+    const reread = service.loadNotifications();
+    httpMock
+      .expectOne('/api/v1/notifications?limit=50')
+      .flush(page(urgent('missed'), urgent('first')));
+    await reread;
+
+    expect(service.notifications()).toHaveLength(2);
+    expect(announced).toEqual([]);
+
+    signalR.receiveNotification(urgent('live'));
+    expect(announced).toEqual(['live']);
+  });
+
+  it('rereads the history once the connection comes back, without announcing it', async () => {
+    const announced: string[] = [];
+    service.pushed$.subscribe((item) => announced.push(item.id));
+    const init = service.init();
+    httpMock.expectOne('/api/v1/notifications?limit=50').flush(page());
+    await init;
+
+    signalR['status'].set('connected');
+    TestBed.tick();
+    httpMock.expectNone('/api/v1/notifications?limit=50');
+
+    signalR['status'].set('reconnecting');
+    TestBed.tick();
+    signalR['status'].set('connected');
+    TestBed.tick();
+    httpMock
+      .expectOne('/api/v1/notifications?limit=50')
+      .flush(page(notification('missed', '2026-01-01T00:00:00Z')));
+
+    await vi.waitFor(() => expect(service.unreadCount()).toBe(1));
+    expect(announced).toEqual([]);
+  });
 
   it('shares the history request in flight and across shell remounts', async () => {
     const first = service.init();

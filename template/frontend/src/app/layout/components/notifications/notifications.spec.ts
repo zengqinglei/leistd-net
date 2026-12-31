@@ -1,4 +1,5 @@
 //#if (IncludeNotifications)
+/// <reference types="@vitest/browser-playwright" />
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal, WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -7,6 +8,8 @@ import { Router, provideRouter } from '@angular/router';
 import { TranslocoService } from '@jsverse/transloco';
 //#endif
 import { toast } from '@spartan-ng/brain/sonner';
+import { Subject } from 'rxjs';
+import { cdp } from 'vitest/browser';
 
 import { ApplicationHttpError } from '../../../core/errors/application-http-error';
 import { acceptConfirmAction } from '../../../core/feedback/confirm-action.testing';
@@ -40,7 +43,9 @@ describe('Notifications', () => {
     MockedObject<NotificationService>,
     'init' | 'markAsRead' | 'markAllAsRead' | 'clearAll' | 'clearOne' | 'getIcon'
   > &
-    Pick<NotificationService, 'notifications' | 'unreadCount' | 'loading' | 'loadFailed'>;
+    Pick<NotificationService, 'notifications' | 'unreadCount' | 'loading' | 'loadFailed'> & {
+      pushed$: Subject<NotificationOutputDto>;
+    };
   let confirmService: Pick<MockedObject<ConfirmService>, 'open'>;
   let errorToast: Mock;
   let currentUser: WritableSignal<{ id: string } | null>;
@@ -57,6 +62,7 @@ describe('Notifications', () => {
       unreadCount: signal(0),
       loading: signal(false),
       loadFailed: signal(false),
+      pushed$: new Subject<NotificationOutputDto>(),
     };
     service.init.mockResolvedValue();
     confirmService = {
@@ -101,6 +107,72 @@ describe('Notifications', () => {
     );
   }
 
+  it('announces a pushed notification and rings the badge once for consecutive arrivals', () => {
+    (service.unreadCount as WritableSignal<number>).set(1);
+    const fixture = TestBed.createComponent(Notifications);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const announcement = () =>
+      host.querySelector('[data-testid="notification-announcement"]')!.textContent.trim();
+    const badge = () => host.querySelector('[data-slot="badge"]')!;
+    expect(announcement()).toBe('');
+
+    service.pushed$.next({ id: 'n-1', title: 'First' } as NotificationOutputDto);
+    service.pushed$.next({ id: 'n-2', title: 'Second' } as NotificationOutputDto);
+    fixture.detectChanges();
+
+    expect(announcement()).toBe('Second');
+    expect(badge().classList).toContain('animate-notification-halo');
+    badge().dispatchEvent(new AnimationEvent('animationend'));
+    fixture.detectChanges();
+
+    expect(badge().classList).not.toContain('animate-notification-halo');
+  });
+
+  it('keeps the badge still under reduced motion', async () => {
+    // 单测全局关闭了动画，本用例要看样式表自己的结果
+    const disabled = document.getElementById('test-disable-motion')!;
+    disabled.remove();
+    const emulate = (value: string) =>
+      cdp().send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-motion', value }],
+      });
+    onTestFinished(async () => {
+      document.head.append(disabled);
+      await emulate('');
+    });
+    await emulate('no-preference');
+    (service.unreadCount as WritableSignal<number>).set(1);
+    const fixture = TestBed.createComponent(Notifications);
+    fixture.detectChanges();
+    const badge = (fixture.nativeElement as HTMLElement).querySelector('[data-slot="badge"]')!;
+    service.pushed$.next({ id: 'n-1', title: 'First' } as NotificationOutputDto);
+    fixture.detectChanges();
+
+    expect(getComputedStyle(badge).animationName).toBe('notification-halo');
+    await emulate('reduce');
+    await expect.poll(() => getComputedStyle(badge).animationName).toBe('none');
+    expect(badge.classList).toContain('animate-notification-halo');
+  });
+
+  it('announces again when the next notification has the same title', () => {
+    const fixture = TestBed.createComponent(Notifications);
+    fixture.detectChanges();
+    const node = () =>
+      (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="notification-announcement"] > span',
+      )!;
+
+    service.pushed$.next({ id: 'n-1', title: 'Report ready' } as NotificationOutputDto);
+    fixture.detectChanges();
+    const first = node();
+    service.pushed$.next({ id: 'n-2', title: 'Report ready' } as NotificationOutputDto);
+    fixture.detectChanges();
+
+    expect(node()).not.toBe(first);
+    expect(node().textContent).toBe('Report ready');
+  });
+
   it('blocks reentry while confirmation and the clear request are pending', async () => {
     let answer!: (value: boolean) => void;
     let finish!: () => void;
@@ -116,6 +188,7 @@ describe('Notifications', () => {
         content: '',
         isRead: true,
         type: 'System',
+        urgency: 'normal',
         creationTime: new Date().toISOString(),
       } as NotificationOutputDto,
     ]);
@@ -223,6 +296,7 @@ describe('Notifications', () => {
       title: 't',
       content: 'c',
       type: 'info',
+      urgency: 'normal',
       isRead: false,
       link: '/platform/users',
       creationTime: new Date().toISOString(),
@@ -264,6 +338,7 @@ describe('Notifications', () => {
         id: 'n-1',
         title: 't',
         type: 'info',
+        urgency: 'normal',
         isRead: false,
         link: '/platform/users',
         creationTime: new Date().toISOString(),
@@ -307,6 +382,7 @@ describe('Notifications', () => {
         content: long,
         link: '/platform/users',
         type: 'System',
+        urgency: 'normal',
         isRead: true,
         creationTime: new Date().toISOString(),
       } as NotificationOutputDto,
@@ -341,6 +417,7 @@ describe('Notifications', () => {
         title: 'Reconciliation finished',
         content: 'Three entries could not be matched against the bank statement. '.repeat(6),
         type: 'System',
+        urgency: 'normal',
         isRead: true,
         creationTime: new Date().toISOString(),
       } as NotificationOutputDto,
@@ -432,6 +509,7 @@ describe('Notifications', () => {
         id: 'n-1',
         title: 'Kept',
         type: 'System',
+        urgency: 'normal',
         isRead: true,
         creationTime: new Date().toISOString(),
       },
@@ -455,8 +533,10 @@ describe('Notifications', () => {
         title: 'Sign-in from a new device',
         //#if (LocalIdentity)
         type: 'Security',
+        urgency: 'normal',
         //#else
         type: 'System',
+        urgency: 'normal',
         //#endif
         isRead: false,
         creationTime: new Date().toISOString(),

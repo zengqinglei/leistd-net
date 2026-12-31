@@ -62,9 +62,12 @@ export const WORKSPACE_ROUTES: Routes = [
             (m) => m.SecurityPanel,
           ),
       },
+      //#else
+      { path: '', pathMatch: 'full', redirectTo: 'preferences' },
+      //#endif
       //#if (IncludeNotifications)
       {
-        // 通知偏好是"类别 × 渠道"的一组开关，单独一个面板，不混进通用偏好
+        // 通知偏好按类型选接收渠道，另有渠道总开关与提醒方式，单独一个面板，不混进通用偏好
         path: 'notifications',
         loadComponent: () =>
           import('../settings/components/setting-section/setting-section').then(
@@ -72,9 +75,6 @@ export const WORKSPACE_ROUTES: Routes = [
           ),
         data: { scope: 'account', group: 'notifications' },
       },
-      //#endif
-      //#else
-      { path: '', pathMatch: 'full', redirectTo: 'preferences' },
       //#endif
       {
         // 所有允许用户覆盖的设置分组都在这里，新增一项用户级设置会自动出现

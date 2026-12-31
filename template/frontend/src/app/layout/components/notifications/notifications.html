@@ -4,6 +4,12 @@
 <ng-container>
 <!--#endif-->
   <div class="relative">
+    <!-- 实时到达的通知标题播报给读屏；区域常驻，内容变化才会读出 -->
+    <span class="sr-only" role="status" data-testid="notification-announcement">
+      @for (arrival of announced(); track arrival.id) {
+        <span>{{ arrival.title }}</span>
+      }
+    </span>
     <hlm-popover
       align="end"
       sideOffset="10"
@@ -27,7 +33,9 @@
         @if (notificationCount() > 0) {
           <span
             hlmBadge
-            class="absolute -top-2 left-full flex min-w-5 -translate-x-1/2 items-center justify-center px-1 py-px"
+            class="absolute -top-2 left-full flex min-w-5 -translate-x-1/2 items-center justify-center px-1 py-px motion-reduce:animate-none"
+            [class.animate-notification-halo]="halo()"
+            (animationend)="halo.set(false)"
           >
             {{ notificationCount() > 99 ? '99+' : notificationCount() }}
           </span>

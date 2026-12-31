@@ -33,9 +33,9 @@ export class SettingService {
   //#if (TenantWorkspace)
 
   /** 个人设置页读取本人范围，不覆盖工作区的会话设置快照。 */
-  getForCurrentUser(): Observable<SettingOutputDto[]> {
+  getForCurrentUser(silent = false): Observable<SettingOutputDto[]> {
     return this.http.get<SettingOutputDto[]>(this.baseUrl, {
-      context: new HttpContext().set(WORKSPACE_SCOPE, null),
+      context: new HttpContext().set(WORKSPACE_SCOPE, null).set(SILENT_AUTH, silent),
     });
   }
   //#endif

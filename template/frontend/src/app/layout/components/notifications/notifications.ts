@@ -119,11 +119,19 @@ export class Notifications implements OnInit {
   readonly markingAllRead = signal(false);
   /** 已展开全文的通知；摘要被截断的才有展开按钮。 */
   readonly expanded = signal<ReadonlySet<string>>(new Set());
+  /** 角标光晕：实时推送到达时置位，播完复位；播放中再到达的合并在这一次里。 */
+  protected readonly halo = signal(false);
+  /** 读屏播报的最新到达；节点按通知重建，连续两条标题相同也会读出。 */
+  protected readonly announced = signal<NotificationOutputDto[]>([]);
 
   constructor() {
     interval(60_000)
-      .pipe(takeUntilDestroyed(inject(DestroyRef)))
+      .pipe(takeUntilDestroyed())
       .subscribe(() => this.now.set(Date.now()));
+    this.notificationService.pushed$.pipe(takeUntilDestroyed()).subscribe((notification) => {
+      this.halo.set(true);
+      this.announced.set([notification]);
+    });
   }
 
   /** 展开 / 收起全文；展开即读完了全文，未读的同时标为已读。 */

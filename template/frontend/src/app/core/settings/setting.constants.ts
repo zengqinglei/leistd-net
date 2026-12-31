@@ -29,11 +29,16 @@ export const SETTINGS = {
     unreadDays: 'Notifications.UnreadRetentionDays',
   },
   //#endif
-  //#if (IncludeNotifications && LocalIdentity)
-  /** 通知偏好里由框架定义并锁定开启的必达组合（安全提醒的站内通知）。 */
-  notifications: {
-    securityInApp: 'Notifications.Security.InApp',
+  //#if (IncludeNotifications)
+  /** 页面内提醒方式（用户级）。类型与渠道组合的设置由框架按登记生成，前端按名称解析、不在这里列出。 */
+  notificationAlerts: {
+    sound: 'Notifications.Alerts.Sound',
+    desktop: 'Notifications.Alerts.Desktop',
   },
+  //#endif
+  //#if (IncludeNotifications && Email)
+  /** 邮件渠道的总开关。 */
+  notificationEmailChannel: 'Notifications.Channels.Email',
   //#endif
   //#if (LocalIdentity)
   registration: {

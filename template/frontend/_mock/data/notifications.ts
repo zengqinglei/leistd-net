@@ -1,4 +1,7 @@
-import type { NotificationOutputDto } from '../../src/app/shared/dtos/notification.dto';
+import type {
+  NotificationOutputDto,
+  NotificationUrgency,
+} from '../../src/app/shared/dtos/notification.dto';
 
 /** Mock 通知数据（内存）。 */
 export const NOTIFICATIONS: NotificationOutputDto[] = [
@@ -8,6 +11,7 @@ export const NOTIFICATIONS: NotificationOutputDto[] = [
     content:
       'This is a sample system notification demonstrating how title, content, time, and the unread marker are laid out in the bell panel.',
     type: 'System',
+    urgency: 'normal',
     isRead: false,
     creationTime: new Date(Date.now() - 60_000).toISOString(),
   },
@@ -17,6 +21,7 @@ export const NOTIFICATIONS: NotificationOutputDto[] = [
     content:
       'Data you follow has changed. This content is intentionally longer to verify that the tooltip width adapts to the viewport after truncation.',
     type: 'System',
+    urgency: 'normal',
     isRead: true,
     creationTime: new Date(Date.now() - 3_600_000).toISOString(),
   },
@@ -27,6 +32,7 @@ export const NOTIFICATIONS: NotificationOutputDto[] = [
     content:
       'The request contains multiple line items and budget notes. Please approve it before end of day today or reassign it to the responsible owner.',
     type: 'System',
+    urgency: 'normal',
     isRead: false,
     creationTime: new Date(Date.now() - 7_200_000).toISOString(),
   },
@@ -36,6 +42,7 @@ export const NOTIFICATIONS: NotificationOutputDto[] = [
     title: 'Your password was changed',
     content: "If you didn't do this, contact your administrator right away.",
     type: 'Security',
+    urgency: 'urgent',
     isRead: false,
     creationTime: new Date(Date.now() - 10_800_000).toISOString(),
   },
@@ -68,3 +75,38 @@ export const NOTIFICATION_TEXTS_ZH_CN: Record<string, { title: string; content: 
   //#endif
 };
 //#endif
+
+/** 模拟推送的两条示例文案。 */
+const PUSH_SAMPLES: Record<NotificationUrgency, { type: string; title: string }> = {
+  normal: { type: 'System', title: 'The monthly report is ready' },
+  urgent: { type: 'Security', title: 'Sign-in from a new device' },
+};
+//#if (IncludeLocalization)
+const PUSH_TITLES_ZH_CN: Record<NotificationUrgency, string> = {
+  normal: '月度报表已生成',
+  urgent: '有新设备登录了你的账户',
+};
+//#endif
+
+/** 生成一条刚到达的通知并记入历史，返回按当前界面语言给出的推送内容。 */
+export function pushMockNotification(urgency: NotificationUrgency): NotificationOutputDto {
+  const sample = PUSH_SAMPLES[urgency];
+  const notification: NotificationOutputDto = {
+    id: crypto.randomUUID(),
+    title: sample.title,
+    type: sample.type,
+    urgency,
+    link: '/workspace/settings/preferences',
+    isRead: false,
+    creationTime: new Date().toISOString(),
+  };
+  NOTIFICATIONS.unshift(notification);
+  //#if (IncludeLocalization)
+  const title = PUSH_TITLES_ZH_CN[urgency];
+  NOTIFICATION_TEXTS_ZH_CN[notification.id] = { title, content: '' };
+  if (document.documentElement.lang === 'zh-CN') {
+    return { ...notification, title };
+  }
+  //#endif
+  return notification;
+}

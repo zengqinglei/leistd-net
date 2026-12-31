@@ -1,8 +1,3 @@
-#if (IncludeNotifications)
-using CompanyName.ProjectName.Application.Notifications.Constants;
-using Leistd.Notifications.Settings.Options;
-
-#endif
 namespace CompanyName.ProjectName.Application.Settings.Provider;
 
 /// <summary>设置名称常量。</summary>
@@ -336,29 +331,18 @@ public static class SettingConstant
 
 #endif
 #if (IncludeNotifications)
-    /// <summary>通知偏好（用户级），命名为 <c>Notifications.{通知类别}.{渠道}</c>。</summary>
+    /// <summary>页面内提醒方式（用户级）。</summary>
     /// <remarks>
-    /// 类别即通知的 <c>Type</c>，渠道即 <c>INotificationChannel.Name</c>：通知偏好组件按这两者拼出设置名，
-    /// 读<b>收件人</b>的生效值；没有对应设置的组合一律投递——新加一个类别不会因为忘了定义偏好而收不到。
-    /// 安全提醒的站内通知是必达组合（见 <c>AddMyProjectNotifications</c> 里的 <c>AddNotificationPreferences</c>）：
-    /// <c>Notifications.Security.InApp</c> 由框架定义为只读设置并锁定开启，这里不再定义。
+    /// 类型与渠道的偏好设置由通知偏好组件按登记生成（见 <c>AddMyProjectNotifications</c>），名为
+    /// <c>Notifications.{通知类别}.{渠道}</c>，不在这里列名。
     /// </remarks>
-    public static class Notifications
+    public static class NotificationAlerts
     {
-        private const string Prefix = NotificationPreferenceOptions.DefaultSettingNamePrefix;
+        /// <summary>紧急通知到达时是否播提示音。</summary>
+        public const string Sound = "Notifications.Alerts.Sound";
 
-#if (Email)
-        /// <summary>安全提醒是否也发邮件（只发到已验证的邮箱）。</summary>
-        public const string SecurityEmail = $"{Prefix}.{AppNotificationTypes.Security}.{AppNotificationChannels.Email}";
-
-#endif
-        /// <summary>系统通知是否在站内接收。</summary>
-        public const string SystemInApp = $"{Prefix}.{AppNotificationTypes.System}.{AppNotificationChannels.InApp}";
-#if (Email)
-
-        /// <summary>系统通知是否也发邮件。</summary>
-        public const string SystemEmail = $"{Prefix}.{AppNotificationTypes.System}.{AppNotificationChannels.Email}";
-#endif
+        /// <summary>没有在看本应用时，紧急通知是否弹桌面通知。</summary>
+        public const string Desktop = "Notifications.Alerts.Desktop";
     }
 
 #endif

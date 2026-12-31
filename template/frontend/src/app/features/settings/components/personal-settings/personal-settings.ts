@@ -14,10 +14,10 @@ import { TranslocoDirective, translateObjectSignal, translateSignal } from '@jsv
 import { provideIcons } from '@ng-icons/core';
 // prettier-ignore
 import {
-  //#if (LocalIdentity)
   //#if (IncludeNotifications)
   lucideBell,
   //#endif
+  //#if (LocalIdentity)
   lucideShieldCheck,
   lucideUserRound,
   //#endif
@@ -60,10 +60,10 @@ import { SettingsPanelLink, SettingsShell } from '../../widgets/settings-shell/s
     //#endif
     ...provideSettingWriteGuard(),
     provideIcons({
-      //#if (LocalIdentity)
       //#if (IncludeNotifications)
       lucideBell,
       //#endif
+      //#if (LocalIdentity)
       lucideShieldCheck,
       lucideUserRound,
       //#endif
@@ -103,15 +103,15 @@ export class PersonalSettings {
       label: texts[path]?.title ?? '',
       description: texts[path]?.description ?? '',
     });
-    // 不含本地身份时只剩一项，prettier 会要求折成一行：固定书写形态
+    // 裁剪后可能只剩一项，prettier 会要求折成一行：固定书写形态
     // prettier-ignore
     return [
       //#if (LocalIdentity)
       panel('profile', 'lucideUserRound'),
       panel('security', 'lucideShieldCheck'),
+      //#endif
       //#if (IncludeNotifications)
       panel('notifications', 'lucideBell'),
-      //#endif
       //#endif
       panel('preferences', 'lucideSlidersHorizontal'),
     ];
@@ -133,15 +133,19 @@ export class PersonalSettings {
       label: 'Account & security',
       description: 'Your password and how you sign in',
     },
+    //#endif
     //#if (IncludeNotifications)
     {
       path: 'notifications',
       icon: 'lucideBell',
       label: 'Notifications',
+      //#if (LocalIdentity)
       description:
-        'Choose where each kind of notification reaches you. In-app security alerts are always on; email only goes to a verified address',
+        'Choose what you receive, through which channels, and how you are alerted. In-app security alerts are always on',
+      //#else
+      description: 'Choose what you receive, through which channels, and how you are alerted',
+      //#endif
     },
-    //#endif
     //#endif
     {
       path: 'preferences',

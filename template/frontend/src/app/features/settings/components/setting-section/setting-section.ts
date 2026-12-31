@@ -11,6 +11,7 @@ import {
   Type,
 } from '@angular/core';
 import { FieldTree, form, FormField, validateTree, ValidationError } from '@angular/forms/signals';
+import { RouterLink } from '@angular/router';
 //#if (IncludeLocalization)
 import { TranslocoDirective, TranslocoService, translateObjectSignal } from '@jsverse/transloco';
 //#endif
@@ -99,6 +100,7 @@ import {
 } from '../../setting-choices';
 import {
   buildSettingTree,
+  RowState,
   sectionRows,
   SETTING_WRITE_GUARD,
   SettingRowNode,
@@ -114,23 +116,20 @@ import {
   partitionExternalLoginSettings,
 } from './widgets/external-login-providers/external-login-providers';
 //#endif
+//#if (IncludeNotifications)
+import {
+  NOTIFICATION_GROUP,
+  NotificationSettings,
+  NotificationSettingsEditor,
+  NotificationSettingsPartition,
+  partitionNotificationSettings,
+} from './widgets/notification-settings/notification-settings';
+//#endif
 import {
   SecretValueContext,
   SecretValueDialog,
 } from './widgets/secret-value-dialog/secret-value-dialog';
 import { SettingSectionHeading } from './widgets/setting-section-heading/setting-section-heading';
-
-/**
- * 单项设置的写入状态。`saved` 在 {@link SAVED_HINT_MS} 后回到常态；
- * `error` 保留到下一次尝试，失败必须一直可见。
- */
-interface RowState {
-  status: 'saving' | 'saved' | 'error';
-  /** 已成文的说明（服务端给出的本地化原因）。 */
-  message?: string;
-  /** 本地词条键：留在界面上的文案存键，由模板按当前语言取，切换语言后跟着变。 */
-  messageKey?: string;
-}
 
 /** 偏好字段，取自声明表的偏好行。 */
 type PreferenceField = AccountPreferenceSetting['field'];
@@ -154,6 +153,10 @@ interface GroupView extends SettingGroup {
   //#if (ExternalLogin)
   /** 外部登录分组按提供方拆出的节；其他分组为空。 */
   externalLoginProviders: ExternalLoginProviderSettings[];
+  //#endif
+  //#if (IncludeNotifications)
+  /** 个人通知分组拆出的接收渠道、类型与提醒方式；其他分组为 `null`。 */
+  notifications: NotificationSettingsPartition | null;
   //#endif
 }
 
@@ -191,6 +194,7 @@ export const SAVING_MIN_MS = 400;
     NgComponentOutlet,
     NgIcon,
     NgTemplateOutlet,
+    RouterLink,
     HlmBadge,
     HlmButton,
     HlmInput,
@@ -210,6 +214,9 @@ export const SAVING_MIN_MS = 400;
     //#if (ExternalLogin)
     ExternalLoginProviders,
     //#endif
+    //#if (IncludeNotifications)
+    NotificationSettings,
+    //#endif
   ],
   //#else
   imports: [
@@ -218,6 +225,7 @@ export const SAVING_MIN_MS = 400;
     NgComponentOutlet,
     NgIcon,
     NgTemplateOutlet,
+    RouterLink,
     HlmBadge,
     HlmButton,
     HlmInput,
@@ -235,6 +243,9 @@ export const SAVING_MIN_MS = 400;
     TruncatedTooltip,
     //#if (ExternalLogin)
     ExternalLoginProviders,
+    //#endif
+    //#if (IncludeNotifications)
+    NotificationSettings,
     //#endif
   ],
   //#endif
@@ -323,6 +334,17 @@ export class SettingSection {
   protected readonly isLeadOn = (setting: SettingOutputDto): boolean =>
     this.isChecked(setting, this.scope());
   //#endif
+  //#if (IncludeNotifications)
+
+  /** 通知分区经它读写：取值、写入队列与行状态与普通设置行是同一套。 */
+  protected readonly notificationEditor: NotificationSettingsEditor = {
+    isOn: (setting) => this.isChecked(setting, this.scope()),
+    set: (setting, on) => this.onToggle(setting, this.scope(), on),
+    stateOf: (setting) => this.stateOf(setting, this.scope()),
+    isOverridden: (setting) => this.draftOf(setting, this.scope()) !== '',
+    restore: (setting) => this.restore(setting, this.scope()),
+  };
+  //#endif
 
   /** 分组由后端下发的分组标识驱动，前端不另列清单，否则漏登记的新设置会从界面上静默消失。 */
   protected readonly groups = computed<SettingGroup[]>(() => {
@@ -372,8 +394,18 @@ export class SettingSection {
       //#else
       const others = group.settings;
       //#endif
+      //#if (IncludeNotifications)
+      // 个人通知按类型汇总成行；不符合命名约定的设置照常走通用网格
+      const notifications =
+        this.scope() === 'account' && group.key === NOTIFICATION_GROUP
+          ? partitionNotificationSettings(others)
+          : null;
+      const plain = notifications?.others ?? others;
+      //#else
+      const plain = others;
+      //#endif
 
-      const rows = buildSettingTree(others, SETTING_DEPENDENCIES);
+      const rows = buildSettingTree(plain, SETTING_DEPENDENCIES);
       return {
         ...group,
         rows,
@@ -385,6 +417,9 @@ export class SettingSection {
         hostScopeOnce: isHostScopeOnly(group.settings),
         //#if (ExternalLogin)
         externalLoginProviders: providers,
+        //#endif
+        //#if (IncludeNotifications)
+        notifications,
         //#endif
       };
     }),
@@ -1617,8 +1652,14 @@ const ENGLISH: Record<string, string> = {
   'settings.settingHints.externalRegistration':
     'When off, only people who already have an account can use external sign-in; everyone else is turned away and asked to contact an administrator.',
   //#endif
-  //#if (IncludeNotifications && LocalIdentity)
-  'settings.settingHints.mandatoryDelivery': "Required by the system; can't be turned off",
+  //#if (IncludeNotifications)
+  'settings.settingHints.notificationSound':
+    'Plays a short tone when an urgent notification arrives',
+  'settings.settingHints.notificationDesktop':
+    'Shows the title of an urgent notification in a browser pop-up when you are not looking at this app',
+  //#endif
+  //#if (IncludeNotifications && Email)
+  'settings.settingHints.notificationEmailChannel': 'Email only goes to a verified address',
   //#endif
   'settings.settingHints.telemetryExportEnabled':
     'Sends logs, metrics and traces over OTLP to a collector or observability platform.',

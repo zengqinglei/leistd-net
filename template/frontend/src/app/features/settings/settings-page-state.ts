@@ -42,6 +42,35 @@ export interface SettingRowNode {
   children: SettingRowNode[];
 }
 
+/**
+ * 单项设置的写入状态。`saved` 过一会回到常态；`error` 保留到下一次尝试，失败必须一直可见。
+ */
+export interface RowState {
+  status: 'saving' | 'saved' | 'error';
+  /** 已成文的说明（服务端给出的本地化原因）。 */
+  message?: string;
+  /** 本地词条键：留在界面上的文案存键，由模板按当前语言取，切换语言后跟着变。 */
+  messageKey?: string;
+}
+
+/** 行名后的状态：`warning` 为真时用警示色（缺了要补），否则是灰字说明。 */
+export interface SettingRowStatus {
+  text: string;
+  warning: boolean;
+}
+
+/** 设置区块的行模板上下文：分区只决定放在哪、名称后写什么状态，行的控件、校验与写入都留在设置区块。 */
+export interface SettingRowContext {
+  $implicit: SettingOutputDto;
+  status?: SettingRowStatus;
+  /** 控件左侧的链接：`link` 为去处理的页面，`run` 为就地执行的动作（如在当前浏览器申请授权）。 */
+  action?: { label: string; link?: string; run?: () => void };
+  /** 开关当前用不了（如渠道缺少前提条件）：显示为关闭的禁用开关。 */
+  disabled?: boolean;
+  /** 开关被拨动时在同一次用户操作里调用（浏览器授权只能由点击发起）。 */
+  toggled?: (checked: boolean) => void;
+}
+
 /** 开关设置名的后缀：`{前缀}.Enabled` 管着同前缀的其他设置。 */
 const SWITCH_SUFFIX = '.Enabled';
 

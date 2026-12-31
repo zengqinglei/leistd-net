@@ -7,8 +7,8 @@ namespace CompanyName.ProjectName.Application.Notifications.Constants;
 /// <remarks>
 /// <para>不是"选一个渠道"：每条通知发布时依次经过<b>所有</b>已注册的渠道，由投递过滤器按收件人的偏好
 /// <b>逐个渠道</b>决定投不投，同一条通知可以既进站内、又发邮件。</para>
-/// <para>名字要在两处一致：渠道实现的 <c>Name</c>，以及通知偏好的设置名 <c>Notifications.{类别}.{渠道}</c>
-/// （见 <c>SettingConstant.Notifications</c>）。</para>
+/// <para>名字要在两处一致：渠道实现的 <c>Name</c>，以及通知偏好里登记的渠道
+/// （见 <c>AddMyProjectNotifications</c>），偏好设置名 <c>Notifications.{类别}.{渠道}</c> 由此拼出。</para>
 /// </remarks>
 public static class AppNotificationChannels
 {
