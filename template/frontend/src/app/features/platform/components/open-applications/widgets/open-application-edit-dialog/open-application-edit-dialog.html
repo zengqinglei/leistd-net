@@ -3,26 +3,92 @@
 <!--#else-->
 <ng-container>
 <!--#endif-->
+  <!-- 新建第一步：选类型。客户端类型、授权方式与 PKCE 由类型决定，不让人逐项配置 -->
   <hlm-dialog
     appKeepOpenOnHistory
-    [autoFocus]="loading() ? 'first-heading' : 'first-tabbable'"
     disableClose
     [closeOnOutsidePointerEvents]="false"
-    [state]="visible() ? 'open' : 'closed'"
-    (stateChanged)="onDialogStateChange($event)"
+    [state]="choosingKind() ? 'open' : 'closed'"
+    (stateChanged)="onDialogStateChange($event, 'kind')"
+  >
+    <hlm-dialog-content
+      *hlmDialogPortal
+      [showCloseButton]="false"
+      class="min-w-[min(42rem,calc(100vw_-_2rem))] sm:max-w-2xl"
+      data-testid="application-kind-dialog"
+    >
+      <hlm-dialog-header>
+        <h2 hlmDialogTitle>{{ t('openApp.dialog.createHeader') }}</h2>
+        <p hlmDialogDescription>{{ t('openApp.kind.prompt') }}</p>
+      </hlm-dialog-header>
+      <div
+        data-dialog-body
+        role="list"
+        class="grid grid-cols-1 content-start gap-3 py-1 sm:grid-cols-2"
+      >
+        @for (item of kinds; track item.value) {
+          <div role="listitem" class="min-w-0">
+            <button
+              type="button"
+              class="flex h-full w-full flex-col items-start gap-1 rounded-lg border border-border p-4 text-start transition-colors outline-none hover:bg-muted/50 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              [attr.data-kind]="item.value"
+              (click)="chooseKind(item.value)"
+            >
+              <span class="flex items-center gap-2 text-sm font-medium">
+                <ng-icon [name]="item.icon" class="shrink-0 text-muted-foreground" />
+                {{ t('openApp.kind.' + item.value) }}
+              </span>
+              <span class="text-xs text-muted-foreground">{{
+                t('openApp.kind.description.' + item.value)
+              }}</span>
+            </button>
+          </div>
+        }
+      </div>
+      <hlm-dialog-footer>
+        <button hlmBtn type="button" variant="outline" (click)="kindCloseGuard.requestClose()">
+          {{ t('common.cancel') }}
+        </button>
+      </hlm-dialog-footer>
+      <app-dialog-close
+        #kindCloseGuard="appDialogClose"
+        [dirty]="applicationForm().dirty()"
+        (dismissed)="visible.set(false)"
+      />
+    </hlm-dialog-content>
+  </hlm-dialog>
+
+  <hlm-dialog
+    appKeepOpenOnHistory
+    [autoFocus]="loading() ? 'first-heading' : '#application-display-name'"
+    disableClose
+    [closeOnOutsidePointerEvents]="false"
+    [state]="visible() && !choosingKind() ? 'open' : 'closed'"
+    (stateChanged)="onDialogStateChange($event, 'form')"
   >
     <hlm-dialog-content
       appImeGuard
       *hlmDialogPortal
       [appDialogFocus]="loading()"
       [showCloseButton]="false"
-      class="h-160 min-w-[min(64rem,calc(100vw_-_2rem))]"
+      class="h-160 min-w-[min(32rem,calc(100vw_-_2rem))] sm:max-w-lg"
     >
       <hlm-dialog-header>
         <h2 hlmDialogTitle tabindex="-1">
           {{ isEditMode() ? t('openApp.dialog.editHeader') : t('openApp.dialog.createHeader') }}
         </h2>
-        <p hlmDialogDescription>{{ t('openApp.dialog.description') }}</p>
+        <!-- 类型只显示不能改：换类型牵涉密钥与回调，选错了重建 -->
+        <div hlmDialogDescription class="flex min-h-5 items-center gap-1">
+          @if (!loading() && !loadError()) {
+            <span hlmBadge variant="secondary" data-testid="application-kind">{{
+              t('openApp.kind.' + kind())
+            }}</span>
+            <app-info-hint
+              [text]="t('openApp.kind.summary.' + formModel().clientType)"
+              [label]="t('openApp.kind.summaryLabel')"
+            />
+          }
+        </div>
       </hlm-dialog-header>
 
       @if (loading()) {
@@ -37,344 +103,204 @@
       } @else {
         <form (submit)="$event.preventDefault(); save()" #applicationFormRoot novalidate>
           <div data-dialog-body class="flex flex-col gap-4 py-1">
-            <div class="flex flex-col gap-4">
-              @if (!isEditMode()) {
-                <div hlmField>
-                  <label hlmFieldLabel for="application-template">{{
-                    t('openApp.field.template')
-                  }}</label>
-                  <hlm-select
-                    class="w-full"
-                    [value]="selectedTemplate()"
-                    [itemToString]="templateToLabel"
-                    (valueChange)="applyTemplate($event)"
-                  >
-                    <hlm-select-trigger buttonId="application-template" class="w-full">
-                      <hlm-select-value [placeholder]="t('openApp.field.templatePlaceholder')" />
-                    </hlm-select-trigger>
-                    <hlm-select-content *hlmSelectPortal>
-                      @for (opt of templateOptions(); track opt.value) {
-                        <hlm-select-item [value]="opt.value">{{ opt.label }}</hlm-select-item>
-                      }
-                    </hlm-select-content>
-                  </hlm-select>
-                </div>
-              }
-
-              <section class="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <div hlmField>
-                  <label hlmFieldLabel for="application-display-name">{{
-                    t('openApp.field.displayName')
-                  }}</label>
-                  <input
-                    autocomplete="off"
-                    hlmInput
-                    id="application-display-name"
-                    class="w-full"
-                    [formField]="applicationForm.displayName"
-                    [placeholder]="t('openApp.field.displayNamePlaceholder')"
-                  />
-                </div>
-                @if (isEditMode()) {
-                  <app-readonly-field
-                    [label]="t('openApp.field.clientId')"
-                    [value]="formModel().clientId"
-                    [mono]="true"
-                  />
-                } @else {
-                  <div hlmField>
-                    <label hlmFieldLabel for="application-client-id">{{
-                      t('openApp.field.clientId')
-                    }}</label>
-                    <input
-                      autocomplete="off"
-                      autocapitalize="off"
-                      spellcheck="false"
-                      hlmInput
-                      id="application-client-id"
-                      class="w-full font-mono"
-                      [formField]="applicationForm.clientId"
-                      [placeholder]="t('openApp.field.clientIdPlaceholder')"
-                    />
-                    @for (error of applicationForm.clientId().errors(); track error.kind) {
-                      <hlm-field-error [validator]="error.kind">{{
-                        error.message ?? t('validation.' + error.kind, error)
-                      }}</hlm-field-error>
-                    }
-                  </div>
-                }
-              </section>
-
-              <section class="grid grid-cols-1 gap-4 md:grid-cols-3">
-                <div hlmField>
-                  <label hlmFieldLabel for="application-type">{{
-                    t('openApp.field.applicationType')
-                  }}</label>
-                  @if (isTemplateLocked()) {
-                    <span hlmBadge variant="secondary">{{
-                      applicationTypeLabels()[formModel().applicationType]
-                    }}</span>
-                  } @else {
-                    <hlm-select
-                      class="w-full"
-                      [value]="formModel().applicationType"
-                      [itemToString]="applicationTypeToLabel"
-                      (valueChange)="onApplicationTypeChange($event)"
-                    >
-                      <hlm-select-trigger buttonId="application-type" class="w-full">
-                        <hlm-select-value />
-                      </hlm-select-trigger>
-                      <hlm-select-content *hlmSelectPortal>
-                        @for (opt of applicationTypeOptions(); track opt.value) {
-                          <hlm-select-item [value]="opt.value">{{ opt.label }}</hlm-select-item>
-                        }
-                      </hlm-select-content>
-                    </hlm-select>
-                  }
-                </div>
-                <div hlmField>
-                  <label hlmFieldLabel for="application-client-type">{{
-                    t('openApp.field.clientType')
-                  }}</label>
-                  @if (isTemplateLocked()) {
-                    <span hlmBadge [variant]="isConfidentialClient() ? 'outline' : 'secondary'">{{
-                      clientTypeLabels()[formModel().clientType]
-                    }}</span>
-                  } @else {
-                    <hlm-select
-                      class="w-full"
-                      [value]="formModel().clientType"
-                      [itemToString]="clientTypeToLabel"
-                      (valueChange)="onClientTypeSelect($event)"
-                    >
-                      <hlm-select-trigger buttonId="application-client-type" class="w-full">
-                        <hlm-select-value />
-                      </hlm-select-trigger>
-                      <hlm-select-content *hlmSelectPortal>
-                        @for (opt of clientTypeOptions(); track opt.value) {
-                          <hlm-select-item [value]="opt.value">{{ opt.label }}</hlm-select-item>
-                        }
-                      </hlm-select-content>
-                    </hlm-select>
-                  }
-                </div>
-              </section>
-
-              @if (formModel().applicationType === 'web') {
-                <div hlmField>
-                  <label hlmFieldLabel for="application-home-url">{{
-                    t('openApp.field.homeUrl')
-                  }}</label>
-                  <input
-                    hlmInput
-                    id="application-home-url"
-                    type="url"
-                    autocomplete="off"
-                    [formField]="applicationForm.homeUrl"
-                    (blur)="suggestCallbacks()"
-                  />
-                  <p hlmFieldDescription>{{ t('openApp.homeUrl.hint') }}</p>
-                  @for (error of applicationForm.homeUrl().errors(); track error.kind) {
-                    <hlm-field-error [validator]="error.kind">{{
-                      error.message ?? t('openApp.homeUrl.invalid')
-                    }}</hlm-field-error>
-                  }
-                </div>
-                <div hlmField orientation="horizontal">
-                  <label hlmFieldLabel for="application-show-in-switcher">{{
-                    t('openApp.field.showInSwitcher')
-                  }}</label>
-                  <hlm-switch
-                    inputId="application-show-in-switcher"
-                    [checked]="formModel().showInSwitcher"
-                    (checkedChange)="setShowInSwitcher($event)"
-                  />
-                </div>
-              }
-
-              <div class="flex items-center gap-3">
-                <hlm-separator class="flex-1" />
-                <span class="text-sm font-semibold text-muted-foreground whitespace-nowrap">{{
-                  t('openApp.section.callback')
-                }}</span>
-                <hlm-separator class="flex-1" />
-              </div>
-
-              <div class="grid grid-cols-1 gap-4">
-                <app-uri-list-editor
-                  inputId="application-redirect-uri"
-                  [label]="t('openApp.field.redirectUris')"
-                  [hint]="t('openApp.redirectUri.hint')"
-                  [placeholder]="t('openApp.redirectUri.placeholder')"
-                  [addLabel]="t('common.add')"
-                  [invalidText]="t('openApp.redirectUri.invalid')"
-                  [emptyText]="t('openApp.redirectUri.empty')"
-                  [removeLabel]="t('common.remove')"
-                  [uris]="formModel().redirectUris"
-                  badgeVariant="secondary"
-                  (add)="addRedirectUri($event)"
-                  (remove)="removeRedirectUri($event)"
-                />
-
-                <app-uri-list-editor
-                  inputId="application-post-logout-uri"
-                  [label]="t('openApp.field.postLogoutRedirectUris')"
-                  [hint]="t('openApp.postLogoutUri.hint')"
-                  placeholder="https://example.com/logout-callback"
-                  [addLabel]="t('common.add')"
-                  [invalidText]="t('openApp.redirectUri.invalid')"
-                  [emptyText]="t('openApp.postLogoutUri.empty')"
-                  [removeLabel]="t('common.remove')"
-                  [uris]="formModel().postLogoutRedirectUris"
-                  badgeVariant="outline"
-                  (add)="addPostLogoutRedirectUri($event)"
-                  (remove)="removePostLogoutRedirectUri($event)"
-                />
-              </div>
-
-              <div class="flex items-center gap-3">
-                <hlm-separator class="flex-1" />
-                <span class="text-sm font-semibold text-muted-foreground whitespace-nowrap">{{
-                  t('openApp.section.authorization')
-                }}</span>
-                <hlm-separator class="flex-1" />
-              </div>
-
+            <div hlmField>
+              <label hlmFieldLabel for="application-display-name">{{
+                t('openApp.field.displayName')
+              }}</label>
+              <input
+                autocomplete="off"
+                hlmInput
+                id="application-display-name"
+                class="w-full"
+                [formField]="applicationForm.displayName"
+                [placeholder]="t('openApp.field.displayNamePlaceholder')"
+              />
+            </div>
+            @if (isEditMode()) {
+              <app-readonly-field
+                [label]="t('openApp.field.clientId')"
+                [value]="formModel().clientId"
+                [mono]="true"
+              />
+            } @else {
               <div hlmField>
-                <label hlmFieldLabel for="application-permissions">{{
-                  t('openApp.field.permissions')
+                <label hlmFieldLabel for="application-client-id">{{
+                  t('openApp.field.clientId')
                 }}</label>
-                <!-- 授权选项随作用域目录加载：骨架占住选择框的位置；失败在同一位置给原因和重试 -->
-                @if (scopesLoading()) {
-                  <div
-                    hlmSkeleton
-                    class="h-9 w-full pointer-coarse:h-11"
-                    data-testid="application-permissions-loading"
-                  ></div>
-                  <span class="sr-only" role="status">{{ t('app.startup.loading') }}</span>
-                } @else if (scopesError(); as error) {
-                  <div role="alert" class="flex flex-wrap items-center gap-3 text-sm">
-                    <span>{{ error }}</span>
-                    <button
-                      hlmBtn
-                      variant="outline"
-                      size="sm"
-                      type="button"
-                      (click)="reloadScopes.emit()"
-                    >
-                      {{ t('common.retry') }}
-                    </button>
-                  </div>
-                } @else {
-                  <hlm-select-multiple class="w-full" [formField]="applicationForm.permissions">
-                    <hlm-select-trigger buttonId="application-permissions" class="w-full">
-                      <hlm-select-placeholder>{{
-                        t('openApp.permissions.placeholder')
-                      }}</hlm-select-placeholder>
-                      <ng-template hlmSelectValues let-values>
-                        <hlm-select-values-content>
-                          {{ permissionLabels()[values[0]] ?? values[0] }}
-                          @if (values.length > 1) {
-                            (+{{ values.length - 1 }})
-                          }
-                        </hlm-select-values-content>
-                      </ng-template>
-                    </hlm-select-trigger>
-                    <hlm-select-content *hlmSelectPortal>
-                      <hlm-select-group>
-                        @for (option of availablePermissions(); track option.value) {
-                          <hlm-select-item [value]="option.value">
-                            <div class="flex w-full items-center justify-between gap-3">
-                              <span>{{ option.label }}</span>
-                              <span class="text-xs text-muted-foreground">{{ option.value }}</span>
-                            </div>
-                          </hlm-select-item>
-                        }
-                      </hlm-select-group>
-                    </hlm-select-content>
-                  </hlm-select-multiple>
-                }
-              </div>
-
-              <div hlmField>
-                <label hlmFieldLabel for="application-requirements">{{
-                  t('openApp.field.requirements')
-                }}</label>
-                <hlm-select-multiple class="w-full" [formField]="applicationForm.requirements">
-                  <hlm-select-trigger buttonId="application-requirements" class="w-full">
-                    <hlm-select-placeholder>{{
-                      t('openApp.requirements.placeholder')
-                    }}</hlm-select-placeholder>
-                    <ng-template hlmSelectValues let-values>
-                      <hlm-select-values-content>
-                        {{
-                          values[0] === 'ft:pkce' ? t('openApp.requirement.forcePkce') : values[0]
-                        }}
-                        @if (values.length > 1) {
-                          (+{{ values.length - 1 }})
-                        }
-                      </hlm-select-values-content>
-                    </ng-template>
-                  </hlm-select-trigger>
-                  <hlm-select-content *hlmSelectPortal>
-                    <hlm-select-group>
-                      @for (option of requirementOptions(); track option.value) {
-                        <hlm-select-item [value]="option.value">{{ option.label }}</hlm-select-item>
-                      }
-                    </hlm-select-group>
-                  </hlm-select-content>
-                </hlm-select-multiple>
-                @for (error of applicationForm.requirements().errors(); track error.kind) {
+                <input
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  hlmInput
+                  id="application-client-id"
+                  class="w-full font-mono"
+                  [formField]="applicationForm.clientId"
+                  [placeholder]="t('openApp.field.clientIdPlaceholder')"
+                />
+                @for (error of applicationForm.clientId().errors(); track error.kind) {
                   <hlm-field-error [validator]="error.kind">{{
                     error.message ?? t('validation.' + error.kind, error)
                   }}</hlm-field-error>
                 }
-                @if (
-                  formModel().permissions.includes('gt:refresh_token') &&
-                  !formModel().permissions.includes('scp:offline_access')
-                ) {
-                  <p class="text-sm text-warning">
-                    {{ t('openApp.requirements.offlineAccessHint') }}
-                  </p>
-                }
               </div>
+            }
 
-              <div class="flex flex-col gap-2">
-                <div hlmField orientation="horizontal" [forceInvalid]="sessionBoundInvalid()">
-                  <div hlmFieldContent>
-                    <label hlmFieldLabel for="application-session-bound">{{
-                      t('openApp.sessionBound.title')
-                    }}</label>
-                    @if (!sessionBoundInvalid()) {
-                      <p hlmFieldDescription id="application-session-bound-hint">
-                        {{ t('openApp.sessionBound.hint') }}
-                      </p>
-                    } @else {
-                      @for (error of applicationForm.sessionBound().errors(); track error.kind) {
-                        <hlm-field-error forceShow id="application-session-bound-error">{{
-                          error.message ?? t('validation.' + error.kind, error)
-                        }}</hlm-field-error>
-                      }
-                    }
-                  </div>
-                  <hlm-switch
-                    inputId="application-session-bound"
-                    [forceInvalid]="sessionBoundInvalid()"
-                    [aria-describedby]="
-                      sessionBoundInvalid()
-                        ? 'application-session-bound-error'
-                        : 'application-session-bound-hint'
-                    "
-                    [checked]="formModel().sessionBound === true"
-                    (checkedChange)="setSessionBound($event)"
-                  />
-                </div>
-                @if (formModel().sessionBound === null) {
-                  <p class="text-sm text-warning" data-testid="session-bound-unset">
-                    {{ t('openApp.sessionBound.unset') }}
-                  </p>
+            @if (formModel().applicationType === 'web') {
+              <div hlmField>
+                <label hlmFieldLabel for="application-home-url">{{
+                  t('openApp.field.homeUrl')
+                }}</label>
+                <input
+                  hlmInput
+                  id="application-home-url"
+                  type="url"
+                  autocomplete="off"
+                  [formField]="applicationForm.homeUrl"
+                  (blur)="suggestCallbacks()"
+                />
+                <p hlmFieldDescription>
+                  {{
+                    t(
+                      isConfidentialClient()
+                        ? 'openApp.homeUrl.hintPrefill'
+                        : 'openApp.homeUrl.hint'
+                    )
+                  }}
+                </p>
+                @for (error of applicationForm.homeUrl().errors(); track error.kind) {
+                  <hlm-field-error [validator]="error.kind">{{
+                    error.message ?? t('openApp.homeUrl.invalid')
+                  }}</hlm-field-error>
                 }
               </div>
+              <div hlmField orientation="horizontal">
+                <label hlmFieldLabel for="application-show-in-switcher">{{
+                  t('openApp.field.showInSwitcher')
+                }}</label>
+                <hlm-switch
+                  inputId="application-show-in-switcher"
+                  [checked]="formModel().showInSwitcher"
+                  (checkedChange)="setShowInSwitcher($event)"
+                />
+              </div>
+            }
+
+            <app-uri-list-editor
+              inputId="application-redirect-uri"
+              [label]="t('openApp.field.redirectUris')"
+              [hint]="t('openApp.redirectUri.hint')"
+              [placeholder]="callbackPlaceholder()"
+              [addLabel]="t('common.add')"
+              [invalidText]="t('openApp.redirectUri.invalid')"
+              [emptyText]="t('openApp.redirectUri.empty')"
+              [removeLabel]="t('common.remove')"
+              [uris]="formModel().redirectUris"
+              badgeVariant="secondary"
+              (add)="addRedirectUri($event)"
+              (remove)="removeRedirectUri($event)"
+            />
+
+            <app-uri-list-editor
+              inputId="application-post-logout-uri"
+              [label]="t('openApp.field.postLogoutRedirectUris')"
+              [hint]="t('openApp.postLogoutUri.hint')"
+              [placeholder]="logoutPlaceholder()"
+              [addLabel]="t('common.add')"
+              [invalidText]="t('openApp.redirectUri.invalid')"
+              [emptyText]="t('openApp.postLogoutUri.empty')"
+              [removeLabel]="t('common.remove')"
+              [uris]="formModel().postLogoutRedirectUris"
+              badgeVariant="outline"
+              (add)="addPostLogoutRedirectUri($event)"
+              (remove)="removePostLogoutRedirectUri($event)"
+            />
+
+            <div
+              role="group"
+              class="flex flex-col gap-2"
+              aria-labelledby="application-scopes-label"
+              data-testid="application-scopes"
+            >
+              <span id="application-scopes-label" class="text-sm font-medium">{{
+                t('openApp.field.scopes')
+              }}</span>
+              <!-- 可选范围随作用域目录加载：骨架占住列表的位置；失败在同一位置给原因和重试 -->
+              @if (scopesLoading()) {
+                <div hlmSkeleton class="h-24 w-full" data-testid="application-scopes-loading"></div>
+                <span class="sr-only" role="status">{{ t('app.startup.loading') }}</span>
+              } @else if (scopesError(); as error) {
+                <div role="alert" class="flex flex-wrap items-center gap-3 text-sm">
+                  <span>{{ error }}</span>
+                  <button
+                    hlmBtn
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    (click)="reloadScopes.emit()"
+                  >
+                    {{ t('common.retry') }}
+                  </button>
+                </div>
+              } @else {
+                <div class="divide-y rounded-md border">
+                  @for (scope of scopeOptions(); track scope.name) {
+                    <div hlmField orientation="horizontal" class="px-3 py-2">
+                      <hlm-checkbox
+                        [inputId]="'application-scope-' + $index"
+                        [checked]="formModel().permissions.includes('scp:' + scope.name)"
+                        (checkedChange)="toggleScope(scope.name, $event)"
+                      />
+                      <label
+                        hlmFieldLabel
+                        class="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-start"
+                        [for]="'application-scope-' + $index"
+                      >
+                        <span>{{ scope.labelKey ? t(scope.labelKey) : scope.displayName }}</span>
+                        <span class="font-mono text-xs break-all text-muted-foreground">{{
+                          scope.name
+                        }}</span>
+                      </label>
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+
+            <div class="flex flex-col gap-2">
+              <div hlmField orientation="horizontal" [forceInvalid]="sessionBoundInvalid()">
+                <div hlmFieldContent>
+                  <label hlmFieldLabel for="application-session-bound">{{
+                    t('openApp.sessionBound.title')
+                  }}</label>
+                  @if (!sessionBoundInvalid()) {
+                    <p hlmFieldDescription id="application-session-bound-hint">
+                      {{ t('openApp.sessionBound.hint') }}
+                    </p>
+                  } @else {
+                    @for (error of applicationForm.sessionBound().errors(); track error.kind) {
+                      <hlm-field-error forceShow id="application-session-bound-error">{{
+                        error.message ?? t('validation.' + error.kind, error)
+                      }}</hlm-field-error>
+                    }
+                  }
+                </div>
+                <hlm-switch
+                  inputId="application-session-bound"
+                  [forceInvalid]="sessionBoundInvalid()"
+                  [aria-describedby]="
+                    sessionBoundInvalid()
+                      ? 'application-session-bound-error'
+                      : 'application-session-bound-hint'
+                  "
+                  [checked]="formModel().sessionBound === true"
+                  (checkedChange)="setSessionBound($event)"
+                />
+              </div>
+              @if (formModel().sessionBound === null) {
+                <p class="text-sm text-warning" data-testid="session-bound-unset">
+                  {{ t('openApp.sessionBound.unset') }}
+                </p>
+              }
             </div>
           </div>
           <hlm-dialog-footer>
@@ -383,9 +309,10 @@
               type="button"
               variant="outline"
               [disabled]="saving()"
-              (click)="closeGuard.requestClose()"
+              data-testid="application-dialog-secondary"
+              (click)="isEditMode() ? closeGuard.requestClose() : backToKinds()"
             >
-              {{ t('common.cancel') }}
+              {{ isEditMode() ? t('common.cancel') : t('openApp.action.back') }}
             </button>
             <button
               hlmBtn

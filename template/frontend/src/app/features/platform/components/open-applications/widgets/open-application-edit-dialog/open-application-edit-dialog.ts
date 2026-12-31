@@ -1,4 +1,3 @@
-// prettier-ignore
 import {
   viewChild,
   ElementRef,
@@ -7,9 +6,6 @@ import {
   computed,
   effect,
   isDevMode,
-  //#if (IncludeLocalization)
-  inject,
-  //#endif
   input,
   model,
   output,
@@ -17,16 +13,17 @@ import {
 } from '@angular/core';
 import { form, required, disabled, validate, FormField } from '@angular/forms/signals';
 //#if (IncludeLocalization)
-import { TranslocoDirective, TranslocoService, translateSignal } from '@jsverse/transloco';
+import { TranslocoDirective } from '@jsverse/transloco';
 //#endif
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideGlobe, lucideMonitor, lucideServer } from '@ng-icons/lucide';
 import { BrnDialogState } from '@spartan-ng/brain/dialog';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
+import { HlmCheckboxImports } from '@spartan-ng/helm/checkbox';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
-import { HlmSelectImports } from '@spartan-ng/helm/select';
-import { HlmSeparator } from '@spartan-ng/helm/separator';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmSwitch } from '@spartan-ng/helm/switch';
@@ -36,6 +33,7 @@ import { DialogClose } from '../../../../../../core/components/dialog-close/dial
 import { injectFormSubmission } from '../../../../../../core/validation/form-submission';
 import { isSubmittedInvalid } from '../../../../../../core/validation/submit-error-state-matcher';
 import { DialogLoading } from '../../../../../../shared/components/dialog-loading/dialog-loading';
+import { InfoHint } from '../../../../../../shared/components/info-hint/info-hint';
 import { ReadonlyField } from '../../../../../../shared/components/readonly-field/readonly-field';
 import { DialogFocus } from '../../../../../../shared/directives/dialog-focus';
 import { ImeGuard } from '../../../../../../shared/directives/ime-guard';
@@ -53,7 +51,8 @@ import {
 } from '../../../../dtos/open-application.dto';
 import { UriListEditor } from '../uri-list-editor/uri-list-editor';
 
-type OpenApplicationTemplate = 'web' | 'desktop';
+/** 新建时选的类型；客户端类型、授权方式与默认会话绑定由它决定。 */
+type OpenApplicationKind = 'server' | 'spa' | 'native';
 
 interface OpenApplicationEditFormModel {
   clientId: string;
@@ -70,6 +69,7 @@ interface OpenApplicationEditFormModel {
   sessionBound: boolean | null;
 }
 
+/** 三种类型都用授权码 + 刷新令牌；可用范围另以 `scp:` 追加。 */
 const authorizationCodePermissions = [
   'ept:authorization',
   'ept:end_session',
@@ -77,12 +77,20 @@ const authorizationCodePermissions = [
   'gt:authorization_code',
   'gt:refresh_token',
   'rst:code',
-  'scp:openid',
-  'scp:profile',
-  'scp:email',
-  'scp:roles',
-  'scp:offline_access',
 ];
+
+const defaultScopes = ['openid', 'profile', 'email', 'roles', 'offline_access'];
+
+/** 标准 scope 用本地译名，其余（服务 API）用服务端给的展示名。 */
+const standardScopeLabelKeys: Readonly<Record<string, string>> = {
+  openid: 'openApp.permission.scopeOpenid',
+  profile: 'openApp.permission.scopeProfile',
+  email: 'openApp.permission.scopeEmail',
+  roles: 'openApp.permission.scopeRoles',
+  offline_access: 'openApp.permission.scopeOfflineAccess',
+};
+
+const PKCE = 'ft:pkce';
 
 @Component({
   selector: 'app-open-application-edit-dialog',
@@ -97,18 +105,20 @@ const authorizationCodePermissions = [
     HlmInput,
     HlmSkeleton,
     HlmSpinner,
-    HlmSeparator,
     HlmSwitch,
+    NgIcon,
+    ...HlmCheckboxImports,
     ...HlmDialogImports,
     ...HlmFieldImports,
-    ...HlmSelectImports,
     //#if (IncludeLocalization)
     TranslocoDirective,
     //#endif
     DialogLoading,
+    InfoHint,
     ReadonlyField,
     UriListEditor,
   ],
+  providers: [provideIcons({ lucideGlobe, lucideMonitor, lucideServer })],
   templateUrl: './open-application-edit-dialog.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -120,9 +130,7 @@ export class OpenApplicationEditDialog {
     isSubmittedInvalid(this.applicationForm.sessionBound),
   );
   readonly saving = computed(() => this.applicationForm().submitting());
-  //#if (IncludeLocalization)
-  private readonly transloco = inject(TranslocoService);
-  //#else
+  //#if (!IncludeLocalization)
   protected readonly t = englishText(ENGLISH);
   //#endif
   readonly visible = model(false);
@@ -141,21 +149,54 @@ export class OpenApplicationEditDialog {
       (dto: CreateOpenApplicationInputDto | UpdateOpenApplicationInputDto) => Observable<unknown>
     >();
 
-  // 标准 scope 用本地译名，其余（服务 API）用服务端给的展示名
-  private readonly scopeOptions = computed(() =>
-    this.scopes().map((scope) => ({
-      label: this.permissionLabels()[`scp:${scope.name}`] ?? scope.displayName,
-      value: `scp:${scope.name}`,
-      group: 'Scopes',
-    })),
-  );
-
   protected readonly formModel = signal<OpenApplicationEditFormModel>(this.createEmptyModel());
-  selectedTemplate = signal<OpenApplicationTemplate | null>(null);
 
   isEditMode = computed(() => this.editing() || !!this.application());
-  isTemplateLocked = computed(() => !!this.selectedTemplate() && !this.isEditMode());
   isConfidentialClient = computed(() => this.formModel().clientType === 'confidential');
+
+  protected readonly kinds: readonly { value: OpenApplicationKind; icon: string }[] = [
+    { value: 'server', icon: 'lucideServer' },
+    { value: 'spa', icon: 'lucideGlobe' },
+    { value: 'native', icon: 'lucideMonitor' },
+  ];
+  /** 由登记的类型得出，不另存一份：编辑已有应用时同样适用。 */
+  protected readonly kind = computed<OpenApplicationKind>(() => {
+    const model = this.formModel();
+    return model.applicationType === 'native'
+      ? 'native'
+      : model.clientType === 'confidential'
+        ? 'server'
+        : 'spa';
+  });
+  private readonly kindChosen = signal(false);
+  protected readonly choosingKind = computed(
+    () => this.visible() && !this.isEditMode() && !this.kindChosen(),
+  );
+  protected readonly callbackPlaceholder = computed(() =>
+    this.kind() === 'native' ? 'my-app://oauth/callback' : 'https://example.com/callback',
+  );
+  protected readonly logoutPlaceholder = computed(() =>
+    this.kind() === 'native'
+      ? 'my-app://oauth/logout-callback'
+      : 'https://example.com/logout-callback',
+  );
+
+  /**
+   * 可勾选的范围。已停用或已移除的服务 API 不在目录里，但仍可能授予过存量应用：仍被选中的才列出，
+   * 保存时原样带回（服务端保留原有的停用项）。
+   */
+  protected readonly scopeOptions = computed(() => {
+    const offered = this.scopes();
+    const retired = this.formModel()
+      .permissions.filter((permission) => permission.startsWith('scp:'))
+      .map((permission) => permission.slice('scp:'.length))
+      .filter((name) => !offered.some((scope) => scope.name === name))
+      .map((name) => ({ name, displayName: name }));
+    return [...offered, ...retired].map((scope) => ({
+      ...scope,
+      labelKey: standardScopeLabelKeys[scope.name],
+    }));
+  });
 
   readonly applicationForm = form(this.formModel, (path) => {
     required(path.clientId, { when: () => !this.isEditMode() });
@@ -166,202 +207,9 @@ export class OpenApplicationEditDialog {
         ? null
         : { kind: 'uri' };
     });
-    // 跨字段：Native / Public 客户端必须启用 PKCE。
-    validate(path.requirements, (ctx) => {
-      const requirements = ctx.value();
-      const applicationType = ctx.valueOf(path.applicationType);
-      const clientType = ctx.valueOf(path.clientType);
-      return (applicationType === 'native' || clientType === 'public') &&
-        !requirements.includes('ft:pkce')
-        ? { kind: 'pkceRequired' }
-        : null;
-    });
     // 会话绑定没有安全的默认值：存量登记未设置时必须由管理员明确选择。
     validate(path.sessionBound, (ctx) => (ctx.value() === null ? { kind: 'required' } : null));
   });
-
-  //#if (IncludeLocalization)
-  // 这些文案不经模板直接交给下拉与触发器：取成翻译信号，词条到达与语言切换时随之重算
-  private readonly texts = {
-    templateWeb: translateSignal('openApp.template.web', {}, { scope: 'openApp' }),
-    templateDesktop: translateSignal('openApp.template.desktop', {}, { scope: 'openApp' }),
-    appTypeWeb: translateSignal('openApp.appType.web', {}, { scope: 'openApp' }),
-    appTypeNative: translateSignal('openApp.appType.native', {}, { scope: 'openApp' }),
-    clientTypePublic: translateSignal('openApp.clientType.publicLabel', {}, { scope: 'openApp' }),
-    clientTypeConfidential: translateSignal(
-      'openApp.clientType.confidentialLabel',
-      {},
-      { scope: 'openApp' },
-    ),
-    authorizationEndpoint: translateSignal(
-      'openApp.permission.authorizationEndpoint',
-      {},
-      { scope: 'openApp' },
-    ),
-    tokenEndpoint: translateSignal('openApp.permission.tokenEndpoint', {}, { scope: 'openApp' }),
-    endSessionEndpoint: translateSignal(
-      'openApp.permission.endSessionEndpoint',
-      {},
-      { scope: 'openApp' },
-    ),
-    authorizationCode: translateSignal(
-      'openApp.permission.authorizationCode',
-      {},
-      { scope: 'openApp' },
-    ),
-    authorizationCodeFlow: translateSignal(
-      'openApp.permission.authorizationCodeFlow',
-      {},
-      { scope: 'openApp' },
-    ),
-    refreshToken: translateSignal('openApp.permission.refreshToken', {}, { scope: 'openApp' }),
-    codeResponse: translateSignal('openApp.permission.codeResponse', {}, { scope: 'openApp' }),
-    scopeOpenid: translateSignal('openApp.permission.scopeOpenid', {}, { scope: 'openApp' }),
-    scopeProfile: translateSignal('openApp.permission.scopeProfile', {}, { scope: 'openApp' }),
-    scopeEmail: translateSignal('openApp.permission.scopeEmail', {}, { scope: 'openApp' }),
-    scopeRoles: translateSignal('openApp.permission.scopeRoles', {}, { scope: 'openApp' }),
-    scopeOfflineAccess: translateSignal(
-      'openApp.permission.scopeOfflineAccess',
-      {},
-      { scope: 'openApp' },
-    ),
-    forcePkce: translateSignal('openApp.requirement.forcePkce', {}, { scope: 'openApp' }),
-  };
-
-  readonly templateOptions = computed(() => [
-    { label: this.texts.templateWeb(), value: 'web' as const },
-    { label: this.texts.templateDesktop(), value: 'desktop' as const },
-  ]);
-
-  readonly applicationTypeOptions = computed(() => [
-    { label: this.texts.appTypeWeb(), value: 'web' as const },
-    { label: this.texts.appTypeNative(), value: 'native' as const },
-  ]);
-
-  readonly clientTypeOptions = computed(() => [
-    { label: this.texts.clientTypePublic(), value: 'public' as const },
-    { label: this.texts.clientTypeConfidential(), value: 'confidential' as const },
-  ]);
-
-  readonly permissionOptions = computed(() => [
-    { label: this.texts.authorizationEndpoint(), value: 'ept:authorization', group: 'Endpoints' },
-    { label: this.texts.tokenEndpoint(), value: 'ept:token', group: 'Endpoints' },
-    { label: this.texts.endSessionEndpoint(), value: 'ept:end_session', group: 'Endpoints' },
-    { label: this.texts.authorizationCode(), value: 'gt:authorization_code', group: 'Grant Types' },
-    { label: this.texts.refreshToken(), value: 'gt:refresh_token', group: 'Grant Types' },
-    { label: this.texts.codeResponse(), value: 'rst:code', group: 'Response Types' },
-    ...this.scopeOptions(),
-  ]);
-
-  readonly requirementOptions = computed(() => [
-    { label: this.texts.forcePkce(), value: 'ft:pkce' },
-  ]);
-
-  readonly permissionLabels = computed<Record<string, string>>(() => ({
-    'ept:authorization': this.texts.authorizationEndpoint(),
-    'ept:token': this.texts.tokenEndpoint(),
-    'ept:end_session': this.texts.endSessionEndpoint(),
-    'gt:authorization_code': this.texts.authorizationCodeFlow(),
-    'gt:refresh_token': this.texts.refreshToken(),
-    'rst:code': this.texts.codeResponse(),
-    'scp:openid': this.texts.scopeOpenid(),
-    'scp:profile': this.texts.scopeProfile(),
-    'scp:email': this.texts.scopeEmail(),
-    'scp:roles': this.texts.scopeRoles(),
-    'scp:offline_access': this.texts.scopeOfflineAccess(),
-  }));
-
-  readonly applicationTypeLabels = computed<Record<string, string>>(() => ({
-    web: this.texts.appTypeWeb(),
-    native: this.texts.appTypeNative(),
-  }));
-
-  readonly clientTypeLabels = computed<Record<string, string>>(() => ({
-    public: this.texts.clientTypePublic(),
-    confidential: this.texts.clientTypeConfidential(),
-  }));
-  //#else
-  readonly templateOptions = computed(() => [
-    { label: 'Web PKCE client', value: 'web' as const },
-    { label: 'Desktop PKCE client', value: 'desktop' as const },
-  ]);
-
-  readonly applicationTypeOptions = computed(() => [
-    { label: 'Web', value: 'web' as const },
-    { label: 'Desktop/Native', value: 'native' as const },
-  ]);
-
-  readonly clientTypeOptions = computed(() => [
-    { label: 'Public', value: 'public' as const },
-    { label: 'Confidential', value: 'confidential' as const },
-  ]);
-
-  readonly permissionOptions = computed(() => [
-    { label: 'Authorization endpoint', value: 'ept:authorization', group: 'Endpoints' },
-    { label: 'Token endpoint', value: 'ept:token', group: 'Endpoints' },
-    { label: 'End session endpoint', value: 'ept:end_session', group: 'Endpoints' },
-    { label: 'Authorization code', value: 'gt:authorization_code', group: 'Grant Types' },
-    { label: 'Refresh token', value: 'gt:refresh_token', group: 'Grant Types' },
-    { label: 'Code response', value: 'rst:code', group: 'Response Types' },
-    ...this.scopeOptions(),
-  ]);
-
-  readonly requirementOptions = computed(() => [{ label: 'Force PKCE', value: 'ft:pkce' }]);
-
-  readonly permissionLabels = computed<Record<string, string>>(() => ({
-    'ept:authorization': 'Authorization endpoint',
-    'ept:token': 'Token endpoint',
-    'ept:end_session': 'End session endpoint',
-    'gt:authorization_code': 'Authorization code flow',
-    'gt:refresh_token': 'Refresh token',
-    'rst:code': 'Code response',
-    'scp:openid': 'Identity',
-    'scp:profile': 'Profile',
-    'scp:email': 'Email',
-    'scp:roles': 'Roles',
-    'scp:offline_access': 'Offline access',
-  }));
-
-  readonly applicationTypeLabels = computed<Record<string, string>>(() => ({
-    web: 'Web',
-    native: 'Desktop/Native',
-  }));
-
-  readonly clientTypeLabels = computed<Record<string, string>>(() => ({
-    public: 'Public',
-    confidential: 'Confidential',
-  }));
-  //#endif
-
-  readonly availablePermissions = computed(() => {
-    const options = this.permissionOptions();
-    // 已停用或已移除的服务 API 不在可选目录里，但仍可能授予过存量应用：仍被选中的才出现在编辑列表里，
-    // 保存时原样带回（服务端保留原有的停用项）。
-    const retiredScopes = this.formModel().permissions.filter(
-      (permission) =>
-        permission.startsWith('scp:') && !options.some((option) => option.value === permission),
-    );
-    return [
-      ...options,
-      ...retiredScopes.map((value) => ({
-        label: value.slice('scp:'.length),
-        value,
-        group: 'Scopes',
-      })),
-    ];
-  });
-
-  /**
-   * Select 触发器上的文本：不传 `itemToString` 会显示原始值（如 `native`）。写成箭头函数属性，
-   * 传给 input 的引用须稳定。
-   */
-  readonly applicationTypeToLabel = (value: string): string =>
-    this.applicationTypeLabels()[value] ?? value;
-
-  readonly clientTypeToLabel = (value: string): string => this.clientTypeLabels()[value] ?? value;
-
-  readonly templateToLabel = (value: string): string =>
-    this.templateOptions().find((option) => option.value === value)?.label ?? value;
 
   constructor() {
     // 同时依赖 visible 与 application：每次对话框打开都重置表单，避免新建模式残留上次输入
@@ -390,6 +238,7 @@ export class OpenApplicationEditDialog {
       } else {
         this.applicationForm().reset();
         this.formModel.set(this.createEmptyModel());
+        this.kindChosen.set(false);
       }
     });
   }
@@ -404,51 +253,32 @@ export class OpenApplicationEditDialog {
       clientType: 'public',
       redirectUris: [],
       postLogoutRedirectUris: [],
-      permissions: [...authorizationCodePermissions],
-      requirements: ['ft:pkce'],
+      permissions: [...authorizationCodePermissions, ...defaultScopes.map((name) => `scp:${name}`)],
+      requirements: [PKCE],
       // 新建默认是浏览器应用，随登录会话收敛
       sessionBound: true,
     };
   }
 
-  applyTemplate(template: OpenApplicationTemplate | null | undefined) {
-    this.applicationForm().markAsDirty();
-    if (!template) {
-      this.selectedTemplate.set(null);
-      return;
-    }
-    this.selectedTemplate.set(template);
-    if (template === 'desktop') {
+  /** 换成另一种类型时，按类型填的内容一并重置；名称与 Client ID 保留。 */
+  protected chooseKind(kind: OpenApplicationKind): void {
+    if (kind !== this.kind()) {
       this.formModel.update((model) => ({
-        ...model,
-        clientId: model.clientId || 'my-desktop-app',
-        //#if (IncludeLocalization)
-        displayName:
-          model.displayName || this.transloco.translate('openApp.template.desktopDisplayName'),
-        //#else
-        displayName: model.displayName || 'My Desktop App',
-        //#endif
-        applicationType: 'native',
-        showInSwitcher: false,
-        clientType: 'public',
-        redirectUris: ['my-desktop-app://oauth/callback'],
-        postLogoutRedirectUris: ['my-desktop-app://oauth/logout-callback'],
-        permissions: [...authorizationCodePermissions],
-        requirements: ['ft:pkce'],
-        // 桌面端持有自己的刷新令牌离线续期，不跟随浏览器登录会话
-        sessionBound: false,
+        ...this.createEmptyModel(),
+        clientId: model.clientId,
+        displayName: model.displayName,
+        applicationType: kind === 'native' ? 'native' : 'web',
+        clientType: kind === 'server' ? 'confidential' : 'public',
+        // 桌面与移动端持有自己的刷新令牌离线续期，不跟随浏览器登录会话
+        sessionBound: kind !== 'native',
       }));
-      return;
     }
+    this.kindChosen.set(true);
+  }
 
-    this.formModel.update((model) => ({
-      ...model,
-      applicationType: 'web',
-      clientType: 'public',
-      permissions: [...authorizationCodePermissions],
-      requirements: ['ft:pkce'],
-      sessionBound: true,
-    }));
+  /** 回到选类型：已填的内容留着，再选同一种类型就接着填。 */
+  protected backToKinds(): void {
+    this.kindChosen.set(false);
   }
 
   private validHomeUrl(value: string): boolean {
@@ -468,10 +298,10 @@ export class OpenApplicationEditDialog {
     }
   }
 
-  /** 建议值只补空列表；管理员登记或修改过的回调始终保留。 */
+  /** 建议值是服务端 Web 应用（BFF）的回调，只补空列表；管理员登记或修改过的始终保留。 */
   suggestCallbacks(): void {
     const model = this.formModel();
-    if (model.applicationType !== 'web' || !this.validHomeUrl(model.homeUrl)) return;
+    if (this.kind() !== 'server' || !this.validHomeUrl(model.homeUrl)) return;
     const home = new URL(model.homeUrl);
     home.search = '';
     home.hash = '';
@@ -499,30 +329,15 @@ export class OpenApplicationEditDialog {
     this.applicationForm.sessionBound().markAsTouched();
   }
 
-  onApplicationTypeChange(value: OpenApplicationType | null | undefined) {
+  /** 只增删范围：协议授权与登记时的特殊授权原样保留。 */
+  protected toggleScope(name: string, checked: boolean): void {
     this.applicationForm().markAsDirty();
-    if (!value) {
-      return;
-    }
+    const permission = `scp:${name}`;
     this.formModel.update((model) => ({
       ...model,
-      applicationType: value,
-      showInSwitcher: value === 'web' && model.showInSwitcher,
-    }));
-  }
-
-  onClientTypeSelect(clientType: OpenApplicationClientType | null | undefined) {
-    this.applicationForm().markAsDirty();
-    if (!clientType) {
-      return;
-    }
-    this.formModel.update((model) => ({
-      ...model,
-      clientType,
-      requirements:
-        clientType === 'public'
-          ? this.ensurePkce(model.requirements)
-          : model.requirements.filter((r) => r !== 'ft:pkce'),
+      permissions: checked
+        ? [...model.permissions, permission]
+        : model.permissions.filter((item) => item !== permission),
     }));
   }
 
@@ -562,18 +377,9 @@ export class OpenApplicationEditDialog {
     }));
   }
 
-  /** 桥接 hlm-dialog 声明式 state 到对外 visible 契约。 */
-  onDialogStateChange(state: BrnDialogState): void {
-    this.visible.set(state === 'open');
-    if (state === 'closed') {
-      this.onHide();
-    }
-  }
-
-  onHide() {
-    this.visible.set(false);
-    this.formModel.set(this.createEmptyModel());
-    this.selectedTemplate.set(null);
+  /** 两个弹窗交接时，前一个的关闭不算整体关闭；其余关闭（如随导航关闭）同步给父级。 */
+  protected onDialogStateChange(state: BrnDialogState, step: 'kind' | 'form'): void {
+    if (state === 'closed' && this.choosingKind() === (step === 'kind')) this.visible.set(false);
   }
 
   async save(): Promise<void> {
@@ -590,6 +396,10 @@ export class OpenApplicationEditDialog {
         const model = this.formModel();
         // 校验已保证有值
         const sessionBound = model.sessionBound === true;
+        // 服务端对所有授权码请求强制 PKCE；早期登记缺这一项时随保存补齐
+        const requirements = model.requirements.includes(PKCE)
+          ? model.requirements
+          : [...model.requirements, PKCE];
         if (this.isEditMode()) {
           await firstValueFrom(
             this.saveAction()({
@@ -601,7 +411,7 @@ export class OpenApplicationEditDialog {
               redirectUris: model.redirectUris,
               postLogoutRedirectUris: model.postLogoutRedirectUris,
               permissions: model.permissions,
-              requirements: model.requirements,
+              requirements,
               sessionBound,
             }),
             { defaultValue: undefined },
@@ -620,17 +430,13 @@ export class OpenApplicationEditDialog {
             redirectUris: model.redirectUris,
             postLogoutRedirectUris: model.postLogoutRedirectUris,
             permissions: model.permissions,
-            requirements: model.requirements,
+            requirements,
             sessionBound,
           }),
           { defaultValue: undefined },
         );
       },
     );
-  }
-
-  private ensurePkce(requirements: string[]) {
-    return requirements.includes('ft:pkce') ? requirements : [...requirements, 'ft:pkce'];
   }
 }
 //#if (!IncludeLocalization)
@@ -641,27 +447,42 @@ const ENGLISH: Record<string, string> = {
   'common.retry': 'Retry',
   'openApp.dialog.editHeader': 'Edit open application',
   'openApp.dialog.createHeader': 'New open application',
-  'openApp.dialog.description': "Configure the client's identity, type, and OAuth capabilities.",
-  'openApp.dialog.loading': 'Loading open application...',
-  'openApp.field.template': 'Application template',
-  'openApp.field.templatePlaceholder': 'Select a template to quickly fill in',
-  'openApp.field.homeUrl': 'Home URL',
-  'openApp.homeUrl.hint':
+  'openApp.action.back': 'Back',
+  'openApp.kind.prompt': 'Choose a type first. It decides the client type, grants and PKCE.',
+  'openApp.kind.server': 'Server-side web app',
+  'openApp.kind.spa': 'Single-page app',
+  'openApp.kind.native': 'Desktop or mobile app',
+  'openApp.kind.description.server':
+    'A website with a backend that keeps the client secret on the server.',
+  'openApp.kind.description.spa':
+    'Runs entirely in the browser without a backend, so it cannot keep a secret.',
+  'openApp.kind.description.native':
+    "Installed on the user's device. Calls back through a custom scheme or a loopback address.",
+  'openApp.kind.summaryLabel': 'What this type sets',
+  'openApp.kind.summary.confidential':
+    'Confidential client · authorization code and refresh token · PKCE required. The secret is shown only once.',
+  'openApp.kind.summary.public':
+    'Public client without a secret · authorization code and refresh token · PKCE required.',
+  'openApp.homeUrl.hint': 'Absolute HTTPS URL. Development allows HTTP loopback addresses.',
+  'openApp.homeUrl.hintPrefill':
     'Absolute HTTPS URL. Development allows HTTP loopback addresses. Empty callback lists are prefilled as suggestions.',
+  'openApp.field.scopes': 'Scopes',
+  'openApp.permission.scopeOpenid': 'Identity',
+  'openApp.permission.scopeProfile': 'Profile',
+  'openApp.permission.scopeEmail': 'Email',
+  'openApp.permission.scopeRoles': 'Roles',
+  'openApp.permission.scopeOfflineAccess': 'Offline access',
+  'openApp.dialog.loading': 'Loading open application...',
+  'openApp.field.homeUrl': 'Home URL',
   'openApp.homeUrl.invalid':
     'Enter an absolute HTTPS URL (HTTP loopback is allowed in development).',
   'openApp.field.showInSwitcher': 'Show in system switcher',
   'openApp.field.displayName': 'Application name',
-  'openApp.field.displayNamePlaceholder': 'e.g. My Desktop App',
+  'openApp.field.displayNamePlaceholder': 'e.g. Order portal',
   'openApp.field.clientId': 'Client ID',
-  'openApp.field.clientIdPlaceholder': 'e.g. my-desktop-app',
-  'openApp.field.applicationType': 'Application type',
-  'openApp.field.clientType': 'Client type',
-  'openApp.section.callback': 'Callback URIs',
+  'openApp.field.clientIdPlaceholder': 'e.g. order-portal',
   'openApp.field.redirectUris': 'Redirect URIs',
   'openApp.redirectUri.hint': 'Callback URI after sign-in completes',
-  'openApp.redirectUri.placeholder':
-    'https://example.com/callback or my-desktop-app://oauth/callback',
   'common.add': 'Add',
   'openApp.redirectUri.invalid': 'Please enter a valid absolute URI without a fragment.',
   'openApp.redirectUri.empty': 'No Redirect URI configured yet',
@@ -669,14 +490,6 @@ const ENGLISH: Record<string, string> = {
   'openApp.field.postLogoutRedirectUris': 'Post Logout Redirect URIs',
   'openApp.postLogoutUri.hint': 'Redirect URI after logout',
   'openApp.postLogoutUri.empty': 'No Post Logout Redirect URI configured yet',
-  'openApp.section.authorization': 'Authorization capabilities',
-  'openApp.field.permissions': 'Permissions',
-  'openApp.permissions.placeholder': 'Select authorization capabilities',
-  'openApp.field.requirements': 'Requirements',
-  'openApp.requirements.placeholder': 'Select security requirements',
-  'openApp.requirement.forcePkce': 'Force PKCE',
-  'openApp.requirements.offlineAccessHint':
-    'refresh_token is allowed; consider also granting the offline_access scope.',
   'openApp.sessionBound.title': 'Bound to the sign-in session',
   'openApp.sessionBound.hint':
     'Authorization codes and refresh tokens stop working once the user signs out, the device is revoked, or the session goes idle. Turn on for browser (BFF) clients; turn off for offline clients that must keep refreshing.',

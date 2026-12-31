@@ -535,6 +535,13 @@ describe('DefaultSidebar tenant selection and platform management', () => {
         expect(picker.getBoundingClientRect().height).toBe(32);
         expect(picker.querySelector('ng-icon[name="lucideBuilding2"]')).not.toBeNull();
         expect(picker.querySelector('ng-icon[name="lucideChevronsUpDown"]')).not.toBeNull();
+        // 与当前菜单项同一底色，不染主色
+        const activeSurface = document.createElement('div');
+        activeSurface.className = 'bg-sidebar-accent';
+        host.append(activeSurface);
+        expect(getComputedStyle(picker).backgroundColor).toBe(
+          getComputedStyle(activeSurface).backgroundColor,
+        );
         const entry = host.querySelector<HTMLElement>('[data-testid="platform-management"]')!;
         expect(entry.getBoundingClientRect().height).toBe(40);
         expect(entry.querySelector('div')!.getBoundingClientRect().width).toBe(26);
@@ -562,29 +569,32 @@ describe('DefaultSidebar tenant selection and platform management', () => {
     });
   }
 
-  it('expands from the tenant icon, opens the same picker and keeps switching behavior', async () => {
-    const { fixture, host, sidebar, workspace } = await setup('acme');
-    sidebar.setOpen(false);
-    await fixture.whenStable();
-    const icon = host.querySelector<HTMLButtonElement>('[data-testid="tenant-context-icon"]')!;
-    expect(icon.getBoundingClientRect().width).toBe(32);
-    expect(icon.getAttribute('aria-label')).toBe('acme');
-    expect(
-      host.querySelector('[data-testid=platform-management]')?.getAttribute('aria-label'),
-    ).toBeTruthy();
-    icon.click();
-    await fixture.whenStable();
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    await fixture.whenStable();
-    expect(sidebar.state()).toBe('expanded');
-    expect(document.querySelector('[role="listbox"]')).not.toBeNull();
-    const switchTo = vi.spyOn(workspace, 'switchTo').mockImplementation(() => undefined);
-    const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
-      (item) => item.textContent?.includes('globex'),
-    )!;
-    option.click();
-    await fixture.whenStable();
-    expect(switchTo).toHaveBeenCalledWith('globex');
-  });
+  for (const open of [true, false]) {
+    it(`switches the tenant from the ${open ? 'expanded' : 'collapsed'} sidebar`, async () => {
+      const { fixture, host, sidebar, workspace } = await setup('acme');
+      sidebar.setOpen(open);
+      await fixture.whenStable();
+      const picker = host.querySelector<HTMLButtonElement>('[data-testid="tenant-selector"]')!;
+      expect(picker.getAttribute('aria-label')).toBe('acme');
+      const name = picker.querySelector('span')!.getBoundingClientRect().width;
+      if (open) expect(name).toBeGreaterThan(0);
+      else expect(name).toBe(0);
+      const switchTo = vi.spyOn(workspace, 'switchTo').mockImplementation(() => undefined);
+      picker.click();
+      const option = await vi.waitFor(() => {
+        const found = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+          (item) => item.textContent?.includes('globex'),
+        );
+        expect(found).toBeDefined();
+        return found!;
+      });
+      // 收起时原地弹出，不先展开侧栏
+      expect(sidebar.state()).toBe(open ? 'expanded' : 'collapsed');
+      expect(document.getElementById('sidebar-tenant-search')).not.toBeNull();
+      option.click();
+      await fixture.whenStable();
+      expect(switchTo).toHaveBeenCalledWith('globex');
+    });
+  }
 });
 //#endif

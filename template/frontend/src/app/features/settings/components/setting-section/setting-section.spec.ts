@@ -3629,6 +3629,11 @@ describe('SettingSection sections, secrets and tests', () => {
       /Test the telemetry export connection|settings\.telemetryTest\.action/,
     );
     expect(button().querySelector('ng-icon')).not.toBeNull();
+    // 测试按钮统一放最右，在一级开关之后
+    const lead = section(host, 'telemetryExport')!.querySelector('[role="switch"]')!;
+    expect(button().getBoundingClientRect().left).toBeGreaterThan(
+      lead.getBoundingClientRect().right,
+    );
 
     button().click();
     await fixture.whenStable();

@@ -4,7 +4,8 @@
   },
   "action": {
     "create": "新建开放应用",
-    "resetSecret": "重置密钥"
+    "resetSecret": "重置密钥",
+    "back": "上一步"
   },
   "filter": {
     "allAppTypes": "全部应用类型",
@@ -43,42 +44,42 @@
   "dialog": {
     "editHeader": "编辑开放应用",
     "createHeader": "新建开放应用",
-    "description": "配置该客户端的标识、类型与 OAuth 能力。",
     "loading": "正在加载开放应用信息..."
   },
+  "kind": {
+    "prompt": "先选类型，客户端类型、授权方式与 PKCE 由类型决定。",
+    "server": "服务端 Web 应用",
+    "spa": "单页应用",
+    "native": "桌面或移动应用",
+    "description": {
+      "server": "有后端的网站，客户端密钥保存在服务端。",
+      "spa": "代码全部运行在浏览器里，没有后端，不能保存密钥。",
+      "native": "装在用户设备上，通过自定义协议或本机回环地址回调。"
+    },
+    "summaryLabel": "该类型决定的设置",
+    "summary": {
+      "confidential": "机密客户端 · 授权码与刷新令牌 · 强制 PKCE。密钥只显示一次。",
+      "public": "公开客户端，没有密钥 · 授权码与刷新令牌 · 强制 PKCE。"
+    }
+  },
   "field": {
-    "template": "应用模板",
-    "templatePlaceholder": "选择模板快速填充",
     "displayName": "应用名称",
-    "displayNamePlaceholder": "例如 我的桌面应用",
-    "clientIdPlaceholder": "例如 my-desktop-app",
+    "displayNamePlaceholder": "例如 订单门户",
+    "clientIdPlaceholder": "例如 order-portal",
     "applicationType": "应用类型",
     "clientType": "客户端类型",
     "clientId": "Client ID",
     "redirectUris": "重定向 URI",
     "postLogoutRedirectUris": "注销后重定向 URI",
-    "permissions": "权限",
-    "requirements": "安全要求",
     "homeUrl": "首页地址",
-    "showInSwitcher": "显示在系统切换中"
-  },
-  "template": {
-    "web": "Web PKCE 客户端",
-    "desktop": "桌面端 PKCE 客户端",
-    "desktopDisplayName": "我的桌面应用"
+    "showInSwitcher": "显示在系统切换中",
+    "scopes": "可用范围"
   },
   "clientType": {
     "publicLabel": "Public（公开）",
     "confidentialLabel": "Confidential（机密）"
   },
   "permission": {
-    "authorizationEndpoint": "授权端点",
-    "tokenEndpoint": "Token 端点",
-    "endSessionEndpoint": "登出端点",
-    "authorizationCode": "授权码",
-    "authorizationCodeFlow": "授权码流程",
-    "refreshToken": "刷新令牌",
-    "codeResponse": "Code 响应",
     "scopeOpenid": "身份标识",
     "scopeProfile": "个人资料",
     "scopeEmail": "邮箱",
@@ -86,29 +87,17 @@
     "scopeOfflineAccess": "离线访问",
     "notConfigured": "未配置"
   },
-  "requirement": {
-    "forcePkce": "强制 PKCE"
-  },
   "section": {
-    "callback": "回调地址",
     "authorization": "授权能力"
   },
   "redirectUri": {
     "hint": "登录完成后的回调地址",
-    "placeholder": "https://example.com/callback 或 my-desktop-app://oauth/callback",
     "invalid": "请输入合法的绝对 URI，且不能包含 fragment。",
     "empty": "暂未配置 Redirect URI"
   },
   "postLogoutUri": {
     "hint": "登出后的跳转地址",
     "empty": "暂未配置 Post Logout Redirect URI"
-  },
-  "permissions": {
-    "placeholder": "选择授权能力"
-  },
-  "requirements": {
-    "placeholder": "选择安全要求",
-    "offlineAccessHint": "已允许 refresh_token，建议同时开放 offline_access scope。"
   },
   "sessionBound": {
     "title": "绑定登录会话",
@@ -139,8 +128,9 @@
     "noMatches": "没有匹配的条目"
   },
   "homeUrl": {
-    "hint": "使用绝对 HTTPS 地址，开发环境允许 HTTP 回环地址。仅为空的回调列表会预填建议值。",
-    "invalid": "请输入绝对 HTTPS 地址（开发环境允许 HTTP 回环地址）。"
+    "hint": "使用绝对 HTTPS 地址，开发环境允许 HTTP 回环地址。",
+    "invalid": "请输入绝对 HTTPS 地址（开发环境允许 HTTP 回环地址）。",
+    "hintPrefill": "使用绝对 HTTPS 地址，开发环境允许 HTTP 回环地址。仅为空的回调列表会预填建议值。"
   },
   "detail": {
     "title": "开放应用详情",
@@ -182,9 +172,7 @@
       "description": "选择该客户端可调用的服务 API。客户端密钥只显示一次。"
     },
     "section": {
-      "basic": "基本信息",
-      "apis": "可调用 API",
-      "exchange": "令牌交换"
+      "apis": "可调用 API"
     },
     "field": {
       "displayName": "名称",

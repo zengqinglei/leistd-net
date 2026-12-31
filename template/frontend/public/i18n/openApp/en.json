@@ -4,7 +4,8 @@
   },
   "action": {
     "create": "New open application",
-    "resetSecret": "Reset secret"
+    "resetSecret": "Reset secret",
+    "back": "Back"
   },
   "filter": {
     "allAppTypes": "All application types",
@@ -43,42 +44,42 @@
   "dialog": {
     "editHeader": "Edit open application",
     "createHeader": "New open application",
-    "description": "Configure the client's identity, type, and OAuth capabilities.",
     "loading": "Loading open application..."
   },
+  "kind": {
+    "prompt": "Choose a type first. It decides the client type, grants and PKCE.",
+    "server": "Server-side web app",
+    "spa": "Single-page app",
+    "native": "Desktop or mobile app",
+    "description": {
+      "server": "A website with a backend that keeps the client secret on the server.",
+      "spa": "Runs entirely in the browser without a backend, so it cannot keep a secret.",
+      "native": "Installed on the user's device. Calls back through a custom scheme or a loopback address."
+    },
+    "summaryLabel": "What this type sets",
+    "summary": {
+      "confidential": "Confidential client · authorization code and refresh token · PKCE required. The secret is shown only once.",
+      "public": "Public client without a secret · authorization code and refresh token · PKCE required."
+    }
+  },
   "field": {
-    "template": "Application template",
-    "templatePlaceholder": "Select a template to quickly fill in",
     "displayName": "Application name",
-    "displayNamePlaceholder": "e.g. My Desktop App",
-    "clientIdPlaceholder": "e.g. my-desktop-app",
+    "displayNamePlaceholder": "e.g. Order portal",
+    "clientIdPlaceholder": "e.g. order-portal",
     "applicationType": "Application type",
     "clientType": "Client type",
     "clientId": "Client ID",
     "redirectUris": "Redirect URIs",
     "postLogoutRedirectUris": "Post Logout Redirect URIs",
-    "permissions": "Permissions",
-    "requirements": "Requirements",
     "homeUrl": "Home URL",
-    "showInSwitcher": "Show in system switcher"
-  },
-  "template": {
-    "web": "Web PKCE client",
-    "desktop": "Desktop PKCE client",
-    "desktopDisplayName": "My Desktop App"
+    "showInSwitcher": "Show in system switcher",
+    "scopes": "Scopes"
   },
   "clientType": {
     "publicLabel": "Public",
     "confidentialLabel": "Confidential"
   },
   "permission": {
-    "authorizationEndpoint": "Authorization endpoint",
-    "tokenEndpoint": "Token endpoint",
-    "endSessionEndpoint": "End session endpoint",
-    "authorizationCode": "Authorization code",
-    "authorizationCodeFlow": "Authorization code flow",
-    "refreshToken": "Refresh token",
-    "codeResponse": "Code response",
     "scopeOpenid": "Identity",
     "scopeProfile": "Profile",
     "scopeEmail": "Email",
@@ -86,29 +87,17 @@
     "scopeOfflineAccess": "Offline access",
     "notConfigured": "Not configured"
   },
-  "requirement": {
-    "forcePkce": "Force PKCE"
-  },
   "section": {
-    "callback": "Callback URIs",
     "authorization": "Authorization capabilities"
   },
   "redirectUri": {
     "hint": "Callback URI after sign-in completes",
-    "placeholder": "https://example.com/callback or my-desktop-app://oauth/callback",
     "invalid": "Please enter a valid absolute URI without a fragment.",
     "empty": "No Redirect URI configured yet"
   },
   "postLogoutUri": {
     "hint": "Redirect URI after logout",
     "empty": "No Post Logout Redirect URI configured yet"
-  },
-  "permissions": {
-    "placeholder": "Select authorization capabilities"
-  },
-  "requirements": {
-    "placeholder": "Select security requirements",
-    "offlineAccessHint": "refresh_token is allowed; consider also granting the offline_access scope."
   },
   "sessionBound": {
     "title": "Bound to the sign-in session",
@@ -139,8 +128,9 @@
     "noMatches": "No matching entries"
   },
   "homeUrl": {
-    "hint": "Absolute HTTPS URL. Development allows HTTP loopback addresses. Empty callback lists are prefilled as suggestions.",
-    "invalid": "Enter an absolute HTTPS URL (HTTP loopback is allowed in development)."
+    "hint": "Absolute HTTPS URL. Development allows HTTP loopback addresses.",
+    "invalid": "Enter an absolute HTTPS URL (HTTP loopback is allowed in development).",
+    "hintPrefill": "Absolute HTTPS URL. Development allows HTTP loopback addresses. Empty callback lists are prefilled as suggestions."
   },
   "detail": {
     "title": "Open application details",
@@ -182,9 +172,7 @@
       "description": "Choose which service APIs this client may call. The client secret is shown only once."
     },
     "section": {
-      "basic": "Basic information",
-      "apis": "Callable APIs",
-      "exchange": "Token exchange"
+      "apis": "Callable APIs"
     },
     "field": {
       "displayName": "Name",

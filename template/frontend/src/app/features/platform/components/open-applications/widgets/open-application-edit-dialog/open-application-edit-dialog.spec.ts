@@ -19,10 +19,7 @@ import {
 } from '../../../../dtos/open-application.dto';
 import { OpenApplicationEditDialog } from './open-application-edit-dialog';
 
-/**
- * 下拉触发器与选项文案一致：不传 `itemToString` 时触发器显示原始值，只有点开、选中再读触发器
- * 才暴露得出来。
- */
+/** 新建先选类型，协议设置由类型决定；编辑沿用登记的类型与特殊授权。 */
 @Component({
   imports: [OpenApplicationEditDialog],
   template: `
@@ -96,35 +93,16 @@ describe('OpenApplicationEditDialog', () => {
 
   afterEach(() => fixture.destroy());
 
-  async function selectFirstOtherOption(triggerId: string): Promise<{
-    optionText: string;
-    triggerText: string;
-  }> {
-    const trigger = document.getElementById(triggerId);
-    expect(trigger, `${triggerId} should be rendered`).not.toBeNull();
-
-    await userEvent.click(trigger!);
-    await expect.poll(() => trigger!.getAttribute('aria-expanded')).toBe('true');
-    await fixture.whenStable();
-
-    const options = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'));
-    expect(options.length, `${triggerId} should offer options`).toBeGreaterThan(1);
-
-    const option =
-      options.find((item) => item.getAttribute('aria-selected') !== 'true') ?? options[0];
-    const optionText = option.textContent?.trim() ?? '';
-
-    option.click();
-    await fixture.whenStable();
-
-    return {
-      optionText,
-      triggerText: document.getElementById(triggerId)?.textContent?.trim() ?? '',
-    };
-  }
-
   function dialog(): OpenApplicationEditDialog {
     return fixture.debugElement.children[0].componentInstance as OpenApplicationEditDialog;
+  }
+
+  /** 新建的第一步；选完才出现表单。 */
+  async function chooseKind(kind: 'server' | 'spa' | 'native'): Promise<void> {
+    document.querySelector<HTMLButtonElement>(`[data-kind="${kind}"]`)!.click();
+    await fixture.whenStable();
+    await expect.poll(() => document.getElementById('application-client-id')).not.toBeNull();
+    await expect.poll(() => document.querySelector('[data-kind]')).toBeNull();
   }
 
   async function edit(application: OpenApplicationOutputDto): Promise<void> {
@@ -145,7 +123,8 @@ describe('OpenApplicationEditDialog', () => {
   }
 
   // 开关的标签经 for 关联到开关本身（点标签即切换、读屏读出名称），说明与它同属一个字段
-  it('labels and describes the session binding switch', () => {
+  it('labels and describes the session binding switch', async () => {
+    await chooseKind('spa');
     const label = document.querySelector('label[for="application-session-bound"]');
     expect(label).not.toBeNull();
     const field = label!.closest('[hlmField]')!;
@@ -165,6 +144,7 @@ describe('OpenApplicationEditDialog', () => {
   });
 
   it('suggests the actual BFF callbacks only when their lists are empty', async () => {
+    await chooseKind('server');
     dialog().applicationForm.homeUrl().value.set('https://orders.test/base/');
     dialog().suggestCallbacks();
     expect(dialog().applicationForm.redirectUris().value()).toEqual([
@@ -184,6 +164,7 @@ describe('OpenApplicationEditDialog', () => {
   });
 
   it('requires a valid home URL only when the application is shown in the switcher', async () => {
+    await chooseKind('server');
     expect(dialog().applicationForm.homeUrl().valid()).toBe(true);
     dialog().setShowInSwitcher(true);
     expect(dialog().applicationForm.homeUrl().invalid()).toBe(true);
@@ -200,12 +181,87 @@ describe('OpenApplicationEditDialog', () => {
     );
   });
 
-  it('binds new browser applications to the sign-in session by default', async () => {
-    await typeClientId('spa');
-    dialog().save();
+  for (const { kind, type } of [
+    {
+      kind: 'server' as const,
+      type: { applicationType: 'web', clientType: 'confidential', sessionBound: true },
+    },
+    {
+      kind: 'spa' as const,
+      type: { applicationType: 'web', clientType: 'public', sessionBound: true },
+    },
+    {
+      kind: 'native' as const,
+      type: { applicationType: 'native', clientType: 'public', sessionBound: false },
+    },
+  ]) {
+    it(`derives the client type, grants and PKCE from the ${kind} kind`, async () => {
+      await chooseKind(kind);
+      await typeClientId('portal');
+      await dialog().save();
 
+      expect(fixture.componentInstance.saved).toEqual([
+        expect.objectContaining({
+          clientId: 'portal',
+          ...type,
+          requirements: ['ft:pkce'],
+          permissions: [
+            'ept:authorization',
+            'ept:end_session',
+            'ept:token',
+            'gt:authorization_code',
+            'gt:refresh_token',
+            'rst:code',
+            'scp:openid',
+            'scp:profile',
+            'scp:email',
+            'scp:roles',
+            'scp:offline_access',
+          ],
+        }),
+      ]);
+      expect(!!document.getElementById('application-home-url')).toBe(kind !== 'native');
+    });
+  }
+
+  // 只有服务端 Web 应用（BFF）的回调地址能由首页推出来
+  it('does not suggest BFF callbacks for a single-page app', async () => {
+    await chooseKind('spa');
+    dialog().applicationForm.homeUrl().value.set('https://orders.test/');
+    dialog().suggestCallbacks();
+    expect(dialog().applicationForm.redirectUris().value()).toEqual([]);
+  });
+
+  it('keeps the input when going back and resets kind-specific fields when the kind changes', async () => {
+    const back = async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="application-dialog-secondary"]')!
+        .click();
+      await fixture.whenStable();
+      await expect.poll(() => document.querySelector('[data-kind]')).not.toBeNull();
+    };
+    await chooseKind('server');
+    // 从第一个字段填起，不落在标题旁的说明图标上
+    await expect.poll(() => document.activeElement?.id).toBe('application-display-name');
+    await typeClientId('portal');
+    dialog().applicationForm.homeUrl().value.set('https://orders.test/');
+    dialog().suggestCallbacks();
+    await back();
+    expect(fixture.componentInstance.visible()).toBe(true);
+    await chooseKind('server');
+    expect(dialog().applicationForm.redirectUris().value()).toHaveLength(1);
+
+    await back();
+    await chooseKind('native');
+    await dialog().save();
     expect(fixture.componentInstance.saved).toEqual([
-      expect.objectContaining({ clientId: 'spa', sessionBound: true }),
+      expect.objectContaining({
+        clientId: 'portal',
+        homeUrl: '',
+        applicationType: 'native',
+        redirectUris: [],
+        postLogoutRedirectUris: [],
+      }),
     ]);
   });
 
@@ -233,60 +289,53 @@ describe('OpenApplicationEditDialog', () => {
     ]);
   });
 
-  it('does not bind desktop clients from their template', async () => {
-    dialog().applyTemplate('desktop');
-    await fixture.whenStable();
-    dialog().save();
+  function scopeNames(): string[] {
+    return Array.from(
+      document.querySelectorAll('[data-testid="application-scopes"] label .font-mono'),
+      (item) => item.textContent?.trim() ?? '',
+    );
+  }
 
-    expect(fixture.componentInstance.saved).toEqual([
-      expect.objectContaining({ applicationType: 'native', sessionBound: false }),
-    ]);
+  function scopeCheckbox(name: string): HTMLElement {
+    const label = Array.from(
+      document.querySelectorAll<HTMLLabelElement>('[data-testid="application-scopes"] label'),
+    ).find((item) => item.querySelector('.font-mono')?.textContent?.trim() === name);
+    expect(label, `Scope ${name}`).toBeDefined();
+    return document.getElementById(label!.htmlFor)!;
+  }
+
+  // 机器客户端在单独的页签维护；协议授权由类型决定，只列可用范围
+  it('lists scopes only, without machine or protocol grants', async () => {
+    await chooseKind('server');
+    expect(scopeNames()).toEqual(
+      expect.arrayContaining(['openid', 'identity-api', 'offline_access']),
+    );
+    expect(scopeNames().filter((name) => /^(ept|gt|rst|aud):/.test(name))).toEqual([]);
   });
 
-  async function openPermissionOptions(): Promise<void> {
-    const trigger = document.getElementById('application-permissions')!;
-    await userEvent.click(trigger);
-    await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('true');
-    await fixture.whenStable();
-  }
-
-  function permissionOption(name: string): HTMLElement {
-    const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
-      (item) => item.querySelector('.text-muted-foreground')?.textContent?.trim() === name,
+  it('keeps special grants of a registered application and only completes PKCE', async () => {
+    const granted = ['ept:authorization', 'ept:device_authorization', 'gt:custom', 'scp:openid'];
+    await edit({ ...registered(true), permissions: granted, requirements: ['ft:custom'] });
+    expect(document.querySelector('[data-kind]')).toBeNull();
+    //#if (IncludeLocalization)
+    expect(document.querySelector('[data-testid="application-kind"]')!.textContent).toContain(
+      'openApp.kind.server',
     );
-    expect(option, `Permission option ${name}`).toBeDefined();
-    return option!;
-  }
-
-  // 机器客户端在单独的页签维护：交互应用的模板、类型与授权里都没有机器选项
-  it('offers no machine template, type or grant', async () => {
-    const template = document.getElementById('application-template')!;
-    await userEvent.click(template);
-    await expect.poll(() => template.getAttribute('aria-expanded')).toBe('true');
-    const templates = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'));
-    expect(templates).toHaveLength(2);
-    await userEvent.click(templates[0]);
-    await expect.poll(() => template.getAttribute('aria-expanded')).toBe('false');
-    await fixture.whenStable();
-    expect(
-      dialog()
-        .applicationTypeOptions()
-        .map((option) => option.value),
-    ).toEqual(['web', 'native']);
-
-    await openPermissionOptions();
-    const values = Array.from(
-      document.querySelectorAll('[role="option"] .text-muted-foreground'),
-    ).map((item) => item.textContent?.trim() ?? '');
-    expect(values).toContain('scp:identity-api');
-    expect(
-      values.filter(
-        (value) =>
-          value === 'gt:client_credentials' ||
-          value.includes('token-exchange') ||
-          value.startsWith('aud:'),
-      ),
-    ).toEqual([]);
+    //#else
+    expect(document.querySelector('[data-testid="application-kind"]')!.textContent).toContain(
+      'Server-side web app',
+    );
+    //#endif
+    await userEvent.click(scopeCheckbox('identity-api'));
+    await dialog().save();
+    expect(fixture.componentInstance.saved).toEqual([
+      expect.objectContaining({
+        applicationType: 'web',
+        clientType: 'confidential',
+        permissions: [...granted, 'scp:identity-api'],
+        requirements: ['ft:custom', 'ft:pkce'],
+      }),
+    ]);
   });
 
   // 已停用或已移除的服务 API 不在可选目录里，但已授予的仍显示为选中，保存时原样带回
@@ -298,9 +347,8 @@ describe('OpenApplicationEditDialog', () => {
       expect.objectContaining({ permissions: granted }),
     );
 
-    await openPermissionOptions();
-    expect(permissionOption('scp:legacy.reports').getAttribute('aria-selected')).toBe('true');
-    await userEvent.click(permissionOption('scp:legacy.reports'));
+    expect(scopeCheckbox('legacy.reports').getAttribute('aria-checked')).toBe('true');
+    await userEvent.click(scopeCheckbox('legacy.reports'));
     await dialog().save();
 
     expect(fixture.componentInstance.saved.at(-1)).toEqual(
@@ -309,15 +357,6 @@ describe('OpenApplicationEditDialog', () => {
       }),
     );
   });
-
-  for (const triggerId of ['application-type', 'application-client-type']) {
-    it(`shows the picked option's own label in ${triggerId}`, async () => {
-      const { optionText, triggerText } = await selectFirstOtherOption(triggerId);
-
-      expect(optionText).not.toBe('');
-      expect(triggerText).toBe(optionText);
-    });
-  }
 
   it('review R1 keeps failed detail in edit mode and blocks saving until retry', async () => {
     const retry = vi.fn();
@@ -339,13 +378,12 @@ describe('OpenApplicationEditDialog', () => {
   });
 
   it('review R1 shows failed authorization options with retry and blocks saving', async () => {
-    // 首次加载：骨架占住授权选择框的位置，不在正文末尾放裸 spinner；失败也在这个字段里
+    await chooseKind('server');
+    // 首次加载：骨架占住范围列表的位置，不在正文末尾放裸 spinner；失败也在这个字段里
     fixture.componentInstance.scopesLoading.set(true);
     await fixture.whenStable();
-    const field = document
-      .querySelector('label[for="application-permissions"]')!
-      .closest('[hlmField]')!;
-    expect(field.querySelector('[data-testid="application-permissions-loading"]')).not.toBeNull();
+    const field = document.querySelector('[data-testid="application-scopes"]')!;
+    expect(field.querySelector('[data-testid="application-scopes-loading"]')).not.toBeNull();
     expect(document.querySelector('[data-dialog-body] hlm-spinner')).toBeNull();
     fixture.componentInstance.scopesLoading.set(false);
     fixture.componentInstance.scopesError.set('Options unavailable');
@@ -360,6 +398,7 @@ describe('OpenApplicationEditDialog', () => {
   });
 
   it('review R1 normalizes application identifiers and focuses local and server errors', async () => {
+    await chooseKind('server');
     await renderSubmission(fixture, () => dialog().save());
     expect(document.activeElement?.id).toBe('application-client-id');
     dialog().applicationForm.sessionBound().value.set(false);

@@ -485,7 +485,7 @@ export class OpenApplications {
         //#endif
         this.editDialogVisible.set(false);
 
-        // 创建或转为 Confidential 时，明文 Secret 只在本次响应中提供。
+        // 新建服务端 Web 应用时，明文 Secret 只在本次响应中提供。
         if (result.clientSecret) {
           this.secretValue.set(result.clientSecret);
           this.secretKind.set('created');

@@ -38,7 +38,6 @@ const ENGLISH_VALIDATION: Record<string, string> = {
     'Use lowercase letters, digits and hyphens only, 1 to 64 characters.',
   'validation.connectionNameTaken':
     'This connection name is already registered; change its connection string instead.',
-  'validation.pkceRequired': 'Native/Public clients must enable PKCE.',
   'validation.credentialRejected': 'Not accepted. Check it and try again.',
   'validation.clientIdPattern':
     'Use 2–100 lowercase letters, digits, dots, underscores or hyphens, starting with a letter or digit.',
