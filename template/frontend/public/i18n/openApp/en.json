@@ -8,8 +8,6 @@
     "back": "Back"
   },
   "filter": {
-    "allAppTypes": "All application types",
-    "allClientTypes": "All client types",
     "appTypeLabel": "Application type",
     "clientTypeLabel": "Client type",
     "searchPlaceholder": "Search by name / Client ID..."
@@ -111,7 +109,6 @@
     "colPermissions": "Capabilities",
     "colSecurity": "Security",
     "colRedirectUris": "Redirect URIs",
-    "colPostLogoutRedirectUris": "Post logout redirect URIs",
     "colCreatedAt": "Created at",
     "noPkce": "No PKCE",
     "secretSet": "Secret set",
@@ -120,7 +117,6 @@
     "emptyHint": "Create a new open application"
   },
   "popover": {
-    "empty": "Nothing configured",
     "permissionsTrigger": "View all authorization capabilities of {{name}} ({{count}})",
     "redirectUrisTrigger": "View all redirect URIs of {{name}} ({{count}})",
     "filterPermissions": "Filter capabilities",

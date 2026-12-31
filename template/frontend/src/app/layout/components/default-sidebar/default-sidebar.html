@@ -31,6 +31,9 @@
             [closeMobileSidebarOnClick]="false"
             [tooltip]="tenantName"
             [appTruncatedTooltip]="tenantLabel"
+            [appTruncatedTooltipShortened]="
+              !sidebarService.isMobile() && sidebarService.state() === 'collapsed'
+            "
             [attr.aria-label]="tenantName"
           >
             <ng-icon name="lucideBuilding2" class="text-muted-foreground" />

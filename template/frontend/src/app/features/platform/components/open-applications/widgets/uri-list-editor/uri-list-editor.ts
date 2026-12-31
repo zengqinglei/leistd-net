@@ -4,8 +4,8 @@ import {
   ChangeDetectionStrategy,
   Component,
   input,
+  model,
   output,
-  signal,
 } from '@angular/core';
 import { FormField, form, required, validate } from '@angular/forms/signals';
 import { NgIcon, provideIcons } from '@ng-icons/core';
@@ -47,12 +47,11 @@ export class UriListEditor {
   readonly remove = output<string>();
 
   private readonly submitForm = injectFormSubmission();
-  private readonly model = signal({ uri: '' });
-  readonly uriForm = form(this.model, (path) => {
-    required(path.uri);
-    validate(path.uri, ({ value }) =>
-      value() && !this.isValidUri(value()) ? { kind: 'uri' } : null,
-    );
+  /** 输入框里还没点「添加」的内容；由父级持有，编辑器随弹窗销毁后仍能恢复。 */
+  readonly draft = model('');
+  readonly uriForm = form(this.draft, (path) => {
+    required(path);
+    validate(path, ({ value }) => (value() && !this.isValidUri(value()) ? { kind: 'uri' } : null));
   });
 
   protected async onAdd(event?: Event): Promise<void> {
@@ -62,8 +61,8 @@ export class UriListEditor {
       event.stopPropagation();
     }
     await this.submitForm(this.uriForm, this.editor().nativeElement, async () => {
-      this.add.emit(this.model().uri);
-      this.uriForm().reset({ uri: '' });
+      this.add.emit(this.draft());
+      this.uriForm().reset('');
     });
   }
 

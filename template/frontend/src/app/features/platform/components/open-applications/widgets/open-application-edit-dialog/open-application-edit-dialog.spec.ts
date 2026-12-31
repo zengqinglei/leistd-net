@@ -265,6 +265,64 @@ describe('OpenApplicationEditDialog', () => {
     ]);
   });
 
+  // 还没点「添加」的地址只在输入框里，弹窗交接会销毁输入框
+  it('keeps a callback that was typed but not added when going back', async () => {
+    const typed = 'https://orders.test/callback';
+    await chooseKind('spa');
+    await userEvent.fill(document.getElementById('application-redirect-uri')!, typed);
+    const secondary = () =>
+      document.querySelector<HTMLButtonElement>('[data-testid="application-dialog-secondary"]')!;
+    secondary().click();
+    await expect.poll(() => document.querySelector('[data-kind]')).not.toBeNull();
+    await chooseKind('spa');
+    const draft = () =>
+      (document.getElementById('application-redirect-uri') as HTMLInputElement).value;
+    expect(draft()).toBe(typed);
+
+    secondary().click();
+    await expect.poll(() => document.querySelector('[data-kind]')).not.toBeNull();
+    await chooseKind('native');
+    expect(draft()).toBe('');
+  });
+
+  it('returns focus to the page entry after the hand-over between dialogs', async () => {
+    fixture.componentInstance.visible.set(false);
+    await fixture.whenStable();
+    await expect.poll(() => document.querySelector('[role="dialog"]')).toBeNull();
+    const entry = document.createElement('button');
+    document.body.append(entry);
+    try {
+      entry.focus();
+      fixture.componentInstance.visible.set(true);
+      await fixture.whenStable();
+      await chooseKind('spa');
+      await expect.poll(() => document.activeElement?.id).toBe('application-display-name');
+      fixture.componentInstance.visible.set(false);
+      await fixture.whenStable();
+      await expect.poll(() => document.activeElement).toBe(entry);
+    } finally {
+      entry.remove();
+    }
+  });
+
+  it('describes the kind only when the registered grants match it', async () => {
+    const hint = () => document.querySelector('[data-testid="info-hint"]');
+    const common = registered(true).permissions;
+    await edit({ ...registered(true), permissions: [...common, 'gt:refresh_token'] });
+    expect(hint()).not.toBeNull();
+    await edit({ ...registered(true), permissions: ['gt:custom'] });
+    expect(hint()).toBeNull();
+  });
+
+  it('does not add callbacks when an unchanged home URL loses focus', async () => {
+    await edit({ ...registered(true), homeUrl: 'https://bff.example.test/' });
+    dialog().suggestCallbacks();
+    expect(dialog().applicationForm.postLogoutRedirectUris().value()).toEqual([]);
+    dialog().applicationForm.homeUrl().value.set('https://new.example.test/');
+    dialog().suggestCallbacks();
+    expect(dialog().applicationForm.postLogoutRedirectUris().value()).toHaveLength(1);
+  });
+
   it('keeps the registered choice when editing instead of resetting it', async () => {
     await edit(registered(false));
     dialog().save();

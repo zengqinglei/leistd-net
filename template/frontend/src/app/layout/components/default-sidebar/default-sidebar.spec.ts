@@ -579,6 +579,11 @@ describe('DefaultSidebar tenant selection and platform management', () => {
       const name = picker.querySelector('span')!.getBoundingClientRect().width;
       if (open) expect(name).toBeGreaterThan(0);
       else expect(name).toBe(0);
+      // 收起后只剩图标，名称要由提示给出
+      const tip = fixture.debugElement
+        .query(By.css('[data-testid="tenant-selector"]'))
+        .injector.get(TruncatedTooltip);
+      await expect.poll(() => tip.truncated()).toBe(!open);
       const switchTo = vi.spyOn(workspace, 'switchTo').mockImplementation(() => undefined);
       picker.click();
       const option = await vi.waitFor(() => {

@@ -1,9 +1,11 @@
 import {
   viewChild,
   ElementRef,
+  inject,
   ChangeDetectionStrategy,
   Component,
   computed,
+  DOCUMENT,
   effect,
   isDevMode,
   input,
@@ -172,6 +174,28 @@ export class OpenApplicationEditDialog {
   protected readonly choosingKind = computed(
     () => this.visible() && !this.isEditMode() && !this.kindChosen(),
   );
+  /** 授权方式是否就是类型的默认组合（授权码 + 刷新令牌）。 */
+  protected readonly hasKindGrants = computed(() => {
+    const grants = this.formModel().permissions.filter((item) => item.startsWith('gt:'));
+    return (
+      grants.length === 2 &&
+      grants.includes('gt:authorization_code') &&
+      grants.includes('gt:refresh_token')
+    );
+  });
+
+  protected readonly redirectDraft = signal('');
+  protected readonly postLogoutDraft = signal('');
+  protected readonly dirty = computed(
+    () => this.applicationForm().dirty() || !!this.redirectDraft() || !!this.postLogoutDraft(),
+  );
+
+  private readonly document = inject(DOCUMENT);
+  /** 新建时的页面入口：两个弹窗交接后，关闭时焦点仍回到这里，而不是已移除的类型按钮。 */
+  protected readonly opener = computed(() =>
+    this.visible() && !this.isEditMode() ? (this.document.activeElement as HTMLElement) : null,
+  );
+
   protected readonly callbackPlaceholder = computed(() =>
     this.kind() === 'native' ? 'my-app://oauth/callback' : 'https://example.com/callback',
   );
@@ -219,6 +243,7 @@ export class OpenApplicationEditDialog {
       if (!this.visible()) {
         return;
       }
+      this.clearDrafts();
       if (application) {
         this.applicationForm().reset();
         this.formModel.set({
@@ -272,6 +297,7 @@ export class OpenApplicationEditDialog {
         // 桌面与移动端持有自己的刷新令牌离线续期，不跟随浏览器登录会话
         sessionBound: kind !== 'native',
       }));
+      this.clearDrafts();
     }
     this.kindChosen.set(true);
   }
@@ -279,6 +305,11 @@ export class OpenApplicationEditDialog {
   /** 回到选类型：已填的内容留着，再选同一种类型就接着填。 */
   protected backToKinds(): void {
     this.kindChosen.set(false);
+  }
+
+  private clearDrafts(): void {
+    this.redirectDraft.set('');
+    this.postLogoutDraft.set('');
   }
 
   private validHomeUrl(value: string): boolean {
@@ -301,6 +332,8 @@ export class OpenApplicationEditDialog {
   /** 建议值是服务端 Web 应用（BFF）的回调，只补空列表；管理员登记或修改过的始终保留。 */
   suggestCallbacks(): void {
     const model = this.formModel();
+    // 编辑时首页没改就不补：只是经过这个框，不该多登记回调
+    if (model.homeUrl === this.application()?.homeUrl) return;
     if (this.kind() !== 'server' || !this.validHomeUrl(model.homeUrl)) return;
     const home = new URL(model.homeUrl);
     home.search = '';

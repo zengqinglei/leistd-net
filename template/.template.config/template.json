@@ -848,6 +848,7 @@
             "frontend/src/app/features/account/components/logout-confirm/**",
             "frontend/src/app/features/account/components/identity-expired/**",
             "frontend/public/i18n/identityExpiry/**",
+            "frontend/public/i18n/openApp/**",
             "frontend/src/app/features/platform/services/open-application-service.ts",
             "frontend/src/app/features/platform/services/open-application-service.spec.ts",
             "frontend/src/app/features/platform/dtos/open-application.dto.ts",

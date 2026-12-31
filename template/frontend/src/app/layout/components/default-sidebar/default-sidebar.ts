@@ -109,7 +109,6 @@ export class DefaultSidebar {
 /** 不含本地化时的界面文案，与 `en.json` 同步。 */
 const ENGLISH: Record<string, string> = {
   //#if (TenantWorkspace)
-  'tenantWorkspace.title': 'Workspaces',
   'tenantWorkspace.console': 'Platform management',
   'tenantWorkspace.return': 'Return to {{tenant}}',
   'tenantWorkspace.search': 'Search tenants',

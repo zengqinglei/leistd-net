@@ -8,6 +8,7 @@
     appKeepOpenOnHistory
     disableClose
     [closeOnOutsidePointerEvents]="false"
+    [restoreFocus]="opener() ?? true"
     [state]="choosingKind() ? 'open' : 'closed'"
     (stateChanged)="onDialogStateChange($event, 'kind')"
   >
@@ -52,7 +53,7 @@
       </hlm-dialog-footer>
       <app-dialog-close
         #kindCloseGuard="appDialogClose"
-        [dirty]="applicationForm().dirty()"
+        [dirty]="dirty()"
         (dismissed)="visible.set(false)"
       />
     </hlm-dialog-content>
@@ -63,6 +64,7 @@
     [autoFocus]="loading() ? 'first-heading' : '#application-display-name'"
     disableClose
     [closeOnOutsidePointerEvents]="false"
+    [restoreFocus]="opener() ?? true"
     [state]="visible() && !choosingKind() ? 'open' : 'closed'"
     (stateChanged)="onDialogStateChange($event, 'form')"
   >
@@ -83,10 +85,13 @@
             <span hlmBadge variant="secondary" data-testid="application-kind">{{
               t('openApp.kind.' + kind())
             }}</span>
-            <app-info-hint
-              [text]="t('openApp.kind.summary.' + formModel().clientType)"
-              [label]="t('openApp.kind.summaryLabel')"
-            />
+            <!-- 存量应用可能带特殊授权：授权方式与类型的默认值一致时才给说明 -->
+            @if (hasKindGrants()) {
+              <app-info-hint
+                [text]="t('openApp.kind.summary.' + formModel().clientType)"
+                [label]="t('openApp.kind.summaryLabel')"
+              />
+            }
           }
         </div>
       </hlm-dialog-header>
@@ -196,6 +201,7 @@
               [removeLabel]="t('common.remove')"
               [uris]="formModel().redirectUris"
               badgeVariant="secondary"
+              [(draft)]="redirectDraft"
               (add)="addRedirectUri($event)"
               (remove)="removeRedirectUri($event)"
             />
@@ -211,6 +217,7 @@
               [removeLabel]="t('common.remove')"
               [uris]="formModel().postLogoutRedirectUris"
               badgeVariant="outline"
+              [(draft)]="postLogoutDraft"
               (add)="addPostLogoutRedirectUri($event)"
               (remove)="removePostLogoutRedirectUri($event)"
             />
@@ -333,7 +340,7 @@
       }
       <app-dialog-close
         #closeGuard="appDialogClose"
-        [dirty]="applicationForm().dirty()"
+        [dirty]="dirty()"
         [busy]="saving()"
         (dismissed)="visible.set(false)"
       />

@@ -8,8 +8,6 @@
     "back": "上一步"
   },
   "filter": {
-    "allAppTypes": "全部应用类型",
-    "allClientTypes": "全部客户端类型",
     "appTypeLabel": "应用类型",
     "clientTypeLabel": "客户端类型",
     "searchPlaceholder": "搜索应用名称 / Client ID..."
@@ -111,7 +109,6 @@
     "colPermissions": "授权能力",
     "colSecurity": "安全",
     "colRedirectUris": "回调地址",
-    "colPostLogoutRedirectUris": "登出回调地址",
     "colCreatedAt": "创建时间",
     "noPkce": "无 PKCE",
     "secretSet": "Secret 已设置",
@@ -120,7 +117,6 @@
     "emptyHint": "请创建新的开放应用"
   },
   "popover": {
-    "empty": "暂无配置",
     "permissionsTrigger": "查看 {{name}} 的全部授权能力（{{count}} 项）",
     "redirectUrisTrigger": "查看 {{name}} 的全部回调地址（{{count}} 个）",
     "filterPermissions": "筛选授权能力",
