@@ -123,6 +123,27 @@ describe('WebhookSubscriptionTable', () => {
     ).toBe(reason);
   });
 
+  // 事件列只装徽章，不能比主列还宽；地址先露出域名，完整地址在展开详情里
+  it('gives the name column the most room and starts the address at its host', async () => {
+    await page.viewport(1440, 900);
+    onTestFinished(() => page.viewport(1280, 800));
+    host().style.width = '1126px';
+    const widths = () =>
+      [...host().querySelectorAll<HTMLElement>('thead th')].map(
+        (head) => head.getBoundingClientRect().width,
+      );
+    await expect.poll(() => widths().indexOf(Math.max(...widths()))).toBe(0);
+
+    const row = host().querySelector<HTMLElement>('tbody tr')!;
+    expect(row.textContent).toContain('example.com/long');
+    expect(row.textContent).not.toContain('https://');
+    row.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click();
+    await fixture.whenStable();
+    expect(
+      host().querySelector('[data-testid="webhook-subscription-detail"]')!.textContent,
+    ).toContain('https://example.com/long');
+  });
+
   it('fits all three row actions inside the actions column', async () => {
     fixture.componentRef.setInput('canManage', true);
     host().style.width = '1200px';

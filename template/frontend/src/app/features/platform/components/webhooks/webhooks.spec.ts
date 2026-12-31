@@ -458,6 +458,21 @@ describe('Webhooks page', () => {
     expect(url['range']).toBe('30d');
   });
 
+  // 自动停用的订阅不在默认范围里，从卡片一步看到
+  it('opens the disabled subscriptions from the disabled card', async () => {
+    await setup(manage);
+    await router.navigate(['/platform/webhooks'], { queryParams: { view: 'deliveries' } });
+    await settle();
+
+    (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLButtonElement>('[data-testid="kpi-disabledSubscriptions-link"]')!
+      .click();
+    await settle();
+
+    expect(router.parseUrl(router.url).queryParams).toEqual({ status: 'disabled' });
+    expect(vi.mocked(service.getSubscriptions).mock.calls.at(-1)?.[0]?.isEnabled).toBe(false);
+  });
+
   it('clears the statistics when a reload fails and retries in place', async () => {
     await setup(manage);
     const root = fixture.nativeElement as HTMLElement;
@@ -693,24 +708,48 @@ describe('Webhooks page', () => {
       expect(selected()).toEqual(['all']);
     });
 
-    it('selects the subscription status from the URL and switches back to All', async () => {
+    // 订阅平时用的是启用的：默认只看启用且不写进地址，「全部」放最后并写 all
+    it('shows enabled subscriptions by default and writes All to the URL', async () => {
       await setup(manage);
+      expect(items().map((entry) => entry.value)).toEqual(['enabled', 'disabled', 'all']);
+      expect(selected()).toEqual(['enabled']);
+      expect(component.hasActiveFilters()).toBe(false);
+      expect(vi.mocked(service.getSubscriptions).mock.calls.at(-1)?.[0]?.isEnabled).toBe(true);
+
       await router.navigate(['/platform/webhooks'], { queryParams: { status: 'disabled' } });
       await settle();
-      expect(items().map((entry) => entry.value)).toEqual(['all', 'enabled', 'disabled']);
       expect(selected()).toEqual(['disabled']);
       expect(vi.mocked(service.getSubscriptions).mock.calls.at(-1)?.[0]?.isEnabled).toBe(false);
 
-      item('enabled').click();
-      await settle();
-      expect(status()).toBe('enabled');
-      expect(vi.mocked(service.getSubscriptions).mock.calls.at(-1)?.[0]?.isEnabled).toBe(true);
-
       item('all').click();
       await settle();
-      expect(status()).toBeNull();
+      expect(status()).toBe('all');
       expect(selected()).toEqual(['all']);
       expect(vi.mocked(service.getSubscriptions).mock.calls.at(-1)?.[0]?.isEnabled).toBeUndefined();
+
+      item('enabled').click();
+      await settle();
+      expect(status()).toBeNull();
+      expect(vi.mocked(service.getSubscriptions).mock.calls.at(-1)?.[0]?.isEnabled).toBe(true);
+    });
+
+    // 搜的订阅可能已停用：空结果给出在全部订阅中查找的入口，关键词保留
+    it('offers to search all subscriptions when a keyword finds no enabled one', async () => {
+      await setup(manage);
+      await router.navigate(['/platform/webhooks'], { queryParams: { keyword: 'erp' } });
+      await settle();
+
+      const table = fixture.debugElement.query(By.directive(WebhookSubscriptionTable))
+        .componentInstance as WebhookSubscriptionTable;
+      expect(table.canSearchAll()).toBe(true);
+      table.searchAll.emit();
+      await settle();
+
+      expect(vi.mocked(service.getSubscriptions).mock.calls.at(-1)?.[0]).toMatchObject({
+        keyword: 'erp',
+        isEnabled: undefined,
+      });
+      expect(component.canSearchAll()).toBe(false);
     });
   });
 

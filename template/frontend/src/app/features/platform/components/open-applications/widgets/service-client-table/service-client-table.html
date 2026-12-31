@@ -206,7 +206,7 @@
                 <span
                   hlmBadge
                   variant="secondary"
-                  class="min-w-0 gap-1.5"
+                  class="min-w-0 shrink gap-1.5"
                   [class]="mode === 'detail' ? 'max-w-full' : 'max-w-[14rem]'"
                   data-testid="service-client-scopes-summary"
                 >
@@ -229,6 +229,7 @@
           @case ('exchange') {
             @if (client.tokenExchange) {
               <app-status-badge
+                tone="success"
                 [label]="
                   t('openApp.serviceClient.exchangeOn', {
                     count: (client.exchangeTargets.length | appNumber: 'integer' : displayLocale()),

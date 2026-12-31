@@ -48,6 +48,8 @@ export interface AppColumnMeta {
   numeric?: boolean;
   /** 列内含行展开箭头：`columnType()` 已把展开控件宽度计入 `size`，并要求列始终显示。 */
   expander?: boolean;
+  /** 首列行首有必须保留的图标：`columnType()` 已把它的宽度计入 `size` 与 `minSize`。 */
+  leading?: boolean;
   /** 操作列在 `sm` 及以上平铺的最多按钮数（含「…」），决定列宽。 */
   slots?: number;
   /**

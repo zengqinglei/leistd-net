@@ -192,7 +192,7 @@ export class OpenApplicationTable {
       accessorKey: 'permissions',
       id: 'permissions',
       enableSorting: false,
-      ...columnType('summary', { priority: 'secondary', detail: true }),
+      ...columnType('text', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'redirectUris',

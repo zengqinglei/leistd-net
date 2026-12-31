@@ -139,8 +139,11 @@ export class WebhookSubscriptionTable {
   readonly pagination = input<PaginationState>({ pageIndex: 0, pageSize: 20 });
   readonly loading = input(false);
   readonly filtered = input(false);
+  /** 空结果时给出「在全部订阅中查找」。 */
+  readonly canSearchAll = input(false);
   /** 筛选无匹配时的「清除筛选」：由所属页面或面板清空本列表的全部筛选与搜索。 */
   readonly clearFilters = output<void>();
+  readonly searchAll = output<void>();
   readonly loadError = input<string | null>(null);
   /** 写入口（编辑、测试、轮换、启停、删除）只在有 `App.Webhooks.Manage` 时渲染。 */
   readonly canManage = input(false);
@@ -174,7 +177,7 @@ export class WebhookSubscriptionTable {
       accessorKey: 'eventTypes',
       id: 'eventTypes',
       enableSorting: false,
-      ...columnType('summary', { priority: 'secondary', detail: true }),
+      ...columnType('text', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'isEnabled',
@@ -196,12 +199,6 @@ export class WebhookSubscriptionTable {
       ...columnType('datetime', { priority: 'secondary', detail: true }),
     },
     {
-      accessorKey: 'creationTime',
-      id: 'creationTime',
-      enableSorting: false,
-      ...columnType('datetime', { priority: 'tertiary', detail: true }),
-    },
-    {
       id: 'actions',
       enableSorting: false,
       enableHiding: false,
@@ -220,7 +217,6 @@ export class WebhookSubscriptionTable {
     status: 'webhooks.subscriptions.colStatus',
     successRate: 'webhooks.subscriptions.colSuccessRate',
     lastDelivery: 'webhooks.subscriptions.colLastDelivery',
-    creationTime: 'webhooks.subscriptions.colCreatedAt',
   };
 
   protected readonly stateKeys = SUBSCRIPTION_STATE_KEYS;
@@ -229,6 +225,8 @@ export class WebhookSubscriptionTable {
   protected readonly deliveryStatusTones = DELIVERY_STATUS_TONES;
   protected readonly state = subscriptionState;
   protected readonly allEvents = subscribesAllEvents;
+  /** 单元格里省去占位的 `https://`，把宽度留给域名；`http://` 保留。全文在提示与展开详情里。 */
+  protected readonly shortUrl = (url: string) => url.replace(/^https:\/\//, '');
 
   protected disabledReason(
     subscription: WebhookSubscriptionOutputDto,
@@ -388,6 +386,7 @@ const ENGLISH: Record<string, string> = {
   'webhooks.subscriptions.emptyTitle': 'No subscriptions yet',
   'webhooks.subscriptions.headers': 'Headers',
   'webhooks.subscriptions.previousSecret': 'The previous secret also signs until {{time}}',
+  'webhooks.subscriptions.searchAll': 'Search all subscriptions',
   'webhooks.subscriptions.secret': 'Secret',
   'webhooks.table.currentPageReport': '{{total}} total',
 };

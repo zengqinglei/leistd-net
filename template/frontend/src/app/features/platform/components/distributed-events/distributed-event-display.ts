@@ -80,29 +80,29 @@ export function stateLabelKey(view: EventView, state: string): string {
   return `distributedEvents.state.${view === 'outbox' && state === 'pending' ? 'pendingSend' : state}`;
 }
 
-/** 状态档位：进行中为 neutral；拒收的待处理需要人工处理，用 warning；未识别的状态兜底 muted。 */
+/** 状态档位：待发送、待处理会自动执行，用 progress；拒收的待处理需要人工处理，用 warning；未识别的状态兜底 muted。 */
 export function stateTone(view: EventView, state: string): StatusTone {
   return state === 'pending'
     ? view === 'rejections'
       ? 'warning'
-      : 'neutral'
+      : 'progress'
     : (STATE_TONES[state] ?? 'muted');
 }
 
 const STATE_TONES: Record<string, StatusTone> = {
   retrying: 'warning',
-  sent: 'neutral',
-  processed: 'neutral',
+  sent: 'success',
+  processed: 'success',
   deadLettered: 'warning',
   failed: 'warning',
-  redecoded: 'neutral',
+  redecoded: 'success',
   discarded: 'muted',
   redecodePending: 'warning',
 };
 
 /** 传输健康的档位：降级需要关注，不健康是终局异常。 */
 export const TRANSPORT_STATUS_TONES: Record<Dto.DistributedEventTransportStatus, StatusTone> = {
-  healthy: 'neutral',
+  healthy: 'success',
   degraded: 'warning',
   unhealthy: 'destructive',
   unknown: 'muted',
@@ -319,9 +319,8 @@ export const ENGLISH: Record<string, string> = {
   'distributedEvents.selectDisabled.inbox': 'Only failed or processed records can be replayed',
   'distributedEvents.selectDisabled.rejections':
     'Only unresolved rejections can be re-decoded or discarded',
-  'distributedEvents.moreActions': 'More actions',
   'distributedEvents.copyRecordId': 'Copy record ID',
-  'distributedEvents.recordId': 'Record {{id}}',
+  'distributedEvents.recordId': 'Record ID',
   'distributedEvents.relatedRecords': 'Related records',
   'distributedEvents.viewRecords': 'View',
   'distributedEvents.nextStep.redeliver':

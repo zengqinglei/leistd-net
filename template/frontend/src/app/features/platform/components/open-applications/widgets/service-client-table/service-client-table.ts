@@ -142,7 +142,7 @@ export class ServiceClientTable {
     {
       accessorKey: 'scopes',
       id: 'scopes',
-      ...columnType('summary', { priority: 'secondary', detail: true }),
+      ...columnType('text', { priority: 'secondary', detail: true }),
     },
     {
       accessorKey: 'tokenExchange',

@@ -14,21 +14,12 @@ import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 //#endif
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideCheck,
-  lucideCircleAlert,
-  lucideCopy,
-  lucideEllipsis,
-  lucideTrash2,
-} from '@ng-icons/lucide';
-import { toast } from '@spartan-ng/brain/sonner';
+import { lucideCheck, lucideCircleAlert, lucideCopy, lucideTrash2 } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmSheetImports } from '@spartan-ng/helm/sheet';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { Observable, catchError, finalize, of, switchMap, tap } from 'rxjs';
 
 import { applicationErrorMessage } from '../../../../../../core/errors/application-http-error';
@@ -89,10 +80,8 @@ const CATALOG_LINK_FIELDS = ['pendingOutbox', 'pendingInbox', 'deadLettered', 'f
     ...HlmAlertImports,
     HlmBadge,
     HlmButton,
-    ...HlmDropdownMenuImports,
     ...HlmSheetImports,
     HlmSpinner,
-    ...HlmTooltipImports,
     CopyableId,
     DialogLoading,
     StatusBadge,
@@ -106,7 +95,6 @@ const CATALOG_LINK_FIELDS = ['pendingOutbox', 'pendingInbox', 'deadLettered', 'f
       lucideCheck,
       lucideCircleAlert,
       lucideCopy,
-      lucideEllipsis,
       lucideTrash2,
     }),
   ],
@@ -132,9 +120,7 @@ export class DistributedEventRecordSheet {
   private readonly preferences = inject(AccountPreferencesService);
   protected readonly displayTimeZone = this.preferences.timeZone;
   protected readonly displayLocale = this.preferences.displayLocale;
-  /** 载荷与记录 ID 各用一份复制状态（事件 ID 由 app-copyable-id 自带），"已复制"反馈互不串到别的按钮上。 */
   protected readonly payloadClipboard = injectCopyToClipboard();
-  private readonly recordClipboard = injectCopyToClipboard();
   //#if (IncludeLocalization)
   private readonly transloco = inject(TranslocoService);
   protected readonly t = (key: string, params?: Record<string, unknown>) =>
@@ -292,10 +278,6 @@ export class DistributedEventRecordSheet {
       }
     });
     this.owner.onDestroy(() => this.payloadSubscription?.unsubscribe());
-  }
-  /** 菜单项点击后菜单即关闭、看不到图标变化，成功时改用 toast 反馈；剪贴板不可用时不提示成功。 */
-  protected async copyRecordId(id: string): Promise<void> {
-    if (await this.recordClipboard.copy(id)) toast.success(this.t('distributedEvents.copied'));
   }
   protected closeDetail(): void {
     this.closed.emit();

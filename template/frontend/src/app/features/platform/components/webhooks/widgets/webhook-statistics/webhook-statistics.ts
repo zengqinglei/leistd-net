@@ -52,7 +52,7 @@ interface KpiNote {
 
 /**
  * 投递统计：区间分段（今天 / 7 天 / 30 天）、摘要行与四张指标卡（成功率、投递数、失败、已停用订阅），
- * 写法同仪表盘的 KPI 卡。前三张带环比与迷你趋势；失败卡整体是跳转到"投递日志筛选失败"的按钮。
+ * 写法同仪表盘的 KPI 卡。前三张带环比与迷你趋势；失败卡与已停用卡整体是按钮，分别跳到失败的投递与已停用的订阅。
  */
 @Component({
   selector: 'app-webhook-statistics',
@@ -94,6 +94,7 @@ export class WebhookStatistics {
   readonly presetChange = output<RangePreset>();
   readonly retry = output<void>();
   readonly showFailed = output<void>();
+  readonly showDisabled = output<void>();
 
   protected readonly days = computed(() => {
     const preset = this.preset();
@@ -112,6 +113,12 @@ export class WebhookStatistics {
     deliveries: 'webhooks.stats.info.deliveries',
     failed: 'webhooks.stats.info.failed',
     disabledSubscriptions: 'webhooks.stats.info.disabledSubscriptions',
+  };
+
+  /** 整卡可点的指标与它的按钮名称。 */
+  protected readonly linkKeys: Partial<Record<KpiId, string>> = {
+    failed: 'webhooks.stats.showFailed',
+    disabledSubscriptions: 'webhooks.stats.showDisabled',
   };
 
   readonly kpis = computed<KpiView[]>(() => {
@@ -245,6 +252,7 @@ const ENGLISH: Record<string, string> = {
   'webhooks.stats.retrying': '{{count}} retrying',
   'webhooks.stats.retryingBasis':
     '{{count}} more deliveries are still retrying and are not counted as failed.',
+  'webhooks.stats.showDisabled': 'Show disabled subscriptions',
   'webhooks.stats.showFailed': 'Show failed deliveries',
   'webhooks.stats.successRate': 'Success rate',
   'webhooks.stats.vsPrevious': 'vs prior {{days}} days',

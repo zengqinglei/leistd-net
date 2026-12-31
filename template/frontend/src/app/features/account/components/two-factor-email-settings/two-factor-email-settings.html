@@ -20,6 +20,7 @@
           @if (status()?.emailEnabled) {
             <app-status-badge
               data-testid="two-factor-email-on"
+              tone="success"
               [label]="t('account.twoFactorEmail.on')"
             />
           }

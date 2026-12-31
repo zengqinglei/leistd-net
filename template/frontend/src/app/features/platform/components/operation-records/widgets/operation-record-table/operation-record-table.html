@@ -166,7 +166,10 @@
             @case ('outcome') {
               <div class="flex items-center gap-1.5 whitespace-nowrap">
                 @if (isSucceeded(record)) {
-                  <app-status-badge [label]="t('operationRecords.outcome.succeeded')" />
+                  <app-status-badge
+                    tone="success"
+                    [label]="t('operationRecords.outcome.succeeded')"
+                  />
                 } @else {
                   <!-- 被拒绝的操作用 destructive 档突出，失败原因挂在徽章上；完整内容见详情 -->
                   <app-status-badge

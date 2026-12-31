@@ -258,7 +258,7 @@
               @case ('status') {
                 <app-status-badge
                   [label]="t(staff.isActive ? 'tenants.staff.active' : 'tenants.staff.inactive')"
-                  [tone]="staff.isActive ? 'neutral' : 'muted'"
+                  [tone]="staff.isActive ? 'success' : 'muted'"
                 />
               }
               @case ('creationTime') {

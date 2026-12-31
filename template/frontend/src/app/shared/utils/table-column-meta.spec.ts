@@ -4,6 +4,7 @@ import {
   columnType,
   EXPANDER_SIZE,
   isFlexibleColumn,
+  LEADING_SIZE,
   tableColumnVisibility,
 } from './table-column-meta';
 
@@ -99,6 +100,14 @@ describe('columnType', () => {
 
   it('leaves the floor of a flexible column alone when it holds the expander', () => {
     expect(columnType('title', { expander: true }).minSize).toBe(144);
+  });
+
+  // 行首图标不隐藏，必须算进下限：弹性主列与定宽列都加
+  it('adds the width of a leading image to the floor', () => {
+    expect(columnType('title', { leading: true }).minSize).toBe(144 + LEADING_SIZE);
+    const { size, minSize } = columnType('code', { leading: true, expander: true });
+    expect(size).toBe(120 + EXPANDER_SIZE + LEADING_SIZE);
+    expect(minSize).toBe(size);
   });
 
   it('pins the actions column to the end with its slot count', () => {

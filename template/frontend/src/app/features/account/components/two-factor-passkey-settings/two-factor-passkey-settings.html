@@ -16,7 +16,11 @@
         <div class="flex flex-wrap items-center gap-2">
           <h4 class="text-sm leading-none font-semibold">{{ t('account.passkeys.header') }}</h4>
           @if (passkeys().length > 0) {
-            <app-status-badge data-testid="passkeys-on" [label]="t('account.passkeys.on')" />
+            <app-status-badge
+              data-testid="passkeys-on"
+              tone="success"
+              [label]="t('account.passkeys.on')"
+            />
           }
           @if (defaultChoice() && status()?.defaultMethod === 'passkey') {
             <!-- 有别的方式可选时标出登录先给哪一种；其他方式的操作里有"设为默认" -->

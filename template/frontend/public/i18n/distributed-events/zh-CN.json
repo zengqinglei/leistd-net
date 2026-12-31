@@ -208,9 +208,8 @@
     "inbox": "仅处理失败或已处理的记录可重放",
     "rejections": "仅未解决的拒收可重新解码或丢弃"
   },
-  "moreActions": "更多操作",
   "copyRecordId": "复制记录 ID",
-  "recordId": "记录 {{id}}",
+  "recordId": "记录 ID",
   "relatedRecords": "相关记录",
   "viewRecords": "查看",
   "nextStep": {

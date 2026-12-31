@@ -185,7 +185,7 @@
             }
             @case ('status') {
               @if (tenant.isActive) {
-                <app-status-badge [label]="t('tenants.active')" />
+                <app-status-badge tone="success" [label]="t('tenants.active')" />
               } @else {
                 <app-status-badge tone="muted" [label]="t('tenants.inactive')" />
               }

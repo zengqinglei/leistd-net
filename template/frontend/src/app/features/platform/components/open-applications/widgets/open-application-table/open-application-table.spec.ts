@@ -239,6 +239,23 @@ describe('OpenApplicationTable', () => {
       ).toMatch(/Portal/);
     });
 
+    // 列变窄时截断授权方式，总数始终完整可见
+    it('keeps the permission total inside the cell when the summary is cut', async () => {
+      const permissions = ['gt:authorization_code', 'gt:refresh_token', 'ept:token'];
+      const host = await render([{ ...application('portal', 'Portal'), permissions }]);
+      host.style.width = '1126px';
+      const cell = cellOf(host, 'Capabilities|colPermissions');
+      const total = cell.querySelector<HTMLElement>(
+        '[data-testid="open-app-permissions-summary"] > :last-child',
+      )!;
+
+      await expect.poll(() => cell.getBoundingClientRect().width).toBeLessThan(200);
+      expect(total.textContent).toContain('(3)');
+      expect(total.getBoundingClientRect().right).toBeLessThanOrEqual(
+        cell.getBoundingClientRect().right,
+      );
+    });
+
     it('shows "not configured" without a panel when there are no permissions', async () => {
       const host = await render([application('portal', 'Portal')]);
       const cell = cellOf(host, 'Capabilities|colPermissions');
