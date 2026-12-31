@@ -707,7 +707,6 @@
           "condition": "!RemoteTokenAuth",
           "exclude": [
             "frontend/_mock/api/resource-auth.spec.ts",
-            "frontend/src/app/core/components/resource-login/**",
             "frontend/src/app/core/guards/home-guard*",
             "frontend/_mock/api/resource-auth.ts",
             "backend/src/CompanyName.ProjectName.Api/Auth/Authentication/RemoteTokenAuthenticationExtensions.cs",

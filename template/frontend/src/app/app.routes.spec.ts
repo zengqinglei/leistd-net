@@ -3,6 +3,9 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Route, Router, Routes } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+//#if (RemoteTokenAuth)
+import { of } from 'rxjs';
+//#endif
 
 import { routes } from './app.routes';
 import { authGuard } from './core/guards/auth-guard';
@@ -14,7 +17,12 @@ import { provideTranslocoTesting } from './core/i18n/transloco.testing';
 import { HomeRouteService } from './core/routing/home-route-service';
 //#endif
 import { provideAppRouter } from './core/routing/router-config';
+//#if (RemoteTokenAuth)
+import { AuthService } from './core/services/auth-service';
+import { PROTECTED_ROUTE_PREFIXES, StartupService } from './core/services/startup-service';
+//#else
 import { PROTECTED_ROUTE_PREFIXES } from './core/services/startup-service';
+//#endif
 import { NotFound } from './features/public/components/not-found/not-found';
 import { PLATFORM_ENTRY_PERMISSIONS } from './shared/constants/permission.constants';
 
@@ -84,6 +92,23 @@ describe('top-level routes', () => {
       expect(TestBed.inject(Router).url).toBe(url);
     },
   );
+
+  // 登录页在签发方，这个地址不再有自己的页面：直接发起登录，不多点一次
+  it('starts login right away at /auth/login', async () => {
+    const startLogin = vi.fn();
+    TestBed.configureTestingModule({
+      providers: [
+        provideAppRouter(routes),
+        { provide: AuthService, useValue: { isAuthenticated: () => false, startLogin } },
+        { provide: StartupService, useValue: { settled: () => of(true) } },
+      ],
+    });
+
+    // 守卫不结束导航（整页离开），所以不等它
+    void TestBed.inject(Router).navigateByUrl('/auth/login');
+
+    await expect.poll(() => startLogin.mock.calls).toEqual([['/home']]);
+  });
   //#endif
 
   // 扫到的路由数为零的话，下面两条都是空的。
@@ -169,6 +194,25 @@ describe('top-level routes', () => {
     expect(TestBed.inject(Router).url).toBe('/no-such-page?from=mail');
     expect(TestBed.inject(Location).path()).toBe('/no-such-page?from=mail');
   });
+  //#if (RemoteTokenAuth)
+
+  it('keeps unknown urls below /auth/login on the not-found page', async () => {
+    TestBed.configureTestingModule({
+      // prettier-ignore
+      providers: [
+        provideAppRouter(routes),
+        //#if (IncludeLocalization)
+        ...provideTranslocoTesting(['en']),
+        //#endif
+      ],
+    });
+    const harness = await RouterTestingHarness.create();
+
+    await harness.navigateByUrl('/auth/login/extra', NotFound);
+
+    expect(TestBed.inject(Router).url).toBe('/auth/login/extra');
+  });
+  //#endif
 
   /** 路由守卫与菜单、重定向必须用同一份权限清单；断言同源，防止有人在路由里手写补项。 */
   it('shares the /platform route allowlist with canAccessPlatform', () => {

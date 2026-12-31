@@ -169,12 +169,10 @@ export class AuthService {
 
   logout(): void {
     //#if (RemoteTokenAuth)
-    // Mock 退出不经 OIDC 重定向链：XHR 应答后只跳一次，照旧先清空
+    // Mock 退出不经 OIDC 重定向链：XHR 应答后只跳一次，照旧先清空；落点与真实退出相同，都是应用根
     if (this.isMockedUrl(AuthService.logoutUrl)) {
       this.clearAuthData();
-      this.http
-        .post(AuthService.logoutUrl, {})
-        .subscribe(() => this.fullPage.replace('/auth/login'));
+      this.http.post(AuthService.logoutUrl, {}).subscribe(() => this.fullPage.replace('/'));
       return;
     }
     //#if (IncludeNotifications || IncludeRealTime)

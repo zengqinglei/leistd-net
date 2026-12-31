@@ -221,7 +221,7 @@ describe('AuthService', () => {
 
     expect(service.currentUser()).toBeNull();
     httpTesting.expectOne('/api/v1/auth/logout').flush({});
-    expect(leave).toHaveBeenCalledExactlyOnceWith('/auth/login');
+    expect(leave).toHaveBeenCalledExactlyOnceWith('/');
   });
   //#endif
 });

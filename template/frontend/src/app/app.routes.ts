@@ -79,13 +79,8 @@ const baseRoutes: Routes = [
   },
   //#endif
   //#if (RemoteTokenAuth)
-  {
-    path: 'auth/login',
-    loadComponent: () =>
-      import('./core/components/resource-login/resource-login').then((m) => m.ResourceLogin),
-  },
-  //#endif
-  //#if (RemoteTokenAuth)
+  // 登录页在签发方；旧书签与手动输入的地址经 /home 的守卫发起登录
+  { path: 'auth/login', pathMatch: 'full', redirectTo: '/home' },
   // 登录后的中转：先由父路由确认已登录，再决定去管理后台还是工作空间
   {
     path: 'home',

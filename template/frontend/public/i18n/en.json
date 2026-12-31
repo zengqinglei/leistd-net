@@ -34,8 +34,6 @@
     "unsavedChanges": "Discard your unsaved changes?",
     "discardChanges": "Discard changes",
     "continueEditing": "Continue editing",
-    "signIn": "Sign in",
-    "continueToSignIn": "Continue to sign in",
     "workspace": "Workspace",
     "appError": "Application error",
     "unexpectedError": "An unexpected error occurred. Please refresh the page and try again.",

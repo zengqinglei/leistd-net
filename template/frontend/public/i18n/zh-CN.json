@@ -34,8 +34,6 @@
     "unsavedChanges": "放弃尚未保存的修改？",
     "discardChanges": "放弃修改",
     "continueEditing": "继续编辑",
-    "signIn": "登录",
-    "continueToSignIn": "继续登录",
     "workspace": "工作区",
     "appError": "应用错误",
     "unexpectedError": "应用发生了未知错误，请刷新页面重试。",
