@@ -1,5 +1,5 @@
 using Microsoft.Extensions.Options;
-using Leistd.Notifications.Email.Channels;
+using Leistd.Notifications.Channels;
 
 namespace Leistd.Notifications.Email.Options;
 
@@ -13,7 +13,7 @@ internal sealed class EmailNotificationOptionsValidator(string sectionPath = Ema
     /// <inheritdoc />
     public ValidateOptionsResult Validate(string? name, EmailNotificationOptions options)
     {
-        if (string.IsNullOrWhiteSpace(options.PublicBaseUrl) || EmailNotificationLinks.IsHttpUrl(options.PublicBaseUrl))
+        if (string.IsNullOrWhiteSpace(options.PublicBaseUrl) || NotificationLinks.Resolve(options.PublicBaseUrl, null) is not null)
         {
             return ValidateOptionsResult.Success;
         }

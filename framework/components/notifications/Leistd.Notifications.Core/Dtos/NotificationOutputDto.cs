@@ -1,3 +1,5 @@
+using Leistd.Notifications.Definitions;
+
 namespace Leistd.Notifications.Dtos;
 
 /// <summary>归属到某个收件人的一条通知。</summary>
@@ -15,6 +17,9 @@ public record NotificationOutputDto
 
     /// <summary>通知类型；默认 <see cref="NotificationInputDto.DefaultType"/>。</summary>
     public string Type { get; init; } = NotificationInputDto.DefaultType;
+
+    /// <summary>级别，由通知类型决定（见 <c>NotificationOptions.Types</c>）；发布与读取历史时按类型填入，不持久化。</summary>
+    public NotificationUrgency Urgency { get; init; }
 
     /// <summary>点击跳转路由（可选）。</summary>
     public string? Link { get; init; }

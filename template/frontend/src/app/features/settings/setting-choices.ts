@@ -1,10 +1,27 @@
-import { inject, InjectionToken, InputSignal, Signal, Type } from '@angular/core';
+// prettier-ignore
+import {
+  //#if (Email)
+  //#if (IncludeNotifications)
+  computed,
+  //#endif
+  //#endif
+  inject,
+  InjectionToken,
+  InputSignal,
+  Signal,
+  Type,
+} from '@angular/core';
 import { Observable } from 'rxjs';
 
 import {
   AccountPreferencesService,
   PreferenceWriteOutcome,
 } from '../../core/services/account-preferences-service';
+//#if (Email)
+//#if (IncludeNotifications)
+import { AuthService } from '../../core/services/auth-service';
+//#endif
+//#endif
 //#if (IncludeLocalization)
 import { LANG_OPTIONS, SUPPORTED_LANGS } from '../../core/services/language-service';
 //#endif
@@ -60,8 +77,12 @@ export const SETTING_DESCRIPTIONS: Readonly<Partial<Record<string, string>>> = {
   //#if (ExternalLogin)
   [SETTINGS.registration.externalEnabled]: 'settings.settingHints.externalRegistration',
   //#endif
-  //#if (IncludeNotifications && LocalIdentity)
-  [SETTINGS.notifications.securityInApp]: 'settings.settingHints.mandatoryDelivery',
+  //#if (IncludeNotifications)
+  [SETTINGS.notificationAlerts.sound]: 'settings.settingHints.notificationSound',
+  [SETTINGS.notificationAlerts.desktop]: 'settings.settingHints.notificationDesktop',
+  //#endif
+  //#if (IncludeNotifications && Email)
+  [SETTINGS.notificationEmailChannel]: 'settings.settingHints.notificationEmailChannel',
   //#endif
   [SETTINGS.telemetry.exportEnabled]: 'settings.settingHints.telemetryExportEnabled',
   [SETTINGS.telemetry.exportEndpoint]: 'settings.settingHints.telemetryExportEndpoint',
@@ -90,7 +111,7 @@ export interface SettingSectionDeclaration {
 /**
  * 系统设置的分节，按显示顺序。节落在其设置所在的分组里，设置不在页面上的节不出现。分组里不属于任何节的顶层设置
  * 归入最后的「其他」节；分组里一个声明的节都没有时不出节标题，行照常平铺。带下级的一级设置都要登记成节
- * （`setting-choices.spec.ts` 核对）。外部登录按渠道自动分节，不在这里登记。个人设置页不分节。
+ * （`setting-choices.spec.ts` 核对）。外部登录按渠道自动分节，不在这里登记。个人设置页不按这里分节。
  */
 export const SETTING_SECTIONS: readonly SettingSectionDeclaration[] = [
   //#if (LocalIdentity)
@@ -272,6 +293,40 @@ export const SETTING_TESTS: Readonly<Partial<Record<string, SettingTest>>> = {
   },
 };
 
+//#if (IncludeNotifications)
+/**
+ * 个人通知设置里某个外部渠道的前提条件。不具备时该渠道的开关不可用、左侧给去处理的链接，类型行的下拉里也不列它；
+ * 已保存的选择保留。
+ */
+export interface NotificationChannelRequirement {
+  /** 是否已具备条件；在注入上下文里调用。 */
+  available: () => Signal<boolean>;
+  /** 链接文字（词条键）。 */
+  label: string;
+  /** 去处理的页面（不含工作空间前缀）。 */
+  route: string;
+}
+
+/** 渠道名 → 前提条件；没有登记的渠道总是可用。 */
+// 条件块全部裁掉时对象为空，prettier 会要求并成 `{}`：固定写法，各生成形态都成立
+// prettier-ignore
+export const NOTIFICATION_CHANNEL_REQUIREMENTS: Readonly<
+  Partial<Record<string, NotificationChannelRequirement>>
+> = {
+  //#if (Email)
+  // 邮件只发往已验证的邮箱
+  Email: {
+    available: () => {
+      const auth = inject(AuthService);
+      return computed(() => auth.currentUser()?.isEmailVerified === true);
+    },
+    label: 'settings.notifications.verifyEmail',
+    route: '/workspace/settings/profile',
+  },
+  //#endif
+};
+
+//#endif
 /**
  * 专用控件：
  * - `timeZone`：可搜索的分组下拉，候选为全量时区（见 {@link timeZoneGroups}）；

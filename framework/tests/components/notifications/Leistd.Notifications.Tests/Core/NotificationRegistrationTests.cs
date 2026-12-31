@@ -1,8 +1,11 @@
+using Leistd.Notifications.Definitions;
 using Leistd.Notifications.Dtos;
 using Leistd.Notifications.Filters;
+using Leistd.Notifications.Options;
 using Leistd.Notifications.Publishing;
 using Leistd.TestBase.Assertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace Leistd.Notifications.Tests.Core;
@@ -39,6 +42,23 @@ public sealed class NotificationRegistrationTests
 
         services.AssertSingle<INotificationDeliveryFilter>(ServiceLifetime.Scoped);
         services.AssertImplementedBy<INotificationDeliveryFilter, HostFilter>();
+    }
+
+    // 持久化与实时包都会调用 AddNotifications()，不能冲掉宿主登记的类型
+    [Fact]
+    public void Type_registrations_accumulate_across_calls()
+    {
+        var options = new ServiceCollection()
+            .AddNotifications(o => o.Types.Add(new NotificationTypeDefinition("Security", NotificationUrgency.Urgent)))
+            .AddNotifications(o => o.Types.Add(new NotificationTypeDefinition("System")))
+            .AddNotifications()
+            .BuildServiceProvider()
+            .GetRequiredService<IOptions<NotificationOptions>>().Value;
+
+        Assert.Equal(["Security", "System"], options.Types.Select(type => type.Name));
+        Assert.Equal(
+            (NotificationUrgency.Urgent, NotificationUrgency.Normal, NotificationUrgency.Normal),
+            (options.UrgencyOf("Security"), options.UrgencyOf("System"), options.UrgencyOf("Unregistered")));
     }
 
     private sealed class HostFilter : INotificationDeliveryFilter

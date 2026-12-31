@@ -128,6 +128,50 @@
     "Error": "只记录错误。会漏掉\"没报错但不对\"的线索。",
     "Critical": "只记录导致服务无法继续工作的故障。几乎等于关掉日志。"
   },
+  //#if (IncludeNotifications)
+  "notifications": {
+    "sections": {
+      "channels": {
+        "title": "接收渠道",
+        "hint": "关闭某个渠道后，除必收的通知外都不再经它发送，下面的选择保留"
+      },
+      "types": {
+        "title": "通知类型",
+        "hint": "按类别选择通知从哪些渠道收到"
+      },
+      "alerts": {
+        "title": "提醒方式",
+        "hint": "只用于紧急通知。开关跟随账号，浏览器授权只对当前浏览器有效"
+      }
+    },
+    "types": {
+      //#if (LocalIdentity)
+      "Security": {
+        "title": "安全提醒",
+        "description": "新设备登录、密码与两步验证变更、账号锁定"
+      },
+      //#endif
+      "System": {
+        "title": "系统通知",
+        "description": "系统发出的消息"
+      }
+    },
+    "channels": {
+      //#if (Email)
+      "Email": "邮件",
+      //#endif
+      "InApp": "站内"
+    },
+    "separator": "、",
+    "none": "不接收",
+    "mandatory": "{{channels}}总是接收，不能取消",
+    "allowBrowser": "允许此浏览器",
+    //#if (Email)
+    "verifyEmail": "去验证邮箱",
+    //#endif
+    "blocked": "浏览器已阻止本站通知，请在浏览器的网站设置里改为允许"
+  },
+  //#endif
   "settingHints": {
     //#if (LocalIdentity)
     "lockoutMaxFailedAttempts": "填 0 不锁定。",
@@ -136,8 +180,12 @@
     //#if (ExternalLogin)
     "externalRegistration": "关闭后，只有已有账号的人能用外部登录；其他人会被拒绝，并提示联系管理员。",
     //#endif
-    //#if (IncludeNotifications && LocalIdentity)
-    "mandatoryDelivery": "系统必达，不能关闭",
+    //#if (IncludeNotifications)
+    "notificationSound": "紧急通知到达时响一声提示音",
+    "notificationDesktop": "没有在看本系统时，用浏览器弹窗提醒紧急通知，只显示标题",
+    //#endif
+    //#if (IncludeNotifications && Email)
+    "notificationEmailChannel": "邮件只发往已验证的邮箱",
     //#endif
     //#if (RemoteTokenAuth)
     "serviceClientSecret": "只写，只显示尾 4 位；未设置时使用部署配置里的密钥。",
@@ -169,8 +217,12 @@
       "description": "你的密码与登录方式"
     },
     "notifications": {
-      "title": "通知",
-      "description": "选择每类通知从哪些渠道收到。安全提醒的站内通知始终开启；邮件只发往已验证的邮箱"
+      //#if (LocalIdentity)
+      "description": "选择接收渠道、每类通知发到哪里，以及紧急通知的提醒方式。安全提醒的站内通知始终开启",
+      //#else
+      "description": "选择接收渠道、每类通知发到哪里，以及紧急通知的提醒方式",
+      //#endif
+      "title": "通知"
     },
     "preferences": {
       "title": "偏好",

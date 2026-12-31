@@ -5,8 +5,8 @@ namespace CompanyName.ProjectName.Application.Notifications.Constants;
 
 /// <summary>本项目发布的通知类别（通知的 <c>Type</c>）。</summary>
 /// <remarks>
-/// 类别由业务项目定义，框架只约定未指定时的默认类型。通知偏好按"类别 × 渠道"存为用户设置，
-/// 设置名由类别与渠道拼出（见 <c>SettingConstant.Notifications</c>）；前端按类别选铃铛里的图标。
+/// 类别由业务项目定义，框架只约定未指定时的默认类型。新类别在 <c>AddMyProjectNotifications</c> 登记级别，
+/// 通知偏好设置按“类别 × 渠道”随之生成；前端按类别写设置页名称、选铃铛里的图标。
 /// </remarks>
 public static class AppNotificationTypes
 {

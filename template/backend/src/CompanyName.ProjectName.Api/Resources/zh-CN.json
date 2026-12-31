@@ -307,14 +307,10 @@
     "Setting:Telemetry.Export.Enabled": "经 OTLP 导出遥测数据",
     "Setting:Telemetry.Export.Endpoint": "OTLP 导出地址",
     "Setting:Telemetry.Export.Headers": "OTLP 认证头",
+    "Setting:Notifications.Alerts.Desktop": "桌面通知",
+    "Setting:Notifications.Alerts.Sound": "提示音",
     "Setting:Notifications.ReadRetentionDays": "已读通知保留天数",
     "Setting:Notifications.RetentionEnabled": "清理到期通知",
-//#if (LocalIdentity)
-    "Setting:Notifications.Security.InApp": "在站内接收安全提醒",
-//#endif
-    "Setting:Notifications.Security.Email": "安全提醒同时发邮件",
-    "Setting:Notifications.System.Email": "系统通知同时发邮件",
-    "Setting:Notifications.System.InApp": "在站内接收系统通知",
     "Setting:Notifications.UnreadRetentionDays": "未读通知保留天数",
     "Setting:Registration.CaptchaExpiryMinutes": "图形验证码有效期",
     "Setting:Registration.EmailCodeExpiryMinutes": "邮箱验证码有效期",

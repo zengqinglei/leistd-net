@@ -9,17 +9,18 @@ using System.Text.Json;
 using CompanyName.ProjectName.Application.Notifications.Provider;
 #endif
 using CompanyName.ProjectName.Application.Notifications.Constants;
-using CompanyName.ProjectName.Application.Settings.Provider;
 #if (LocalIdentity)
 using CompanyName.ProjectName.Domain.Users.Entities;
 using CompanyName.ProjectName.Infrastructure.Persistence;
 #endif
 #if (Email)
 using Leistd.Email.Abstractions;
-using Leistd.Notifications.Email.Recipients;
 #endif
 using Leistd.Notifications.Publishing;
 using Leistd.Notifications.Dtos;
+#if (Email)
+using Leistd.Notifications.Recipients;
+#endif
 #if (!LocalIdentity)
 using Leistd.MultiTenancy.Context;
 #endif
@@ -46,6 +47,7 @@ namespace CompanyName.ProjectName.IntegrationTests;
 #endif
 public sealed class NotificationPreferencesTests(ProjectWebApplicationFactory factory) : IClassFixture<ProjectWebApplicationFactory>
 {
+    private const string SystemInApp = $"Notifications.{AppNotificationTypes.System}.{AppNotificationChannels.InApp}";
 #if (LocalIdentity)
     private const string Password = "NotifyTests!Passw0rd";
 
@@ -67,6 +69,29 @@ public sealed class NotificationPreferencesTests(ProjectWebApplicationFactory fa
     }
 
 #if (Email)
+    [Fact]
+    public async Task Preference_defaults_follow_the_registered_urgency()
+    {
+        var (host, _) = CreateHost();
+        using var _host = host;
+        var (username, _) = await CreateUserAsync(host, "notify_defaults");
+        using var session = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
+
+        var defaults = (await session.Client.GetFromJsonAsync<JsonElement>("/api/v1/settings"))
+            .EnumerateArray()
+            .ToDictionary(
+                setting => setting.GetProperty("name").GetString()!,
+                setting => setting.TryGetProperty("defaultValue", out var value) ? value.GetString() : null);
+
+        // 紧急类型默认加邮件，普通类型只进站内
+        Assert.Equal("true", defaults["Notifications.Security.Email"]);
+        Assert.Equal("false", defaults["Notifications.System.Email"]);
+        Assert.Equal("true", defaults[SystemInApp]);
+        Assert.Equal("true", defaults["Notifications.Channels.Email"]);
+        Assert.Equal("true", defaults["Notifications.Alerts.Sound"]);
+        Assert.Equal("false", defaults["Notifications.Alerts.Desktop"]);
+    }
+
     [Fact]
     public async Task Security_alert_email_goes_only_to_a_verified_address()
     {
@@ -98,7 +123,7 @@ public sealed class NotificationPreferencesTests(ProjectWebApplicationFactory fa
         using var session = await ProjectWebApplicationFactory.LoginAsync(host, username, Password);
         using (var off = await session.Client.PutAsJsonAsync(
                    "/api/v1/settings/current-user",
-                   new { Name = SettingConstant.Notifications.SystemInApp, Value = "false" }))
+                   new { Name = SystemInApp, Value = "false" }))
         {
             Assert.Equal(HttpStatusCode.NoContent, off.StatusCode);
         }
@@ -222,9 +247,9 @@ public sealed class NotificationPreferencesTests(ProjectWebApplicationFactory fa
     /// <summary>经真实的收件地址解析，并把结果记进邮箱。</summary>
     private sealed class RecordingRecipientResolver(UserEmailRecipientResolver inner, CapturingMailbox mailbox) : INotificationRecipientResolver
     {
-        public async Task<string?> ResolveEmailAsync(string userId, CancellationToken cancellationToken = default)
+        public async Task<string?> ResolveAsync(string userId, string channel, CancellationToken ct = default)
         {
-            var email = await inner.ResolveEmailAsync(userId, cancellationToken);
+            var email = await inner.ResolveAsync(userId, channel, ct);
             mailbox.Resolved[userId] = email;
             return email;
         }
@@ -240,17 +265,20 @@ public sealed class NotificationPreferencesTests(ProjectWebApplicationFactory fa
         using var quietSession = factory.CreateResourceSession(quiet, tenantId);
         using var listeningSession = factory.CreateResourceSession(listening, tenantId);
 
-        // 偏好只有站内一项：资源服务没有邮件渠道
+        // 类型偏好只有站内一项（资源服务没有邮件渠道），另两项是页面内提醒方式
         var preferences = (await quietSession.Client.GetFromJsonAsync<JsonElement>("/api/v1/settings"))
             .EnumerateArray()
             .Select(setting => setting.GetProperty("name").GetString())
             .Where(name => name!.StartsWith("Notifications.", StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal)
             .ToList();
-        Assert.Equal([SettingConstant.Notifications.SystemInApp], preferences);
+        Assert.Equal(
+            ["Notifications.Alerts.Desktop", "Notifications.Alerts.Sound", SystemInApp],
+            preferences);
 
         using (var off = await quietSession.Client.PutAsJsonAsync(
                    "/api/v1/settings/current-user",
-                   new { Name = SettingConstant.Notifications.SystemInApp, Value = "false" }))
+                   new { Name = SystemInApp, Value = "false" }))
         {
             Assert.Equal(HttpStatusCode.NoContent, off.StatusCode);
         }

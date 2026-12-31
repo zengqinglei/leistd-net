@@ -78,7 +78,9 @@
     <Project Path="components/notifications/Leistd.Notifications.Email/Leistd.Notifications.Email.csproj" />
     <Project Path="components/notifications/Leistd.Notifications.EntityFrameworkCore/Leistd.Notifications.EntityFrameworkCore.csproj" />
     <Project Path="components/notifications/Leistd.Notifications.AspNetCore.SignalR/Leistd.Notifications.AspNetCore.SignalR.csproj" />
+    <Project Path="components/notifications/Leistd.Notifications.Lark/Leistd.Notifications.Lark.csproj" />
     <Project Path="components/notifications/Leistd.Notifications.Settings/Leistd.Notifications.Settings.csproj" />
+    <Project Path="components/notifications/Leistd.Notifications.Teams/Leistd.Notifications.Teams.csproj" />
   </Folder>
   <Folder Name="/components/object-mapping/">
     <Project Path="components/object-mapping/Leistd.ObjectMapping.Core/Leistd.ObjectMapping.Core.csproj" />

@@ -2,17 +2,21 @@
 #if (LocalIdentity)
 using CompanyName.ProjectName.Api.Notifications;
 using CompanyName.ProjectName.Application.Auth.SecurityAlerts;
-using CompanyName.ProjectName.Application.Notifications.Constants;
-using CompanyName.ProjectName.Application.Settings.Provider;
 #endif
+using CompanyName.ProjectName.Application.Notifications.Constants;
 #if (Email)
 using CompanyName.ProjectName.Application.Notifications.Provider;
-using Leistd.Notifications.Email;
-using Leistd.Notifications.Email.Recipients;
 #endif
+using CompanyName.ProjectName.Application.Settings.Provider;
+using Leistd.Notifications;
 using Leistd.Notifications.AspNetCore.SignalR;
+using Leistd.Notifications.Definitions;
+#if (Email)
+using Leistd.Notifications.Email;
+using Leistd.Notifications.Recipients;
+#endif
 using Leistd.Notifications.Settings;
-#if (LocalIdentity)
+#if (LocalIdentity || Email)
 using Leistd.Notifications.Settings.Options;
 #endif
 #if (IncludeRealTime)
@@ -38,17 +42,27 @@ public static class NotificationExtensions
         services.AddNotificationsSignalR();
 #endif
 
-        // 通知偏好（收件人自己的用户级设置）决定哪类通知经哪个渠道收
+        // 通知类型在这里登记一次：级别决定外部渠道的默认值与页面内提醒，未登记的类型按普通处理
+        services.AddNotifications(options =>
+        {
 #if (LocalIdentity)
-        // 安全提醒的站内通知必达，不受偏好影响；框架把它定义成通知分组里的只读设置，设置页显示为锁定开启
+            options.Types.Add(new NotificationTypeDefinition(AppNotificationTypes.Security, NotificationUrgency.Urgent));
+#endif
+            options.Types.Add(new NotificationTypeDefinition(AppNotificationTypes.System));
+        });
+
+        // 通知偏好（收件人自己的用户级设置）决定哪类通知经哪个渠道收；组件按类型与渠道生成这些设置
         services.AddNotificationPreferences(options =>
         {
             options.SettingGroup = SettingConstant.Groups.Notifications;
-            options.MandatoryDeliveries.Add(new NotificationDelivery(AppNotificationTypes.Security, AppNotificationChannels.InApp));
-        });
-#else
-        services.AddNotificationPreferences();
+#if (Email)
+            options.Channels.Add(new NotificationChannelPreference(AppNotificationChannels.Email));
 #endif
+#if (LocalIdentity)
+            // 安全提醒的站内通知必达，不受偏好影响，设置页显示为锁定开启
+            options.MandatoryDeliveries.Add(new NotificationDelivery(AppNotificationTypes.Security, AppNotificationChannels.InApp));
+#endif
+        });
 #if (Email)
         // 邮件渠道只发已验证的邮箱，经后台队列发送
         services.AddEmailNotifications();

@@ -153,6 +153,7 @@ describe('WorkspaceDashboard', () => {
       content: 'Its full body.',
       link: '/workspace/settings',
       type: 'System',
+      urgency: 'normal' as const,
       isRead: false,
       creationTime: new Date().toISOString(),
     };
@@ -195,6 +196,7 @@ describe('WorkspaceDashboard', () => {
         title: 'A notification',
         link: '/workspace/settings',
         type: 'System',
+        urgency: 'normal' as const,
         isRead: false,
         creationTime: new Date().toISOString(),
       };
@@ -239,6 +241,7 @@ describe('WorkspaceDashboard', () => {
       title: `Notification ${id}`,
       content,
       type: 'System',
+      urgency: 'normal' as const,
       isRead: false,
       creationTime: new Date().toISOString(),
     });
@@ -295,6 +298,7 @@ describe('WorkspaceDashboard', () => {
         title: 'A notification',
         content: 'Its full body.',
         type: 'System',
+        urgency: 'normal' as const,
         isRead: false,
         creationTime: new Date().toISOString(),
       },
@@ -350,8 +354,10 @@ describe('WorkspaceDashboard', () => {
         title: 'Sign-in from a new device',
         //#if (LocalIdentity)
         type: 'Security',
+        urgency: 'normal' as const,
         //#else
         type: 'System',
+        urgency: 'normal' as const,
         //#endif
         isRead: false,
         creationTime: new Date().toISOString(),
@@ -375,6 +381,7 @@ describe('WorkspaceDashboard', () => {
         id: 'short',
         title: 'Hi',
         type: 'System',
+        urgency: 'normal' as const,
         isRead: false,
         creationTime: new Date().toISOString(),
       },

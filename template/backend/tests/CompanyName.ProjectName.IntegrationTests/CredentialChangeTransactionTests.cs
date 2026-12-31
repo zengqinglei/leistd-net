@@ -13,6 +13,7 @@ using Leistd.Email.Abstractions;
 #endif
 #if (Email && IncludeNotifications)
 using Leistd.Notifications.Dtos;
+using Leistd.Notifications.Groups;
 using Leistd.Notifications.Publishing;
 #endif
 using CompanyName.ProjectName.Application.Auth.SecurityAlerts;
@@ -603,6 +604,9 @@ public sealed partial class CredentialChangeTransactionTests(CredentialChangeTra
             => faults.CancelNotifications
                 ? throw new TaskCanceledException("Injected downstream timeout.")
                 : inner.PublishToUserAsync(userId, notification, ct);
+
+        public Task PublishToGroupAsync(string groupKey, Func<string?, CancellationToken, Task<NotificationInputDto>> render, NotificationGroupTargets targets = NotificationGroupTargets.All, CancellationToken ct = default)
+            => inner.PublishToGroupAsync(groupKey, render, targets, ct);
     }
 
 #endif

@@ -155,6 +155,17 @@ export class SignalRService {
 
   readonly notifications = signal<NotificationOutputDto[]>([]);
   readonly unreadCount = computed(() => this.notifications().filter((n) => !n.isRead).length);
+
+  private readonly pushed = new Subject<NotificationOutputDto>();
+
+  /** 实时推送到达当前列表的通知；历史读取与切换工作空间还原列表都不在其中。页面内提醒由它触发。 */
+  readonly notificationPushed$: Observable<NotificationOutputDto> = this.pushed.asObservable();
+
+  /** 一条推送到达当前主体：进列表并发出提醒事件。Mock 演示也经它模拟推送。 */
+  receiveNotification(notification: NotificationOutputDto): void {
+    this.notifications.update((list) => [notification, ...list]);
+    this.pushed.next(notification);
+  }
   //#endif
   //#if (IncludeRealTime)
 
@@ -639,7 +650,7 @@ export class SignalRService {
         return;
       }
 
-      this.notifications.update((list) => [notification, ...list]);
+      this.receiveNotification(notification);
     });
     //#endif
     //#if (IncludeRealTime)

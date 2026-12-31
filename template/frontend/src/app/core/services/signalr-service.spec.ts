@@ -399,16 +399,20 @@ describe('SignalRService connection lifecycle', () => {
     service.registerResourceEvent('OrderChanged');
     await service.connect();
     const connection = built[0];
+    const pushed: string[] = [];
+    service.notificationPushed$.subscribe((notification) => pushed.push(notification.id));
 
     connection.handlers.get(SignalRService.notificationReceived)!({
       id: 'n1',
       title: '通知',
       type: 'info',
+      urgency: 'normal',
       isRead: false,
       creationTime: '2026-01-01',
     });
     expect(service.notifications().length).toBe(1);
     expect(service.lastResourceEvent()).toBeNull();
+    expect(pushed).toEqual(['n1']);
 
     connection.handlers.get('OrderChanged')!({ id: 'order-1' });
     expect(service.notifications().length).toBe(1);
@@ -451,7 +455,14 @@ describe('SignalRService connection lifecycle', () => {
     await service.connect();
     //#if (IncludeNotifications)
     service.notifications.set([
-      { id: 'n1', title: 'A 的通知', type: 'info', isRead: false, creationTime: '2026-01-01' },
+      {
+        id: 'n1',
+        title: 'A 的通知',
+        type: 'info',
+        urgency: 'normal',
+        isRead: false,
+        creationTime: '2026-01-01',
+      },
     ]);
     //#endif
     //#if (IncludeRealTime)
@@ -497,7 +508,14 @@ describe('SignalRService connection lifecycle', () => {
     await service.reset();
 
     // stop() 是异步的，在它完成之前仍可能收到上一个主体的推送。
-    push({ id: 'n1', title: 'A 的推送', type: 'info', isRead: false, creationTime: '2026-01-01' });
+    push({
+      id: 'n1',
+      title: 'A 的推送',
+      type: 'info',
+      urgency: 'normal',
+      isRead: false,
+      creationTime: '2026-01-01',
+    });
     expect(service.notifications()).toEqual([]);
   });
   //#endif
@@ -585,6 +603,7 @@ describe('SignalRService connection lifecycle', () => {
         id: 'a-1',
         title: 'A 的推送',
         type: 'info',
+        urgency: 'normal',
         isRead: false,
         creationTime: '2026-01-01',
       });

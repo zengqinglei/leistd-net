@@ -22,6 +22,8 @@
     <!-- 传递钉扎：OpenIddict 经 Microsoft.IdentityModel.Tokens 带进 Microsoft.Bcl.Cryptography 10.0.2，10.0.0–10.0.15 含高危公告
          （GHSA-jhxf-6qff-p2jg）。钉到修复版后随打包成为依赖，消费方一并拿到修复版本；上游升上来后删掉。 -->
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <!-- 校验 Teams 回调的令牌；与 OpenIddict 带进的 Microsoft.IdentityModel.* 同一版本，两边一起升 -->
+    <PackageVersion Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.23.0" />
     <PackageVersion Include="Microsoft.Extensions.Caching.Abstractions" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Caching.Hybrid" Version="10.11.1" />
     <PackageVersion Include="Microsoft.Extensions.Caching.Memory" Version="10.0.16" />

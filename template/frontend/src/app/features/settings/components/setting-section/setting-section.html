@@ -56,6 +56,15 @@
             }
           </div>
         } @else {
+          <!--#if (IncludeNotifications)-->
+          @if (group.notifications; as notifications) {
+            <app-notification-settings
+              [partition]="notifications"
+              [rowTemplate]="settingRow"
+              [editor]="notificationEditor"
+            />
+          }
+          <!--#endif-->
           @if (group.preferencesUnavailable) {
             <p class="text-muted-foreground text-sm" data-testid="preferences-unavailable">
               {{ t('settings.preferences.unavailable') }}
@@ -323,7 +332,14 @@
      左边是名称（其后接说明图标、生效范围与写入状态），右边是控件；偏离回落值时控件左侧按需出现“恢复默认”。
      输入类控件在列表够宽时固定宽度、右端对齐，不够宽时落到标签下方；开关没有宽度，始终左右排。
      每项只有一个 Field，开关经 aria-describedby 显式关联描述。 -->
-  <ng-template #settingRow let-setting let-rowStatus="status">
+  <ng-template
+    #settingRow
+    let-setting
+    let-rowStatus="status"
+    let-rowAction="action"
+    let-toggled="toggled"
+    let-rowDisabled="disabled"
+  >
     <!-- 语言与时区的继承来源：占位只写生效值，来源写在标签后面（见 inheritedSourceOf） -->
     @let sourceLabels =
       {
@@ -500,7 +516,39 @@
               }}</span>
             </ng-template>
           }
-          @if (setting.isReadOnly) {
+          @if (rowAction) {
+            @if (rowAction.link) {
+              <a
+                hlmBtn
+                variant="link"
+                class="h-auto shrink-0 p-0 text-xs pointer-coarse:h-auto pointer-coarse:min-h-11"
+                [attr.data-testid]="'setting-action-' + setting.name"
+                [routerLink]="rowAction.link"
+              >
+                {{ rowAction.label }}
+              </a>
+            } @else {
+              <button
+                hlmBtn
+                type="button"
+                variant="link"
+                class="h-auto shrink-0 p-0 text-xs pointer-coarse:h-auto pointer-coarse:min-h-11"
+                [attr.data-testid]="'setting-action-' + setting.name"
+                (click)="rowAction.run?.()"
+              >
+                {{ rowAction.label }}
+              </button>
+            }
+          }
+          @if (rowDisabled) {
+            <hlm-switch
+              disabled
+              [inputId]="setting.name"
+              [checked]="false"
+              [aria-describedby]="switchDescribedByOf(setting, scope())"
+              [attr.data-testid]="'setting-switch-' + setting.name"
+            />
+          } @else if (setting.isReadOnly) {
             <!-- 只读：布尔为按默认值勾选的禁用开关，其他类型写格式化后的默认值；先于项目控件，不给写入入口 -->
             @if (isBoolean(setting)) {
               <hlm-switch
@@ -535,7 +583,10 @@
               [checked]="isChecked(setting, scope())"
               [aria-describedby]="switchDescribedByOf(setting, scope())"
               [attr.data-testid]="'setting-switch-' + setting.name"
-              (checkedChange)="onToggle(setting, scope(), $event, setting.displayName, rowSwitch)"
+              (checkedChange)="
+                onToggle(setting, scope(), $event, setting.displayName, rowSwitch);
+                toggled?.($event)
+              "
             />
           } @else if (isTimeZone(setting)) {
             <hlm-combobox

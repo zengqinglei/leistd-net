@@ -38,6 +38,7 @@ import { injectCopyToClipboard } from '../../../../../../shared/utils/clipboard'
 //#if (!IncludeLocalization)
 import { englishText } from '../../../../../../shared/utils/english-text';
 //#endif
+import { SettingRowContext } from '../../../../settings-page-state';
 import { SettingSectionHeading } from '../setting-section-heading/setting-section-heading';
 
 /** 外部登录设置的分组标识，与后端 `SettingConstant.Groups.ExternalLogin` 一致。 */
@@ -110,12 +111,6 @@ interface ProviderState {
   callbackUrl: string;
 }
 
-/** 行名后的状态：`warning` 为真时用警示色（缺了要补），否则是灰字说明。 */
-export interface SettingRowStatus {
-  text: string;
-  warning: boolean;
-}
-
 /** 一个渠道节：开关在标题行，其余设置行由设置区块的行模板渲染，状态在取到之前为 `null`。 */
 interface ProviderCard {
   /** 状态端点的提供方标识（小写），也作分区的稳定键。 */
@@ -125,12 +120,6 @@ interface ProviderCard {
   lead: SettingOutputDto | undefined;
   settings: SettingOutputDto[];
   status: ProviderState | null;
-}
-
-/** 设置区块的行模板上下文：分区只决定放在哪、名称后写什么状态，行的控件、校验与写入都留在设置区块。 */
-export interface SettingRowContext {
-  $implicit: SettingOutputDto;
-  status?: SettingRowStatus;
 }
 
 /** 设置区块的一级控件模板上下文：控件经 `aria-labelledby` 以节名为名，确认弹窗里也写节名。 */

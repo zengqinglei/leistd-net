@@ -1,20 +1,37 @@
 import { HttpInterceptorFn } from '@angular/common/http';
-import { Provider } from '@angular/core';
+// prettier-ignore
+import {
+  EnvironmentProviders,
+  Provider,
+  //#if (IncludeNotifications)
+  inject,
+  Injector,
+  provideEnvironmentInitializer,
+  //#endif
+} from '@angular/core';
 import { finalize } from 'rxjs/operators';
 
 import { MOCKED_URL } from '../../src/app/core/mock/mocked-url';
+//#if (IncludeNotifications)
+import { SignalRService } from '../../src/app/core/services/signalr-service';
+import { pushMockNotification } from '../data/notifications';
+//#endif
 import { persistMockUsers, restoreMockUsers } from '../data/user';
 import * as allApis from '../index';
 import { MOCK_APIS, mockInterceptor } from './interceptor';
 import { isMockedUrl, shouldProvideMock } from './matching';
 import { MockConfig } from './models';
+//#if (IncludeNotifications)
+
+import type { NotificationUrgency } from '../../src/app/shared/dtos/notification.dto';
+//#endif
 
 /** 每个请求处理完把用户数据写回本页 sessionStorage：刷新与整页跳转（退出登录）后改动仍在，与设置一致。 */
 const persistMockUsersInterceptor: HttpInterceptorFn = (req, next) =>
   next(req).pipe(finalize(persistMockUsers));
 
 /** 提供 Mock 服务，返回可直接放进 app.config.ts providers 的 Provider 数组。 */
-export function provideMock(config: boolean | MockConfig): Provider[] {
+export function provideMock(config: boolean | MockConfig): (Provider | EnvironmentProviders)[] {
   if (!shouldProvideMock(config)) {
     return [];
   }
@@ -27,6 +44,16 @@ export function provideMock(config: boolean | MockConfig): Provider[] {
   return [
     { provide: MOCK_APIS, useValue: apis },
     { provide: MOCKED_URL, useValue: (url: string) => isMockedUrl(config, url) },
+    //#if (IncludeNotifications)
+    // Mock 不模拟实时连接：在浏览器控制台调用 mockNotification() 或 mockNotification('urgent') 模拟一次推送
+    provideEnvironmentInitializer(() => {
+      const injector = inject(Injector);
+      Object.assign(window, {
+        mockNotification: (urgency: NotificationUrgency = 'normal') =>
+          injector.get(SignalRService).receiveNotification(pushMockNotification(urgency)),
+      });
+    }),
+    //#endif
   ];
 }
 

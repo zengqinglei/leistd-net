@@ -3,9 +3,10 @@ using Leistd.Email.Abstractions;
 using Leistd.Notifications.Channels;
 using Leistd.Notifications.Dtos;
 using Leistd.Notifications.Email;
-using Leistd.Notifications.Email.Recipients;
 using Leistd.Notifications.Email.Channels;
 using Leistd.Notifications.Email.Options;
+using Leistd.Notifications.Recipients;
+using Leistd.Notifications.Tests.TestDoubles;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -38,12 +39,7 @@ public sealed class EmailNotificationChannelTests
 
     private static async Task DrainAsync(IServiceProvider provider)
     {
-        var queue = provider.GetRequiredService<DeferredQueue>();
-        foreach (var item in queue.Items)
-        {
-            using var scope = provider.CreateScope();
-            await item(scope.ServiceProvider, CancellationToken.None);
-        }
+        await provider.GetRequiredService<DeferredQueue>().DrainAsync(provider);
     }
 
     /// <summary>通知内容可能夹带用户可控文本：按纯文本发出，不当 HTML 解释。</summary>
@@ -168,27 +164,10 @@ public sealed class EmailNotificationChannelTests
         Assert.Empty(sender.Sent);
     }
 
-    // 先收下工作项、由用例决定何时执行：断言"入队时尚未发送"需要把两步分开
-    private sealed class DeferredQueue : IBackgroundTaskQueue
-    {
-        public List<Func<IServiceProvider, CancellationToken, ValueTask>> Items { get; } = [];
-
-        public ValueTask QueueAsync(Func<IServiceProvider, CancellationToken, ValueTask> workItem, CancellationToken cancellationToken = default)
-        {
-            Items.Add(workItem);
-            return ValueTask.CompletedTask;
-        }
-
-        public bool TryQueue(Func<IServiceProvider, CancellationToken, ValueTask> workItem)
-        {
-            Items.Add(workItem);
-            return true;
-        }
-    }
-
     private sealed class FixedResolver(string? email) : INotificationRecipientResolver
     {
-        public Task<string?> ResolveEmailAsync(string userId, CancellationToken cancellationToken = default) => Task.FromResult(email);
+        public Task<string?> ResolveAsync(string userId, string channel, CancellationToken ct = default)
+            => Task.FromResult(channel == EmailNotificationChannel.ChannelName ? email : null);
     }
 
     private sealed class CapturingSender : IEmailSender

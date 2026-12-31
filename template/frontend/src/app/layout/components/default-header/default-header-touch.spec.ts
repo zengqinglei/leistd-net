@@ -1,8 +1,16 @@
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-//#if (IncludeLocalization)
-import { of } from 'rxjs';
+//#if (IncludeLocalization || IncludeNotifications)
+// prettier-ignore
+import {
+  //#if (IncludeNotifications)
+  EMPTY,
+  //#endif
+  //#if (IncludeLocalization)
+  of,
+  //#endif
+} from 'rxjs';
 //#endif
 import { page } from 'vitest/browser';
 
@@ -248,6 +256,7 @@ async function renderHeader(
       {
         provide: NotificationService,
         useValue: {
+          pushed$: EMPTY,
           init: () => Promise.resolve(),
           notifications: signal([]),
           unreadCount: signal(120),

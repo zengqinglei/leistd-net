@@ -307,14 +307,10 @@
     "Setting:Telemetry.Export.Enabled": "Export telemetry over OTLP",
     "Setting:Telemetry.Export.Endpoint": "OTLP endpoint",
     "Setting:Telemetry.Export.Headers": "OTLP headers",
+    "Setting:Notifications.Alerts.Desktop": "Desktop notifications",
+    "Setting:Notifications.Alerts.Sound": "Sound",
     "Setting:Notifications.ReadRetentionDays": "Read notification retention",
     "Setting:Notifications.RetentionEnabled": "Clean up expired notifications",
-//#if (LocalIdentity)
-    "Setting:Notifications.Security.InApp": "Security alerts in the app",
-//#endif
-    "Setting:Notifications.Security.Email": "Security alerts by email",
-    "Setting:Notifications.System.Email": "System notifications by email",
-    "Setting:Notifications.System.InApp": "System notifications in the app",
     "Setting:Notifications.UnreadRetentionDays": "Unread notification retention",
     "Setting:Registration.CaptchaExpiryMinutes": "Captcha lifetime",
     "Setting:Registration.EmailCodeExpiryMinutes": "Email code lifetime",

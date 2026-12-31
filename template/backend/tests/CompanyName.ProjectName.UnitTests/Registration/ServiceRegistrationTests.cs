@@ -14,7 +14,7 @@ using CompanyName.ProjectName.Application.Auth.SecurityAlerts;
 #endif
 #if (IncludeNotifications && Email)
 using CompanyName.ProjectName.Application.Notifications.Provider;
-using Leistd.Notifications.Email.Recipients;
+using Leistd.Notifications.Recipients;
 #endif
 using CompanyName.ProjectName.Application;
 using CompanyName.ProjectName.Application.Settings.Validators;

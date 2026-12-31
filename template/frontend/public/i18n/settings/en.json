@@ -128,6 +128,50 @@
     "Error": "Logs only errors. You may miss clues that are wrong without raising an error.",
     "Critical": "Logs only failures that stop the service from working. Almost the same as turning logging off."
   },
+  //#if (IncludeNotifications)
+  "notifications": {
+    "sections": {
+      "channels": {
+        "title": "Delivery channels",
+        "hint": "Turning a channel off stops it for every notification except mandatory ones. Your choices below are kept"
+      },
+      "types": {
+        "title": "Notification types",
+        "hint": "Choose where each kind of notification reaches you"
+      },
+      "alerts": {
+        "title": "Alerts",
+        "hint": "Only for urgent notifications. These switches follow your account; browser permission applies to this browser only"
+      }
+    },
+    "types": {
+      //#if (LocalIdentity)
+      "Security": {
+        "title": "Security alerts",
+        "description": "New devices, password and two-factor changes, account lockouts"
+      },
+      //#endif
+      "System": {
+        "title": "System notifications",
+        "description": "Messages from the system"
+      }
+    },
+    "channels": {
+      //#if (Email)
+      "Email": "Email",
+      //#endif
+      "InApp": "In-app"
+    },
+    "separator": ", ",
+    "none": "Not received",
+    "mandatory": "Always delivered: {{channels}}",
+    "allowBrowser": "Allow this browser",
+    //#if (Email)
+    "verifyEmail": "Verify email",
+    //#endif
+    "blocked": "Blocked by the browser. Allow it in the browser’s site settings"
+  },
+  //#endif
   "settingHints": {
     //#if (LocalIdentity)
     "lockoutMaxFailedAttempts": "0 never locks the account.",
@@ -136,8 +180,12 @@
     //#if (ExternalLogin)
     "externalRegistration": "When off, only people who already have an account can use external sign-in; everyone else is turned away and asked to contact an administrator.",
     //#endif
-    //#if (IncludeNotifications && LocalIdentity)
-    "mandatoryDelivery": "Required by the system; can't be turned off",
+    //#if (IncludeNotifications)
+    "notificationSound": "Plays a short tone when an urgent notification arrives",
+    "notificationDesktop": "Shows the title of an urgent notification in a browser pop-up when you are not looking at this app",
+    //#endif
+    //#if (IncludeNotifications && Email)
+    "notificationEmailChannel": "Email only goes to a verified address",
     //#endif
     //#if (RemoteTokenAuth)
     "serviceClientSecret": "Write-only; only the last 4 characters are shown. When not set, the secret from the deployment configuration is used.",
@@ -169,8 +217,12 @@
       "description": "Your password and how you sign in"
     },
     "notifications": {
-      "title": "Notifications",
-      "description": "Choose where each kind of notification reaches you. In-app security alerts are always on; email only goes to a verified address"
+      //#if (LocalIdentity)
+      "description": "Choose what you receive, through which channels, and how you are alerted. In-app security alerts are always on",
+      //#else
+      "description": "Choose what you receive, through which channels, and how you are alerted",
+      //#endif
+      "title": "Notifications"
     },
     "preferences": {
       "title": "Preferences",

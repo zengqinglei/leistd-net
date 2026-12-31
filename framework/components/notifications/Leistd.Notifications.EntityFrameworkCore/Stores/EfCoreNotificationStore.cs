@@ -4,7 +4,9 @@ using Leistd.Timing;
 using Leistd.UnitOfWork.EntityFrameworkCore.Database;
 using Leistd.Notifications.Dtos;
 using Leistd.Notifications.EntityFrameworkCore.Entities;
+using Leistd.Notifications.Options;
 using Leistd.Notifications.Stores;
+using Microsoft.Extensions.Options;
 
 namespace Leistd.Notifications.EntityFrameworkCore.Stores;
 
@@ -15,7 +17,8 @@ namespace Leistd.Notifications.EntityFrameworkCore.Stores;
 /// <typeparam name="TDbContext">宿主 DbContext 类型（需包含 NotificationRecord 配置）。</typeparam>
 public class EfCoreNotificationStore<TDbContext>(
     IDbContextProvider<TDbContext> dbContextProvider,
-    IClock clock) : INotificationStore
+    IClock clock,
+    IOptions<NotificationOptions> options) : INotificationStore
     where TDbContext : DbContext
 {
     /// <inheritdoc/>
@@ -25,7 +28,16 @@ public class EfCoreNotificationStore<TDbContext>(
         var record = NotificationRecord.FromDto(notification, userId);
         dbContext.Set<NotificationRecord>().Add(record);
         // CreationTime 随 DTO 带入（见 FromDto）；CreatorId 由审计拦截器在 SaveChanges 时填充
-        await dbContext.SaveChangesAsync(ct);
+        try
+        {
+            await dbContext.SaveChangesAsync(ct);
+        }
+        catch
+        {
+            // 失败的记录不留在跟踪器里，否则同一上下文后续的保存会一直带着它失败
+            dbContext.Entry(record).State = EntityState.Detached;
+            throw;
+        }
     }
 
     /// <inheritdoc />
@@ -52,7 +64,10 @@ public class EfCoreNotificationStore<TDbContext>(
             .Take(page.Limit)
             .ToListAsync(ct);
 
-        return new PagedResult<NotificationOutputDto>(totalCount, records.Select(r => r.ToDto()));
+        return new PagedResult<NotificationOutputDto>(totalCount, records.Select(record => record.ToDto() with
+        {
+            Urgency = options.Value.UrgencyOf(record.Type)
+        }));
     }
 
     /// <inheritdoc/>

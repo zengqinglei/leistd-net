@@ -1050,9 +1050,9 @@ describe('SettingSection read-only settings', () => {
     const host = await render(
       [
         row({
-          name: 'Notifications.Probe.InApp',
-          group: 'Notifications',
-          groupDisplayName: 'Notifications',
+          name: 'Display.LockedSwitch',
+          group: 'Display',
+          groupDisplayName: 'Display',
           isBoolean: true,
           isReadOnly: true,
           defaultValue: 'true',
@@ -1062,14 +1062,14 @@ describe('SettingSection read-only settings', () => {
       ],
       'account',
     );
-    const field = host.querySelector('hlm-field[data-setting-name="Notifications.Probe.InApp"]')!;
+    const field = host.querySelector('hlm-field[data-setting-name="Display.LockedSwitch"]')!;
     const toggle = field.querySelector<HTMLButtonElement>('[role="switch"]')!;
 
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(toggle.disabled).toBe(true);
     expect(field.querySelector('[data-testid^="setting-restore"]')).toBeNull();
     expect(field.querySelectorAll('[data-testid="info-hint"]')).toHaveLength(1);
-    expect(document.getElementById('Notifications.Probe.InApp-hint')?.textContent?.trim()).toMatch(
+    expect(document.getElementById('Display.LockedSwitch-hint')?.textContent?.trim()).toMatch(
       /^(settings\.readOnly|This setting can't be changed)$/,
     );
   });
