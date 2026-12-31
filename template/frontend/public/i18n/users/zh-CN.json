@@ -101,7 +101,7 @@
     "displayNameLabel": "显示名称",
     "displayNamePlaceholder": "请输入显示名称",
     "passwordLabel": "初始密码",
-    "passwordPlaceholder": "至少 12 位",
+    "passwordPlaceholder": "至少 8 位",
     "passwordRequired": "请输入初始密码",
     "rolesLabel": "角色",
     "rolesPlaceholder": "请选择角色",

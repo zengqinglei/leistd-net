@@ -231,6 +231,7 @@
     "Security:HashedPasswordRequired": "Hashed password cannot be empty.",
     "Security:LocalPasswordNotSet": "The current account has no local password set and cannot change the password.",
     "Security:PasswordAlreadySet": "This account already has a password. Use change password instead.",
+    "Security:PasswordRejected": "This password is too common. Choose another one.",
     "Security:PasswordRequired": "Password cannot be empty.",
     "Security:PasswordToVerifyRequired": "Password to verify cannot be empty.",
     "Security:PasswordTooLong": "The password must be at most {MaximumLength} characters long.",
@@ -391,6 +392,7 @@
     "The start date is too early.": "The start date is too early.",
     "The time zone is not a valid IANA time zone.": "The time zone is not a valid IANA time zone.",
     "The verification code must contain exactly 6 digits.": "The verification code must contain exactly 6 digits.",
+    "This password is too common. Choose another one.": "This password is too common. Choose another one.",
     "Time zone": "Time zone",
     "User:SortingCredentialsForbidden": "Sorting by user credentials is forbidden.",
 //#if (TenantWorkspace)

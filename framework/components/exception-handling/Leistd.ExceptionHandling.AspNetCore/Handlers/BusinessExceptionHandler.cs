@@ -115,7 +115,8 @@ public sealed class BusinessExceptionHandler(
                 field = _jsonNamingPolicy.ConvertName(field);
             return new ExceptionDescriptor(
                 StatusCodes.Status400BadRequest,
-                Errors: [new ErrorItem(validationException.Message, field, null)],
+                // 与 MVC 自动校验同一口径：固定英文句即资源键，未命中（如已填入参数的特性文案）返回原文
+                Errors: [new ErrorItem(Localize(validationException.Message, validationException.Message), field, null)],
                 LogLevel: LogLevel.Information);
         }
 

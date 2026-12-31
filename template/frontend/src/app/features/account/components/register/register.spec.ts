@@ -287,6 +287,22 @@ describe('Register', () => {
     expect(router.navigate).not.toHaveBeenCalled();
     expect(component.isLoading()).toBe(false);
   });
+
+  it('keeps the unused captcha when only a field is rejected', async () => {
+    await setUp();
+    fillValidForm();
+    accountService.register.mockReturnValueOnce(throwError(() => rejectedField('password')));
+    accountService.getCaptcha.mockClear();
+
+    await component.onSubmit();
+    component.registerForm.password().value.set('another-password');
+    await component.onSubmit();
+
+    expect(accountService.getCaptcha).not.toHaveBeenCalled();
+    const [first, second] = accountService.register.mock.calls.map(([input]) => input);
+    expect(second.captchaToken).toBe(first.captchaToken);
+    expect(second.captchaCode).toBe('1234');
+  });
   //#if (Email)
 
   it('keeps the challenge and uses the server countdown after sending the email code', async () => {

@@ -1,11 +1,12 @@
 using System.ComponentModel.DataAnnotations;
 using CompanyName.ProjectName.Domain.Users.Constants;
+using CompanyName.ProjectName.Application.Users.Validators;
 using CompanyName.ProjectName.Domain.Users.Policies;
 
 namespace CompanyName.ProjectName.Application.Users.Dtos;
 
 /// <summary>创建用户输入 DTO。</summary>
-public record CreateUserInputDto
+public record CreateUserInputDto : IValidatableObject
 {
     [Display(Name = "Username")]
     [Required(ErrorMessage = "{0} is required.")]
@@ -46,4 +47,8 @@ public record CreateUserInputDto
     [Display(Name = "Roles")]
     [MaxLength(20, ErrorMessage = "{0} cannot contain more than {1} items.")]
     public List<Guid> RoleIds { get; init; } = [];
+
+    /// <inheritdoc />
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) =>
+        CommonPasswordValidator.Validate(Password, nameof(Password));
 }

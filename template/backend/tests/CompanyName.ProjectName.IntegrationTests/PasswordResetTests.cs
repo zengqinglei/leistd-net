@@ -85,6 +85,26 @@ public sealed partial class PasswordResetTests(ProjectWebApplicationFactory fact
         AssertInvalidCode(replay);
     }
 
+    /// <summary>常见密码在核对验证码之前就被拒绝：同一个码换个口令仍然能用。</summary>
+    [Fact]
+    public async Task A_common_password_is_rejected_without_using_up_the_code()
+    {
+        using var host = CreateHost();
+        using var anonymous = ProjectWebApplicationFactory.CreateProjectClient(host);
+        var user = await CreateUserAsync(host, "pr_common");
+        var challenge = await RequestCodeAsync(host, anonymous, user.Email);
+
+        using (var rejected = await ResetAsync(anonymous, user.Email, challenge, "123456789012"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+            using var body = JsonDocument.Parse(await rejected.Content.ReadAsStringAsync());
+            Assert.Equal("newPassword", Assert.Single(body.RootElement.GetProperty("errors").EnumerateArray()).GetProperty("field").GetString());
+        }
+
+        using var reset = await ResetAsync(anonymous, user.Email, challenge, NewPassword);
+        Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
+    }
+
     /// <summary>两个码都已发出：一个用掉之后另一个随安全版本轮换作废，哪怕设回同一个口令。</summary>
     [Fact]
     public async Task The_other_outstanding_code_is_void_after_one_reset()

@@ -1,5 +1,7 @@
 #if (LocalIdentity)
+using CompanyName.ProjectName.Domain.Users.Errors;
 using CompanyName.ProjectName.Domain.Users.Policies;
+using Leistd.ExceptionHandling;
 
 namespace CompanyName.ProjectName.UnitTests.Domain;
 
@@ -14,7 +16,7 @@ public class PasswordPolicyTests
     [Theory]
     [InlineData("aVeryLongPassphrase")]
     [InlineData("correct horse battery staple and then some")]
-    [InlineData("123456789012345")]                 // 只看长度，不要求复杂度
+    [InlineData("tulip-ox")]                        // 不要求大小写、数字或符号
     [InlineData("            x")]                    // 空格计入长度
     public void Long_enough_passwords_are_accepted(string password)
     {
@@ -25,7 +27,7 @@ public class PasswordPolicyTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    [InlineData("elevenchars")]
+    [InlineData("tulipox")]
     public void Missing_or_short_passwords_are_rejected(string? password)
     {
         Assert.False(PasswordPolicy.IsAcceptable(password));
@@ -35,8 +37,10 @@ public class PasswordPolicyTests
     [Fact]
     public void Minimum_length_boundary_is_exact()
     {
-        Assert.False(PasswordPolicy.IsAcceptable(new string('a', PasswordPolicy.MinimumLength - 1)));
-        Assert.True(PasswordPolicy.IsAcceptable(new string('a', PasswordPolicy.MinimumLength)));
+        const string shortest = "Kx9-vT2m";
+        Assert.Equal(PasswordPolicy.MinimumLength, shortest.Length);
+        Assert.True(PasswordPolicy.IsAcceptable(shortest));
+        Assert.False(PasswordPolicy.IsAcceptable(shortest[1..]));
     }
 
     // 上限只为防御哈希开销型拒绝服务，同样要精确。
@@ -47,14 +51,16 @@ public class PasswordPolicyTests
         Assert.False(PasswordPolicy.IsAcceptable(new string('a', PasswordPolicy.MaximumLength + 1)));
     }
 
-    // 策略只管长度：够长就接受，即使看起来是常见形态。要拦已泄漏口令由业务项目接泄漏库，
-    // 在本类之外加一步校验（见 PasswordPolicy 的说明）。
-    [Fact]
-    public void A_long_enough_password_is_accepted_even_if_it_looks_weak()
+    [Theory]
+    [InlineData("12345678")]
+    [InlineData("PassWord")]        // 比较不分大小写
+    [InlineData("P@ssw0rd")]        // 凑齐四类字符也不算安全
+    [InlineData("#1hottie")]        // 以 # 开头的行是密码，不是数据文件的说明
+    [InlineData("123456789012")]
+    public void Common_passwords_are_rejected(string password)
     {
-        Assert.True(PasswordPolicy.IsAcceptable("Admin@123456"));
-        Assert.True(PasswordPolicy.IsAcceptable("123456789012"));
-
+        var exception = Assert.Throws<BusinessException>(() => PasswordPolicy.Ensure(password, "Password"));
+        Assert.Equal(SecurityErrorCodes.PasswordRejected, exception.Code);
     }
 
     [Fact]

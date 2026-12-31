@@ -183,6 +183,21 @@ public class ValidationErrorNamingPipelineTests(ValidationErrorNamingPipelineTes
         Assert.Equal("请求参数有误", document.RootElement.GetProperty("title").GetString());
     }
 
+    // Minimal API 端点与内部调用抛出的校验异常不经 MVC 的本地化校验器，由处理器按同一口径翻译
+    [Fact]
+    public async Task Thrown_validation_message_is_localized_by_its_english_sentence()
+    {
+        using var host = await StartHostAsync(new StubLocalizer(
+            new Dictionary<string, string> { ["invalid phone"] = "手机号格式不正确" }));
+        using var client = host.GetTestClient();
+
+        using var response = await client.PostAsync("/probe/manual", content: null);
+
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("手机号格式不正确",
+            Assert.Single(document.RootElement.GetProperty("errors").EnumerateArray()).GetProperty("DETAIL").GetString());
+    }
+
     [Fact]
     public async Task Auto400_title_keeps_the_english_sentence_without_localization()
     {

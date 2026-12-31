@@ -940,6 +940,32 @@ public sealed class TenancyTests : IClassFixture<ProjectWebApplicationFactory>, 
         Assert.Equal(MultiTenancyErrorCodes.NotFound, await ErrorCodeAsync(probe));
     }
 
+    /// <summary>租户管理员的常见密码在开通之前就按字段错误拒绝，不留下租户。</summary>
+    [Fact]
+    public async Task Creating_a_tenant_with_a_common_admin_password_is_a_field_error()
+    {
+        var hostAdmin = await LoginHostAdminAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/tenants")
+        {
+            Content = JsonContent.Create(new
+            {
+                Name = "common-pw", AdminEmail = "admin@common-pw.example.com", AdminPassword = "123456789012"
+            })
+        };
+        request.Headers.AcceptLanguage.ParseAdd("zh-CN");
+        using var create = await hostAdmin.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, create.StatusCode);
+        var problem = await create.Content.ReadFromJsonAsync<JsonElement>();
+        var error = Assert.Single(problem.GetProperty("errors").EnumerateArray());
+        Assert.Equal("adminPassword", error.GetProperty("field").GetString());
+#if (IncludeLocalization)
+        Assert.Contains("太常见", error.GetProperty("detail").GetString());
+#endif
+        var tenants = await hostAdmin.Client.GetFromJsonAsync<JsonElement>("/api/v1/tenants?keyword=common-pw");
+        Assert.Equal(0, tenants.GetProperty("totalCount").GetInt32());
+    }
+
     /// <summary>邮箱域名发现：命中 0/1/多个同一形状，按名称排序；停用租户不返回；不合法的输入与未登记一样是空列表。</summary>
     [Fact]
     public async Task Login_email_domain_discovery_lists_active_tenants_in_one_shape()

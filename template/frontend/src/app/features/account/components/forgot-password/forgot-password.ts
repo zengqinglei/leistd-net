@@ -318,7 +318,7 @@ const ENGLISH: Record<string, string> = {
   'account.captcha.label': 'Captcha',
   'account.captcha.placeholder': 'Enter the captcha on the right',
   'account.forgotPassword.resendCountdown': 'Resend in {{seconds}}s',
-  'account.forgotPassword.newPasswordPlaceholder': 'At least 12 characters',
+  'account.forgotPassword.newPasswordPlaceholder': 'At least 8 characters',
   'common.hidePassword': 'Hide password',
   'common.showPassword': 'Show password',
   //#if (IncludeMultiTenancy)

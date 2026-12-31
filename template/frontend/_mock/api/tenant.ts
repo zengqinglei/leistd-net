@@ -246,8 +246,7 @@ export function createTenant(value: any) {
       message: 'Tenant name already exists',
     });
   }
-  // 复刻后端租户播种路径的口令策略（主体措辞与后端一致）。
-  ensureAcceptablePassword(value.adminPassword, 'Tenant admin password');
+  ensureAcceptablePassword(value.adminPassword, 'adminPassword');
   const siteHosts = normalizeDomains(value.siteHosts, 'siteHosts', null) ?? [];
   const loginEmailDomains =
     normalizeDomains(value.loginEmailDomains, 'loginEmailDomains', null) ?? [];

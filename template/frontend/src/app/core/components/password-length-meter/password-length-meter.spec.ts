@@ -27,19 +27,19 @@ describe('PasswordLengthMeter', () => {
   }
 
   it('fills toward the minimum and says how many characters remain', () => {
-    const host = render('abcdef');
+    const host = render('abcd');
 
     expect(filled(host)).toBe(2);
     expect(host.querySelector('span.bg-success')).toBeNull();
     //#if (IncludeLocalization)
     expect(host.textContent).toContain('common.passwordLength.progress');
     //#else
-    expect(host.textContent).toContain('6 more to go');
+    expect(host.textContent).toContain('4 more to go');
     //#endif
   });
 
   it('turns complete once the minimum length is reached', () => {
-    const host = render('abcdefghijkl');
+    const host = render('abcdefgh');
 
     expect(host.querySelectorAll('span.bg-success')).toHaveLength(4);
     //#if (IncludeLocalization)

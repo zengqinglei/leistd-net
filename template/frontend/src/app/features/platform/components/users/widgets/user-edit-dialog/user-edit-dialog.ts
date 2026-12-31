@@ -384,7 +384,7 @@ const ENGLISH: Record<string, string> = {
   'users.editDialog.displayNameLabel': 'Display name',
   'users.editDialog.displayNamePlaceholder': 'Enter a display name',
   'users.editDialog.passwordLabel': 'Initial password',
-  'users.editDialog.passwordPlaceholder': 'At least 12 characters',
+  'users.editDialog.passwordPlaceholder': 'At least 8 characters',
   'common.hidePassword': 'Hide password',
   'common.showPassword': 'Show password',
   'users.editDialog.rolesLabel': 'Roles',

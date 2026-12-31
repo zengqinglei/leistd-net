@@ -10,8 +10,8 @@ import { englishText } from '../../../shared/utils/english-text';
 import { PASSWORD_MIN_LENGTH } from '../../validation/password-rule';
 
 /**
- * 新口令的长度进度（注册、找回密码、修改与设置密码、管理员重置共用）：口令策略只看长度（见 PASSWORD_MIN_LENGTH
- * 与服务端 PasswordPolicy），这里不另立复杂度规则，只把「离最小长度还差多少」画成四格，够长即达标。放在口令输入框下方。
+ * 新口令的长度进度（注册、找回密码、修改与设置密码、管理员重置共用）：这里只反映最小长度（见 PASSWORD_MIN_LENGTH），
+ * 不另立复杂度规则，常见密码由服务端拒绝，只把「离最小长度还差多少」画成四格，够长即达标。放在口令输入框下方。
  *
  * 界面上只有四格，不另写规则说明：长度不够或超长时由字段校验错误说明。进度文字只给读屏软件；组件自身是字段描述，输入框经 aria-describedby 关联到它。
  */

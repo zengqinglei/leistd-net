@@ -3,7 +3,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, DeferBlockState, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 
 //#if (IncludeLocalization)
 import { provideTranslocoTesting } from '../../../../../../core/i18n/transloco.testing';
@@ -169,7 +169,7 @@ describe('WebhookSubscriptionTable', () => {
     expect(count.textContent).toContain('+2');
     expect(count.getBoundingClientRect().right).toBeLessThanOrEqual(cell.right);
 
-    summary()!.closest('button')!.click();
+    await userEvent.click(summary()!.closest('button')!);
     const labels = () =>
       [...document.querySelectorAll('[data-testid="readonly-list"] li')].map((item) =>
         item.textContent?.trim(),

@@ -77,6 +77,7 @@ public sealed class PasswordRehashTests(ProjectWebApplicationFactory factory) : 
     // 登录只设与新建口令相同的上限：策略允许的最长口令能登录，策略生效前设置的短口令也能登录。
     [Theory]
     [InlineData(4, true)]
+    [InlineData(8, true)]     // 八个 p 在常见密码表里：新建会被拒，已有的照常登录
     [InlineData(101, true)]
     [InlineData(PasswordPolicy.MaximumLength, true)]
     [InlineData(PasswordPolicy.MaximumLength + 1, false)]

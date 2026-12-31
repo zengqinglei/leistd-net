@@ -57,7 +57,8 @@ public sealed class DefaultAdminBootstrapTests(ProjectWebApplicationFactory fact
     // 首次创建管理员却没有口令：启动失败，报错指明缺的是哪个键
     [Theory]
     [InlineData("")]
-    [InlineData("elevenchars")]
+    [InlineData("tulipox")]
+    [InlineData("123456789012")]
     public void Creating_the_first_admin_without_a_usable_password_fails_startup(string password)
     {
         using var host = CreateHost(freshDatabase: true, password: password);

@@ -145,6 +145,23 @@ public sealed class LocalizationTests(ProjectWebApplicationFactory factory) : IC
     }
 
     [Fact]
+    public async Task Common_password_is_a_localized_error_on_the_password_field()
+    {
+        using var client = factory.CreateProjectClient();
+        client.DefaultRequestHeaders.AcceptLanguage.ParseAdd("zh-CN");
+
+        var response = await client.PostAsJsonAsync(
+            "/api/v1/auth/register",
+            new { Username = "common_pw", Email = "common-pw@example.test", Password = "12345678" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var error = Assert.Single(body.RootElement.GetProperty("errors").EnumerateArray());
+        Assert.Equal("password", error.GetProperty("field").GetString());
+        Assert.Contains("太常见", error.GetProperty("detail").GetString());
+    }
+
+    [Fact]
     public async Task Validation_and_business_error_share_the_same_culture()
     {
         // 关键一致性：同一个 zh-CN 客户端，参数校验消息与业务异常消息都应为中文
