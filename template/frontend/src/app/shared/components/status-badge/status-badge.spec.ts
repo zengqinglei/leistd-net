@@ -119,6 +119,8 @@ describe('StatusBadge', () => {
   }
 
   it.each([
+    ['success', 'secondary'],
+    ['progress', 'secondary'],
     ['neutral', 'secondary'],
     ['muted', 'outline'],
     ['warning', 'warning'],
@@ -133,6 +135,28 @@ describe('StatusBadge', () => {
     expect(badge.getAttribute('data-variant')).toBe(variant);
     expect(STATUS_TONE_VARIANTS[tone]).toBe(variant);
     expect(badge.hasAttribute('appStatusDot')).toBe(true);
+  });
+
+  // 完成、进行中与中性的底色和文字相同，只靠圆点分色；暗色下三者仍各不相同
+  it.each(['light', 'dark'])('tells the calm tones apart by dot color in %s mode', async (mode) => {
+    document.documentElement.classList.toggle('dark', mode === 'dark');
+    onTestFinished(() => document.documentElement.classList.remove('dark'));
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.reason.set(null);
+    const looks: { dot: string; surface: string }[] = [];
+    for (const tone of ['success', 'progress', 'neutral'] as const) {
+      fixture.componentInstance.tone.set(tone);
+      await fixture.whenStable();
+      const badge = (fixture.nativeElement as HTMLElement).querySelector('[data-slot="badge"]')!;
+      const own = getComputedStyle(badge);
+      looks.push({
+        dot: getComputedStyle(badge, '::before').backgroundColor,
+        surface: `${own.backgroundColor} ${own.color}`,
+      });
+    }
+
+    expect(new Set(looks.map((look) => look.dot)).size).toBe(3);
+    expect(new Set(looks.map((look) => look.surface)).size).toBe(1);
   });
 
   const tooltip = () => document.querySelector('[role="tooltip"]');

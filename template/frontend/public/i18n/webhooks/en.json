@@ -33,6 +33,7 @@
     },
     "infoLabel": "How {{metric}} is calculated",
     "loadFailed": "Couldn't load the statistics.",
+    "showDisabled": "Show disabled subscriptions",
     "showFailed": "Show failed deliveries",
     "attention": "Needs attention",
     "currentCount": "Current count",
@@ -104,8 +105,11 @@
     "previousSecret": "The previous secret also signs until {{time}}",
     "headers": "Headers",
     "description": "Description",
-    "emptyTitle": "No subscriptions yet",
-    "emptyHint": "Create a subscription to push events to another system"
+    "emptyTitle": "No enabled subscriptions",
+    "emptyHint": "Create a subscription to push events to another system, or choose All to see disabled ones",
+    "eventsTrigger": "View all events of {{name}} ({{count}})",
+    "filterEvents": "Filter events",
+    "searchAll": "Search all subscriptions"
   },
   "deliveries": {
     "colEvent": "Event",

@@ -344,9 +344,9 @@ describe('UserTable', () => {
   it('greys out disabling and deleting the signed-in user and says why', async () => {
     const menu = await openMenuAs('1');
 
-    expect(menuItem(menu, 'disable').disabled).toBe(true);
+    expect(isGreyedOut(menuItem(menu, 'disable'))).toBe(true);
     expect(reasonOf(menu, 'disable')).toMatch(/disable your own account|selfNoDisable/);
-    expect(menuItem(menu, 'delete').disabled).toBe(true);
+    expect(isGreyedOut(menuItem(menu, 'delete'))).toBe(true);
     expect(reasonOf(menu, 'delete')).toMatch(/delete your own account|selfNoDelete/);
   });
 
@@ -355,14 +355,14 @@ describe('UserTable', () => {
   it("greys out resetting the signed-in user's own two-factor and says why", async () => {
     const menu = await openMenuAs('1', { ...user('1', 'alice'), isTwoFactorEnabled: true });
 
-    expect(menuItem(menu, 'reset-two-factor').disabled).toBe(true);
+    expect(isGreyedOut(menuItem(menu, 'reset-two-factor'))).toBe(true);
     expect(reasonOf(menu, 'reset-two-factor')).toMatch(/Personal settings|selfNoResetTwoFactor/);
   });
 
   it("leaves resetting someone else's two-factor available", async () => {
     const menu = await openMenuAs('2', { ...user('1', 'alice'), isTwoFactorEnabled: true });
 
-    expect(menuItem(menu, 'reset-two-factor').disabled).toBe(false);
+    expect(isGreyedOut(menuItem(menu, 'reset-two-factor'))).toBe(false);
     expect(reasonOf(menu, 'reset-two-factor')).toBeUndefined();
   });
 
@@ -370,8 +370,8 @@ describe('UserTable', () => {
   it("leaves disabling and deleting someone else's account available", async () => {
     const menu = await openMenuAs('2');
 
-    expect(menuItem(menu, 'disable').disabled).toBe(false);
-    expect(menuItem(menu, 'delete').disabled).toBe(false);
+    expect(isGreyedOut(menuItem(menu, 'disable'))).toBe(false);
+    expect(isGreyedOut(menuItem(menu, 'delete'))).toBe(false);
     expect(menu.querySelector('[aria-describedby]')).toBeNull();
   });
 
@@ -384,7 +384,7 @@ describe('UserTable', () => {
 
     const reason = menu.querySelector('[data-testid="row-actions-shared-reason"]')!;
     expect(reason.textContent).toMatch(SUPER_ADMIN_REASON);
-    const disabled = Array.from(menu.querySelectorAll<HTMLButtonElement>('button:disabled'));
+    const disabled = Array.from(menu.querySelectorAll('[role="menuitem"][aria-disabled="true"]'));
     // 桌面端编辑与分配角色是行内按钮，菜单里不重复
     //#if (LocalIdentity)
     // 重置密码、重置两步验证、停用、删除
@@ -426,7 +426,7 @@ describe('UserTable', () => {
   it('leaves unlocking a locked super admin available without the protection reason', async () => {
     const menu = await openMenuAs('2', { ...user('1', 'admin'), ...superAdmin, isLockedOut: true });
 
-    expect(menuItem(menu, 'unlock').disabled).toBe(false);
+    expect(isGreyedOut(menuItem(menu, 'unlock'))).toBe(false);
     expect(reasonOf(menu, 'unlock')).toBeUndefined();
     expect(reasonOf(menu, 'delete')).toMatch(SUPER_ADMIN_REASON);
   });
@@ -435,9 +435,9 @@ describe('UserTable', () => {
   it('keeps the self reasons when the super admin views their own row', async () => {
     const menu = await openMenuAs('1', { ...user('1', 'admin'), ...superAdmin }, true);
 
-    expect(menuItem(menu, 'disable').disabled).toBe(true);
+    expect(isGreyedOut(menuItem(menu, 'disable'))).toBe(true);
     expect(reasonOf(menu, 'disable')).toMatch(/disable your own account|selfNoDisable/);
-    expect(menuItem(menu, 'delete').disabled).toBe(true);
+    expect(isGreyedOut(menuItem(menu, 'delete'))).toBe(true);
     expect(reasonOf(menu, 'delete')).toMatch(/delete your own account|selfNoDelete/);
     expect(menu.textContent).not.toMatch(SUPER_ADMIN_REASON);
     for (const button of inlineButtons()) {
@@ -1153,6 +1153,11 @@ describe('UserTable', () => {
 
   function menuItem(menu: HTMLElement, id: string): HTMLButtonElement {
     return menu.querySelector<HTMLButtonElement>(`[data-row-action="${id}"]`)!;
+  }
+
+  /** 置灰的菜单项仍可聚焦，禁用只写在 `aria-disabled` 上。 */
+  function isGreyedOut(item: HTMLElement): boolean {
+    return item.getAttribute('aria-disabled') === 'true';
   }
 
   /** 菜单项由 aria-describedby 指到的置灰原因；没有原因时为 `undefined`。 */

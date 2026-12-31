@@ -3,6 +3,7 @@
     <span
       hlmBadge
       appStatusDot
+      [dotClass]="dot()"
       class="whitespace-nowrap"
       [class.max-w-full]="truncated()"
       [class.min-w-0]="truncated()"
@@ -70,6 +71,7 @@
     #badgeTip="appTruncatedTooltip"
     hlmBadge
     appStatusDot
+    [dotClass]="dot()"
     class="max-w-full min-w-0 shrink"
     [variant]="variant()"
     [hlmTooltip]="label()"
@@ -79,5 +81,7 @@
     <span #text class="truncate">{{ label() }}</span>
   </span>
 } @else {
-  <span hlmBadge appStatusDot class="whitespace-nowrap" [variant]="variant()">{{ label() }}</span>
+  <span hlmBadge class="whitespace-nowrap" appStatusDot [dotClass]="dot()" [variant]="variant()">{{
+    label()
+  }}</span>
 }

@@ -1,6 +1,5 @@
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { toast } from '@spartan-ng/brain/sonner';
 import { of, Subject } from 'rxjs';
 
 //#if (IncludeLocalization)
@@ -102,7 +101,7 @@ describe('DistributedEventRecordSheet', () => {
     expect(fixture.componentInstance.payload()).toBeNull();
     expect(fixture.componentInstance.payloadLoading()).toBe(false);
   });
-  it('offers discard in the header menu and leaves the re-decode to the list row', async () => {
+  it('offers discard in the footer and leaves the re-decode to the list row', async () => {
     const detail: DistributedEventRejectionDetailOutputDto = {
       record: {
         id: '3',
@@ -140,28 +139,13 @@ describe('DistributedEventRecordSheet', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
-    const header = document.querySelector('[hlmSheetHeader]')!;
-    expect(
-      Array.from(header.querySelectorAll('button')).some((button) =>
-        /redecode|re-decode/i.test(button.textContent || ''),
-      ),
-    ).toBe(false);
-    // 破坏性的丢弃不平铺在标题行，收进 … 菜单的分隔线之后
-    expect(
-      Array.from(header.querySelectorAll('button')).some((button) =>
-        /discard/i.test(button.textContent || ''),
-      ),
-    ).toBe(false);
-    (header.querySelector('[data-testid=event-detail-more]') as HTMLButtonElement).click();
-    fixture.detectChanges();
-    await fixture.whenStable();
-    const menu = document.querySelector('hlm-dropdown-menu')!;
-    const items = Array.from(menu.children);
-    const discard = items.at(-1) as HTMLButtonElement;
-    expect(items.at(-2)?.matches('hlm-dropdown-menu-separator')).toBe(true);
-    expect(discard.textContent).toMatch(/discard/i);
-    expect(discard.getAttribute('data-variant')).toBe('destructive');
-    discard.click();
+    // 标题行不放动作：丢弃要看完材料才能决定，放底栏；恢复在列表行上
+    const titleRow = document.querySelector('[hlmSheetTitle]')!.parentElement!;
+    expect(titleRow.querySelector('button')).toBeNull();
+    const footer = document.querySelector('[hlmSheetFooter]')!;
+    const actions = Array.from(footer.querySelectorAll('button'));
+    expect(actions.map((button) => button.dataset['testid'])).toEqual(['event-detail-discard']);
+    actions[0].click();
     expect(discarded).toHaveBeenCalledWith(detail.record);
   });
 
@@ -284,7 +268,8 @@ describe('DistributedEventRecordSheet', () => {
     expect(meta.textContent).toMatch(/outbox/i);
     expect(meta.textContent).toContain(DETAIL.record.id);
     expect(meta.textContent).toContain(DETAIL.record.eventId);
-    expect(meta.querySelector('app-copyable-id')?.textContent).toContain(DETAIL.record.eventId);
+    const ids = Array.from(meta.querySelectorAll('app-copyable-id code'));
+    expect(ids.map((id) => id.textContent)).toEqual([DETAIL.record.id, DETAIL.record.eventId]);
     expect(sheet.querySelector('[data-testid=event-detail-alert]')).toBeNull();
   });
 
@@ -379,9 +364,8 @@ describe('DistributedEventRecordSheet', () => {
     });
   });
 
-  it('confirms a payload copy on the button and a record ID copy from the menu with a toast', async () => {
+  it('confirms a payload copy on the button and copies the record ID beside it', async () => {
     const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
-    const notice = vi.spyOn(toast, 'success').mockReturnValue('copied');
     try {
       const detail: DistributedEventRejectionDetailOutputDto = {
         record: {
@@ -423,60 +407,13 @@ describe('DistributedEventRecordSheet', () => {
       expect(icon()).toContain('M20 6');
       expect(fixture.componentInstance['payloadClipboard'].copied()).toBe(true);
 
-      (sheet.querySelector('[data-testid=event-detail-more]') as HTMLButtonElement).click();
-      fixture.detectChanges();
-      await fixture.whenStable();
       (
-        document.querySelector('hlm-dropdown-menu [hlmDropdownMenuItem]') as HTMLButtonElement
+        sheet.querySelector('[data-testid=event-detail-record-id] button') as HTMLButtonElement
       ).click();
       await fixture.whenStable();
       expect(write).toHaveBeenLastCalledWith('3');
-      //#if (IncludeLocalization)
-      expect(notice).toHaveBeenCalledWith('distributedEvents.copied');
-      //#else
-      expect(notice).toHaveBeenCalledWith('Copied');
-      //#endif
     } finally {
       write.mockRestore();
-      notice.mockRestore();
-    }
-  });
-
-  it('does not report success when the clipboard is unavailable', async () => {
-    const write = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
-    const notice = vi.spyOn(toast, 'success').mockReturnValue('copied');
-    try {
-      const detail: DistributedEventRejectionDetailOutputDto = {
-        record: {
-          id: '3',
-          transport: 'RabbitMQ',
-          coordinates: {},
-          reason: 'invalid-envelope',
-          error: 'Safe reason.',
-          status: 'pending',
-          redecodeCount: 0,
-          receivedAt: '2026-11-09T00:00:00Z',
-          lastModificationTime: '2026-11-09T00:00:00Z',
-        },
-        headers: {},
-        coordinates: {},
-      };
-      const sheet = await open(
-        { getRejection: () => of(detail) },
-        { recordId: '3', view: 'rejections', canManage: true },
-      );
-      (sheet.querySelector('[data-testid=event-detail-more]') as HTMLButtonElement).click();
-      fixture.detectChanges();
-      await fixture.whenStable();
-      (
-        document.querySelector('hlm-dropdown-menu [hlmDropdownMenuItem]') as HTMLButtonElement
-      ).click();
-      await fixture.whenStable();
-      expect(write).toHaveBeenCalledWith('3');
-      expect(notice).not.toHaveBeenCalled();
-    } finally {
-      write.mockRestore();
-      notice.mockRestore();
     }
   });
 });

@@ -27,15 +27,24 @@ import type { BadgeVariants } from '@spartan-ng/helm/badge';
 
 const COARSE_POINTER = '(pointer: coarse)';
 
-/** 状态档位（界面规范 §2.3）：颜色只提示需要处理的情况，不用 success。 */
-export type StatusTone = 'neutral' | 'muted' | 'warning' | 'destructive';
+/** 状态档位（界面规范 §2.3）：底色只给需要处理的情况，完成与进行中只有圆点带颜色。 */
+export type StatusTone = 'success' | 'progress' | 'neutral' | 'muted' | 'warning' | 'destructive';
 
 /** 档位到徽章变体的对照；不用本组件的地方（如自绘状态）按它取色。 */
 export const STATUS_TONE_VARIANTS: Record<StatusTone, BadgeVariants['variant']> = {
+  success: 'secondary',
+  progress: 'secondary',
   neutral: 'secondary',
   muted: 'outline',
   warning: 'warning',
   destructive: 'destructive',
+};
+
+/** 圆点自带颜色的档位；其余随徽章文字色。 */
+const DOT_COLORS: Partial<Record<StatusTone, string>> = {
+  success: 'before:bg-success',
+  progress: 'before:bg-info',
+  muted: 'before:bg-muted-foreground',
 };
 
 let nextReasonId = 0;
@@ -91,5 +100,6 @@ export class StatusBadge {
     { initialValue: false },
   );
   protected readonly variant = computed(() => STATUS_TONE_VARIANTS[this.tone()]);
+  protected readonly dot = computed(() => DOT_COLORS[this.tone()] ?? '');
   protected readonly reasonId = `status-badge-reason-${nextReasonId++}`;
 }

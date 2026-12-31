@@ -33,6 +33,7 @@
     },
     "infoLabel": "{{metric}}的计算方式",
     "loadFailed": "统计数据加载失败。",
+    "showDisabled": "查看已停用的订阅",
     "showFailed": "查看失败的投递",
     "attention": "需要关注",
     "currentCount": "当前存量",
@@ -104,8 +105,11 @@
     "previousSecret": "旧密钥继续签名至 {{time}}",
     "headers": "请求头",
     "description": "说明",
-    "emptyTitle": "暂无订阅",
-    "emptyHint": "新建订阅，把事件推送给其他系统"
+    "emptyTitle": "暂无启用的订阅",
+    "emptyHint": "新建订阅，把事件推送给其他系统；已停用的在「全部」里查看",
+    "eventsTrigger": "查看 {{name}} 的全部订阅事件（{{count}}）",
+    "filterEvents": "筛选事件",
+    "searchAll": "在全部订阅中查找"
   },
   "deliveries": {
     "colEvent": "事件",

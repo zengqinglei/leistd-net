@@ -61,15 +61,17 @@
             >
               <ng-icon name="lucideInfo" class="text-sm" />
             </button>
-            @if (kpi.id === 'failed') {
-              <!-- 失败卡整体是入口：跳到投递日志并筛选失败；内部不再放可聚焦元素 -->
+            @if (linkKeys()[kpi.id]; as linkKey) {
+              <!-- 失败卡与已停用卡整体是入口：跳到筛好的投递日志或订阅列表；内部不再放可聚焦元素 -->
               <button
                 type="button"
                 class="hover:bg-muted/50 focus-visible:ring-ring/50 block w-full rounded-lg text-start outline-none focus-visible:ring-[3px]"
-                data-testid="kpi-failed-link"
-                [attr.aria-label]="t('webhooks.stats.showFailed')"
-                [hlmTooltip]="t(kpi.note.basis, kpi.note.params)"
-                (click)="showFailed.emit()"
+                [attr.data-testid]="'kpi-' + kpi.id + '-link'"
+                [attr.aria-label]="t(linkKey)"
+                [hlmTooltip]="
+                  (kpi.valueFull ? kpi.valueFull + ' · ' : '') + t(kpi.note.basis, kpi.note.params)
+                "
+                (click)="kpi.id === 'failed' ? showFailed.emit() : showDisabled.emit()"
               >
                 <ng-container
                   [ngTemplateOutlet]="kpiBody"
@@ -133,7 +135,7 @@
           />
         }
       </div>
-      <!-- 卡片上是短说法，完整口径放进可聚焦元素的提示（同仪表盘）；失败卡整体是按钮，提示挂在按钮上。
+      <!-- 卡片上是短说法，完整口径放进可聚焦元素的提示（同仪表盘）；整卡是按钮的，提示挂在按钮上。
            窄卡放不下时副文案整体换到徽章下一行，文字本身不折行 -->
       <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
         @if (kpi.id === 'disabledSubscriptions') {

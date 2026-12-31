@@ -123,6 +123,60 @@ describe('WebhookSubscriptionTable', () => {
     ).toBe(reason);
   });
 
+  // 事件列只装徽章，不能比主列还宽；地址先露出域名，完整地址在展开详情里
+  it('gives the name column the most room and starts the address at its host', async () => {
+    await page.viewport(1440, 900);
+    onTestFinished(() => page.viewport(1280, 800));
+    host().style.width = '1126px';
+    const fit = () =>
+      host().querySelector('[data-table-fit]')?.getAttribute('data-table-fit') ?? null;
+    await expect.poll(fit).toBe('desktop');
+    const [name, ...others] = [...host().querySelectorAll<HTMLElement>('thead th')].map(
+      (head) => head.getBoundingClientRect().width,
+    );
+    expect(others).toHaveLength(5);
+    expect(name).toBeGreaterThan(Math.max(...others));
+
+    const row = host().querySelector<HTMLElement>('tbody tr')!;
+    expect(row.textContent).toContain('example.com/long');
+    expect(row.textContent).not.toContain('https://');
+    row.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click();
+    await fixture.whenStable();
+    expect(
+      host().querySelector('[data-testid="webhook-subscription-detail"]')!.textContent,
+    ).toContain('https://example.com/long');
+  });
+
+  // 列里只放得下第一个事件：数量完整可见，点开列出全部
+  it('lists every event of a subscription behind its summary', async () => {
+    const eventTypes = [
+      'warehouse.regional.shipment.delivery.confirmed',
+      'order.created',
+      'order.cancelled',
+    ];
+    fixture.componentRef.setInput('subscriptions', [
+      { ...subscription('events', 'Ops'), eventTypes },
+    ]);
+    await page.viewport(1440, 900);
+    onTestFinished(() => page.viewport(1280, 800));
+    host().style.width = '710px';
+    const summary = () =>
+      host().querySelector<HTMLElement>('tbody [data-testid="webhook-events-summary"]');
+    await expect.poll(summary).not.toBeNull();
+
+    const cell = summary()!.closest('td')!.getBoundingClientRect();
+    const count = summary()!.lastElementChild!;
+    expect(count.textContent).toContain('+2');
+    expect(count.getBoundingClientRect().right).toBeLessThanOrEqual(cell.right);
+
+    summary()!.closest('button')!.click();
+    const labels = () =>
+      [...document.querySelectorAll('[data-testid="readonly-list"] li')].map((item) =>
+        item.textContent?.trim(),
+      );
+    await expect.poll(labels).toEqual(eventTypes);
+  });
+
   it('fits all three row actions inside the actions column', async () => {
     fixture.componentRef.setInput('canManage', true);
     host().style.width = '1200px';

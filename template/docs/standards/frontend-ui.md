@@ -5,27 +5,26 @@
 ## 1. 设计原则
 
 - **界面稳定**：整页离开前保持外观；导航成功时一次应用偏好；静态 HTML 决定首帧；首帧后才出现的页面级内容（如二维码）等高占位。
-- 加载、失败、内容互斥，失败原位说明并给重试。①首次加载用等形骨架：弹窗、抽屉正文用 `app-dialog-loading`，局部目录用行骨架（如 `app-list-loading`），不用裸 `hlm-spinner`。②重载保留内容（淡化）和交互，标忙；刷新按钮只显加载、不禁用；读失败清空、原位重试（不叠 Alert/toast，计数显「—」），设置表单留快照，筛选项工具栏提示。③提交按钮禁用加 `hlm-spinner`，保留文案，替换 `data-icon="inline-start"` 前置图标，无图标自然增宽。仅发起动作的按钮转圈，同组其余只禁用，行内按行。④仅无内容形状的整页处理（启动、外部登录回调）用居中 spinner 加文案。加载态跟随当前请求，翻页、筛选取消旧请求；弹窗见 §2.7。
+- 加载、失败、内容互斥，失败原位说明并给重试。①首次加载用等形骨架：弹窗、抽屉正文用 `app-dialog-loading`，局部目录用行骨架（如 `app-list-loading`），不用裸 `hlm-spinner`。②重载保留内容（淡化）和交互，标忙；刷新按钮只显加载、不禁用；读失败清空、原位重试（不叠 Alert/toast，计数显「—」），设置表单留快照，筛选项工具栏提示。③提交按钮禁用加 `hlm-spinner`，保留文案，替换 `data-icon="inline-start"` 前置图标，无图标自然增宽。仅发起动作的按钮转圈，同组其余只禁用，行内按行。④无内容形状的整页：启动用标识加光晕，外部登录回调用居中 spinner 加文案。加载态跟随当前请求，翻页、筛选取消旧请求；弹窗见 §2.7。
 - **标签不折行，内容可折行**。导航、按钮、徽章、快捷入口和固定文案的短标题（卡片/面板标题、指标/待办名称、指标卡对比说明）是标签，应写短并单行（`whitespace-nowrap` 或 `truncate`）。截断丢信息时，用可聚焦 Tooltip 展示全文（按需提示用 `appTruncatedTooltip`）；关键数量独立显示。正文、字段说明、操作记录及数据标题（通知、业务对象名称）可折行；摘要限行须给展开入口。
-- 界面改动人工复核 390、768、1024、1440 宽，单测宽度取法见[测试规范 §3](./testing.md#3-前端)。
+- 界面改动人工复核 390、768、1024、1440 宽，以及短高度（390×667）、长内容、滚动边界与软键盘，操作须可达；单测宽度取法见[测试规范 §3](./testing.md#3-前端)。
 <!--#if (IncludeLocalization)-->
 - **按代表语言组复核**：每种书写系统（拉丁、CJK 等）选最宽语言。更长的语言由[伪语言](./frontend-i18n.md#5-伪语言与加语言)代表：宽度受限区域新增或改动时写伪语言 spec；受压时按上文标签规则截断或收进「更多」，不撑出横向滚动。
 <!--#endif-->
-- 可访问性：交互元素可键盘操作，颜色不是唯一信息，错误与字段关联。加载或禁用不能让已聚焦元素失焦（不用 `inert`）；`aria-busy` 只标更新区域，读屏状态放在其外。减少动效时禁位移/缩放，保留颜色与焦点反馈（见[Spartan 维护](./frontend-spartan.md)）。触屏目标至少44px：Spartan 控件（`xs` 按钮除外）已在组件或 `styles.css` 补足；自写目标用 `pointer-coarse:min-h-11`，必要时补宽。复选框/开关/单选保留视觉尺寸，粗指针伪元素扩为44×44；在滚动容器内部按各轴伸出量留空间（16px复选框每侧14px，开关按尺寸），外层内边距不能防止 `overflow-*` 裁切。滚动容器（`overflow-auto`/`overflow-y-auto`）同时加 `relative`，否则 `sr-only` 等绝对定位元素逃出滚动区撑高文档（`layout-scroll-containment.spec.ts`）。表格选择列的末端及表头高度由 `styles.css` 保证，行首内边距与行高由页面保证；自定义布局仍要验证裁切与邻项。组件自写的目标与自定义布局用 `coarse-pointer.testing.ts` 的 `expectTouchTarget` 量尺寸、`tapAt` 在外沿真实点按；已有共享代表的控件（[测试规范 §3](./testing.md#3-前端)）不在组件里重复测量。
-- 响应式同时复核短高度（390×667）、长内容、滚动边界与软键盘，操作须可达。
+- 可访问性：交互元素可键盘操作，颜色不是唯一信息，错误与字段关联。加载或禁用不能让已聚焦元素失焦（不用 `inert`）；`aria-busy` 只标更新区域，读屏状态放在其外。减少动效时禁位移/缩放，保留颜色与焦点反馈。触屏目标至少44px：Spartan 控件（`xs` 按钮除外）已在组件或 `styles.css` 补足；自写目标用 `pointer-coarse:min-h-11`，必要时补宽。复选框/开关/单选保留视觉尺寸，粗指针伪元素扩为44×44；在滚动容器内部按各轴伸出量留空间（16px复选框每侧14px，开关按尺寸），外层内边距不能防止 `overflow-*` 裁切。滚动容器（`overflow-auto`/`overflow-y-auto`）同时加 `relative`，否则 `sr-only` 等绝对定位元素逃出滚动区撑高文档（`layout-scroll-containment.spec.ts`）。表格选择列的末端及表头高度由 `styles.css` 保证，行首内边距与行高由页面保证。自写目标与自定义布局用 `coarse-pointer.testing.ts` 的 `expectTouchTarget` 量尺寸、`tapAt` 在外沿点按，并验证裁切与邻项；已有共享代表的控件（[测试规范 §3](./testing.md#3-前端)）不重复测量。
 
 ## 2. 组件与样式
 
 ### 2.1 组件库优先
 
-沿用 `frontend/libs/ui` 的 Spartan 组件。新增或核对 API 依次读项目 `spartan` Skill、本地源码与锁定版本、[匹配版本文档](https://spartan.ng/)。手写前查 `spartan` Skill 的组件替换清单，无法满足才自建，添加组件见[Spartan 维护](./frontend-spartan.md)。
+沿用 `frontend/libs/ui` 的 Spartan 组件；核对 API 与手写前查组件替换清单都按项目 `spartan` Skill，无法满足才自建，添加组件见[Spartan 维护](./frontend-spartan.md)。
 
 比触发器宽的浮层（日历、日期区间、宽弹层）写 `align="start"`，触发器贴右用 `"end"`，不用默认 `center`（贴边时被压窄、伸出视口）。
 
 ### 2.2 样式方案
 
 - 布局与微调用 Tailwind 原子类；自定义样式沿用 Spartan 主题 CSS 变量与 `.dark` class。
-- 页面只用语义令牌，不写 `blue-*`、hex 等色值。换品牌改 `frontend/src/styles.css`：亮暗同色相、中性略带品牌彩度；`--input` 控件边界比装饰线 `--border` 深，聚焦由 `--ring` 强调。
+- 页面只用语义令牌，不写 `blue-*`、hex 等色值。换品牌改 `frontend/src/styles.css`，并同换 `app-logo` 与 `frontend/public/favicon.svg`：亮暗同色相、中性略带品牌彩度；`--input` 控件边界比装饰线 `--border` 深，聚焦由 `--ring` 强调。
   - 例外只有三类：图像遮罩及其上文字（`bg-black/25 text-white`）、二维码底色（`bg-white`，扫码需浅底）、第三方品牌标识 SVG 的官方色值
 - 居中或带 `text-balance` 的标题与导语加 `break-keep wrap-anywhere`，正文段落不加
 <!--#if (LocalIdentity)-->
@@ -34,9 +33,9 @@
 
 ### 2.3 有限语义色板
 
-`hlmBadge` 不用 `ghost`、`link`。状态用 `app-status-badge`，`tone` 定档：`neutral` 正常、进行中、启用；`muted` 停用、丢弃、未知；`warning` 待人处理（待审核、重试中、可重试的失败）；`destructive` 终局异常（被拒、锁定、不健康）。颜色只提示待处理，状态不用 `success`（留给属性与趋势）。分类与页签内计数用 `secondary` 无圆点，计数加 `min-w-5 px-1` 成圆。
+`hlmBadge` 不用 `ghost`、`link`。状态用 `app-status-badge`，`tone` 定档：`success` 完成、启用、通过；`progress` 自动进行中、已排期；`neutral` 中性；`muted` 停用、丢弃、未知；`warning` 待人处理（待审核、重试中、可重试的失败）；`destructive` 终局异常（被拒、锁定、不健康）。底色只给后两档，其余只有圆点分色。分类与页签内计数用 `secondary` 无圆点，计数加 `min-w-5 px-1` 成圆。
 
-状态单行，表格里自动截断；变体对照用 `STATUS_TONE_VARIANTS`。有原因的失败、拒绝、受限传 `reason`，进行中不提示，不设原因列。完整原因放详情正文 `hlmAlert`，页头徽章不带。能点开看说明的徽章末尾带 ⓘ，下箭头只表示菜单或展开。
+表格里自动截断；变体对照用 `STATUS_TONE_VARIANTS`。有原因的失败、拒绝、受限传 `reason`，进行中不提示，不设原因列。完整原因放详情正文 `hlmAlert`，页头徽章不带。能点开看说明的徽章末尾带 ⓘ，下箭头只表示菜单或展开。
 
 ### 2.4 组件设计
 
@@ -67,7 +66,7 @@
 
 - 营销页（着陆页、认证页品牌面板）可用 `text-4xl` 到 `text-6xl` 的展示字号、光晕、同心细环与渐变字，仍不用任意值。应用内仅工作台欢迎区例外：问候与搜索背后可有顶部居中主色淡光晕（约12%），数据区用普通表面。
 - 字重只用 400 / 500 / 600。
-- 输入框的 `text-base md:text-sm` 不要改：iOS Safari 聚焦小于 16px 的输入框会放大页面。
+- 输入框的 `text-base md:text-sm` 不要改，否则 iOS Safari 聚焦时放大页面。
 
 圆角按角色分三档：
 
@@ -77,10 +76,10 @@
 | `rounded-md` | 控件（按钮、输入框，组件已是）；嵌在卡片或对话框里的块、代码框、行项、图标块 |
 | `rounded-full` | 徽章、头像 |
 
-嵌套块默认用 `md`。内卡距 `xl` 外框仅 4px 时，内卡用 `lg`（保持同心）。菜单项、清除按钮跟随组件。
+内卡距 `xl` 外框仅 4px 时，内卡用 `lg`（保持同心）。菜单项、清除按钮跟随组件。
 
-- **当前项用中性色，不用品牌色**：侧栏菜单沿用 Spartan 的 `data-active` 样式（`sidebar-accent` 底），细描边由 `styles.css` 统一补；顶栏导航沿用 navigation-menu 的默认当前态；抽屉与设置面板里的 ghost 按钮挂 `aria-[current=page]:bg-muted`。品牌色留给主操作、焦点环与链接。
-- **页头一行同高32px**：照 shadcn 官方页头，页头及着陆页、认证页工具条的按钮用 `sm` / `icon-sm`，与默认头像、Logo、侧栏触发器同高，头像触发器按钮与头像同大；项间 `gap-3`。默认36px档留给表单与内容区。
+- **当前项用中性色，不用品牌色**：侧栏菜单沿用 Spartan 的 `data-active` 样式（`sidebar-accent` 底）；顶栏导航沿用 navigation-menu 的默认当前态；抽屉与设置面板里的 ghost 按钮挂 `aria-[current=page]:bg-muted`。品牌色留给主操作、焦点环与链接。
+- **页头一行同高32px**：页头及着陆页、认证页工具条的按钮用 `sm` / `icon-sm`，与默认头像、Logo、侧栏触发器同高，头像触发器按钮与头像同大；项间 `gap-3`。默认36px档留给表单与内容区。
 - **间距**：兄弟元素之间用 `flex` / `grid` + `gap-*`，不用 `space-y-*` 与逐个元素的外边距；左右方向用逻辑类名（`ms-`、`text-start`）。页面外框统一 `p-4 sm:p-6`。
 - **暗色**：表面分五层逐级提亮（`sidebar` < `background` < `card` < `popover` < `muted`），不用纯黑；页面不写 `dark:` 颜色覆盖。
 - **页面级空态与首次加载失败用 Spartan Empty**，重试放 content；列表用 `app-list-empty`（列表规范 §2）。

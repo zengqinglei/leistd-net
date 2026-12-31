@@ -19,13 +19,17 @@
     <!-- 放在 Angular host 外部，避免根组件创建时被提前清空。 -->
     <div
       id="preloader"
-      class="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-background transition-opacity duration-300 ease-in-out"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-background transition-opacity duration-300 ease-in-out"
     >
-      <div
-        class="w-10 h-10 border-4 border-border border-t-primary rounded-full animate-spin"
-      ></div>
+      <div class="relative flex items-center justify-center">
+        <span
+          aria-hidden="true"
+          class="absolute size-32 rounded-full bg-primary/25 blur-2xl motion-safe:animate-pulse"
+        ></span>
+        <img src="favicon.svg" alt="" class="relative size-14" />
+      </div>
       <!-- Splash 早于 Angular/i18n，固定使用英文。 -->
-      <span class="text-sm font-medium text-muted-foreground">Loading...</span>
+      <span class="sr-only">Loading</span>
     </div>
   </body>
 </html>

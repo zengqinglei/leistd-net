@@ -45,10 +45,12 @@ export interface ColumnPreset {
  * | `control` 勾选 | 48 | 不放大 | 左 |
  * | `actions` 行操作 | 按平铺按钮数（`slots`），`<sm` 一个 | 不放大 | 右 |
  *
- * `title` 的 144 是展开箭头加约 90px 文字；头像等装饰不计入下限，放不下时自行隐藏（见用户表的 `@container/identity`）。
+ * `title` 的 144 是展开箭头加约 90px 文字；首字母头像等装饰不计入下限，放不下时自行隐藏（见用户表的 `@container/identity`），
+ * 真实图片或区分对象类型的图标传 `leading: true` 计入下限、不隐藏。
  *
  * 下限之和决定放不放得下（`TableFit`）；放得下时余量按权重分给各列，主列到上限后让给其他列，
  * 宽屏下各列一起变宽而不是只拉长首列。
+ * `summary` 只给成句的说明文字；徽章、枚举、事件名、作用域用 `text`，否则它的下限比主列大，主列反而更窄。
  * 左侧是维度、右侧整组都是同类数值时用 `figure`，各列均分余量，余量不会全给维度列；要上下比位数的用它，不比位数的少量指标用 `metric`。
  * 内容比 `figure` 的下限宽或窄（如「已用 / 上限」、纯计数）时，展开后改 `minSize`：`{ ...columnType('figure'), minSize: 192 }`。
  *
@@ -77,6 +79,9 @@ export const COLUMN_PRESETS: Readonly<Record<TableColumnType, ColumnPreset>> = {
 
 /** 列内行展开箭头占的宽度（px）：按钮 2rem，负外边距与间距相抵。 */
 export const EXPANDER_SIZE = 32;
+
+/** 行首图标占的宽度（px）：`size-8` 加 `gap-3`。 */
+export const LEADING_SIZE = 44;
 
 const FLEXIBLE: ReadonlySet<TableColumnType> = new Set([
   'title',
@@ -110,13 +115,16 @@ export interface ColumnTypeDef {
  * - `title` 是行的主列，始终显示；`control`、`actions` 也始终显示。
  * - `actions` 传 `slots`：`sm` 及以上平铺的最多按钮数（含「…」），列宽按它定，空表与加载时不跳。
  * - 定宽列内含展开箭头时传 `expander: true`：宽度加上展开控件，列始终显示。
+ * - 首列行首有必须保留的图标时传 `leading: true`：宽度加上图标与间距。
  */
 export function columnType(
   type: TableColumnType,
   meta: Omit<Partial<AppColumnMeta>, 'type' | 'align' | 'numeric'> = {},
 ): ColumnTypeDef {
   const preset = COLUMN_PRESETS[type];
-  const extra = meta.expander && preset.size !== undefined ? EXPANDER_SIZE : 0;
+  const extra =
+    (meta.expander && preset.size !== undefined ? EXPANDER_SIZE : 0) +
+    (meta.leading ? LEADING_SIZE : 0);
   const pinned = type === 'title' || type === 'control' || type === 'actions' || meta.expander;
   return {
     size: (preset.size ?? preset.minSize) + extra,

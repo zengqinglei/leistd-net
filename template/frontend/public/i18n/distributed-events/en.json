@@ -208,9 +208,8 @@
     "inbox": "Only failed or processed records can be replayed",
     "rejections": "Only unresolved rejections can be re-decoded or discarded"
   },
-  "moreActions": "More actions",
   "copyRecordId": "Copy record ID",
-  "recordId": "Record {{id}}",
+  "recordId": "Record ID",
   "relatedRecords": "Related records",
   "viewRecords": "View",
   "nextStep": {

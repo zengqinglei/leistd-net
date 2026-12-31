@@ -22,6 +22,7 @@
         (presetChange)="setPreset($event)"
         (retry)="reloadStatistics()"
         (showFailed)="showFailedDeliveries()"
+        (showDisabled)="showDisabledSubscriptions()"
       />
 
       <div class="flex flex-col gap-6">
@@ -90,10 +91,15 @@
                         { value: 'disabled', label: t('webhooks.subscriptionStatus.disabled') },
                       ]
                 "
+                [allLast]="view() === 'subscriptions'"
                 [value]="
-                  view() === 'deliveries' ? selectedDeliveryStatus() : selectedSubscriptionStatus()
+                  view() === 'deliveries'
+                    ? selectedDeliveryStatus()
+                    : subscriptionScope() === 'all'
+                      ? null
+                      : subscriptionScope()
                 "
-                (valueChange)="onFilterChange('status', $event)"
+                (valueChange)="onStatusChange($event)"
               />
               @if (view() === 'deliveries') {
                 <hlm-combobox
@@ -264,12 +270,14 @@
               [pagination]="pagination()"
               [loading]="loading()"
               [filtered]="hasActiveFilters()"
+              [canSearchAll]="canSearchAll()"
               [loadError]="loadError()"
               [canManage]="canManage()"
               [now]="now()"
               [busyId]="busySubscriptionId()"
               (retry)="reload()"
               (clearFilters)="clearFilters()"
+              (searchAll)="onStatusChange(null)"
               (paginationChange)="onPaginationChange($event)"
               (edit)="openEditDialog($event)"
               (sendTest)="sendTestEvent($event)"

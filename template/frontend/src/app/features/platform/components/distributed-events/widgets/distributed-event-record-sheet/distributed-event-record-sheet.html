@@ -11,88 +11,52 @@
       data-testid="event-detail"
     >
       <div hlmSheetHeader class="pe-12">
-        <div class="flex min-w-0 items-start justify-between gap-3">
-          <div class="flex min-w-0 flex-col gap-2">
-            <div class="flex min-w-0 flex-wrap items-center gap-2">
-              <h2 hlmSheetTitle class="min-w-0 wrap-anywhere font-mono text-base">
-                {{
-                  detail()?.record?.eventName ||
-                    catalogDetail()?.eventName ||
-                    t('distributedEvents.details')
-                }}
-              </h2>
-              @if (detail(); as current) {
-                <app-status-badge
-                  data-testid="event-detail-status"
-                  [label]="t(stateLabel(current.record))"
-                  [tone]="tone(current.record)"
-                />
-              }
-              @if (catalogDetail(); as catalog) {
-                @if (catalog.outgoing) {
-                  <span hlmBadge variant="outline">{{ t('distributedEvents.outgoing') }}</span>
-                }
-                @if (catalog.incoming) {
-                  <span hlmBadge variant="secondary">{{ t('distributedEvents.incoming') }}</span>
-                }
-              }
-            </div>
+        <div class="flex min-w-0 flex-col gap-2">
+          <div class="flex min-w-0 flex-wrap items-center gap-2">
+            <h2 hlmSheetTitle class="min-w-0 wrap-anywhere font-mono text-base">
+              {{
+                detail()?.record?.eventName ||
+                  catalogDetail()?.eventName ||
+                  t('distributedEvents.details')
+              }}
+            </h2>
             @if (detail(); as current) {
-              <div
-                class="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs"
-                data-testid="event-detail-meta"
-              >
-                <span class="whitespace-nowrap">{{ t('distributedEvents.view.' + view()) }}</span>
-                <span aria-hidden="true">·</span>
-                <span class="whitespace-nowrap tabular-nums">{{
-                  t('distributedEvents.recordId', { id: current.record.id })
-                }}</span>
-                @if (current.record.eventId) {
-                  <span aria-hidden="true">·</span>
-                  <app-copyable-id
-                    [value]="current.record.eventId"
-                    [label]="t('distributedEvents.copyId')"
-                  />
-                }
-              </div>
+              <app-status-badge
+                data-testid="event-detail-status"
+                [label]="t(stateLabel(current.record))"
+                [tone]="tone(current.record)"
+              />
+            }
+            @if (catalogDetail(); as catalog) {
+              @if (catalog.outgoing) {
+                <span hlmBadge variant="outline">{{ t('distributedEvents.outgoing') }}</span>
+              }
+              @if (catalog.incoming) {
+                <span hlmBadge variant="secondary">{{ t('distributedEvents.incoming') }}</span>
+              }
             }
           </div>
           @if (detail(); as current) {
-            <!-- 丢弃要看完内容才能决定，只放这里；恢复在列表行上 -->
-            @if (canManage() && discardable(current.record)) {
-              <button
-                hlmBtn
-                variant="outline"
-                size="icon-sm"
-                align="end"
-                data-testid="event-detail-more"
-                [attr.aria-label]="t('distributedEvents.moreActions')"
-                [hlmTooltip]="t('distributedEvents.moreActions')"
-                [hlmDropdownMenuTrigger]="recordMenu"
-              >
-                <ng-icon name="lucideEllipsis" />
-              </button>
-              <ng-template #recordMenu>
-                <hlm-dropdown-menu>
-                  <hlm-dropdown-menu-group>
-                    <button hlmDropdownMenuItem (click)="copyRecordId(current.record.id)">
-                      <ng-icon name="lucideCopy" />
-                      {{ t('distributedEvents.copyRecordId') }}
-                    </button>
-                  </hlm-dropdown-menu-group>
-                  <hlm-dropdown-menu-separator />
-                  <button
-                    hlmDropdownMenuItem
-                    variant="destructive"
-                    [disabled]="busy()"
-                    (click)="discard.emit(current.record)"
-                  >
-                    <ng-icon name="lucideTrash2" />
-                    {{ t('distributedEvents.action.discard') }}
-                  </button>
-                </hlm-dropdown-menu>
-              </ng-template>
-            }
+            <div
+              class="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs"
+              data-testid="event-detail-meta"
+            >
+              <span class="whitespace-nowrap">{{ t('distributedEvents.view.' + view()) }}</span>
+              <span aria-hidden="true">·</span>
+              <span class="whitespace-nowrap">{{ t('distributedEvents.recordId') }}</span>
+              <app-copyable-id
+                data-testid="event-detail-record-id"
+                [value]="current.record.id"
+                [label]="t('distributedEvents.copyRecordId')"
+              />
+              @if (current.record.eventId) {
+                <span aria-hidden="true">·</span>
+                <app-copyable-id
+                  [value]="current.record.eventId"
+                  [label]="t('distributedEvents.copyId')"
+                />
+              }
+            </div>
           }
         </div>
         <p hlmSheetDescription class="sr-only">{{ t('distributedEvents.detailHelp') }}</p>
@@ -302,6 +266,28 @@
           }
         }
       </div>
+      <!-- 丢弃要看完内容才能决定，放底栏；恢复在列表行上 -->
+      @if (detail(); as current) {
+        @if (canManage() && discardable(current.record)) {
+          <div hlmSheetFooter class="border-t sm:flex-row sm:justify-end">
+            <button
+              hlmBtn
+              type="button"
+              variant="destructive"
+              data-testid="event-detail-discard"
+              [disabled]="busy()"
+              (click)="discard.emit(current.record)"
+            >
+              @if (busy()) {
+                <hlm-spinner data-icon="inline-start" />
+              } @else {
+                <ng-icon name="lucideTrash2" data-icon="inline-start" />
+              }
+              {{ t('distributedEvents.action.discard') }}
+            </button>
+          </div>
+        }
+      }
     </hlm-sheet-content>
   </hlm-sheet>
 </ng-container>

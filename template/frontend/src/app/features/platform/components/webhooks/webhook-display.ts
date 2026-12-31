@@ -12,7 +12,7 @@ export type WebhookView = 'subscriptions' | 'deliveries';
 
 /** 投递状态的档位与词条：`pending` 显示为"重试中"；失败可重新投递，用 warning。 */
 export const DELIVERY_STATUS_TONES: Record<WebhookDeliveryStatus, StatusTone> = {
-  succeeded: 'neutral',
+  succeeded: 'success',
   pending: 'warning',
   failed: 'warning',
 };
@@ -47,7 +47,7 @@ export function subscriptionState(subscription: WebhookSubscriptionOutputDto): S
 }
 
 export const SUBSCRIPTION_STATE_TONES: Record<SubscriptionState, StatusTone> = {
-  enabled: 'neutral',
+  enabled: 'success',
   disabled: 'muted',
   autoDisabled: 'warning',
 };

@@ -117,6 +117,14 @@ import { WebhookSubscriptionTable } from './widgets/webhook-subscription-table/w
 
 const RANGE_PRESETS: readonly RangePreset[] = ['today', '7d', '30d'];
 const DELIVERY_STATUSES: readonly WebhookDeliveryStatus[] = ['pending', 'succeeded', 'failed'];
+
+type SubscriptionScope = 'enabled' | 'disabled' | 'all';
+const DEFAULT_SUBSCRIPTION_SCOPE: SubscriptionScope = 'enabled';
+
+function readSubscriptionScope(params: ParamMap): SubscriptionScope {
+  const value = params.get('status');
+  return value === 'disabled' || value === 'all' ? value : DEFAULT_SUBSCRIPTION_SCOPE;
+}
 /** 订阅选项每次搜索最多取 20 条，超出时提示用关键词缩小范围。 */
 const SUBSCRIPTION_OPTION_LIMIT = 20;
 /** 从列表打开投递详情时写进新历史条目的标记：有它说明前一条就是打开前的列表条目，刷新后仍随条目保留。 */
@@ -229,11 +237,8 @@ export class Webhooks {
   readonly pagination = computed(() => paginationFromQuery(this.queryParams()));
   readonly searchQuery = signal(this.route.snapshot.queryParamMap.get('keyword') ?? '');
   readonly selectedEventType = computed(() => this.queryParams().get('eventType'));
-  /** 订阅视图的状态筛选：`enabled` / `disabled`。 */
-  readonly selectedSubscriptionStatus = computed(() => {
-    const value = this.queryParams().get('status');
-    return value === 'enabled' || value === 'disabled' ? value : null;
-  });
+  /** 订阅视图的状态范围：平时用的是启用的，默认只看启用；默认范围不写进地址，看全部写 `status=all`。 */
+  readonly subscriptionScope = computed(() => readSubscriptionScope(this.queryParams()));
   /** 投递视图的状态筛选。 */
   readonly selectedDeliveryStatus = computed(() => {
     const value = this.queryParams().get('status') as WebhookDeliveryStatus | null;
@@ -262,15 +267,21 @@ export class Webhooks {
     source: this.deliveryId,
     computation: (id, previous) => id ?? previous?.value ?? null,
   });
+  private readonly hasOtherFilters = computed(
+    () => this.searchQuery().trim().length > 0 || this.selectedEventType() !== null,
+  );
   readonly hasActiveFilters = computed(
     () =>
-      this.searchQuery().trim().length > 0 ||
-      this.selectedEventType() !== null ||
+      this.hasOtherFilters() ||
       (this.view() === 'subscriptions'
-        ? this.selectedSubscriptionStatus() !== null
+        ? this.subscriptionScope() !== DEFAULT_SUBSCRIPTION_SCOPE
         : this.selectedDeliveryStatus() !== null ||
           this.selectedSubscriptionId() !== null ||
           this.timeRange() !== null),
+  );
+  /** 默认只看启用的：按条件找不到时，给出在全部订阅中查找的入口。 */
+  readonly canSearchAll = computed(
+    () => this.hasOtherFilters() && this.subscriptionScope() !== 'all',
   );
 
   // ---- 时钟与统计 ----
@@ -639,8 +650,14 @@ export class Webhooks {
     this.searchSubject.next(value);
   }
 
-  onFilterChange(name: 'status' | 'eventType' | 'subscriptionId', value: unknown): void {
+  onFilterChange(name: 'eventType' | 'subscriptionId', value: unknown): void {
     this.updateQuery({ [name]: typeof value === 'string' && value ? value : null, page: 1 });
+  }
+
+  /** 状态分段：`null` 是「全部」；订阅视图默认只看启用，看全部要写进地址。 */
+  onStatusChange(value: string | null): void {
+    const status = this.view() === 'subscriptions' ? (value ?? 'all') : value;
+    this.updateQuery({ status: status === DEFAULT_SUBSCRIPTION_SCOPE ? null : status, page: 1 });
   }
 
   /** 时间范围按展示时区取整天再换算成 UTC 写回 URL，页码回到第一页。 */
@@ -681,6 +698,11 @@ export class Webhooks {
       endTime: range?.end ?? null,
       range: this.rangeParam(),
     });
+  }
+
+  /** 已停用卡：订阅列表只看停用的（默认范围是启用，自动停用的不在其中）。 */
+  showDisabledSubscriptions(): void {
+    this.navigate({ status: 'disabled', range: this.rangeParam() });
   }
 
   /** 打开详情新增一条历史：浏览器后退即关闭抽屉（frontend-ui §2.7）。 */
@@ -950,12 +972,12 @@ export class Webhooks {
 
   private subscriptionsQuery(params: ParamMap): GetWebhookSubscriptionsInputDto {
     const pagination = paginationFromQuery(params);
-    const status = params.get('status');
+    const scope = readSubscriptionScope(params);
     return {
       offset: pagination.pageIndex * pagination.pageSize,
       limit: pagination.pageSize,
       keyword: params.get('keyword') || undefined,
-      isEnabled: status === 'enabled' ? true : status === 'disabled' ? false : undefined,
+      isEnabled: scope === 'all' ? undefined : scope === 'enabled',
       eventType: params.get('eventType') || undefined,
     };
   }

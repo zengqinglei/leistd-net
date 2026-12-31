@@ -1,5 +1,14 @@
+import { Directionality } from '@angular/cdk/bidi';
 import { CdkMenuTrigger } from '@angular/cdk/menu';
-import { computed, Directive, effect, forwardRef, inject, input } from '@angular/core';
+import {
+  computed,
+  Directive,
+  effect,
+  ElementRef,
+  forwardRef,
+  inject,
+  input,
+} from '@angular/core';
 import {
   createMenuPosition,
   MENU_SIDE,
@@ -8,6 +17,7 @@ import {
   updateMenuPosition,
 } from '@spartan-ng/brain/core';
 import { classes } from '@spartan-ng/helm/utils';
+import { HlmDropdownMenuItem } from './hlm-dropdown-menu-item';
 import { injectHlmDropdownMenuConfig } from './hlm-dropdown-menu-token';
 
 @Directive({
@@ -44,6 +54,21 @@ export class HlmDropdownMenuSubTrigger {
     // (we still support >=21.0), where the property is absent and the assignment is a harmless no-op.
     (this._cdkTrigger as { transformOriginSelector?: string }).transformOriginSelector =
       '[data-slot="dropdown-menu-sub"]';
+
+    // A disabled item stays focusable (see HlmDropdownMenuItem), and the CDK trigger opens on keydown without checking
+    // `disabled`: stop the opening keys before it sees them.
+    const item = inject(HlmDropdownMenuItem, { self: true, optional: true });
+    const directionality = inject(Directionality);
+    inject<ElementRef<HTMLElement>>(ElementRef).nativeElement.addEventListener(
+      'keydown',
+      (event) => {
+        const forward = directionality.value === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+        if (item?.disabled() && [forward, 'Enter', ' '].includes(event.key)) {
+          event.stopImmediatePropagation();
+        }
+      },
+      { capture: true },
+    );
 
     effect(() => {
       updateMenuPosition(this._cdkTrigger, this._menuPosition());

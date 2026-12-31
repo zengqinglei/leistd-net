@@ -90,7 +90,7 @@
                                   [hlmTooltip]="subscription.url"
                                   [appTruncatedTooltip]="urlText"
                                   [attr.tabindex]="urlTip.truncated() ? 0 : null"
-                                  >{{ subscription.url }}</span
+                                  >{{ shortUrl(subscription.url) }}</span
                                 >
                               </div>
                             </div>
@@ -200,6 +200,15 @@
                           <dd class="min-w-0 wrap-anywhere">
                             {{ subscription.description || '-' }}
                           </dd>
+                          <dt class="text-muted-foreground">
+                            {{ t('webhooks.subscriptions.colCreatedAt') }}
+                          </dt>
+                          <dd class="min-w-0">
+                            {{
+                              subscription.creationTime
+                                | appDate: 'full' : displayTimeZone() : displayLocale()
+                            }}
+                          </dd>
                         </dl>
                       </td>
                     </tr>
@@ -219,6 +228,10 @@
                         [error]="loadError()"
                         (retry)="retry.emit()"
                         (clearFilters)="clearFilters.emit()"
+                        [searchAllLabel]="
+                          canSearchAll() ? t('webhooks.subscriptions.searchAll') : undefined
+                        "
+                        (searchAll)="searchAll.emit()"
                       />
                     </td>
                   </tr>
@@ -236,29 +249,49 @@
         >
           @switch (id) {
             @case ('eventTypes') {
-              <div
-                class="flex items-center gap-1"
-                [class]="mode === 'detail' ? 'flex-wrap' : 'whitespace-nowrap'"
-              >
-                @if (allEvents(subscription.eventTypes)) {
-                  <span hlmBadge variant="secondary">{{ t('webhooks.event.all') }}</span>
-                } @else if (mode === 'detail') {
+              @if (allEvents(subscription.eventTypes)) {
+                <span hlmBadge variant="secondary">{{ t('webhooks.event.all') }}</span>
+              } @else if (mode === 'detail') {
+                <div class="flex flex-wrap items-center gap-1">
                   @for (type of subscription.eventTypes; track type) {
                     <span hlmBadge variant="secondary" class="font-mono">{{ type }}</span>
                   }
-                } @else {
-                  <span hlmBadge variant="secondary" class="font-mono">{{
-                    subscription.eventTypes[0]
-                  }}</span>
-                  @if (subscription.eventTypes.length > 1) {
-                    <span hlmBadge variant="outline" class="tabular-nums"
-                      >+{{
-                        subscription.eventTypes.length - 1 | appNumber: 'integer' : displayLocale()
-                      }}</span
-                    >
-                  }
-                }
-              </div>
+                </div>
+              } @else {
+                <!-- 整个摘要就是面板入口：事件名截断，「+N」不收缩 -->
+                <app-readonly-list-popover
+                  [items]="eventItems(subscription)"
+                  [mono]="true"
+                  [triggerLabel]="
+                    t('webhooks.subscriptions.eventsTrigger', {
+                      name: subscription.name,
+                      count:
+                        (subscription.eventTypes.length | appNumber: 'integer' : displayLocale()),
+                    })
+                  "
+                  [title]="t('webhooks.subscriptions.colEvents')"
+                  [subtitle]="subscription.name"
+                  [filterLabel]="t('webhooks.subscriptions.filterEvents')"
+                  [emptyText]="t('common.noResults')"
+                >
+                  <span
+                    hlmBadge
+                    variant="secondary"
+                    class="min-w-0 shrink gap-1.5"
+                    data-testid="webhook-events-summary"
+                  >
+                    <span class="truncate font-mono">{{ subscription.eventTypes[0] }}</span>
+                    @if (subscription.eventTypes.length > 1) {
+                      <span class="shrink-0 tabular-nums"
+                        >+{{
+                          subscription.eventTypes.length - 1
+                            | appNumber: 'integer' : displayLocale()
+                        }}</span
+                      >
+                    }
+                  </span>
+                </app-readonly-list-popover>
+              }
             }
             @case ('successRate') {
               @let rate = subscription.successRateLast7Days ?? null;
@@ -307,26 +340,6 @@
                 </div>
               } @else {
                 <span class="text-muted-foreground">-</span>
-              }
-            }
-            @case ('creationTime') {
-              @if (mode === 'detail') {
-                <span class="text-muted-foreground">{{
-                  subscription.creationTime | appDate: 'full' : displayTimeZone() : displayLocale()
-                }}</span>
-              } @else {
-                <span
-                  tabindex="0"
-                  class="text-xs text-muted-foreground whitespace-nowrap rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                  [hlmTooltip]="
-                    subscription.creationTime
-                      | appDate: 'full' : displayTimeZone() : displayLocale()
-                  "
-                  >{{
-                    subscription.creationTime
-                      | appDate: 'short' : displayTimeZone() : displayLocale()
-                  }}</span
-                >
               }
             }
           }

@@ -338,11 +338,11 @@
                 />
               }
               @if (user.isActive && !user.isLockedOut) {
-                <app-status-badge [label]="t('users.status.active')" />
+                <app-status-badge tone="success" [label]="t('users.status.active')" />
               }
               <!--#else-->
               @if (user.isActive) {
-                <app-status-badge [label]="t('users.status.active')" />
+                <app-status-badge tone="success" [label]="t('users.status.active')" />
               }
               <!--#endif-->
             }

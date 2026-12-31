@@ -442,7 +442,7 @@
                             ? t('platform.dashboard.recent.succeeded')
                             : t('platform.dashboard.recent.rejected')
                         "
-                        [tone]="row.record.outcome === 'succeeded' ? 'neutral' : 'destructive'"
+                        [tone]="row.record.outcome === 'succeeded' ? 'success' : 'destructive'"
                       />
                     </span>
                     <app-relative-time-label
