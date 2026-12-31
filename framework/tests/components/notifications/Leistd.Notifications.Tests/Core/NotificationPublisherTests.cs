@@ -4,16 +4,21 @@ using Leistd.Notifications.Publishing;
 using Leistd.Notifications.Stores;
 using Leistd.Notifications.Dtos;
 using Leistd.Notifications.Filters;
+using Leistd.Notifications.Options;
+using Leistd.Notifications.Tests.TestDoubles;
 using Leistd.TestBase.Doubles;
 using Leistd.Timing;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace Leistd.Notifications.Tests.Core;
 
 public class NotificationPublisherTests
 {
+    private static readonly IOptions<NotificationOptions> NoTypes = Microsoft.Extensions.Options.Options.Create(new NotificationOptions());
+
     [Fact]
     public async Task Publishing_to_a_user_writes_history_and_pushes()
     {
@@ -64,7 +69,7 @@ public class NotificationPublisherTests
             [new CallbackChannel(() => order.Add("push"))],
             new CallbackStore(() => order.Add("save")),
             DeliverAll.Instance,
-            NullLogger<NotificationPublisher>.Instance);
+            NoTypes, NullLogger<NotificationPublisher>.Instance);
 
         await publisher.PublishToUserAsync("user-1", New("标题"));
 
@@ -128,14 +133,14 @@ public class NotificationPublisherTests
     [Fact]
     public async Task A_failing_channel_does_not_stop_the_remaining_channels()
     {
-        var store = new RecordingStore();
+        var store = new RecordingNotificationStore();
         var second = new RecordingChannel();
         var publisher = new NotificationPublisher(
             new FakeClock(),
             [new CallbackChannel(() => throw new InvalidOperationException("channel down")), second],
             store,
             DeliverAll.Instance,
-            NullLogger<NotificationPublisher>.Instance);
+            NoTypes, NullLogger<NotificationPublisher>.Instance);
 
         await publisher.PublishToUserAsync("user-1", New("标题"));
 
@@ -159,8 +164,8 @@ public class NotificationPublisherTests
             ct.ThrowIfCancellationRequested();
         });
         var publisher = new NotificationPublisher(
-            new FakeClock(), [first, second], new RecordingStore(),
-            DeliverAll.Instance, NullLogger<NotificationPublisher>.Instance);
+            new FakeClock(), [first, second], new RecordingNotificationStore(),
+            DeliverAll.Instance, NoTypes, NullLogger<NotificationPublisher>.Instance);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => publisher.PublishToUserAsync("user-1", New("标题"), cts.Token));
@@ -178,9 +183,9 @@ public class NotificationPublisherTests
         var publisher = new NotificationPublisher(
             new FakeClock(),
             [new CallbackChannel(() => throw new OperationCanceledException()), second],
-            new RecordingStore(),
+            new RecordingNotificationStore(),
             DeliverAll.Instance,
-            NullLogger<NotificationPublisher>.Instance);
+            NoTypes, NullLogger<NotificationPublisher>.Instance);
 
         await publisher.PublishToUserAsync("user-1", New("标题"));
 
@@ -191,13 +196,13 @@ public class NotificationPublisherTests
     [Fact]
     public async Task When_in_app_is_filtered_out_nothing_is_saved_or_pushed_but_other_channels_still_deliver()
     {
-        var store = new RecordingStore();
+        var store = new RecordingNotificationStore();
         var inApp = new RecordingChannel();
         var email = new RecordingChannel("Email");
         var publisher = new NotificationPublisher(
             new FakeClock(), [inApp, email], store,
             new FilterStub((_, channel) => channel != INotificationChannel.InAppName),
-            NullLogger<NotificationPublisher>.Instance);
+            NoTypes, NullLogger<NotificationPublisher>.Instance);
 
         await publisher.PublishToUserAsync("user-1", New("标题"));
 
@@ -209,12 +214,12 @@ public class NotificationPublisherTests
     [Fact]
     public async Task A_filtered_out_channel_is_skipped_while_in_app_is_kept()
     {
-        var store = new RecordingStore();
+        var store = new RecordingNotificationStore();
         var email = new RecordingChannel("Email");
         var publisher = new NotificationPublisher(
             new FakeClock(), [email], store,
             new FilterStub((_, channel) => channel != "Email"),
-            NullLogger<NotificationPublisher>.Instance);
+            NoTypes, NullLogger<NotificationPublisher>.Instance);
 
         await publisher.PublishToUserAsync("user-1", New("标题"));
 
@@ -228,13 +233,13 @@ public class NotificationPublisherTests
     {
         var seen = new List<(string Type, string Channel)>();
         var publisher = new NotificationPublisher(
-            new FakeClock(), [new RecordingChannel("Email")], new RecordingStore(),
+            new FakeClock(), [new RecordingChannel("Email")], new RecordingNotificationStore(),
             new FilterStub((notification, channel) =>
             {
                 seen.Add((notification.Type, channel));
                 return true;
             }),
-            NullLogger<NotificationPublisher>.Instance);
+            NoTypes, NullLogger<NotificationPublisher>.Instance);
 
         await publisher.PublishToUserAsync("user-1", New("标题") with { Type = "Security" });
 
@@ -243,41 +248,16 @@ public class NotificationPublisherTests
 
     private static NotificationInputDto New(string title) => new() { Title = title };
 
-    private static (NotificationPublisher Publisher, RecordingStore Store, RecordingChannel Channel) Build(
+    private static (NotificationPublisher Publisher, RecordingNotificationStore Store, RecordingChannel Channel) Build(
         FakeClock? clock = null)
     {
-        var store = new RecordingStore();
+        var store = new RecordingNotificationStore();
         var channel = new RecordingChannel();
         return (
             new NotificationPublisher(
-                clock ?? new FakeClock(), [channel], store, DeliverAll.Instance, NullLogger<NotificationPublisher>.Instance),
+                clock ?? new FakeClock(), [channel], store, DeliverAll.Instance, NoTypes, NullLogger<NotificationPublisher>.Instance),
             store,
             channel);
-    }
-
-    private sealed class RecordingStore : INotificationStore
-    {
-        public List<(NotificationOutputDto Notification, string UserId)> Saved { get; } = [];
-
-        public Task SaveAsync(NotificationOutputDto notification, string userId, CancellationToken ct = default)
-        {
-            Saved.Add((notification, userId));
-            return Task.CompletedTask;
-        }
-
-        public Task<PagedResult<NotificationOutputDto>> GetByUserAsync(
-            string userId, PageRequest page, bool unreadOnly = false, CancellationToken ct = default)
-            => Task.FromResult(PagedResult<NotificationOutputDto>.Empty);
-
-        public Task<bool> DeleteAsync(string notificationId, string userId, CancellationToken ct = default) => Task.FromResult(false);
-
-        public Task<int> DeleteAllAsync(string userId, CancellationToken ct = default) => Task.FromResult(0);
-
-        public Task MarkAsReadAsync(string notificationId, string userId, CancellationToken ct = default) => Task.CompletedTask;
-
-        public Task MarkAllAsReadAsync(string userId, CancellationToken ct = default) => Task.CompletedTask;
-
-        public Task<int> GetUnreadCountAsync(string userId, CancellationToken ct = default) => Task.FromResult(0);
     }
 
     private sealed class CallbackStore(Action onSave) : INotificationStore
@@ -322,20 +302,6 @@ public class NotificationPublisherTests
         public Task DeliverAsync(string userId, NotificationOutputDto notification, CancellationToken ct = default)
         {
             onDeliver(ct);
-            return Task.CompletedTask;
-        }
-    }
-
-    private sealed class RecordingChannel(string name = INotificationChannel.InAppName) : INotificationChannel
-    {
-        public string Name => name;
-
-        // 连通知一起记：推送里的 ID 必须与落库的那条一致，只记 userId 验不到这件事。
-        public List<(string UserId, NotificationOutputDto Notification)> ToUser { get; } = [];
-
-        public Task DeliverAsync(string userId, NotificationOutputDto notification, CancellationToken ct = default)
-        {
-            ToUser.Add((userId, notification));
             return Task.CompletedTask;
         }
     }

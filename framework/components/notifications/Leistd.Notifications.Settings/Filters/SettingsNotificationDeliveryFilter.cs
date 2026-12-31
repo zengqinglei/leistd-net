@@ -7,7 +7,8 @@ using Microsoft.Extensions.Options;
 
 namespace Leistd.Notifications.Settings.Filters;
 
-// 读收件人自己的生效值（发布方往往是别人或后台任务）。没有定义对应设置或值解析不了时一律投递。
+// 依次判断必达、渠道总开关、分类选择。读收件人自己的生效值（发布方往往是别人或后台任务）；
+// 没有定义对应设置或值解析不了时视为开启。
 internal sealed class SettingsNotificationDeliveryFilter(
     ISettingProvider settingProvider,
     ISettingDefinitionManager definitionManager,
@@ -25,13 +26,18 @@ internal sealed class SettingsNotificationDeliveryFilter(
             return true;
         }
 
-        var definition = definitionManager.GetOrNull(preferences.SettingNameOf(notification.Type, channel));
-        if (definition is null)
+        return await IsEnabledAsync(preferences.ChannelSettingNameOf(channel), userId, ct)
+               && await IsEnabledAsync(preferences.SettingNameOf(notification.Type, channel), userId, ct);
+    }
+
+    private async Task<bool> IsEnabledAsync(string settingName, string userId, CancellationToken ct)
+    {
+        if (definitionManager.GetOrNull(settingName) is null)
         {
             return true;
         }
 
-        var value = await settingProvider.GetOrNullForUserAsync(definition.Name, userId, ct);
-        return !bool.TryParse(value, out var allowed) || allowed;
+        var value = await settingProvider.GetOrNullForUserAsync(settingName, userId, ct);
+        return !bool.TryParse(value, out var enabled) || enabled;
     }
 }

@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Leistd.Notifications.Publishing;
 using Leistd.Notifications.Errors;
 using Leistd.Notifications.Filters;
+using Leistd.Notifications.Options;
 
 namespace Leistd.Notifications;
 
@@ -15,11 +16,12 @@ public static class DependencyInjection
     /// <summary>注册通知发布核心能力。</summary>
     /// <remarks>
     /// 还需要一个 <c>INotificationStore</c> 实现（如 <c>AddNotificationsEfCore&lt;TDbContext&gt;()</c>），
-    /// 缺失时解析 <c>INotificationPublisher</c> 失败。可重复调用，结果与调用一次相同。
+    /// 缺失时解析 <c>INotificationPublisher</c> 失败。可重复调用：服务只注册一次，<paramref name="configure"/> 每次都叠加。
     /// </remarks>
     /// <example>
     /// <code>
-    /// builder.Services.AddNotifications();
+    /// builder.Services.AddNotifications(options =&gt;
+    ///     options.Types.Add(new NotificationTypeDefinition("Approval", NotificationUrgency.Urgent)));
     /// // 宿主还须注册一个 INotificationStore 实现（见通知家族文档），否则解析发布器即失败
     ///
     /// // 实时投递是可选关注点，单独注册
@@ -29,8 +31,18 @@ public static class DependencyInjection
     /// }, ct);
     /// </code>
     /// </example>
-    public static IServiceCollection AddNotifications(this IServiceCollection services)
+    /// <param name="services">服务集合。</param>
+    /// <param name="configure">登记通知类型与级别。</param>
+    public static IServiceCollection AddNotifications(
+        this IServiceCollection services,
+        Action<NotificationOptions>? configure = null)
     {
+        services.AddOptions<NotificationOptions>();
+        if (configure is not null)
+        {
+            services.Configure(configure);
+        }
+
         // 幂等：通知的持久化与实时包都会调到这里
         services.TryAddTransient<INotificationPublisher, NotificationPublisher>();
         // 默认一律投递；宿主有通知偏好时先注册自己的过滤器（或之后 Replace）

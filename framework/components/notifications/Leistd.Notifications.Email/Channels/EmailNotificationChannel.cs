@@ -2,7 +2,7 @@ using Leistd.BackgroundJobs.Queues;
 using Leistd.Email.Abstractions;
 using Leistd.Notifications.Channels;
 using Leistd.Notifications.Dtos;
-using Leistd.Notifications.Email.Recipients;
+using Leistd.Notifications.Recipients;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -36,14 +36,14 @@ public sealed class EmailNotificationChannel(
     /// <inheritdoc />
     public async Task DeliverAsync(string userId, NotificationOutputDto notification, CancellationToken ct = default)
     {
-        if (await recipients.ResolveEmailAsync(userId, ct) is not { Length: > 0 } email)
+        if (await recipients.ResolveAsync(userId, ChannelName, ct) is not { Length: > 0 } email)
         {
             return;
         }
 
         var body = notification.Content ?? notification.Title;
         // 站内相对链接放进邮件打不开：配置了站点地址才转成绝对地址，否则不附
-        if (EmailNotificationLinks.Resolve(notification.Link, options.Value.PublicBaseUrl) is { } link)
+        if (NotificationLinks.Resolve(notification.Link, options.Value.PublicBaseUrl) is { } link)
         {
             body = $"{body}{Environment.NewLine}{Environment.NewLine}{link}";
         }

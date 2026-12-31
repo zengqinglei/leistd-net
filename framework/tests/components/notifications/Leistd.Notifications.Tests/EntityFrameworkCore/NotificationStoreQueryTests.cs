@@ -1,7 +1,9 @@
 using Leistd.Data.Paging;
+using Leistd.Notifications.Definitions;
 using Leistd.Notifications.Dtos;
 using Leistd.Notifications.EntityFrameworkCore;
 using Leistd.Notifications.EntityFrameworkCore.Stores;
+using Leistd.Notifications.Options;
 using Leistd.TestBase.Doubles;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -21,7 +23,9 @@ public sealed class NotificationStoreQueryTests : IDisposable
         _connection.Open();
         _db = new StoreDbContext(new DbContextOptionsBuilder<StoreDbContext>().UseSqlite(_connection).Options);
         _db.Database.EnsureCreated();
-        _store = new EfCoreNotificationStore<StoreDbContext>(new FixedDbContextProvider<StoreDbContext>(_db), new FakeClock());
+        var options = new NotificationOptions();
+        options.Types.Add(new NotificationTypeDefinition("Security", NotificationUrgency.Urgent));
+        _store = new EfCoreNotificationStore<StoreDbContext>(new FixedDbContextProvider<StoreDbContext>(_db), new FakeClock(), Microsoft.Extensions.Options.Options.Create(options));
     }
 
     public void Dispose()
@@ -81,6 +85,31 @@ public sealed class NotificationStoreQueryTests : IDisposable
         await SaveAsync("u2", 3);
 
         Assert.Equal(2, await _store.DeleteAllAsync("u1"));
+        Assert.Equal(1, (await _store.GetByUserAsync("u2", new PageRequest())).TotalCount);
+    }
+
+    /// <summary>级别不入库：读取历史时按类型补上，改了类型的级别，历史也跟着变。</summary>
+    [Theory]
+    [InlineData("Security", NotificationUrgency.Urgent)]
+    [InlineData("Unregistered", NotificationUrgency.Normal)]
+    public async Task History_carries_the_urgency_of_its_type(string type, NotificationUrgency expected)
+    {
+        await _store.SaveAsync(
+            new NotificationOutputDto { Id = Guid.CreateVersion7().ToString("N"), Title = "n", Type = type, CreationTime = DateTime.UtcNow },
+            "u1");
+
+        Assert.Equal(expected, Assert.Single((await _store.GetByUserAsync("u1", new PageRequest())).Items).Urgency);
+    }
+
+    /// <summary>发给组时逐人保存共用一个上下文：一个人存不进去，不能让后面的人都存不进去。</summary>
+    [Fact]
+    public async Task A_record_that_fails_to_save_does_not_break_the_next_save()
+    {
+        var invalid = new NotificationOutputDto { Id = Guid.CreateVersion7().ToString("N"), Title = null!, CreationTime = DateTime.UtcNow };
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => _store.SaveAsync(invalid, "u1"));
+        await SaveAsync("u2", 1);
+
         Assert.Equal(1, (await _store.GetByUserAsync("u2", new PageRequest())).TotalCount);
     }
 

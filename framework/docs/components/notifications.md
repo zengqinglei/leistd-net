@@ -14,6 +14,9 @@
 | 旧通知要定期清理 | `AddNotificationRetention<TDbContext>()`，默认开启：已读保留 90 天、未读保留 365 天 |
 | 用户可以按类型、渠道关闭通知 | 引入 `Leistd.Notifications.Settings`，`AddNotificationPreferences(...)` |
 | 通知同时发邮件 | 引入 `Leistd.Notifications.Email`，`AddEmailNotifications()` 并实现收件人地址解析 |
+| 通知同时发到 Lark 或 Teams 的个人与群 | 引入 `Leistd.Notifications.Lark` / `Leistd.Notifications.Teams`，`AddLarkNotifications()` / `AddTeamsNotifications()` 并实现收件人地址解析 |
+| 凭据由业务自己保管（多个机器人、按需取用），只要发送能力 | 引入上面两个包，只注册 `AddLarkMessageClient()` / `AddTeamsMessageClient()` |
+| 一条通知发给一组人及其外部群 | 实现 `INotificationGroupResolver`，调用 `PublishToGroupAsync` |
 
 ## 安装
 
@@ -30,9 +33,11 @@ dotnet add package Leistd.Notifications.AspNetCore.SignalR
 # 通知中心 HTTP 端点
 dotnet add package Leistd.Notifications.AspNetCore
 
-# 桥接包：按用户设置决定投递、邮件渠道
+# 按用户设置决定投递；邮件、Lark、Teams 渠道
 dotnet add package Leistd.Notifications.Settings
 dotnet add package Leistd.Notifications.Email
+dotnet add package Leistd.Notifications.Lark
+dotnet add package Leistd.Notifications.Teams
 ```
 
 ## 注册
@@ -92,24 +97,51 @@ builder.Services.AddMultiTenancyCore();            // 提供逐库遍历；不�
 builder.Services.AddNotificationRetention<MyProjectDbContext>();
 ```
 
-按用户偏好过滤投递、增加邮件渠道：
+登记通知类型与级别。级别只有普通、紧急两级，跟随类型、不入库；没有登记的类型按普通处理，可以多次调用、逐处叠加：
+
+```csharp
+builder.Services.AddNotifications(options =>
+{
+    options.Types.Add(new NotificationTypeDefinition("Security", NotificationUrgency.Urgent));
+    options.Types.Add(new NotificationTypeDefinition("System"));
+});
+```
+
+增加外部渠道，按用户偏好过滤投递：
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
-builder.Services.AddNotificationPreferences(options =>
-    options.MandatoryDeliveries.Add(new NotificationDelivery("Security", INotificationChannel.InAppName)));
+builder.Services.AddInProcessBackgroundJobs();     // 外部渠道经后台队列发送
 builder.Services.AddEmailNotifications();
+builder.Services.AddLarkNotifications();
+builder.Services.AddTeamsNotifications();
 builder.Services.TryAddTransient<INotificationRecipientResolver, UserEmailRecipientResolver>();
+
+builder.Services.AddNotificationPreferences(options =>
+{
+    options.SettingGroup = "Notifications";
+    options.Channels.Add(new NotificationChannelPreference(EmailNotificationChannel.ChannelName));
+    options.Channels.Add(new NotificationChannelPreference(LarkNotificationChannel.ChannelName));
+    options.Channels.Add(new NotificationChannelPreference(TeamsNotificationChannel.ChannelName, EnabledByDefault: false));
+    options.MandatoryDeliveries.Add(new NotificationDelivery("Security", INotificationChannel.InAppName));
+});
 ```
 
-邮件里附的链接：绝对 http(s) 地址原样附上；以 `/` 开头的站内链接在配置了 `Leistd:Notifications:Email:PublicBaseUrl` 时拼成绝对地址附上，未配置时不附。
-站点地址直接拼在链接前：带路径前缀的站点写 `https://example.com/portal`，前端用哈希路由时写 `https://example.com/#`；不从请求推导。
+`INotificationRecipientResolver` 由宿主实现，按渠道返回收件人的地址，没有时返回 `null`，这一次不投：邮件是已验证的邮箱，Lark 是工作邮箱，Teams 是微软账号的对象标识。
 
-偏好是宿主定义的用户级布尔设置，名为 `{前缀}.{通知类型}.{渠道名}`（前缀默认 `Notifications`，邮件渠道名为 `EmailNotificationChannel.ChannelName`）；没有定义的组合一律投递。
+设置了 `SettingGroup`（设置分组标识）并登记了类型时，组件定义下表的用户级布尔设置，宿主不再手写；它们对客户端可见，英文显示名可由宿主词条 `Setting:{设置名}` 覆盖：
 
-必达组合总是投递。要在设置页把它们显示为锁定开启，设置 `NotificationPreferenceOptions.SettingGroup`（设置分组标识）：组件为每个必达组合定义同名的用户级只读布尔设置（默认 `true`、对客户端可见，英文显示名可由宿主词条 `Setting:{设置名}` 覆盖），写入与清除返回 `Setting:ReadOnly`。
-设置分组后宿主不得再定义同名设置，否则首次解析设置定义时抛 `InvalidOperationException`；不设分组时组件不定义任何设置。
+| 设置 | 默认 |
+| --- | --- |
+| `Notifications.{类型}.InApp` | 开 |
+| `Notifications.{类型}.{外部渠道}` | 紧急类型开，普通类型关 |
+| `Notifications.{类型}.{渠道}`，在 `MandatoryDeliveries` 里 | 开，只读：写入与清除返回 `Setting:ReadOnly` |
+| `Notifications.Channels.{外部渠道}` | 渠道总开关，按登记时的 `EnabledByDefault` |
+
+前缀 `Notifications` 可用 `SettingNamePrefix` 换掉。投递时依次判断：必达 → 渠道总开关 → 该类型的选择；没有定义对应设置的一律视为开。站内没有总开关，关闭外部渠道不影响站内。
+
+没有登记类型时只为必达组合定义设置，不设分组时不定义任何设置，其余由宿主自己定义。设置分组后宿主不得再定义同名设置，否则首次解析设置定义时抛 `InvalidOperationException`。
 
 前置：宿主须已注册 `AddUnitOfWork()` 与 `AddUnitOfWorkEfCore()`，EF 存储经 `IDbContextProvider<TDbContext>` 取得本工作单元已解析连接的上下文。
 
@@ -137,6 +169,31 @@ public class OrderNotifier(INotificationPublisher notificationPublisher)
 }
 ```
 
+**发给一个组**——组由业务定义，解析器给出成员与外部群：
+
+```csharp
+public class OpsGroupResolver : INotificationGroupResolver
+{
+    public Task<NotificationGroup> ResolveAsync(string groupKey, CancellationToken ct = default)
+        => Task.FromResult(new NotificationGroup(
+            MemberUserIds: ["user-1", "user-2"],
+            Chats: [new NotificationChat(LarkNotificationChannel.ChannelName, "oc_ops")]));
+}
+
+public class OpsAlertNotifier(INotificationPublisher notificationPublisher)
+{
+    public Task AlertAsync(string summary, CancellationToken ct = default)
+        => notificationPublisher.PublishToGroupAsync(
+            "ops",
+            // 每个成员各渲染一次，userId 是收件人；外部群共用一份，userId 为 null，只发标题与链接
+            (userId, token) => Task.FromResult(new NotificationInputDto { Title = summary, Type = "OpsAlert", Link = "/ops" }),
+            NotificationGroupTargets.All,
+            ct);
+}
+```
+
+解析器注册为 `INotificationGroupResolver`；没有注册时 `PublishToGroupAsync` 抛 `InvalidOperationException`。
+
 查询通知历史只需注入 `INotificationStore`：
 
 ```csharp
@@ -149,6 +206,46 @@ public class MessageCenter(INotificationStore notificationStore)
 }
 ```
 
+**只用发送客户端**——凭据每次由调用方传入，失败以 `ChatDeliveryException` 报告：
+
+```csharp
+public class LarkGroupSender(ILarkMessageClient client)
+{
+    public async Task<bool> TrySendAsync(LarkAppCredentials app, string chatId, string deliveryId, CancellationToken ct)
+    {
+        try
+        {
+            await client.SendToChatAsync(
+                app, chatId, new ChatMessage("支付服务不可用", "请立即处理", Urgency: NotificationUrgency.Urgent), deliveryId, ct);
+            return true;
+        }
+        catch (ChatDeliveryException ex) when (ex.Failure == ChatDeliveryFailure.Retryable)
+        {
+            return false; // 确定没有发出：等 ex.RetryAfter 之后可以重发
+        }
+    }
+}
+```
+
+**接收 Teams 机器人的安装事件**——端点由宿主映射，身份由 `ITeamsActivityReader` 按回调签名校验：
+
+```csharp
+app.MapPost("/teams/messages", async (HttpRequest request, ITeamsActivityReader reader, CancellationToken token) =>
+{
+    using var body = new StreamReader(request.Body);
+    var installation = await reader.ReadAsync(
+        request.Headers.Authorization,
+        await body.ReadToEndAsync(token),
+        app.Configuration["Leistd:Notifications:Teams:AppId"]!,
+        token);
+
+    // installation.Installed 为真时保存 ConversationId 与 ServiceUrl，为假时删除；与安装无关的事件为 null
+    return Results.Ok();
+}).AllowAnonymous();
+```
+
+签名不符时抛 `UnauthorizedAccessException`。
+
 ## 接口参考
 
 `Leistd.Notifications` 命名空间（`Leistd.Notifications.Core` 包）：
@@ -157,6 +254,12 @@ public class MessageCenter(INotificationStore notificationStore)
 | --- | --- |
 | `INotificationPublisher` | 通知发布器，业务层唯一入口，不感知底层传输 |
 | `INotificationPublisher.PublishToUserAsync(userId, notification, ct)` | 推送给指定用户；`userId` 为 `string`，`notification` 为 `NotificationInputDto` |
+| `INotificationPublisher.PublishToGroupAsync(groupKey, render, targets, ct)` | 发给一个组：成员去重后逐人投递，外部群每群一条；`targets` 取 `Members`、`Chats` 或 `All`（默认） |
+| `INotificationGroupResolver.ResolveAsync(groupKey, ct)` | 宿主实现：返回 `NotificationGroup`（成员用户标识、外部群 `NotificationChat(Channel, Address)`） |
+| `AddNotifications(configure?)` / `NotificationOptions` | `Types` 登记 `NotificationTypeDefinition(Name, Urgency)`；`UrgencyOf(type)` 取级别，没有登记的为 `Normal` |
+| `INotificationChatChannel.DeliverToChatAsync(address, notification, ct)` | 能发到外部群的渠道在实现 `INotificationChannel` 的同一个类上附加实现，不单独注册；只发标题与链接 |
+| `INotificationRecipientResolver.ResolveAsync(userId, channel, ct)` | 宿主实现：收件人在该渠道的地址，没有时返回 `null` |
+| `NotificationLinks.Resolve(link, publicBaseUrl)` | 站外渠道附链接用：绝对 http(s) 地址原样返回，`/` 开头的站内链接拼上站点地址，其余返回 `null` |
 | `INotificationChannel` | 通知外发渠道，只负责把已定案的通知送出去，由具体介质实现（如 SignalR）；业务代码用 `INotificationPublisher` |
 | `INotificationChannel.Name` | 渠道名，投递过滤按它区分；站内实时推送用 `INotificationChannel.InAppName` |
 | `INotificationChannel.DeliverAsync(userId, notification, ct)` | 投递给指定用户；`notification` 已由发布器补齐 `Id`/`CreationTime` |
@@ -169,15 +272,22 @@ public class MessageCenter(INotificationStore notificationStore)
 | `MapNotifications(configure)` | AspNetCore 包：`AccessPolicy` 必填；`GET /`（`offset` / `limit` / `unreadOnly`，按 `GetNotificationsInputDto` 校验，越界抛 `ValidationException`、经全局异常处理为 400；返回 `PagedResult<NotificationOutputDto>`）、`GET /unread-count`、`PUT /{id}/read`、`PUT /read-all`、`DELETE /`、`DELETE /{id}` |
 | 默认 HTTP 状态 | 组件默认状态：`NotificationErrorCodes.IdentityCannotOperate` → 403。由 `AddNotifications()` 自动登记；宿主 `MapCode` 可覆盖 |
 | `AddNotificationRetention<TDbContext>(configure?, configSectionPath?)` | EF 包：绑定 `configSectionPath`（默认 `Leistd:Notifications:Retention`）并启动期校验，校验消息按实际路径报键，重复调用换用另一配置节时抛出；登记集群周期任务 `notifications.retention` |
-| `AddNotificationPreferences(configure?)` | Settings 桥接包：以 `NotificationPreferenceOptions`（前缀、必达组合、必达组合的设置分组 `SettingGroup`）替换默认投递过滤器 |
+| `AddNotificationPreferences(configure?)` | Settings 桥接包：以 `NotificationPreferenceOptions`（前缀、必达组合、外部渠道 `Channels`、设置分组 `SettingGroup`）替换默认投递过滤器，并按[注册](#注册)中的表定义设置 |
 | `AddNotificationsSignalR()` / `AddNotificationsSignalR<THub>()` | SignalR 包：通知经 `NotificationHub`（配 `MapNotificationHub`）或宿主指定的 Hub 推送；客户端方法名 `NotificationClientMethods.Received`（`Notifications.Received`） |
-| `AddEmailNotifications(configure?, configSectionPath?)` / `INotificationRecipientResolver` | Email 桥接包：绑定 `Leistd:Notifications:Email`（`EmailNotificationOptions.PublicBaseUrl` 可选，配置时启动期校验为绝对 http(s) 地址），登记 `EmailNotificationChannel`，重复调用换用另一配置节时抛出；收件人地址由宿主解析，只发已验证地址，经后台队列异步发送 |
+| `AddEmailNotifications(configure?, configSectionPath?)` | Email 桥接包：绑定 `Leistd:Notifications:Email`（`EmailNotificationOptions.PublicBaseUrl` 可选，配置时启动期校验为绝对 http(s) 地址），登记 `EmailNotificationChannel`，重复调用换用另一配置节时抛出；经后台队列异步发送 |
+| `AddLarkNotifications(configure?, configSectionPath?)` / `AddTeamsNotifications(configure?, configSectionPath?)` | Lark、Teams 包：发送客户端加通知渠道，渠道名见 `LarkNotificationChannel.ChannelName`、`TeamsNotificationChannel.ChannelName`；重复调用换用另一配置节时抛出 |
+| `AddLarkMessageClient()` / `AddTeamsMessageClient()` | 只注册发送客户端（Teams 另含 `ITeamsActivityReader`），不读配置；宿主先注册了自己的实现时保留宿主的 |
+| `ILarkMessageClient` | `SendToUserAsync`（工作邮箱）、`SendToChatAsync`（群编号）、`SendToWebhookAsync`（群自定义机器人，可带签名密钥）、`ListChatsAsync`（机器人所在的全部群） |
+| `ITeamsMessageClient` | `SendToUserAsync`（用户对象标识）、`SendToConversationAsync`（会话编号；`serviceUrl` 为 `null` 时用公有云的全局地址）、`SendToWebhookAsync`（Workflows） |
+| `ITeamsActivityReader.ReadAsync(authorizationHeader, body, appId, ct)` | 校验 Bot Connector 回调并返回 `TeamsInstallation`（安装或移除、会话类型与编号、服务地址、租户、名称）；与安装无关的事件返回 `null` |
+| `ChatMessage` | 两个客户端共用的消息：`Title`、`Text?`、`LinkUrl?`、`LinkText?`（默认 `View details`）、`Urgency` |
+| `ChatDeliveryException` | 发送失败：`Failure` 为 `Rejected`（平台明确拒绝）、`Retryable`（确定没有发出，可带 `RetryAfter`）或 `Unknown`（结果未知，重发可能重复）；`Code` 为平台错误码。消息不含地址、令牌与密钥 |
 | `INotificationStore.MarkAsReadAsync(notificationId, userId, ct)` | 标记单条通知为已读 |
 | `INotificationStore.MarkAllAsReadAsync(userId, ct)` | 标记用户所有通知为已读 |
 | `INotificationStore.GetUnreadCountAsync(userId, ct)` | 获取用户未读通知数量 |
 | `NotificationInputDto` | 发布输入：`Title`（必填）、`Content?`、`Type`（业务自定义字符串，默认 `"System"`）、`Link?`、`Icon?`、`RelatedEntityId?`、`RelatedEntityType?`、`Metadata?`；`Id`、`CreationTime`、`IsRead` 由发布器按收件人定案 |
 | `GetNotificationsInputDto` | 通知列表查询入参，派生 `PageRequest`：`Limit` 默认 `DefaultLimit`（50）、取值 1–`MaximumLimit`（100），`UnreadOnly` 只取未读；`Sorting` 不生效 |
-| `NotificationOutputDto` | 读取与实时传输输出：在 `NotificationInputDto` 的字段上加 `Id`、`IsRead`、`CreationTime`；`Id` 是该用户那条记录的标识，标记已读时使用 |
+| `NotificationOutputDto` | 读取与实时传输输出：在 `NotificationInputDto` 的字段上加 `Id`、`IsRead`、`CreationTime`、`Urgency`；`Urgency` 按当前登记的类型得出，JSON 恒为 `"normal"` / `"urgent"`；`Id` 是该用户那条记录的标识，标记已读时使用 |
 
 ## 实现行为
 
@@ -189,6 +299,8 @@ public class MessageCenter(INotificationStore notificationStore)
 - 创建时刻只来自 `IClock.Now`，发布输入不能指定。
 - 通知按用户寻址并保留历史；realtime 按客户端订阅的资源寻址。两个组件默认使用各自的 Hub、可独立安装，也可经 `AddNotificationsSignalR<THub>()` 共用一个 Hub。
 - 业务代码只注入 `INotificationPublisher`；直接调用 `INotificationChannel` 会绕过历史写入。
+- `PublishToGroupAsync` 对每个成员走与 `PublishToUserAsync` 相同的路径。外部群不写历史、不经投递过滤器，每个群拿到的通知 `Id` 各不相同。
+  单个成员或单个群失败只记 `LogError`，其余继续；调用方取消照常传播。日志不写群地址。
 - 多个 `INotificationChannel` 按注入顺序串行 `await`，非并行、非后台任务。
 
 ### Leistd.Notifications.AspNetCore.SignalR（实时推送）
@@ -206,11 +318,55 @@ public class MessageCenter(INotificationStore notificationStore)
 - `EfCoreNotificationStore<TDbContext>` 经 `dbContext.Set<NotificationRecord>()` 操作，宿主 DbContext 需在 `OnModelCreating` 调用 `ConfigureNotifications()`。
 - `CreationTime` 由发布器定好、经 `FromDto` 带入，不依赖审计拦截器；`CreatorId` 仍由审计拦截器填充。
 - `GetByUserAsync` 按 `CreationTime` 倒序、同刻按 `Id` 倒序排序；`PageRequest.Sorting` 不生效。
+- 级别不入库：读取时按类型补上，改了类型的级别，历史随之变化。
 - 保留期清理按物理库逐个执行，每批一个事务；已读与未读都按创建时间计，未读的保留天数不得短于已读。
-- 邮件渠道按纯文本发送正文，链接另起一段附上：绝对 http(s) 地址原样附上，以 `/` 开头的站内链接在配置了 `PublicBaseUrl` 时拼成绝对地址，其余不附；需要定制邮件版式时实现自己的 `INotificationChannel`。队列满时丢弃这一封并记警告，站内通知不受影响。
 - `MarkAsReadAsync` 幂等：`notificationId` 不是 `Guid`、查不到记录或已读时直接返回；仅在从未读变为已读时更新 `IsRead` 与 `ReadAt` 并保存。
 - `MarkAllAsReadAsync` 只批量标记未读记录；没有未读时不保存。
 - 索引：`(UserId, CreationTime)`（通知列表）、`(UserId, IsRead)`（未读数）、单列 `CreationTime`（保留期清理整库按时间扫）。表名沿用 EF Core 默认约定。
+
+### Leistd.Notifications.Email（邮件渠道）
+
+- 邮件渠道按纯文本发送正文，链接另起一段附上：绝对 http(s) 地址原样附上，以 `/` 开头的站内链接在配置了 `PublicBaseUrl` 时拼成绝对地址，其余不附；需要定制邮件版式时实现自己的 `INotificationChannel`。队列满时丢弃这一封并记警告，站内通知不受影响。
+- 站点地址直接拼在链接前：带路径前缀的站点写 `https://example.com/portal`，前端用哈希路由时写 `https://example.com/#`；不从请求推导。Lark、Teams 渠道的 `PublicBaseUrl` 相同。
+
+### Leistd.Notifications.Lark、Leistd.Notifications.Teams（聊天渠道）
+
+- 消息是一张卡片：标题（紧急红色、普通蓝色）、正文、打开链接的按钮；没有正文或链接时不出对应部分。正文按纯文本显示，不解析 Markdown。
+- 渠道发给个人时带正文；发到外部群时只有标题与按钮，不带 `Content`，因为群里的人不一定有权看详情。直接使用发送客户端时由调用方决定是否填 `ChatMessage.Text`。
+- 外部群的地址以 `https://` 开头时按 Webhook 发送，否则作为 Lark 群编号或 Teams 会话编号，由配置的应用发送。
+- 渠道经后台队列发送：队列满时丢弃这一条并记警告，发送失败由队列记日志，不重试。
+- 客户端缓存令牌，按整套凭据区分、到期前 5 分钟换新；不重试、不限流、不熔断，由调用方按 `ChatDeliveryException.Failure` 决定。单次请求的时限是 30 秒。
+- 失败归类：限流为 `Retryable`；建立连接前失败、取令牌或 Teams 建会话时中断也为 `Retryable`；消息请求发出后超时、断开或返回 5xx 为 `Unknown`，Lark 回报同一幂等键的上一次请求仍在发送时也为 `Unknown`；其余为 `Rejected`。
+- Lark 应用消息带幂等键时，同一个键 1 小时内最多发出一条，键不超过 50 个字符；渠道以通知 `Id` 为键。Lark 与 Teams 的 Webhook、Teams 机器人没有幂等键。
+- Teams 的 Webhook 返回成功只表示工作流已受理，是否发到频道以工作流的运行记录为准。
+
+## 配置项（`Leistd:Notifications:Lark`）
+
+| 键 | 默认 | 说明 |
+| --- | --- | --- |
+| `AppId`、`AppSecret` | 空 | 应用凭据，同时配置。不配时不投个人，外部群只能用 Webhook 地址 |
+| `WebhookSigningSecret` | 空 | 群自定义机器人的签名密钥，本渠道的全部 Webhook 共用；没有启用签名校验时不配 |
+| `PublicBaseUrl` | 空 | 站点对外地址，绝对 http(s) 地址；不配时站内链接不出按钮 |
+| `LinkText` | `View details` | 按钮文字 |
+
+## 配置项（`Leistd:Notifications:Teams`）
+
+| 键 | 默认 | 说明 |
+| --- | --- | --- |
+| `AppId`、`AppSecret`、`TenantId` | 空 | 单租户机器人的凭据，同时配置。不配时不投个人，外部群只能用 Webhook 地址 |
+| `PublicBaseUrl` | 空 | 站点对外地址，绝对 http(s) 地址；不配时站内链接不出按钮 |
+| `LinkText` | `View details` | 按钮文字 |
+
+## Lark 与 Teams 的平台前置条件
+
+| 平台 | 发给个人 | 发到群 |
+| --- | --- | --- |
+| Lark（国际站 `open.larksuite.com`） | 应用启用机器人能力、开通 `im:message:send_as_bot` 权限，收件人在应用的可用范围内 | 应用机器人须已进群；或在群里添加自定义机器人，使用它的 Webhook 地址 |
+| Teams（公有云） | 单租户 Bot，收件人已安装该应用（通常由管理员统一安装） | 应用已安装到团队或群聊，会话编号取自安装事件；或用 Workflows 的“收到 Webhook 请求时”触发器生成地址 |
+
+用 `ILarkMessageClient.ListChatsAsync` 列出机器人所在的群时，应用还须开通 `im:chat:readonly`、`im:chat:read`、`im:chat.group_info:readonly`、`im:chat` 之一。
+
+Webhook 地址本身就是凭据，按密钥保存。两个客户端不把请求写进日志与追踪数据，宿主另加的出站日志也不能记录这些地址。
 
 ## 非 Hub 进程发布
 
@@ -234,10 +390,10 @@ builder.Services.AddSignalR().AddStackExchangeRedis(redisConnectionString, optio
 ## 注意事项
 
 - 本组件只面向人：每条通知都有归属用户、写入历史、计入未读数。推给订阅了某资源的连接（无历史）用[实时通信](./realtime.md)的 `IBusinessEventPublisher`。
-- 本家族无独立 Options；心跳、超时用 `AddSignalR(o => ...)` 配，`UserIdentifier` 的 claim 解析顺序见 [SignalR 基座](./aspnetcore-signalr.md)。
+- SignalR 包无独立 Options；心跳、超时用 `AddSignalR(o => ...)` 配，`UserIdentifier` 的 claim 解析顺序见 [SignalR 基座](./aspnetcore-signalr.md)。
 - 通知 `Type` 与渠道名（`INotificationChannel.Name`，如 `"InApp"`、`"Email"`）是开放标识符，按定义原样传输与存储，不随 JSON 命名策略改写：
   它们落在 `NotificationRecord.Type` 并拼进偏好设置名（`{SettingNamePrefix}.{Type}.{Channel}`），改写法等于换身份，须迁移历史与偏好。
-- 全员公告要进历史时由业务决定受众，逐个调用 `PublishToUserAsync`；框架不提供发给一个组的入口。
+- 组的成员与外部群由业务的 `INotificationGroupResolver` 决定，组件不保存组。成员在当前调用里逐人投递，全员公告这类大批量发布放到后台任务里执行。
 - `PublishToUserAsync` 为每次发布生成 `Id`（`Guid.CreateVersion7().ToString("N")`）与 `CreationTime`（`IClock.Now`），并把同一个对象先交给 Store、再交给所有渠道，
   库里与推送里的 ID 一致。`NotificationRecord.FromDto` 遇到不是 Guid 的 `Id` 抛 `ArgumentException`。
 - 传给 `PublishToUserAsync` 的 `userId` 必须等于该客户端的 SignalR `UserIdentifier`（按 `ClaimTypeOptions.UserIds` 解析），否则推送静默落空。

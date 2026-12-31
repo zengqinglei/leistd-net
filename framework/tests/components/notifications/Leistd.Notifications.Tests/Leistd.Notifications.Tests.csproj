@@ -16,6 +16,7 @@
     <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" />
     <PackageReference Include="Xunit.SkippableFact" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.Testing" />
   </ItemGroup>
 
   <ItemGroup>
@@ -25,6 +26,8 @@
     <ProjectReference Include="..\..\..\..\components\notifications\Leistd.Notifications.AspNetCore\Leistd.Notifications.AspNetCore.csproj" />
     <ProjectReference Include="..\..\..\..\components\notifications\Leistd.Notifications.Settings\Leistd.Notifications.Settings.csproj" />
     <ProjectReference Include="..\..\..\..\components\notifications\Leistd.Notifications.Email\Leistd.Notifications.Email.csproj" />
+    <ProjectReference Include="..\..\..\..\components\notifications\Leistd.Notifications.Lark\Leistd.Notifications.Lark.csproj" />
+    <ProjectReference Include="..\..\..\..\components\notifications\Leistd.Notifications.Teams\Leistd.Notifications.Teams.csproj" />
     <ProjectReference Include="..\..\..\..\components\security\Leistd.Security.AspNetCore\Leistd.Security.AspNetCore.csproj" />
     <ProjectReference Include="..\..\..\shared\Leistd.TestBase\Leistd.TestBase.csproj" />
   </ItemGroup>

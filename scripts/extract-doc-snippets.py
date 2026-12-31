@@ -265,14 +265,14 @@ public class TenantHasUsersGuard : ITenantActivationGuard
 }
 '''),
     'notifications': dict(stubs='''
-using Leistd.Notifications.Email.Recipients;
+using Leistd.Notifications.Recipients;
 using Microsoft.EntityFrameworkCore;
 
 public class MyProjectDbContext(DbContextOptions<MyProjectDbContext> options) : DbContext(options);
 
 public class UserEmailRecipientResolver : INotificationRecipientResolver
 {
-    public Task<string?> ResolveEmailAsync(string userId, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+    public Task<string?> ResolveAsync(string userId, string channel, CancellationToken ct = default) => Task.FromResult<string?>(null);
 }
 '''),
     'object-mapping': dict(vars={'orders': 'global::System.Linq.IQueryable<Order>'}, stubs='''
