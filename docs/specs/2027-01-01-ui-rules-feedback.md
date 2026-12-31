@@ -1,6 +1,6 @@
 # 界面规则反馈与列宽选型
 
-状态：进行中 · 风险档：中 · 取代：[状态徽章收敛为三档](./2026-12-06-status-badge-tone.md) 中「状态不用 `success`」、[列表状态分段的默认范围](./2026-12-26-list-status-scope.md) 中「Webhook 不变」的口径 · 关联：[列表主列在窄宽度下看不出是谁](./2026-12-26-list-identity-column.md)、[表格列宽](./2026-12-15-table-column-widths.md)
+状态：已完成 · 风险档：中 · 取代：[状态徽章收敛为三档](./2026-12-06-status-badge-tone.md) 中「状态不用 `success`」、[列表状态分段的默认范围](./2026-12-26-list-status-scope.md) 中「Webhook 不变」的口径 · 关联：PR #446、[列表主列在窄宽度下看不出是谁](./2026-12-26-list-identity-column.md)、[表格列宽](./2026-12-15-table-column-widths.md)
 
 ## 1. 需求
 
