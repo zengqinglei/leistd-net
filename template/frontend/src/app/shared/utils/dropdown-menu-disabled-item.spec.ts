@@ -21,7 +21,7 @@ import { userEvent } from 'vitest/browser';
     </hlm-sheet>
     <ng-template #menu>
       <hlm-dropdown-menu>
-        <button hlmDropdownMenuItem [disabled]="true" (click)="ran.push('edit')">Edit</button>
+        <button hlmDropdownMenuItem disabled (click)="ran.push('edit')">Edit</button>
         <button hlmDropdownMenuItem [disabled]="allDisabled()" (click)="ran.push('delete')">
           Delete
         </button>
@@ -34,6 +34,32 @@ class TestHost {
   readonly sheet = signal<'open' | 'closed'>('open');
   readonly allDisabled = signal(true);
   readonly ran: string[] = [];
+}
+
+/** 带子菜单的项：置灰时方向键不能把子菜单打开。 */
+@Component({
+  selector: 'app-sub-menu-host',
+  imports: [HlmButtonImports, HlmDropdownMenuImports],
+  template: `
+    <button hlmBtn data-testid="trigger" [hlmDropdownMenuTrigger]="menu">Actions</button>
+    <ng-template #menu>
+      <hlm-dropdown-menu>
+        <button hlmDropdownMenuItem [disabled]="disabled()" [hlmDropdownMenuSubTrigger]="sub">
+          Share
+        </button>
+        <button hlmDropdownMenuItem>Rename</button>
+      </hlm-dropdown-menu>
+    </ng-template>
+    <ng-template #sub>
+      <hlm-dropdown-menu-sub>
+        <button hlmDropdownMenuItem>Email</button>
+      </hlm-dropdown-menu-sub>
+    </ng-template>
+  `,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class SubMenuHost {
+  readonly disabled = signal(true);
 }
 
 describe('dropdown menu disabled items', () => {
@@ -85,5 +111,28 @@ describe('dropdown menu disabled items', () => {
     item.click();
     expect(fixture.componentInstance.ran).toEqual([]);
     expect(menu()).not.toBeNull();
+  });
+
+  it('opens a submenu from the keyboard only while its item is enabled', async () => {
+    const fixture = TestBed.createComponent(SubMenuHost);
+    await fixture.whenStable();
+    const subMenu = () => document.querySelector('hlm-dropdown-menu-sub');
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>('button')!.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(focused).toBe('Share');
+
+    await userEvent.keyboard('{ArrowRight}');
+    await userEvent.keyboard('{Enter}');
+    await fixture.whenStable();
+    expect(subMenu()).toBeNull();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(focused()).toBe('Rename');
+
+    fixture.componentInstance.disabled.set(false);
+    await fixture.whenStable();
+    await userEvent.keyboard('{ArrowUp}{ArrowRight}');
+    await expect.poll(subMenu).not.toBeNull();
+    await userEvent.keyboard('{Escape}{Escape}');
+    await expect.poll(menu).toBeNull();
   });
 });

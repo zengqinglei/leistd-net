@@ -115,11 +115,13 @@ export class WebhookStatistics {
     disabledSubscriptions: 'webhooks.stats.info.disabledSubscriptions',
   };
 
-  /** 整卡可点的指标与它的按钮名称。 */
-  protected readonly linkKeys: Partial<Record<KpiId, string>> = {
+  /** 整卡可点的指标与它的按钮名称；只统计一条订阅时，已停用卡的数字与停用列表对不上，不作入口。 */
+  protected readonly linkKeys = computed<Partial<Record<KpiId, string>>>(() => ({
     failed: 'webhooks.stats.showFailed',
-    disabledSubscriptions: 'webhooks.stats.showDisabled',
-  };
+    ...(this.subscriptionName() === null
+      ? { disabledSubscriptions: 'webhooks.stats.showDisabled' }
+      : {}),
+  }));
 
   readonly kpis = computed<KpiView[]>(() => {
     const statistics = this.statistics();

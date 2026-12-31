@@ -25,9 +25,9 @@
 验收：
 
 - Given 完成、进行中、中性三档，Then 底色与文字相同、圆点颜色互不相同，亮暗两种主题都成立。（`status-badge.spec`）
-- Given 抽屉内菜单的项全部禁用，When 按 Esc，Then 只关菜单；首项禁用时方向键能到可用项；禁用项按 Enter、空格或点击都不执行。（`dropdown-menu-disabled-item.spec`）
-- Given 打开 Webhook 页且地址没写状态，Then 只请求启用的订阅、重置不可用；选「全部」时地址写 `status=all`；关键词搜不到时可在全部订阅中查找；点「已停用订阅」卡看到停用的。（`webhooks.spec`）
-- Given 1440 宽，Then 订阅列表的名称列最宽、地址从域名开始显示，完整地址在展开行。（`webhook-subscription-table.spec`）
+- Given 抽屉内菜单的项全部禁用，When 按 Esc，Then 只关菜单；首项禁用时方向键能到可用项；禁用项按 Enter、空格或点击都不执行，禁用的子菜单也不被方向键打开。（`dropdown-menu-disabled-item.spec`）
+- Given 打开 Webhook 页且地址没写状态，Then 只请求启用的订阅、重置不可用；选「全部」时地址写 `status=all`；关键词搜不到时可在全部订阅中查找；点「已停用订阅」卡看到停用的；统计只算一条订阅时该卡不可点。（`webhooks.spec`）
+- Given 1440 宽，Then 订阅列表的名称列最宽、地址从域名开始显示，完整地址在展开行；订阅多个事件时列内显示首个与完整数量，点开列出全部。（`webhook-subscription-table.spec`）
 - Given 授权能力列变窄，Then 徽章截断授权方式，总数完整可见。（`open-application-table.spec`）
 - Given 拒收记录的抽屉，Then 标题行没有按钮，「丢弃」在底栏，记录 ID 可复制。（`distributed-event-record-sheet.spec`）
 
@@ -40,5 +40,6 @@
 - 无多语言形态：`resource-capabilities-09` 59 个文件 483 条、`identity-capabilities-08` 25 个文件 362 条通过。
 - 30 个形态的生成与文档检查通过；其中带前端的形态，改动文件的格式、严格模板类型与用例类型检查全部通过。52 道静态闸门通过。
 - 菜单缺陷的 3 条用例在修复前全部失败，修复后通过。
+- 代码审查提出 7 条，全部采纳：单订阅统计时停用卡不作入口、默认空态写明「暂无启用的订阅」、事件列改用只读列表浮层、静态 `disabled` 与禁用子菜单、停用卡大数的完整提示，以及两处可空过的用例。撤掉这些修复后对应用例全部变红。
 - 规则已上收到 `template/docs/standards/` 的 `frontend-ui.md`、`frontend-lists.md`、`frontend-spartan.md`；列型的选用说明在 `table-column-meta.ts`。
 - 首页产品截图里没有状态徽章，不受影响，不重拍。

@@ -32,6 +32,10 @@ import { ColumnDef, PaginationState } from '@tanstack/angular-table';
 import { TableLoadError } from '../../../../../../core/components/table-load-error/table-load-error';
 import { AccountPreferencesService } from '../../../../../../core/services/account-preferences-service';
 import { ListEmpty } from '../../../../../../shared/components/list-empty/list-empty';
+import {
+  type ReadonlyListItem,
+  ReadonlyListPopover,
+} from '../../../../../../shared/components/readonly-list-popover/readonly-list-popover';
 import { RelativeTimeLabel } from '../../../../../../shared/components/relative-time-label/relative-time-label';
 import {
   type RowAction,
@@ -76,13 +80,14 @@ import {
 } from '../../webhook-display';
 
 /**
- * 订阅表：名称与地址、订阅事件、状态、近 7 天成功率、最近投递、创建时间与操作。
- * 行展开列出被折叠的列，再补停用原因、密钥前缀、请求头与说明（这几项不对应列，任何档位都可展开）。
+ * 订阅表：名称与地址、订阅事件、状态、近 7 天成功率、最近投递与操作。
+ * 行展开列出被折叠的列，再补停用原因、密钥前缀、请求头、说明与创建时间（这几项不对应列，任何档位都可展开）。
  */
 @Component({
   selector: 'app-webhook-subscription-table',
   imports: [
     ListEmpty,
+    ReadonlyListPopover,
     RowActions,
     NgTemplateOutlet,
     ColumnValue,
@@ -228,6 +233,10 @@ export class WebhookSubscriptionTable {
   /** 单元格里省去占位的 `https://`，把宽度留给域名；`http://` 保留。全文在提示与展开详情里。 */
   protected readonly shortUrl = (url: string) => url.replace(/^https:\/\//, '');
 
+  protected eventItems(subscription: WebhookSubscriptionOutputDto): ReadonlyListItem[] {
+    return subscription.eventTypes.map((type) => ({ id: type, label: type }));
+  }
+
   protected disabledReason(
     subscription: WebhookSubscriptionOutputDto,
     t: (key: string, params: Record<string, unknown>) => string,
@@ -350,6 +359,7 @@ const ENGLISH: Record<string, string> = {
   'common.delete': 'Delete',
   'common.details': 'View details',
   'common.edit': 'Edit',
+  'common.noResults': 'No results',
   'common.pageOf': 'Page {{page}} of {{total}}',
   'common.pagination.first': 'First page',
   'common.pagination.last': 'Last page',
@@ -382,8 +392,11 @@ const ENGLISH: Record<string, string> = {
   'webhooks.subscriptions.colSuccessRate': 'Success (7 days)',
   'webhooks.subscriptions.description': 'Description',
   'webhooks.subscriptions.disabledReason': 'Disabled reason',
-  'webhooks.subscriptions.emptyHint': 'Create a subscription to push events to another system',
-  'webhooks.subscriptions.emptyTitle': 'No subscriptions yet',
+  'webhooks.subscriptions.emptyHint':
+    'Create a subscription to push events to another system, or choose All to see disabled ones',
+  'webhooks.subscriptions.emptyTitle': 'No enabled subscriptions',
+  'webhooks.subscriptions.eventsTrigger': 'View all events of {{name}} ({{count}})',
+  'webhooks.subscriptions.filterEvents': 'Filter events',
   'webhooks.subscriptions.headers': 'Headers',
   'webhooks.subscriptions.previousSecret': 'The previous secret also signs until {{time}}',
   'webhooks.subscriptions.searchAll': 'Search all subscriptions',

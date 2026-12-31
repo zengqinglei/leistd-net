@@ -16,6 +16,7 @@ import { AuthorizationService } from '../../../../core/services/authorization-se
 import { StartupService } from '../../../../core/services/startup-service';
 import { PERMISSIONS } from '../../../../shared/constants/permission.constants';
 import { dateRangeToQuery } from '../../../../shared/utils/date-range-query';
+import { focusWithKeyboard } from '../../../../shared/utils/keyboard-focus.testing';
 import {
   WebhookDeliveryDetailOutputDto,
   WebhookDeliveryOutputDto,
@@ -473,6 +474,40 @@ describe('Webhooks page', () => {
     expect(vi.mocked(service.getSubscriptions).mock.calls.at(-1)?.[0]?.isEnabled).toBe(false);
   });
 
+  // 只统计一条订阅时停用数是 0 或 1，点开却是全部停用的：数字与列表对不上，不作入口
+  it('offers the disabled card as a link only when it counts every subscription', async () => {
+    await setup(manage);
+    const link = (kpi: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector(`[data-testid="kpi-${kpi}-link"]`);
+    expect(link('disabledSubscriptions')).not.toBeNull();
+
+    await router.navigate(['/platform/webhooks'], {
+      queryParams: { view: 'deliveries', subscriptionId: 'sub-1' },
+    });
+    await settle();
+    expect(link('disabledSubscriptions')).toBeNull();
+    expect(link('failed')).not.toBeNull();
+  });
+
+  // 整卡是按钮时卡内不再放可聚焦元素：大数的完整整数并进按钮的提示
+  it('puts the full number of a compact link card into its tooltip', async () => {
+    await setup(manage);
+    service.getStatistics.mockReturnValue(
+      of({ ...STATISTICS, disabledSubscriptions: { value: 12345 } }),
+    );
+    component.setPreset('30d');
+    await settle();
+
+    await focusWithKeyboard(
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        '[data-testid="kpi-disabledSubscriptions-link"]',
+      )!,
+    );
+    await expect
+      .poll(() => document.querySelector('[role="tooltip"]')?.textContent ?? '')
+      .toContain('12,345');
+  });
+
   it('clears the statistics when a reload fails and retries in place', async () => {
     await setup(manage);
     const root = fixture.nativeElement as HTMLElement;
@@ -739,12 +774,21 @@ describe('Webhooks page', () => {
       await router.navigate(['/platform/webhooks'], { queryParams: { keyword: 'erp' } });
       await settle();
 
-      const table = fixture.debugElement.query(By.directive(WebhookSubscriptionTable))
-        .componentInstance as WebhookSubscriptionTable;
-      expect(table.canSearchAll()).toBe(true);
-      table.searchAll.emit();
+      const [table] = await fixture.getDeferBlocks();
+      await table.render(DeferBlockState.Complete);
+      const searchAll = () =>
+        (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+          '[data-testid="list-search-all"]',
+        );
+      vi.mocked(service.getSubscriptions).mockReturnValue(
+        of({ items: [{ ...subscription('sub-1'), isEnabled: false }], totalCount: 1 }),
+      );
+      searchAll()!.click();
       await settle();
 
+      expect(status()).toBe('all');
+      expect(searchAll()).toBeNull();
+      expect(fixture.nativeElement.textContent).toContain('Name sub-1');
       expect(vi.mocked(service.getSubscriptions).mock.calls.at(-1)?.[0]).toMatchObject({
         keyword: 'erp',
         isEnabled: undefined,

@@ -249,29 +249,49 @@
         >
           @switch (id) {
             @case ('eventTypes') {
-              <div
-                class="flex items-center gap-1"
-                [class]="mode === 'detail' ? 'flex-wrap' : 'whitespace-nowrap'"
-              >
-                @if (allEvents(subscription.eventTypes)) {
-                  <span hlmBadge variant="secondary">{{ t('webhooks.event.all') }}</span>
-                } @else if (mode === 'detail') {
+              @if (allEvents(subscription.eventTypes)) {
+                <span hlmBadge variant="secondary">{{ t('webhooks.event.all') }}</span>
+              } @else if (mode === 'detail') {
+                <div class="flex flex-wrap items-center gap-1">
                   @for (type of subscription.eventTypes; track type) {
                     <span hlmBadge variant="secondary" class="font-mono">{{ type }}</span>
                   }
-                } @else {
-                  <span hlmBadge variant="secondary" class="font-mono">{{
-                    subscription.eventTypes[0]
-                  }}</span>
-                  @if (subscription.eventTypes.length > 1) {
-                    <span hlmBadge variant="outline" class="tabular-nums"
-                      >+{{
-                        subscription.eventTypes.length - 1 | appNumber: 'integer' : displayLocale()
-                      }}</span
-                    >
-                  }
-                }
-              </div>
+                </div>
+              } @else {
+                <!-- 整个摘要就是面板入口：事件名截断，「+N」不收缩 -->
+                <app-readonly-list-popover
+                  [items]="eventItems(subscription)"
+                  [mono]="true"
+                  [triggerLabel]="
+                    t('webhooks.subscriptions.eventsTrigger', {
+                      name: subscription.name,
+                      count:
+                        (subscription.eventTypes.length | appNumber: 'integer' : displayLocale()),
+                    })
+                  "
+                  [title]="t('webhooks.subscriptions.colEvents')"
+                  [subtitle]="subscription.name"
+                  [filterLabel]="t('webhooks.subscriptions.filterEvents')"
+                  [emptyText]="t('common.noResults')"
+                >
+                  <span
+                    hlmBadge
+                    variant="secondary"
+                    class="min-w-0 shrink gap-1.5"
+                    data-testid="webhook-events-summary"
+                  >
+                    <span class="truncate font-mono">{{ subscription.eventTypes[0] }}</span>
+                    @if (subscription.eventTypes.length > 1) {
+                      <span class="shrink-0 tabular-nums"
+                        >+{{
+                          subscription.eventTypes.length - 1
+                            | appNumber: 'integer' : displayLocale()
+                        }}</span
+                      >
+                    }
+                  </span>
+                </app-readonly-list-popover>
+              }
             }
             @case ('successRate') {
               @let rate = subscription.successRateLast7Days ?? null;

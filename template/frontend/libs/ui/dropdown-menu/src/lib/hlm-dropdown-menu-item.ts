@@ -17,6 +17,7 @@ import { HlmDropdownMenuFocusOnHover } from './hlm-dropdown-menu-focus-on-hover'
   ],
   host: {
     'data-slot': 'dropdown-menu-item',
+    '[attr.disabled]': 'null',
     '[attr.data-disabled]': 'disabled() ? "" : null',
     '[attr.data-variant]': 'variant()',
     '[attr.data-inset]': 'inset() ? "" : null',
@@ -32,7 +33,7 @@ export class HlmDropdownMenuItem {
   });
 
   constructor() {
-    // Disabled items stay focusable (aria-disabled from CdkMenuItem, no native `disabled`), so a native click has to be
+    // Disabled items stay focusable (aria-disabled from CdkMenuItem, never the native attribute), so a native click has to be
     // stopped here: a capture listener on the target runs before the consumer's (click).
     const element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
     element.addEventListener(
