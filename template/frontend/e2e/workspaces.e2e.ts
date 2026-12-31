@@ -72,7 +72,8 @@ test.describe('workspace requests and routes', () => {
       await page.evaluate(() => {
         (window as unknown as { workspaceHeap: number }).workspaceHeap = 42;
       });
-      await page.getByTestId('tenant-selector').getByRole('combobox').fill(name);
+      await page.getByTestId('tenant-selector').click();
+      await page.getByRole('combobox', { name: 'Search tenants' }).fill(name);
       await page.getByRole('option', { name, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/w/${name}/platform/users`));
       await expect(page.getByRole('heading', { name: 'Users', level: 1 })).toBeVisible();
@@ -205,7 +206,8 @@ test.describe('workspace requests and routes', () => {
       await expect(page).toHaveURL('/platform/tenants');
       await page.getByTestId('return-workspace').click();
       await expect(page).toHaveURL('/w/default-e2e/platform');
-      await page.getByTestId('tenant-selector').getByRole('combobox').fill(name);
+      await page.getByTestId('tenant-selector').click();
+      await page.getByRole('combobox', { name: 'Search tenants' }).fill(name);
       await page.getByRole('option', { name, exact: true }).click();
       await expect(page).toHaveURL(`/w/${name}/platform`);
       expect(documents).toEqual(['/platform/tenants']);

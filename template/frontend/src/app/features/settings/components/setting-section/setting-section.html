@@ -121,7 +121,7 @@
     }
   </ng-template>
 
-  <!-- 一节：标题行（节名、类别、测试按钮、一级控件）下一条虚线；有一级设置时节内是它此刻显示的下级，
+  <!-- 一节：标题行（节名、类别、一级控件、测试按钮）下一条虚线；有一级设置时节内是它此刻显示的下级，
      关闭时只剩标题行，下级不渲染、值不变。节的可访问名取节名。 -->
   <ng-template #sectionBlock let-section>
     @let headingId = 'setting-section-' + section.key;
@@ -147,9 +147,17 @@
             />
           </span>
         }
+        @if (section.lead; as lead) {
+          <ng-container
+            *ngTemplateOutlet="
+              leadControl;
+              context: { $implicit: lead.setting, labelledBy: headingId, name: title }
+            "
+          />
+        }
         @if (testOf(section, scope()); as test) {
           @let action = t(test.texts + '.action');
-          <!-- 测试是动作：描边图标按钮、主色图标；进行中换转圈，不禁用（禁用会把焦点弹走），重复点击不再外呼 -->
+          <!-- 测试是动作：描边图标按钮、主色图标，统一放最右（一级控件之后）；进行中换转圈，不禁用（禁用会把焦点弹走），重复点击不再外呼 -->
           <button
             hlmBtn
             type="button"
@@ -168,14 +176,6 @@
               <ng-icon [name]="test.icon" />
             }
           </button>
-        }
-        @if (section.lead; as lead) {
-          <ng-container
-            *ngTemplateOutlet="
-              leadControl;
-              context: { $implicit: lead.setting, labelledBy: headingId, name: title }
-            "
-          />
         }
       </app-setting-section-heading>
       @if (section.lead) {

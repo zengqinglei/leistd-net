@@ -10,7 +10,6 @@
     "goToMine": "Go to my workspace",
 
     "backToConsole": "Back to platform management",
-    "title": "Workspaces",
     "console": "Platform management",
     "search": "Search tenants",
     "switch": "Switch workspace",
@@ -197,7 +196,6 @@
     "tenantNamePattern": "Use letters, digits and hyphens only, not starting or ending with a hyphen, up to 63 characters.",
     "connectionNamePattern": "Use lowercase letters, digits and hyphens only, 1 to 64 characters.",
     "connectionNameTaken": "This connection name is already registered; change its connection string instead.",
-    "pkceRequired": "Native/Public clients must enable PKCE.",
     "credentialRejected": "Not accepted. Check it and try again.",
     "clientIdPattern": "Use 2–100 lowercase letters, digits, dots, underscores or hyphens, starting with a letter or digit.",
     "clientIdReserved": "The -service suffix is reserved for internal services.",

@@ -52,11 +52,9 @@ export class EmptyWorkspace {
   //#endif
   openSwitcher(): void {
     const trigger = () =>
-      [
-        ...this.document.querySelectorAll<HTMLElement>(
-          '[data-testid="tenant-selector"] input[role="combobox"]',
-        ),
-      ].find((button) => button.getClientRects().length > 0);
+      [...this.document.querySelectorAll<HTMLElement>('[data-testid="tenant-selector"]')].find(
+        (button) => button.getClientRects().length > 0,
+      );
     const visible = trigger();
     if (visible) {
       visible.click();

@@ -19,7 +19,6 @@ import { HlmCheckboxImports } from '@spartan-ng/helm/checkbox';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
-import { HlmSeparator } from '@spartan-ng/helm/separator';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmSwitch } from '@spartan-ng/helm/switch';
 import { HlmTextarea } from '@spartan-ng/helm/textarea';
@@ -76,7 +75,6 @@ const RESERVED_SUFFIX = '-service';
     ReadonlyField,
     HlmButton,
     HlmInput,
-    HlmSeparator,
     HlmSpinner,
     HlmSwitch,
     HlmTextarea,
@@ -276,9 +274,7 @@ const ENGLISH: Record<string, string> = {
   'openApp.serviceClient.dialog.editHeader': 'Edit machine client',
   'openApp.serviceClient.dialog.description':
     'Choose which service APIs this client may call. The client secret is shown only once.',
-  'openApp.serviceClient.section.basic': 'Basic information',
   'openApp.serviceClient.section.apis': 'Callable APIs',
-  'openApp.serviceClient.section.exchange': 'Token exchange',
   'openApp.serviceClient.field.displayName': 'Name',
   'openApp.serviceClient.field.displayNamePlaceholder': 'e.g. Order sync service',
   'openApp.serviceClient.field.clientIdPlaceholder': 'e.g. order-sync-service',

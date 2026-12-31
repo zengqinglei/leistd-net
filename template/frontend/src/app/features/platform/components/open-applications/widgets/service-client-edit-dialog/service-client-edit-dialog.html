@@ -16,7 +16,7 @@
       *hlmDialogPortal
       [appDialogFocus]="false"
       [showCloseButton]="false"
-      class="max-h-[min(48rem,calc(100dvh_-_2rem))] min-w-[min(48rem,calc(100vw_-_2rem))]"
+      class="h-160 min-w-[min(32rem,calc(100vw_-_2rem))] sm:max-w-lg"
     >
       <hlm-dialog-header>
         <h2 hlmDialogTitle tabindex="-1">
@@ -33,85 +33,71 @@
 
       <form (submit)="$event.preventDefault(); save()" #formRoot novalidate>
         <div data-dialog-body class="flex flex-col gap-4 py-1">
-          <div class="flex items-center gap-3">
-            <hlm-separator class="flex-1" />
-            <span class="text-sm font-semibold text-muted-foreground whitespace-nowrap">{{
-              t('openApp.serviceClient.section.basic')
-            }}</span>
-            <hlm-separator class="flex-1" />
+          @if (isEditMode()) {
+            <app-readonly-field
+              [label]="t('openApp.field.clientId')"
+              [value]="formModel().clientId"
+              [mono]="true"
+            />
+          } @else {
+            <div hlmField>
+              <label hlmFieldLabel for="service-client-id">{{ t('openApp.field.clientId') }}</label>
+              <input
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                hlmInput
+                id="service-client-id"
+                class="w-full font-mono"
+                [formField]="clientForm.clientId"
+                [placeholder]="t('openApp.serviceClient.field.clientIdPlaceholder')"
+              />
+              @for (error of clientForm.clientId().errors(); track error.kind) {
+                <hlm-field-error [validator]="error.kind">{{
+                  error.message ?? t('validation.' + error.kind, error)
+                }}</hlm-field-error>
+              }
+            </div>
+          }
+          <div hlmField>
+            <label hlmFieldLabel for="service-client-display-name">{{
+              t('openApp.serviceClient.field.displayName')
+            }}</label>
+            <input
+              autocomplete="off"
+              hlmInput
+              id="service-client-display-name"
+              class="w-full"
+              [formField]="clientForm.displayName"
+              [placeholder]="t('openApp.serviceClient.field.displayNamePlaceholder')"
+            />
           </div>
 
-          <section class="grid grid-cols-1 gap-4 md:grid-cols-2">
-            @if (isEditMode()) {
-              <app-readonly-field
-                [label]="t('openApp.field.clientId')"
-                [value]="formModel().clientId"
-                [mono]="true"
-              />
-            } @else {
-              <div hlmField>
-                <label hlmFieldLabel for="service-client-id">{{
-                  t('openApp.field.clientId')
-                }}</label>
-                <input
-                  autocomplete="off"
-                  autocapitalize="off"
-                  spellcheck="false"
-                  hlmInput
-                  id="service-client-id"
-                  class="w-full font-mono"
-                  [formField]="clientForm.clientId"
-                  [placeholder]="t('openApp.serviceClient.field.clientIdPlaceholder')"
-                />
-                @for (error of clientForm.clientId().errors(); track error.kind) {
-                  <hlm-field-error [validator]="error.kind">{{
-                    error.message ?? t('validation.' + error.kind, error)
-                  }}</hlm-field-error>
-                }
-              </div>
-            }
+          @if (isPartner()) {
             <div hlmField>
-              <label hlmFieldLabel for="service-client-display-name">{{
-                t('openApp.serviceClient.field.displayName')
+              <label hlmFieldLabel for="service-client-partner-name">{{
+                t('openApp.serviceClient.field.partnerName')
               }}</label>
               <input
                 autocomplete="off"
                 hlmInput
-                id="service-client-display-name"
+                id="service-client-partner-name"
                 class="w-full"
-                [formField]="clientForm.displayName"
-                [placeholder]="t('openApp.serviceClient.field.displayNamePlaceholder')"
+                [formField]="clientForm.partnerName"
               />
             </div>
-          </section>
-
-          @if (isPartner()) {
-            <section class="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div hlmField>
-                <label hlmFieldLabel for="service-client-partner-name">{{
-                  t('openApp.serviceClient.field.partnerName')
-                }}</label>
-                <input
-                  autocomplete="off"
-                  hlmInput
-                  id="service-client-partner-name"
-                  class="w-full"
-                  [formField]="clientForm.partnerName"
-                />
-              </div>
-              <div hlmField>
-                <label hlmFieldLabel for="service-client-partner-contact">{{
-                  t('openApp.serviceClient.field.partnerContact')
-                }}</label>
-                <input
-                  autocomplete="off"
-                  hlmInput
-                  id="service-client-partner-contact"
-                  class="w-full"
-                  [formField]="clientForm.partnerContact"
-                />
-              </div>
-            </section>
+            <div hlmField>
+              <label hlmFieldLabel for="service-client-partner-contact">{{
+                t('openApp.serviceClient.field.partnerContact')
+              }}</label>
+              <input
+                autocomplete="off"
+                hlmInput
+                id="service-client-partner-contact"
+                class="w-full"
+                [formField]="clientForm.partnerContact"
+              />
+            </div>
             <div hlmField>
               <label hlmFieldLabel for="service-client-partner-note">{{
                 t('openApp.serviceClient.field.partnerNote')
@@ -126,48 +112,51 @@
             </div>
           }
 
-          <div class="flex items-center gap-3">
-            <hlm-separator class="flex-1" />
-            <span class="text-sm font-semibold text-muted-foreground whitespace-nowrap">{{
+          <div
+            role="group"
+            class="flex flex-col gap-2"
+            aria-labelledby="service-client-scopes-label"
+          >
+            <span id="service-client-scopes-label" class="text-sm font-medium">{{
               t('openApp.serviceClient.section.apis')
             }}</span>
-            <hlm-separator class="flex-1" />
-          </div>
-
-          @if (isPartner()) {
-            <p class="text-sm text-muted-foreground">
-              {{ t('openApp.serviceClient.partnerHint') }}
-            </p>
-          }
-          <div class="flex flex-col gap-2" data-testid="service-client-scopes">
-            @for (api of scopeOptions(); track api.name) {
-              <div hlmField orientation="horizontal">
-                <hlm-checkbox
-                  [inputId]="'service-client-scope-' + $index"
-                  [checked]="formModel().scopes.includes(api.name)"
-                  [disabled]="lockedOff(api, formModel().scopes)"
-                  (checkedChange)="toggleScope(api.name, $event)"
-                />
-                <label
-                  hlmFieldLabel
-                  class="flex min-w-0 flex-wrap items-center gap-x-2"
-                  [for]="'service-client-scope-' + $index"
-                >
-                  <span>{{ api.displayName || api.name }}</span>
-                  <span class="font-mono text-xs text-muted-foreground break-all">{{
-                    api.name
-                  }}</span>
-                  @if (api.disabled) {
-                    <app-status-badge
-                      tone="muted"
-                      [label]="t('openApp.serviceClient.apiDisabled')"
-                    />
-                  }
-                </label>
-              </div>
-            } @empty {
-              <p class="text-sm text-muted-foreground">{{ t('openApp.serviceClient.noApis') }}</p>
+            @if (isPartner()) {
+              <p class="text-sm text-muted-foreground">
+                {{ t('openApp.serviceClient.partnerHint') }}
+              </p>
             }
+            <div class="divide-y rounded-md border" data-testid="service-client-scopes">
+              @for (api of scopeOptions(); track api.name) {
+                <div hlmField orientation="horizontal" class="px-3 py-2">
+                  <hlm-checkbox
+                    [inputId]="'service-client-scope-' + $index"
+                    [checked]="formModel().scopes.includes(api.name)"
+                    [disabled]="lockedOff(api, formModel().scopes)"
+                    (checkedChange)="toggleScope(api.name, $event)"
+                  />
+                  <label
+                    hlmFieldLabel
+                    class="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-start"
+                    [for]="'service-client-scope-' + $index"
+                  >
+                    <span>{{ api.displayName || api.name }}</span>
+                    <span class="font-mono text-xs text-muted-foreground break-all">{{
+                      api.name
+                    }}</span>
+                    @if (api.disabled) {
+                      <app-status-badge
+                        tone="muted"
+                        [label]="t('openApp.serviceClient.apiDisabled')"
+                      />
+                    }
+                  </label>
+                </div>
+              } @empty {
+                <p class="px-3 py-2 text-sm text-muted-foreground">
+                  {{ t('openApp.serviceClient.noApis') }}
+                </p>
+              }
+            </div>
           </div>
 
           <div hlmField orientation="horizontal">
@@ -187,14 +176,6 @@
           </div>
 
           @if (!isPartner()) {
-            <div class="flex items-center gap-3">
-              <hlm-separator class="flex-1" />
-              <span class="text-sm font-semibold text-muted-foreground whitespace-nowrap">{{
-                t('openApp.serviceClient.section.exchange')
-              }}</span>
-              <hlm-separator class="flex-1" />
-            </div>
-
             <div hlmField orientation="horizontal">
               <div hlmFieldContent>
                 <label hlmFieldLabel for="service-client-token-exchange">{{
@@ -213,13 +194,13 @@
 
             @if (formModel().tokenExchange) {
               <div
-                class="flex flex-col gap-2"
+                class="divide-y rounded-md border"
                 role="group"
                 [attr.aria-label]="t('openApp.serviceClient.field.targets')"
                 data-testid="service-client-targets"
               >
                 @for (api of targetOptions(); track api.name) {
-                  <div hlmField orientation="horizontal">
+                  <div hlmField orientation="horizontal" class="px-3 py-2">
                     <hlm-checkbox
                       [inputId]="'service-client-target-' + $index"
                       [checked]="formModel().exchangeTargets.includes(api.name)"
@@ -228,7 +209,7 @@
                     />
                     <label
                       hlmFieldLabel
-                      class="flex min-w-0 flex-wrap items-center gap-x-2"
+                      class="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-start"
                       [for]="'service-client-target-' + $index"
                     >
                       <span>{{ api.displayName || api.name }}</span>
@@ -244,7 +225,7 @@
                     </label>
                   </div>
                 } @empty {
-                  <p class="text-sm text-muted-foreground">
+                  <p class="px-3 py-2 text-sm text-muted-foreground">
                     {{ t('openApp.serviceClient.noTargets') }}
                   </p>
                 }

@@ -13,59 +13,61 @@
       <app-system-switcher />
       <!--#if (TenantWorkspace)-->
       @if (showTenantSelector()) {
+        @let tenantName = workspaceLabel(workspace.current()!);
+        <!-- 白底灰边、灰图标，不用主色，不比当前菜单醒目；收起后只留图标，名称由提示给出。
+             点开的是下拉，手机端抽屉不随点击关闭 -->
         <hlm-combobox
-          #tenantPicker
-          class="group-data-[collapsible=icon]:hidden"
           [value]="workspace.current()"
           [itemToString]="workspaceLabel"
           (valueChange)="$event && workspace.switchTo($event)"
         >
-          <label class="sr-only" for="sidebar-tenant-selector">{{
-            t('tenantWorkspace.search')
-          }}</label>
-          <hlm-combobox-input
-            #tenantInput
-            class="h-8 border-primary/30 bg-primary/10 text-foreground dark:bg-primary/10 [&_input]:font-semibold [&>hlm-input-group-addon]:hidden"
-            [showTrigger]="false"
-            inputId="sidebar-tenant-selector"
-            [placeholder]="t('tenantWorkspace.search')"
-            [triggerAriaLabel]="t('tenantWorkspace.search')"
+          <button
+            hlmSidebarMenuButton
+            brnComboboxTrigger
+            brnComboboxAnchor
+            brnComboboxPopoverTrigger
+            class="border border-sidebar-border bg-sidebar-accent font-medium shadow-xs pointer-coarse:h-11 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0! pointer-coarse:group-data-[collapsible=icon]:p-0!"
             data-testid="tenant-selector"
+            [closeMobileSidebarOnClick]="false"
+            [tooltip]="tenantName"
+            [appTruncatedTooltip]="tenantLabel"
+            [appTruncatedTooltipShortened]="
+              !sidebarService.isMobile() && sidebarService.state() === 'collapsed'
+            "
+            [attr.aria-label]="tenantName"
           >
-            <span hlmInputGroupAddon align="inline-start" class="text-primary">
-              <ng-icon name="lucideBuilding2" />
-            </span>
+            <ng-icon name="lucideBuilding2" class="text-muted-foreground" />
             <span
-              hlmInputGroupAddon
-              align="inline-end"
-              class="pointer-events-none text-muted-foreground"
+              #tenantLabel
+              class="min-w-0 flex-1 truncate group-data-[collapsible=icon]:hidden"
+              >{{ tenantName }}</span
             >
-              <ng-icon name="lucideChevronsUpDown" />
-            </span>
-          </hlm-combobox-input>
-          <hlm-combobox-content *hlmComboboxPortal>
-            <hlm-combobox-empty>{{ t('tenantWorkspace.empty') }}</hlm-combobox-empty>
+            <ng-icon
+              name="lucideChevronsUpDown"
+              class="text-muted-foreground group-data-[collapsible=icon]:hidden"
+            />
+          </button>
+          <hlm-combobox-content *hlmComboboxPortal class="w-64">
+            <label class="sr-only" for="sidebar-tenant-search">{{
+              t('tenantWorkspace.search')
+            }}</label>
+            <hlm-combobox-input
+              inputId="sidebar-tenant-search"
+              [placeholder]="t('tenantWorkspace.search')"
+              [triggerAriaLabel]="t('tenantWorkspace.search')"
+            />
             <div hlmComboboxList>
+              <hlm-combobox-empty>{{ t('tenantWorkspace.empty') }}</hlm-combobox-empty>
               @for (item of workspace.workspaces(); track item.tenantId) {
-                <hlm-combobox-item [value]="item.name">{{
-                  item.displayName || item.name
-                }}</hlm-combobox-item>
+                <hlm-combobox-item [value]="item.name">
+                  <span class="min-w-0 whitespace-normal wrap-anywhere">{{
+                    item.displayName || item.name
+                  }}</span>
+                </hlm-combobox-item>
               }
             </div>
           </hlm-combobox-content>
         </hlm-combobox>
-        <button
-          type="button"
-          hlmSidebarMenuButton
-          class="hidden border border-primary/30 bg-primary/10 text-primary group-data-[collapsible=icon]:flex"
-          data-testid="tenant-context-icon"
-          [tooltip]="workspaceLabel(workspace.current()!)"
-          [attr.aria-label]="workspaceLabel(workspace.current()!)"
-          [closeMobileSidebarOnClick]="false"
-          (click)="openTenantPicker()"
-        >
-          <ng-icon name="lucideBuilding2" />
-        </button>
       } @else if (
         !workspace.current() &&
         !workspace.auth.currentUser()?.tenantId &&
